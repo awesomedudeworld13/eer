@@ -1,15 +1,21 @@
 //! Calls: finding the right function and matching arguments to parameters.
 
+use super::access::Base;
+use super::infer::{known, Bound};
 use super::*;
-use crate::ast::{Arg, ExprKind as Ast};
+use crate::ast::{Arg, BinOp, ExprKind as Ast, FuncKind, LambdaBody, StmtKind as AstStmt, TypeExpr};
+use crate::ast::UnOp as AstUnOp;
 use crate::diag::closest;
-use crate::ir::{Callee, Expr, ExprKind, Stmt, StmtKind};
+use crate::ir::{Callee, Expr, ExprKind, Stmt, UnOp};
+use crate::parser::{self, strip_parens};
 
 /// Where the value of one parameter comes from.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Source {
     /// The argument at this position.
     Arg(usize),
+    /// Any number of arguments: `f(int... values)`.
+    Rest(Vec<usize>),
     Default,
 }
 
@@ -21,45 +27,327 @@ enum MapError {
     Twice(usize),
 }
 
+/// A function that a call may mean.
+#[derive(Clone)]
+struct Candidate {
+    id: TemplateId,
+    sig: Rc<Sig>,
+    map: Vec<Source>,
+    bounds: Vec<Bound>,
+    /// The arguments for `int... values` are single values and not one array.
+    expand: bool,
+    /// What each argument is converted to, as far as that is known without its lambdas.
+    types: Vec<Ty>,
+}
+
+/// The function that a call turned out to mean.
+pub(crate) struct Matched {
+    pub id: TemplateId,
+    pub type_args: Vec<Ty>,
+    /// A value for each parameter; `None` for the default value.
+    pub values: Vec<Option<Expr>>,
+    pub ret: Ty,
+    /// Works out named arguments that are not in the order of the parameters.
+    pub before: Vec<Stmt>,
+}
+
+/// How hard to try to make arguments fit. As in Java, a function that takes them as they are
+/// is better than one that needs boxing.
+#[derive(Clone, Copy, PartialEq)]
+enum Rule {
+    Strict,
+    Boxing,
+    Any,
+}
+
 impl<'a> Checker<'a> {
     pub(crate) fn call(
         &mut self,
         callee: &ast::Expr,
-        type_args: &[ast::TypeExpr],
+        type_args: &[TypeExpr],
         args: &[Arg],
+        want: Option<Ty>,
         span: Span,
     ) -> Expr {
-        let Ast::Name(name) = callee.kind else {
-            self.check_args_anyway(args);
-            self.error(callee.span, "calling this is not supported yet");
-            return Expr::error(span);
-        };
-        if let Some(t) = type_args.first() {
-            self.error(t.span, "type arguments are not supported yet");
-        }
-        if self.find_local(name).is_some() {
-            self.check_args_anyway(args);
-            self.error(callee.span, format!("`{name}` is a variable, not a function"));
-            return Expr::error(span);
-        }
-        let candidates = self.find_functions(name);
-        if candidates.is_empty() {
-            if name.as_str() == "print" {
-                return self.print(args, span);
+        let callee = strip_parens(callee);
+        let explicit: Vec<Ty> = type_args.iter().map(|t| self.type_arg(t)).collect();
+        match &callee.kind {
+            Ast::Name(name) => self.call_name(*name, callee.span, &explicit, args, want, span),
+            Ast::Field { base, name, name_span } => {
+                self.call_member(base, *name, *name_span, &explicit, args, want, span)
             }
-            self.check_args_anyway(args);
-            self.unknown_name(name, callee.span, "function");
-            return Expr::error(span);
+            Ast::This | Ast::Super => {
+                self.check_anyway(args);
+                let word = if matches!(callee.kind, Ast::This) { "this" } else { "super" };
+                let msg = format!("`{word}(...)` can only be the first line of a constructor");
+                self.error(span, msg);
+                Expr::error(span)
+            }
+            _ => {
+                let f = self.expr(callee, None);
+                self.call_value(f, args, want, span)
+            }
         }
-        self.call_best(&candidates, name, args, span)
     }
 
     /// After an error, still looks for mistakes in the arguments.
-    fn check_args_anyway(&mut self, args: &[Arg]) {
-        for a in args {
+    pub(crate) fn check_anyway(&mut self, args: &[Arg]) {
+        for a in args.iter().filter(|a| !is_deferred(&a.value)) {
             self.expr(&a.value, None);
         }
     }
+
+    fn call_name(
+        &mut self,
+        name: Sym,
+        at: Span,
+        explicit: &[Ty],
+        args: &[Arg],
+        want: Option<Ty>,
+        span: Span,
+    ) -> Expr {
+        if let Some(id) = self.find_local(name) {
+            let ty = self.cx().locals[id.0 as usize].ty;
+            if self.is_callable(ty) {
+                let f = self.name(name, at);
+                return self.call_value(f, args, want, span);
+            }
+        }
+        let methods = self.find_callable(name, at);
+        if !methods.found.is_empty() {
+            let call = Call { name, at, explicit, args, want, span };
+            return self.call_method(&methods.found, methods.object, None, call);
+        }
+        if self.find_name(name, at).is_some() {
+            let f = self.name(name, at);
+            if f.ty.is_error() || self.is_callable(f.ty) {
+                return self.call_value(f, args, want, span);
+            }
+            self.check_anyway(args);
+            self.error(at, format!("`{name}` is a variable, not a function"));
+            return Expr::error(span);
+        }
+        if name.as_str() == "print" {
+            return self.print(args, span);
+        }
+        self.check_anyway(args);
+        if matches!(self.find_type(&[name]), Some(TypeName::Class(..))) {
+            self.report(
+                Diagnostic::error(at, format!("`{name}` is a class, not a function"))
+                    .help(format!("to create an object, write `new {name}(...)`")),
+            );
+        } else {
+            self.unknown_name(name, at, "function");
+        }
+        Expr::error(span)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn call_member(
+        &mut self,
+        base: &ast::Expr,
+        name: Sym,
+        at: Span,
+        explicit: &[Ty],
+        args: &[Arg],
+        want: Option<Ty>,
+        span: Span,
+    ) -> Expr {
+        let call = Call { name, at, explicit, args, want, span };
+        match self.base(base) {
+            Base::Error => {
+                self.check_anyway(args);
+                Expr::error(span)
+            }
+            Base::Class(c) => {
+                let found = self.methods_named(c, name);
+                if !found.is_empty() {
+                    return self.call_method(&found, None, None, call);
+                }
+                if let Some(id) = self.find_static(c, name) {
+                    let f = self.global(id, at);
+                    return self.call_value(f, args, want, span);
+                }
+                self.check_anyway(args);
+                let class = self.class_template(c).name.clone();
+                self.unknown_method(c, name, at, &class);
+                Expr::error(span)
+            }
+            Base::Super(object, parent) => {
+                let found = self.methods_named(parent, name);
+                if found.is_empty() {
+                    self.check_anyway(args);
+                    let class = self.class(parent).name.clone();
+                    self.unknown_method(parent, name, at, &class);
+                    return Expr::error(span);
+                }
+                self.call_method(&found, Some(object), Some(parent), call)
+            }
+            Base::Value(object) => self.call_on(object, call),
+        }
+    }
+
+    /// `object.name(args)`
+    fn call_on(&mut self, object: Expr, call: Call) -> Expr {
+        let Call { name, at, args, want, span, .. } = call;
+        let shown = self.show(object.ty);
+        let Some(c) = self.class_for(object.ty) else {
+            self.check_anyway(args);
+            self.error(at, format!("`{shown}` has no methods"));
+            return Expr::error(span);
+        };
+        let found = self.methods_named(c, name);
+        if !found.is_empty() {
+            return self.call_method(&found, Some(object), None, call);
+        }
+        // A field that holds a function can be called like a method.
+        if let Some((owner, i)) = self.find_field(c, name) {
+            let at = object.span.to(at);
+            let f = self.field_of(object, owner, i, call.at, at);
+            if self.is_callable(f.ty) {
+                return self.call_value(f, args, want, span);
+            }
+            self.check_anyway(args);
+            self.error(call.at, format!("`{name}` is a field, not a method"));
+            return Expr::error(span);
+        }
+        self.check_anyway(args);
+        self.unknown_method(c, name, at, &shown);
+        Expr::error(span)
+    }
+
+    /// True for functions and for objects with an `operator()`.
+    fn is_callable(&mut self, ty: Ty) -> bool {
+        let Some(c) = self.types.class_of(ty) else { return false };
+        self.function_of(c).is_some() || !self.methods_named(c, Sym::new("operator()")).is_empty()
+    }
+
+    /// Calls a function that is the value of an expression.
+    pub(crate) fn call_value(&mut self, f: Expr, args: &[Arg], want: Option<Ty>, span: Span) -> Expr {
+        if f.ty.is_error() {
+            self.check_anyway(args);
+            return Expr::error(span);
+        }
+        let class = self.types.class_of(f.ty);
+        let method = match class {
+            Some(c) => match self.function_of(c) {
+                Some(f) => vec![f.method],
+                None => self.methods_named(c, Sym::new("operator()")),
+            },
+            None => Vec::new(),
+        };
+        if method.is_empty() {
+            self.check_anyway(args);
+            let shown = self.show(f.ty);
+            self.error(f.span, format!("a value of type `{shown}` cannot be called"));
+            return Expr::error(span);
+        }
+        // Messages speak of the variable, not of the method behind it.
+        let name = match &f.kind {
+            ExprKind::Local(id) => self.cx().locals[id.0 as usize].name,
+            ExprKind::Field(_, owner, i) => self.class(*owner).fields[*i as usize].name,
+            _ => self.template(method[0]).ast.name,
+        };
+        let call = Call { name, at: f.span, explicit: &[], args, want, span };
+        self.call_method(&method, Some(f), None, call)
+    }
+
+    /// Calls the one of these methods that fits best. `parent` is the class to start from in
+    /// `super.method()`.
+    fn call_method(
+        &mut self,
+        found: &[TemplateId],
+        object: Option<Expr>,
+        parent: Option<ClassId>,
+        call: Call,
+    ) -> Expr {
+        let Call { name, at, explicit, args, want, span } = call;
+        let Some(mut m) = self.match_call(found, name.as_str(), explicit, args, want, None, span) else {
+            return Expr::error(span);
+        };
+        let t = self.template(m.id);
+        let (ast, owner, is_static) = (t.ast.clone(), t.owner, t.is_static);
+        if let Some(owner) = owner {
+            if !self.may_use(owner, ast.mods.vis) {
+                let class = self.class_template(owner).name.clone();
+                self.report(
+                    Diagnostic::error(at, format!("`{name}` is private in `{class}`"))
+                        .note(ast.name_span, "it is declared here"),
+                );
+            }
+        }
+        if is_static || owner.is_none() {
+            let f = self.instance(m.id, m.type_args.clone());
+            return self.finish_call(Callee::Func(f), None, m, span);
+        }
+        let owner = owner.unwrap();
+        let Some(object) = object else {
+            self.no_object(name, at);
+            return Expr::error(span);
+        };
+        let callee = match parent {
+            None => self.method_callee(m.id, m.type_args.clone()),
+            Some(parent) => {
+                let Some(v) = self.implementation(parent, m.id) else {
+                    self.error(at, format!("`{name}` is abstract in the parent, so it has no code to run"));
+                    return Expr::error(span);
+                };
+                m.id = v;
+                Callee::Func(self.instance(v, m.type_args.clone()))
+            }
+        };
+        let object = self.receiver(object, owner);
+        self.finish_call(callee, Some(object), m, span)
+    }
+
+    /// Turns a value into the `this` of a method.
+    fn receiver(&mut self, object: Expr, owner: ClassId) -> Expr {
+        let span = object.span;
+        let to = self.this_type(owner);
+        let object = self.unbox(object);
+        if object.ty.is_prim() {
+            let Some(wrapper) = self.wrapper(object.ty) else { return Expr::error(span) };
+            let ty = self.class(wrapper).ty;
+            if owner != wrapper {
+                self.mark_live(wrapper);
+            }
+            let object = Expr::new(ExprKind::StackBox(Box::new(object)), ty, span);
+            return self.upcast(object, to);
+        }
+        self.upcast(object, to)
+    }
+
+    pub(crate) fn upcast(&mut self, e: Expr, to: Ty) -> Expr {
+        if e.ty == to {
+            return e;
+        }
+        let span = e.span;
+        Expr::new(ExprKind::Upcast(Box::new(e)), to, span)
+    }
+
+    fn finish_call(&mut self, callee: Callee, object: Option<Expr>, m: Matched, span: Span) -> Expr {
+        let ret = m.ret;
+        let mut before = m.before;
+        let mut values = Vec::new();
+        if let Some(object) = object {
+            if before.is_empty() {
+                values.push(object);
+            } else {
+                // The object comes first, even if the arguments are worked out early.
+                let (object, store) = self.once(object);
+                before.splice(0..0, store);
+                values.push(object);
+            }
+        }
+        values.extend(self.with_defaults(m.id, &m.type_args, m.values));
+        let call = Expr::new(ExprKind::Call(callee, values), ret, span);
+        if before.is_empty() {
+            return call;
+        }
+        Expr::new(ExprKind::Block(before, Box::new(call)), ret, span)
+    }
+
+    // ----- print -----
 
     /// `print(a, b, sep=" ", end="\n")`
     fn print(&mut self, args: &[Arg], span: Span) -> Expr {
@@ -76,7 +364,7 @@ impl<'a> Checker<'a> {
                     if sep.is_some() || end.is_some() {
                         self.error(a.value.span, "values to print come before `sep` and `end`");
                     }
-                    parts.push(value);
+                    parts.push(self.text_part(value));
                 }
                 Some((name, _)) if name.as_str() == "sep" => {
                     sep = Some(Box::new(self.expr_to(&a.value, Ty::STRING)));
@@ -102,135 +390,554 @@ impl<'a> Checker<'a> {
         self.report(d);
     }
 
-    /// Calls the candidate that fits the arguments best.
-    fn call_best(&mut self, candidates: &[TemplateId], name: Sym, args: &[Arg], span: Span) -> Expr {
-        if let [only] = candidates {
-            return self.call_only(*only, args, span);
-        }
-        let mut values: Vec<Expr> = Vec::new();
-        for a in args {
-            let value = self.expr(&a.value, None);
-            values.push(value);
-        }
-        if values.iter().any(|v| v.ty.is_error()) {
-            return Expr::error(span);
-        }
-        let mut best = self.applicable(candidates, args, &values, false);
-        if best.is_empty() {
-            best = self.applicable(candidates, args, &values, true);
-        }
-        // Keep the functions that no other one beats.
-        let all = best.clone();
-        best.retain(|b| !all.iter().any(|a| self.more_specific(a, b) && !self.more_specific(b, a)));
-        if best.len() == 1 {
-            let (id, map) = best.pop().unwrap();
-            let sig = self.signature(id);
-            let mut slots: Vec<Option<Expr>> = values.into_iter().map(Some).collect();
-            let mut out = Vec::new();
-            for (i, source) in map.iter().enumerate() {
-                out.push(match source {
-                    Source::Arg(a) => {
-                        let value = slots[*a].take().unwrap();
-                        self.coerce(value, sig.params[i])
-                    }
-                    Source::Default => self.default_value(id, i),
-                });
+    // ----- choosing a function -----
+
+    /// Finds out which function a call means, and works out its type arguments and the values
+    /// of its parameters. `ret` replaces the result type, for constructors.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn match_call(
+        &mut self,
+        found: &[TemplateId],
+        name: &str,
+        explicit: &[Ty],
+        args: &[Arg],
+        want: Option<Ty>,
+        ret: Option<Ty>,
+        span: Span,
+    ) -> Option<Matched> {
+        let mut list = Vec::new();
+        let mut problem = None;
+        for &id in found {
+            match self.map_args(id, args) {
+                Ok(map) => list.push(self.candidate(id, map, explicit, args.len())),
+                Err(e) => problem = Some((id, e)),
             }
-            return self.finish_call(id, &map, out, span);
         }
-        let types: Vec<String> = values.iter().map(|v| self.show(v.ty)).collect();
-        let types = types.join(", ");
-        let mut d = if best.is_empty() {
-            Diagnostic::error(span, format!("no `{name}` takes these arguments: ({types})"))
-        } else {
-            Diagnostic::error(span, format!("this call fits more than one `{name}`: ({types})"))
-                .help("cast an argument to choose one")
-        };
-        for &id in candidates.iter().take(5) {
+        if !explicit.is_empty() {
+            let wrong = |c: &Candidate| c.sig.declared != explicit.len();
+            if let Some(c) = list.first().filter(|_| list.iter().all(wrong)) {
+                let takes = match c.sig.declared {
+                    0 => "no type arguments".to_string(),
+                    1 => "1 type argument".to_string(),
+                    n => format!("{n} type arguments"),
+                };
+                self.error(span, format!("`{name}` takes {takes}, but got {}", explicit.len()));
+                self.check_anyway(args);
+                return None;
+            }
+            list.retain(|c| !wrong(c));
+        }
+        if list.is_empty() {
+            let (id, e) = problem?;
+            self.check_anyway(args);
+            if let [_] = found {
+                self.wrong_args(id, name, args, e, span);
+            } else {
+                let count = count(args.len(), "argument");
+                let msg = format!("no `{name}` takes {count} like these");
+                self.report_choices(Diagnostic::error(span, msg), found);
+            }
+            return None;
+        }
+        if let ([only], Some(want)) = (&mut list[..], want) {
+            let ret = ret.unwrap_or(only.sig.ret);
+            self.unify_result(ret, want, &mut only.bounds, false);
+        }
+        // Lambdas and the like wait until the function is known, because that decides the
+        // types of their parameters.
+        let mut values: Vec<Option<Expr>> = Vec::new();
+        for (a, arg) in args.iter().enumerate() {
+            if is_deferred(&arg.value) {
+                values.push(None);
+                continue;
+            }
+            let want = self.expected(&list, a);
+            values.push(Some(self.expr(&arg.value, want)));
+        }
+        let mut is_wrong = false;
+        for v in values.iter().flatten() {
+            is_wrong |= v.ty.is_error();
+            if v.ty == Ty::VOID {
+                self.error(v.span, "this gives no value that could be passed on");
+                is_wrong = true;
+            }
+        }
+        if is_wrong {
+            return None;
+        }
+        if list.len() > 1 {
+            let best = self.pick(&list, args, &values);
+            if best.len() != 1 {
+                let types: Vec<String> = values
+                    .iter()
+                    .map(|v| v.as_ref().map_or("a function".into(), |v| self.show(v.ty)))
+                    .collect();
+                let types = types.join(", ");
+                let d = if best.is_empty() {
+                    Diagnostic::error(span, format!("no `{name}` takes these arguments: ({types})"))
+                } else {
+                    Diagnostic::error(span, format!("this call fits more than one `{name}`: ({types})"))
+                        .help("cast an argument to choose one")
+                };
+                let shown = if best.is_empty() { found.to_vec() } else { best.iter().map(|c| c.id).collect() };
+                self.report_choices(d, &shown);
+                return None;
+            }
+            list = best;
+        }
+        self.complete(list.pop().unwrap(), args, values, want, ret, span)
+    }
+
+    fn report_choices(&mut self, mut d: Diagnostic, found: &[TemplateId]) {
+        for &id in found.iter().take(5) {
             let text = self.describe(id);
             d = d.help(format!("there is `{text}`"));
         }
+        if found.len() > 5 {
+            d = d.help(format!("and {} more", found.len() - 5));
+        }
         self.report(d);
-        Expr::error(span)
     }
 
-    /// Calls the only function of its name. Mistakes can then be explained precisely.
-    fn call_only(&mut self, id: TemplateId, args: &[Arg], span: Span) -> Expr {
-        let ast = self.templates[id.0 as usize].ast.clone();
-        let map = match self.map_args(id, args) {
-            Ok(map) => map,
-            Err(e) => {
-                self.check_args_anyway(args);
-                self.wrong_args(id, &ast, args, e, span);
-                return Expr::error(span);
-            }
-        };
+    fn candidate(&mut self, id: TemplateId, map: Vec<Source>, explicit: &[Ty], args: usize) -> Candidate {
         let sig = self.signature(id);
-        // Check the arguments in the order they are written.
-        let mut values: Vec<Option<Expr>> = Vec::new();
-        for (a, arg) in args.iter().enumerate() {
-            let param = map.iter().position(|s| *s == Source::Arg(a)).unwrap();
-            values.push(Some(self.expr_to(&arg.value, sig.params[param])));
+        let mut bounds = vec![Bound::Unknown; sig.fallbacks.len()];
+        for (b, ty) in bounds.iter_mut().zip(explicit) {
+            *b = Bound::Exactly(*ty);
         }
+        let expand = matches!(map.last(), Some(Source::Rest(rest)) if rest.len() != 1);
+        Candidate { id, sig, map, bounds, expand, types: vec![Ty::ERROR; args] }
+    }
+
+    /// Which arguments go to which parameters, and the types of those.
+    fn pairs(&self, c: &Candidate) -> Vec<(usize, Ty)> {
+        let mut pairs = Vec::new();
+        for (source, &ty) in c.map.iter().zip(&c.sig.params) {
+            match source {
+                Source::Arg(a) => pairs.push((*a, ty)),
+                Source::Rest(rest) => {
+                    let ty = if c.expand { self.types.elem(ty).unwrap_or(ty) } else { ty };
+                    pairs.extend(rest.iter().map(|a| (*a, ty)));
+                }
+                Source::Default => {}
+            }
+        }
+        pairs
+    }
+
+    /// The type that an argument should have, if that is clear before looking at it.
+    fn expected(&mut self, list: &[Candidate], arg: usize) -> Option<Ty> {
+        let mut want = None;
+        for c in list {
+            // One argument for `int... values` may be a number or an array.
+            if matches!(c.map.last(), Some(Source::Rest(rest)) if rest[..] == [arg]) {
+                return None;
+            }
+            let (_, ty) = self.pairs(c).into_iter().find(|(a, _)| *a == arg)?;
+            let ty = self.subst(ty, &known(&c.bounds));
+            if self.types.is_open(ty) || want.is_some_and(|w| w != ty) {
+                return None;
+            }
+            want = Some(ty);
+        }
+        want
+    }
+
+    /// The candidates that fit best. More than one is left if the call is ambiguous.
+    fn pick(&mut self, list: &[Candidate], args: &[Arg], values: &[Option<Expr>]) -> Vec<Candidate> {
+        let mut best = Vec::new();
+        // Java looks for a function in the first three ways. The others are for what only Eer
+        // allows, such as a `byte` for a `Long`.
+        for (rule, expand) in [
+            (Rule::Strict, false),
+            (Rule::Boxing, false),
+            (Rule::Boxing, true),
+            (Rule::Any, false),
+            (Rule::Any, true),
+        ] {
+            for c in list {
+                best.extend(self.fits(c, args, values, rule, expand));
+            }
+            if !best.is_empty() {
+                break;
+            }
+        }
+        // Keep the functions that no other one beats.
+        let all = best.clone();
+        best.retain(|b| {
+            !all.iter().any(|a| {
+                a.id != b.id && self.more_specific(a, b, args) && !self.more_specific(b, a, args)
+            })
+        });
+        best
+    }
+
+    fn fits(
+        &mut self,
+        c: &Candidate,
+        args: &[Arg],
+        values: &[Option<Expr>],
+        rule: Rule,
+        expand: bool,
+    ) -> Option<Candidate> {
+        let mut c = c.clone();
+        let rest = match c.map.last() {
+            Some(Source::Rest(rest)) => Some(rest.len()),
+            _ => None,
+        };
+        // Without expanding, `int... values` is an array like any other.
+        if if expand { rest.is_none() } else { rest.is_some_and(|n| n != 1) } {
+            return None;
+        }
+        c.expand = expand;
+        let pairs = self.pairs(&c);
+        let mut bounds = c.bounds.clone();
+        for (a, ty) in &pairs {
+            if let Some(v) = &values[*a] {
+                self.unify(*ty, v.ty, &mut bounds);
+            }
+        }
+        let known = known(&bounds);
+        for (a, ty) in pairs {
+            let ty = self.subst(ty, &known);
+            let is_open = self.types.is_open(ty);
+            let is_ok = match &values[a] {
+                None => self.may_accept(ty, &args[a].value),
+                Some(v) if is_open => {
+                    v.ty == Ty::NULL || matches!(self.types.kind(ty), TyKind::Infer(_) | TyKind::Nullable(_))
+                }
+                Some(v) => match rule {
+                    Rule::Strict => self.fits_strictly(v.ty, ty),
+                    Rule::Boxing => self.fits_strictly(v.ty, ty) || self.fits_boxed(v.ty, ty),
+                    Rule::Any => self.can_coerce(v, ty),
+                },
+            };
+            if !is_ok {
+                return None;
+            }
+            c.types[a] = if is_open { self.close(ty, &bounds, &c.sig.fallbacks) } else { ty };
+        }
+        Some(c)
+    }
+
+    /// Whether a value can be passed without boxing or unboxing.
+    fn fits_strictly(&mut self, from: Ty, to: Ty) -> bool {
+        if self.converts(from, to) {
+            return true;
+        }
+        // An `Integer` counts as an object already.
+        match (self.types.unboxed(from), self.types.class_of(to)) {
+            (Some(p), Some(to)) => self.wrapper(p).is_some_and(|w| self.is_subclass(w, to)),
+            _ => false,
+        }
+    }
+
+    /// Whether a value fits after boxing or unboxing it, as Java does: an `int` can become an
+    /// `Integer` or an `Object`, but not a `Long`.
+    fn fits_boxed(&mut self, from: Ty, to: Ty) -> bool {
+        match self.types.unboxed(from) {
+            Some(prim) => prim.widens_to(to),
+            None => {
+                let boxed = self.types.boxed_if_prim(from);
+                from.is_prim() && self.fits_strictly(boxed, to)
+            }
+        }
+    }
+
+    /// Whether a lambda or something like it could be passed for a parameter.
+    fn may_accept(&mut self, ty: Ty, e: &ast::Expr) -> bool {
+        let e = strip_parens(e);
+        if matches!(self.types.kind(ty), TyKind::Infer(_)) {
+            return true;
+        }
+        match &e.kind {
+            Ast::Lambda(l) => {
+                let Some(f) = self.types.class_of(ty).and_then(|c| self.function_of(c)) else { return false };
+                let gives_value = match &l.body {
+                    LambdaBody::Expr(e) => Some(true).filter(|_| !is_statement(e)),
+                    LambdaBody::Block(b) => Some(returns_value(&b.stmts)),
+                };
+                f.params.len() == l.params.len() && gives_value.is_none_or(|v| v != (f.ret == Ty::VOID))
+            }
+            Ast::MethodRef(_) => self.types.class_of(ty).is_some_and(|c| self.function_of(c).is_some()),
+            Ast::New { ty: t, .. } => {
+                let path = match &t.kind {
+                    ast::TypeExprKind::Named { path, .. } | ast::TypeExprKind::Diamond { path } => path,
+                    _ => return false,
+                };
+                let Some(TypeName::Class(id, _)) = self.find_type(path) else { return false };
+                let Some(c) = self.types.class_of(ty) else { return false };
+                let raw = self.class_templates[id.0 as usize].raw;
+                c == ClassId::OBJECT || self.super_instance(raw, self.class(c).template).is_some()
+            }
+            _ => true,
+        }
+    }
+
+    /// True if every argument that `a` accepts would also suit `b`.
+    fn more_specific(&mut self, a: &Candidate, b: &Candidate, args: &[Arg]) -> bool {
+        let mut same = true;
+        for (i, arg) in args.iter().enumerate() {
+            let (x, y) = (a.types[i], b.types[i]);
+            if x == y {
+                continue;
+            }
+            same = false;
+            if self.fits_strictly(x, y) {
+                continue;
+            }
+            // A `ubyte` fits in an `int` and in a `ulong`; the signed type is the usual one.
+            if let (Some(p), Some(q)) = (x.int_ty(), y.int_ty()) {
+                if p.signed && !q.signed && !self.fits_strictly(y, x) {
+                    continue;
+                }
+            }
+            // Between two kinds of functions, the one that uses the result says more.
+            let f = |c: &mut Self, t: Ty| c.types.class_of(t).and_then(|t| c.function_of(t));
+            match (f(self, x), f(self, y)) {
+                (Some(f), Some(g)) if is_deferred(&arg.value) => {
+                    let prefers = g.ret == Ty::VOID && f.ret != Ty::VOID
+                        || f.ret.is_prim() && !g.ret.is_prim() && g.ret != Ty::VOID;
+                    if !prefers {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+        }
+        if !same {
+            return true;
+        }
+        // With the same types, the more ordinary function wins: one without `...`, without type
+        // parameters, and then the one that leaves fewer parameters to their defaults.
+        let rank = |c: &Candidate| (c.expand, c.sig.variadic, !c.sig.fallbacks.is_empty(), c.map.len());
+        rank(a) <= rank(b)
+    }
+
+    // ----- finishing a call -----
+
+    /// Replaces the types that are still being worked out: with what is known about them, or
+    /// else with what their declaration says.
+    pub(crate) fn close(&mut self, t: Ty, bounds: &[Bound], fallbacks: &[Ty]) -> Ty {
+        let known = known(bounds);
+        let mut t = self.subst(t, &known);
+        // A fallback can mention other type parameters: `? super T`.
+        for _ in 0..3 {
+            if !self.types.is_open(t) {
+                return t;
+            }
+            let all: Vec<Option<Ty>> =
+                known.iter().zip(fallbacks).map(|(k, f)| Some(k.unwrap_or(*f))).collect();
+            t = self.subst(t, &all);
+        }
+        if self.types.is_open(t) {
+            let all = vec![Some(Ty::OBJECT); fallbacks.len()];
+            t = self.subst(t, &all);
+        }
+        t
+    }
+
+    fn complete(
+        &mut self,
+        mut c: Candidate,
+        args: &[Arg],
+        mut values: Vec<Option<Expr>>,
+        want: Option<Ty>,
+        ret: Option<Ty>,
+        span: Span,
+    ) -> Option<Matched> {
+        let ret = ret.unwrap_or(c.sig.ret);
+        // Is a single argument for `int... values` the array itself?
+        if let Some(Source::Rest(rest)) = c.map.last() {
+            if let [a] = rest[..] {
+                let array = *c.sig.params.last().unwrap();
+                c.expand = match &values[a] {
+                    Some(v) if v.ty == Ty::NULL => false,
+                    Some(v) => match (self.types.elem(v.ty), self.types.elem(array)) {
+                        (Some(from), Some(to)) => {
+                            let mut bounds = c.bounds.clone();
+                            self.unify(array, v.ty, &mut bounds);
+                            let to = self.close(to, &bounds, &c.sig.fallbacks);
+                            !(self.converts(from, to) && (from == to || !from.is_prim()))
+                        }
+                        _ => true,
+                    },
+                    None => true,
+                };
+            }
+        }
+        if let Some(want) = want {
+            self.unify_result(ret, want, &mut c.bounds, false);
+        }
+        let pairs = self.pairs(&c);
+        for (a, ty) in &pairs {
+            if let Some(v) = &values[*a] {
+                self.unify(*ty, v.ty, &mut c.bounds);
+            }
+        }
+        for (a, ty) in &pairs {
+            if values[*a].is_none() {
+                let value = self.deferred(&args[*a].value, *ty, &mut c.bounds, &c.sig.fallbacks);
+                if value.ty.is_error() {
+                    return None;
+                }
+                values[*a] = Some(value);
+            }
+        }
+        if let Some(want) = want {
+            self.unify_result(ret, want, &mut c.bounds, true);
+        }
+        let type_args: Vec<Ty> = (0..c.bounds.len())
+            .map(|i| {
+                let ty = self.types.infer(i);
+                self.close(ty, &c.bounds, &c.sig.fallbacks)
+            })
+            .collect();
+        let all: Vec<Option<Ty>> = type_args.iter().copied().map(Some).collect();
+        let ast = self.template(c.id).ast.clone();
+        if ast.type_params.iter().any(|p| !p.bounds.is_empty()) && !self.sources.is_std(span) {
+            self.bound_checks.push(resolve::BoundCheck::Func(c.id, type_args.clone(), span));
+        }
+        let ret = self.subst(ret, &all);
+
+        // Convert the arguments, and put them in the order of the parameters.
         let mut out = Vec::new();
-        for (i, source) in map.iter().enumerate() {
-            out.push(match source {
-                Source::Arg(a) => values[*a].take().unwrap(),
-                Source::Default => self.default_value(id, i),
+        let mut order = Vec::new();
+        let mut failed = false;
+        for (source, &ty) in c.map.iter().zip(&c.sig.params) {
+            let ty = self.subst(ty, &all);
+            match source {
+                Source::Default => out.push(None),
+                Source::Arg(a) => {
+                    order.push((*a, out.len()));
+                    out.push(Some(self.coerce(values[*a].take().unwrap(), ty)));
+                }
+                Source::Rest(rest) if !c.expand => {
+                    let a = rest[0];
+                    order.push((a, out.len()));
+                    out.push(Some(self.coerce(values[a].take().unwrap(), ty)));
+                }
+                Source::Rest(rest) => {
+                    let elem = self.types.elem(ty).unwrap_or(ty);
+                    let items: Vec<Expr> =
+                        rest.iter().map(|a| self.coerce(values[*a].take().unwrap(), elem)).collect();
+                    failed |= items.iter().any(|v| v.ty.is_error());
+                    if let Some(first) = rest.first() {
+                        order.push((*first, out.len()));
+                    }
+                    out.push(Some(Expr::new(ExprKind::ArrayLit(items), ty, span)));
+                }
+            }
+            failed |= matches!(out.last(), Some(Some(v)) if v.ty.is_error());
+        }
+        if ast.mods.is_native {
+            // The `...` of a C function has no type, so it is not among the parameters.
+            if let Some(Source::Rest(rest)) = c.map.get(c.sig.params.len()) {
+                for a in rest {
+                    let value = values[*a].take().unwrap();
+                    out.push(Some(self.c_argument(value)));
+                }
+            }
+        }
+        if failed {
+            return None;
+        }
+        // Named arguments may come in any order, but run in the order they are written.
+        let mut before = Vec::new();
+        if !order.is_sorted() {
+            order.sort();
+            for (_, i) in order {
+                let (value, store) = self.once(out[i].take().unwrap());
+                before.extend(store);
+                out[i] = Some(value);
+            }
+        }
+        Some(Matched { id: c.id, type_args, values: out, ret, before })
+    }
+
+    /// What C does to an argument that its function does not name.
+    fn c_argument(&mut self, e: Expr) -> Expr {
+        let e = self.unbox(e);
+        let to = if e.ty == Ty::FLOAT { Ty::DOUBLE } else { e.ty.promoted() };
+        if e.ty.is_numeric() {
+            return self.cast_number(e, to);
+        }
+        e
+    }
+
+    /// Checks a lambda or something like it, now that the function is known.
+    fn deferred(&mut self, e: &ast::Expr, ty: Ty, bounds: &mut [Bound], fallbacks: &[Ty]) -> Expr {
+        match &strip_parens(e).kind {
+            Ast::Lambda(l) => self.lambda_for(l, ty, bounds, fallbacks, None, e.span),
+            Ast::MethodRef(r) => self.method_ref_for(r, ty, bounds, fallbacks, e.span),
+            _ => {
+                let want = self.subst(ty, &known(bounds));
+                let want = if self.types.is_open(want) { self.close(ty, bounds, fallbacks) } else { want };
+                let value = self.expr(e, Some(want));
+                self.unify(ty, value.ty, bounds);
+                value
+            }
+        }
+    }
+
+    /// Fills in the default values of parameters that got no argument.
+    pub(crate) fn with_defaults(
+        &mut self,
+        id: TemplateId,
+        type_args: &[Ty],
+        values: Vec<Option<Expr>>,
+    ) -> Vec<Expr> {
+        let mut out = Vec::new();
+        for (i, v) in values.into_iter().enumerate() {
+            out.push(match v {
+                Some(v) => v,
+                None => self.default_value(id, type_args, i),
             });
         }
-        self.finish_call(id, &map, out, span)
-    }
-
-    fn finish_call(&mut self, id: TemplateId, map: &[Source], values: Vec<Expr>, span: Span) -> Expr {
-        let func = self.instance(id);
-        let ret = self.funcs[func.0 as usize].ret;
-        // Named arguments may come in any order, but run in the order they are written.
-        let order: Vec<usize> =
-            map.iter().filter_map(|s| if let Source::Arg(a) = s { Some(*a) } else { None }).collect();
-        if order.is_sorted() {
-            return Expr::new(ExprKind::Call(Callee::Func(func), values), ret, span);
-        }
-        let mut lets: Vec<(usize, Stmt)> = Vec::new();
-        let mut finals = Vec::new();
-        for (source, value) in map.iter().zip(values) {
-            let Source::Arg(a) = source else {
-                finals.push(value);
-                continue;
-            };
-            let (ty, at) = (value.ty, value.span);
-            let temp = self.new_local(Sym::new("arg"), ty, true, at);
-            lets.push((*a, Stmt { kind: StmtKind::Let(temp, Some(value)), span: at }));
-            finals.push(Expr::new(ExprKind::Local(temp), ty, at));
-        }
-        lets.sort_by_key(|(a, _)| *a);
-        let call = Expr::new(ExprKind::Call(Callee::Func(func), finals), ret, span);
-        let lets = lets.into_iter().map(|(_, s)| s).collect();
-        Expr::new(ExprKind::Block(lets, Box::new(call)), ret, span)
+        out
     }
 
     /// Checks a default value where the function is declared, not where it is called.
-    fn default_value(&mut self, id: TemplateId, param: usize) -> Expr {
-        let t = &self.templates[id.0 as usize];
-        let (ast, file) = (t.ast.clone(), t.file);
+    fn default_value(&mut self, id: TemplateId, type_args: &[Ty], param: usize) -> Expr {
+        let t = self.template(id);
+        let (ast, mut env) = (t.ast.clone(), t.env.clone());
+        let known: Vec<Option<Ty>> = type_args.iter().copied().map(Some).collect();
         let ty = self.signature(id).params[param];
-        let default = ast.params[param].default.as_ref().expect("has a default");
+        let ty = self.subst(ty, &known);
+        let first = type_args.len() - ast.type_params.len().min(type_args.len());
+        for (p, arg) in ast.type_params.iter().zip(&type_args[first..]) {
+            env.declare(p.name, TypeName::Param(*arg));
+        }
+        let Some(default) = &ast.params[param].default else {
+            // `int... values` without any.
+            return Expr::new(ExprKind::ArrayLit(Vec::new()), ty, ast.name_span);
+        };
         let scopes = std::mem::replace(&mut self.cx().scopes, vec![Vec::new()]);
-        let own_file = std::mem::replace(&mut self.cx().file, file);
-        let value = self.expr_to(default, ty);
+        let is_lambda = std::mem::replace(&mut self.cx().is_lambda, false);
+        let value = self.in_env(env, |c| c.expr_to(default, ty));
         self.cx().scopes = scopes;
-        self.cx().file = own_file;
+        self.cx().is_lambda = is_lambda;
         value
     }
 
     /// Matches arguments to parameters by position and name.
     fn map_args(&self, id: TemplateId, args: &[Arg]) -> Result<Vec<Source>, MapError> {
-        let ast = &self.templates[id.0 as usize].ast;
+        let ast = &self.template(id).ast;
         let mut map: Vec<Option<Source>> = vec![None; ast.params.len()];
         for (a, arg) in args.iter().enumerate() {
             let param = match arg.name {
-                None if a >= ast.params.len() => return Err(MapError::TooMany),
-                None => a,
+                None => match ast.params.last() {
+                    Some(last) if last.variadic && a >= ast.params.len() - 1 => {
+                        match map.last_mut().unwrap() {
+                            Some(Source::Rest(rest)) => rest.push(a),
+                            Some(_) => return Err(MapError::Twice(a)),
+                            empty => *empty = Some(Source::Rest(vec![a])),
+                        }
+                        continue;
+                    }
+                    _ if a >= ast.params.len() => return Err(MapError::TooMany),
+                    _ => a,
+                },
                 Some((name, _)) => match ast.params.iter().position(|p| p.name == name) {
                     Some(i) => i,
                     None => return Err(MapError::NoSuchName(a)),
@@ -245,24 +952,30 @@ impl<'a> Checker<'a> {
             .zip(&ast.params)
             .map(|(source, p)| match source {
                 Some(s) => Ok(s),
+                None if p.variadic => Ok(Source::Rest(Vec::new())),
                 None if p.default.is_some() => Ok(Source::Default),
                 None => Err(MapError::Missing(p.name)),
             })
             .collect()
     }
 
-    fn wrong_args(&mut self, id: TemplateId, ast: &ast::FuncDecl, args: &[Arg], e: MapError, span: Span) {
-        let name = ast.name;
-        let count = |n: usize| if n == 1 { "1 argument".to_string() } else { format!("{n} arguments") };
+    /// Whether a function can be called with this many arguments.
+    pub(crate) fn takes(&self, id: TemplateId, count: usize) -> bool {
+        let params = &self.template(id).ast.params;
+        let needed = params.iter().filter(|p| p.default.is_none() && !p.variadic).count();
+        let is_variadic = params.last().is_some_and(|p| p.variadic);
+        count >= needed && (count <= params.len() || is_variadic)
+    }
+
+    fn wrong_args(&mut self, id: TemplateId, name: &str, args: &[Arg], e: MapError, span: Span) {
+        let ast = self.template(id).ast.clone();
         let required = ast.params.iter().filter(|p| p.default.is_none()).count();
         let mut d = match e {
             MapError::TooMany => {
                 let at = args[ast.params.len()].value.span;
                 let most = if required < ast.params.len() { "at most " } else { "" };
-                Diagnostic::error(
-                    at,
-                    format!("`{name}` takes {most}{}, but got {}", count(ast.params.len()), args.len()),
-                )
+                let takes = count(ast.params.len(), "argument");
+                Diagnostic::error(at, format!("`{name}` takes {most}{takes}, but got {}", args.len()))
             }
             MapError::Missing(p) => {
                 Diagnostic::error(span, format!("the argument `{p}` of `{name}` is missing"))
@@ -283,70 +996,245 @@ impl<'a> Checker<'a> {
                 Diagnostic::error(at, "this parameter already has a value")
             }
         };
-        let text = self.describe(id);
-        d = d.help(format!("its declaration is `{text}`"));
+        let owner = self.template(id).owner.map(|c| self.class(c).ty);
+        let function = owner.map(|ty| self.show(ty)).filter(|shown| shown.starts_with('('));
+        d = d.help(match function {
+            Some(ty) => format!("its type is `{ty}`"),
+            None => format!("its declaration is `{}`", self.describe(id)),
+        });
         self.report(d);
     }
 
-    /// The functions that can take these arguments. As in Java, conversions that change more than
-    /// the size of a number are only considered (`loose`) if nothing fits without them.
-    fn applicable(
-        &mut self,
-        candidates: &[TemplateId],
-        args: &[Arg],
-        values: &[Expr],
-        loose: bool,
-    ) -> Vec<(TemplateId, Vec<Source>)> {
-        let mut found = Vec::new();
-        for &id in candidates {
-            let Ok(map) = self.map_args(id, args) else { continue };
-            let sig = self.signature(id);
-            let fits = map.iter().zip(&sig.params).all(|(source, &to)| match source {
-                Source::Default => true,
-                Source::Arg(a) if loose => self.try_coerce(values[*a].clone(), to).is_ok(),
-                Source::Arg(a) => self.converts(values[*a].ty, to),
-            });
-            if fits {
-                found.push((id, map));
+    fn unknown_method(&mut self, c: ClassId, name: Sym, at: Span, shown: &str) {
+        let mut d = Diagnostic::error(at, format!("`{shown}` has no method `{name}`"));
+        let mut names: Vec<&str> = Vec::new();
+        for s in self.supertypes(c).iter().copied() {
+            let methods = self.members(s).methods.clone();
+            for m in methods {
+                let ast = &self.template(m).ast;
+                if ast.kind == FuncKind::Normal {
+                    names.push(ast.name.as_str());
+                }
             }
         }
-        found
-    }
-
-    /// True if every argument that `a` accepts would also suit `b`.
-    fn more_specific(&mut self, a: &(TemplateId, Vec<Source>), b: &(TemplateId, Vec<Source>)) -> bool {
-        let (sa, sb) = (self.signature(a.0), self.signature(b.0));
-        let param = |map: &[Source], arg| map.iter().position(|s| *s == Source::Arg(arg));
-        let count = a.1.iter().filter(|s| matches!(s, Source::Arg(_))).count();
-        let mut same = true;
-        for arg in 0..count {
-            let (Some(i), Some(j)) = (param(&a.1, arg), param(&b.1, arg)) else { return false };
-            let (x, y) = (sa.params[i], sb.params[j]);
-            if !self.converts(x, y) {
-                return false;
+        let is_array = self.types.elem(self.class(c).ty).is_some();
+        // The names that other languages and other classes use for the same thing.
+        let instead = match name.as_str() {
+            "length" | "size" | "len" | "count" if is_array => {
+                d = d.help("the length of an array is a field: `array.length`");
+                self.report(d);
+                return;
             }
-            same &= x == y;
+            "length" | "len" | "count" if names.contains(&"size") => Some("size"),
+            "size" | "len" | "count" if names.contains(&"length") => Some("length"),
+            "push" | "append" | "push_back" if names.contains(&"add") => Some("add"),
+            "has" | "includes" if names.contains(&"contains") => Some("contains"),
+            "has" | "contains" if names.contains(&"containsKey") => Some("containsKey"),
+            "upper" | "toUpper" if names.contains(&"toUpperCase") => Some("toUpperCase"),
+            "lower" | "toLower" if names.contains(&"toLowerCase") => Some("toLowerCase"),
+            n => closest(n, names.into_iter()),
+        };
+        if let Some(n) = instead {
+            d = d.help(format!("did you mean `{n}`?"));
+        } else if self.find_field(c, name).is_some() || self.find_static(c, name).is_some() {
+            d = d.help(format!("`{name}` is a field; write it without `()`"));
         }
-        // With the same types, the one that leaves fewer parameters to their defaults wins.
-        !same || a.1.len() <= b.1.len()
+        self.report(d);
     }
 
     /// A function's header, for messages.
-    fn describe(&mut self, id: TemplateId) -> String {
+    pub(crate) fn describe(&mut self, id: TemplateId) -> String {
         let sig = self.signature(id);
-        let ast = self.templates[id.0 as usize].ast.clone();
-        let params: Vec<String> = ast
-            .params
-            .iter()
-            .zip(&sig.params)
-            .map(|(p, t)| {
-                let default = match &p.default {
-                    Some(d) => format!(" = {}", self.sources.text_of(d.span)),
-                    None => String::new(),
-                };
-                format!("{} {}{default}", self.show(*t), p.name)
-            })
-            .collect();
-        format!("{} {}({})", self.show(sig.ret), ast.name, params.join(", "))
+        let ast = self.template(id).ast.clone();
+        let mut types = sig.params.iter();
+        let mut params = Vec::new();
+        for p in &ast.params {
+            let Some(written) = &p.ty else {
+                params.push("...".to_string());
+                continue;
+            };
+            let ty = *types.next().unwrap();
+            let (ty, dots) = match self.types.elem(ty).filter(|_| p.variadic) {
+                Some(elem) => (elem, "..."),
+                None => (ty, ""),
+            };
+            // A type parameter has no name of its own once it is resolved.
+            let ty = match self.types.is_open(ty) {
+                true => self.sources.text_of(written.span).to_string(),
+                false => self.show(ty),
+            };
+            let default = match &p.default {
+                Some(d) => format!(" = {}", self.sources.text_of(d.span)),
+                None => String::new(),
+            };
+            params.push(format!("{ty}{dots} {}{default}", p.name));
+        }
+        let params = params.join(", ");
+        if ast.kind == FuncKind::Constructor {
+            return format!("{}({params})", ast.name);
+        }
+        let ret = match &ast.ret {
+            Some(written) if self.types.is_open(sig.ret) => self.sources.text_of(written.span).to_string(),
+            _ => self.show(sig.ret),
+        };
+        format!("{ret} {}({params})", ast.name)
     }
+
+    // ----- operators -----
+
+    /// Calls the `operator` function for `l op r`, if a class has one that fits.
+    pub(crate) fn binary_operator(&mut self, op: BinOp, l: &Expr, r: &Expr, span: Span) -> Option<Expr> {
+        // `!=` follows from `==`, and the other comparisons follow from `<`.
+        let (name, swap, negate) = match op {
+            BinOp::Ne => ("operator==".to_string(), false, true),
+            BinOp::Gt => ("operator<".to_string(), true, false),
+            BinOp::Le => ("operator<".to_string(), true, true),
+            BinOp::Ge => ("operator<".to_string(), false, true),
+            _ => (format!("operator{}", op.text()), false, false),
+        };
+        let mut before = Vec::new();
+        let (mut l, mut r) = (l.clone(), r.clone());
+        if swap {
+            let (first, second) = (self.once(l), self.once(r));
+            before.extend(first.1.into_iter().chain(second.1));
+            (l, r) = (second.0, first.0);
+        }
+        let mut result = self.call_operator_function(&name, vec![l, r], span)?;
+        if negate && !result.ty.is_error() {
+            let value = self.coerce(result, Ty::BOOL);
+            result = self.make_unary(UnOp::Not, value, span);
+        }
+        if before.is_empty() {
+            return Some(result);
+        }
+        let ty = result.ty;
+        Some(Expr::new(ExprKind::Block(before, Box::new(result)), ty, span))
+    }
+
+    pub(crate) fn unary_operator(&mut self, op: AstUnOp, e: Expr, span: Span) -> Option<Expr> {
+        self.call_operator_function(&format!("operator{}", op.text()), vec![e], span)
+    }
+
+    /// An operator is a method of its first operand, or a function that takes all of them.
+    fn call_operator_function(&mut self, name: &str, operands: Vec<Expr>, span: Span) -> Option<Expr> {
+        let sym = Sym::new(name);
+        let mut methods = Vec::new();
+        let mut functions = Vec::new();
+        for (i, o) in operands.iter().enumerate() {
+            let Some(c) = self.types.class_of(o.ty) else { continue };
+            for m in self.methods_named(c, sym) {
+                if self.template(m).is_static {
+                    if !functions.contains(&m) {
+                        functions.push(m);
+                    }
+                } else if i == 0 {
+                    methods.push(m);
+                }
+            }
+        }
+        functions.extend(self.find_functions(sym));
+        for (found, is_method) in [(methods, true), (functions, false)] {
+            let given = if is_method { &operands[1..] } else { &operands[..] };
+            let args: Vec<Arg> = given
+                .iter()
+                .map(|e| Arg { name: None, value: ast::Expr { kind: Ast::Null, span: e.span, id: 0 } })
+                .collect();
+            let values: Vec<Option<Expr>> = given.iter().cloned().map(Some).collect();
+            let mut list = Vec::new();
+            for id in found {
+                if let Ok(map) = self.map_args(id, &args) {
+                    list.push(self.candidate(id, map, &[], args.len()));
+                }
+            }
+            let mut best = self.pick(&list, &args, &values);
+            let Some(best) = best.pop().filter(|_| best.is_empty()) else { continue };
+            let m = self.complete(best, &args, values, None, None, span)?;
+            if !is_method {
+                let f = self.instance(m.id, m.type_args.clone());
+                return Some(self.finish_call(Callee::Func(f), None, m, span));
+            }
+            let owner = self.template(m.id).owner.unwrap();
+            let callee = self.method_callee(m.id, m.type_args.clone());
+            let object = self.receiver(operands[0].clone(), owner);
+            return Some(self.finish_call(callee, Some(object), m, span));
+        }
+        None
+    }
+}
+
+/// The parts of a call that do not depend on what is called.
+struct Call<'c> {
+    name: Sym,
+    at: Span,
+    explicit: &'c [Ty],
+    args: &'c [Arg],
+    want: Option<Ty>,
+    span: Span,
+}
+
+fn count(n: usize, what: &str) -> String {
+    if n == 1 {
+        format!("1 {what}")
+    } else {
+        format!("{n} {what}s")
+    }
+}
+
+/// True for arguments whose type depends on the parameter they are passed for.
+pub(crate) fn is_deferred(e: &ast::Expr) -> bool {
+    match &strip_parens(e).kind {
+        Ast::Lambda(_) | Ast::MethodRef(_) => true,
+        Ast::New { ty, .. } => matches!(ty.kind, ast::TypeExprKind::Diamond { .. }),
+        Ast::Ternary(_, a, b) => is_deferred(a) || is_deferred(b),
+        _ => false,
+    }
+}
+
+/// True for expressions that can also stand alone, so that a lambda does not need a result.
+pub(crate) fn is_statement(e: &ast::Expr) -> bool {
+    matches!(
+        strip_parens(e).kind,
+        Ast::Call { .. } | Ast::Assign { .. } | Ast::IncDec { .. } | Ast::New { .. } | Ast::InnerNew(..)
+    )
+}
+
+/// Whether some `return` in the body of a lambda has a value.
+fn returns_value(stmts: &[ast::Stmt]) -> bool {
+    let block = |b: &ast::Block| returns_value(&b.stmts);
+    let one = |s: &ast::Stmt| returns_value(std::slice::from_ref(s));
+    stmts.iter().any(|s| match &s.kind {
+        AstStmt::Return(value) => value.is_some(),
+        // A lambda that only throws fits any type of result.
+        AstStmt::Throw(_) if stmts.len() == 1 => true,
+        AstStmt::If { then, els, .. } => one(then) || els.as_ref().is_some_and(|e| one(e)),
+        AstStmt::While { body, .. } | AstStmt::DoWhile { body, .. } | AstStmt::For { body, .. } => one(body),
+        AstStmt::ForEach(f) => one(&f.body),
+        AstStmt::Labeled(_, s) => one(s),
+        AstStmt::Block(b) | AstStmt::Unsafe(b) | AstStmt::Synchronized(_, b) => block(b),
+        AstStmt::Try(t) => {
+            block(&t.body)
+                || t.catches.iter().any(|c| block(&c.body))
+                || t.finally.as_ref().is_some_and(block)
+        }
+        AstStmt::Switch(s) => s.cases.iter().any(|c| match &c.body {
+            ast::CaseBody::Old(stmts) => returns_value(stmts),
+            ast::CaseBody::Expr(_) => false,
+            ast::CaseBody::Stmt(s) => one(s),
+        }),
+        _ => false,
+    })
+}
+
+/// Makes a syntax node for code that the compiler adds itself.
+pub(crate) fn node(kind: Ast, span: Span) -> ast::Expr {
+    ast::Expr { kind, span, id: parser::fresh_id() }
+}
+
+/// Lets a statement run before an expression.
+pub(crate) fn after(before: Vec<Stmt>, e: Expr) -> Expr {
+    if before.is_empty() {
+        return e;
+    }
+    let (ty, span) = (e.ty, e.span);
+    Expr::new(ExprKind::Block(before, Box::new(e)), ty, span)
 }

@@ -7,47 +7,131 @@ use crate::ir::{Const, Expr, ExprKind, UnOp};
 impl<'a> Checker<'a> {
     /// Converts `e` to `to` if that needs no cast; otherwise explains why not.
     pub(crate) fn coerce(&mut self, e: Expr, to: Ty) -> Expr {
-        let (from, span) = (e.ty, e.span);
+        let span = e.span;
         match self.try_coerce(e, to) {
             Ok(e) => e,
             Err(e) => {
-                self.mismatch(&e, from, to, span);
+                self.mismatch(&e, to);
                 Expr::error(span)
             }
         }
     }
 
-    /// Converts `e` to `to` if that needs no cast, or gives `e` back.
-    pub(crate) fn try_coerce(&mut self, e: Expr, to: Ty) -> Result<Expr, Expr> {
+    /// Whether `e` converts to `to` without a cast.
+    pub(crate) fn can_coerce(&mut self, e: &Expr, to: Ty) -> bool {
         let from = e.ty;
         if from == to || from.is_error() || to.is_error() {
-            return Ok(Expr { ty: to, ..e });
+            return true;
         }
         if from == Ty::VOID || to == Ty::VOID {
-            return Err(e);
+            return false;
         }
         if from.is_numeric() && to.is_numeric() {
-            if from.widens_to(to) || constant_fits(&e, to) {
-                return Ok(self.cast_number(e, to));
+            return from.widens_to(to) || constant_fits(e, to);
+        }
+        let from_prim = self.types.unboxed(from);
+        if let (Some(prim), true) = (from_prim, to.is_prim()) {
+            // `Integer` to `int`, or to anything that an `int` converts to.
+            return prim.widens_to(to);
+        }
+        if let Some(prim) = self.types.unboxed(to) {
+            if from.is_prim() {
+                return from.widens_to(prim) || (prim.is_numeric() && constant_fits(e, prim));
             }
+            // `this` in the class `Integer` is an object that holds an `int`.
+            let is_wrapper = self.types.class_of(from).is_some_and(|c| self.wrapped(c) == Some(prim));
+            return is_wrapper || from == Ty::NULL;
+        }
+        if from.is_prim() || from_prim.is_some() {
+            let wrapper = self.wrapper(from_prim.unwrap_or(from));
+            return match (wrapper, self.types.class_of(to)) {
+                (Some(wrapper), Some(target)) => self.is_subclass(wrapper, target),
+                _ => false,
+            };
+        }
+        if self.converts(from, to) {
+            return true;
+        }
+        match (self.types.class_of(from), self.types.class_of(to)) {
+            (Some(a), Some(b)) => self.can_adapt(a, b),
+            _ => false,
+        }
+    }
+
+    /// Converts `e` to `to` if that needs no cast, or gives `e` back.
+    pub(crate) fn try_coerce(&mut self, e: Expr, to: Ty) -> Result<Expr, Expr> {
+        let (from, span) = (e.ty, e.span);
+        if !self.can_coerce(&e, to) {
             return Err(e);
         }
-        if from == Ty::NULL && (self.types.is_ref(to) || self.types.is_ptr(to)) {
+        if from == to || from.is_error() || to.is_error() || from == Ty::NULL {
             return Ok(Expr { ty: to, ..e });
         }
-        Err(e)
+        if to.is_prim() {
+            let value = self.unbox(e);
+            return Ok(self.cast_number(value, to));
+        }
+        if let Some(prim) = self.types.unboxed(to) {
+            if !from.is_prim() {
+                return Ok(Expr::new(ExprKind::Unbox(Box::new(e)), to, span));
+            }
+            let value = self.cast_number(e, prim);
+            return Ok(Expr::new(ExprKind::Wrap(Box::new(value)), to, span));
+        }
+        if from.is_prim() || self.types.unboxed(from).is_some() {
+            // An object that holds the value, for a type like `Object` or `Comparable`.
+            let wrapper = self.wrapper(self.types.unboxed(from).unwrap_or(from)).unwrap();
+            self.mark_live(wrapper);
+            let ty = self.class(wrapper).ty;
+            let object = Expr::new(ExprKind::Box(Box::new(e)), ty, span);
+            return Ok(self.upcast(object, to));
+        }
+        if self.converts(from, to) {
+            self.note_array_upcast(from, to);
+            if let (Some(_), Some(class)) = (self.types.elem(from), self.class_for(from)) {
+                self.mark_live(class);
+            }
+            return Ok(self.upcast(e, to));
+        }
+        Ok(self.adapt_function(e, to))
     }
 
-    /// Whether a value of type `from` can be used where `to` is expected.
-    pub(crate) fn converts(&self, from: Ty, to: Ty) -> bool {
-        from == to
-            || from.is_error()
-            || to.is_error()
-            || from.widens_to(to)
-            || (from == Ty::NULL && (self.types.is_ref(to) || self.types.is_ptr(to)))
+    /// Whether a value of type `from` can be used where `to` is expected without changing how
+    /// it is stored, except that numbers may get larger.
+    pub(crate) fn converts(&mut self, from: Ty, to: Ty) -> bool {
+        if from == to || from.is_error() || to.is_error() || from.widens_to(to) {
+            return true;
+        }
+        if from == Ty::NULL {
+            return self.types.is_nullable(to);
+        }
+        if !self.types.is_ref(from) || !self.types.is_ref(to) {
+            return false;
+        }
+        match (self.types.elem(from), self.types.elem(to)) {
+            // As in Java, a `Circle[]` can be used as a `Shape[]`.
+            (Some(a), Some(b)) => self.types.is_ref(a) && self.types.is_ref(b) && self.converts(a, b),
+            (None, Some(_)) => false,
+            _ => match (self.class_for(from), self.class_for(to)) {
+                (Some(a), Some(b)) => self.is_subclass(a, b),
+                _ => false,
+            },
+        }
     }
 
-    fn mismatch(&mut self, e: &Expr, from: Ty, to: Ty, span: Span) {
+    /// Remembers which arrays are used as arrays of a more general type. Storing something in
+    /// one of those has to check that it fits.
+    fn note_array_upcast(&mut self, from: Ty, to: Ty) {
+        if let (Some(a), Some(b)) = (self.types.elem(from), self.types.elem(to)) {
+            if a != b {
+                self.shared_elems.insert(b);
+                self.note_array_upcast(a, b);
+            }
+        }
+    }
+
+    fn mismatch(&mut self, e: &Expr, to: Ty) {
+        let (from, span) = (e.ty, e.span);
         let (f, t) = (self.show(from), self.show(to));
         if from == Ty::VOID {
             self.error(span, format!("this gives no value, but `{t}` is expected"));
@@ -55,26 +139,63 @@ impl<'a> Checker<'a> {
         }
         let mut d = Diagnostic::error(span, format!("cannot use `{f}` as `{t}`"))
             .label(format!("expected `{t}`, found `{f}`"));
-        if from.is_numeric() && to.is_numeric() {
-            if let (Some(Const::Int(v)), Some(range)) = (e.as_const(), to.int_ty()) {
-                let max = if to == Ty::CHAR { 0x10FFFF } else { range.max() };
-                d = Diagnostic::error(span, format!("`{v}` does not fit in `{t}`"))
-                    .help(format!("`{t}` holds {} to {max}", range.min()));
-            } else if from.is_floating() && to.is_integral() {
-                d = d.help(format!("write `({t}) value` to drop the fraction"));
+        let (from_prim, to_prim) =
+            (self.types.unboxed(from).unwrap_or(from), self.types.unboxed(to).unwrap_or(to));
+        if from_prim.is_numeric() && to_prim.is_numeric() {
+            let p = self.show(to_prim);
+            if let (Some(Const::Int(v)), Some(range)) = (e.as_const(), to_prim.int_ty()) {
+                let max = if to_prim == Ty::CHAR { 0x10FFFF } else { range.max() };
+                if !range.fits(*v) || *v > max {
+                    d = Diagnostic::error(span, format!("`{v}` does not fit in `{t}`"))
+                        .help(format!("`{t}` holds {} to {max}", range.min()));
+                } else {
+                    d = d.help(format!("write `({p}) value` if losing digits is fine"));
+                }
+            } else if from_prim.is_floating() && to_prim.is_integral() {
+                d = d.help(format!("write `({p}) value` to drop the fraction"));
             } else {
-                d = d.help(format!("write `({t}) value` if losing digits is fine"));
+                d = d.help(format!("write `({p}) value` if losing digits is fine"));
             }
-        } else if to == Ty::STRING && from.is_prim() {
-            d = d.help("write `\"\" + value` to turn it into text");
-        } else if from == Ty::STRING && from != to && to.is_numeric() {
-            d = d.help("a string is not a number, even if it holds digits");
+        } else if to == Ty::STRING && from_prim.is_prim() {
+            d = d.help("write `String.valueOf(value)` to turn it into text");
+        } else if from == Ty::STRING && to_prim.is_numeric() {
+            let parse = match to_prim {
+                Ty::INT => "Integer.parseInt(text)",
+                Ty::LONG => "Long.parseLong(text)",
+                _ => "Double.parseDouble(text)",
+            };
+            d = d.help(format!("to read a number from text, write `{parse}`"));
         } else if to == Ty::BOOL && from.is_numeric() {
             d = d.help("compare it with a number: `value != 0`");
-        } else if from == Ty::BOOL && to.is_numeric() {
+        } else if from == Ty::BOOL && to_prim.is_numeric() {
             d = d.help("write `value ? 1 : 0`");
         } else if from == Ty::NULL {
             d = Diagnostic::error(span, format!("`{t}` is never `null`"));
+            if to.is_prim() {
+                d = d.help(format!("`{}` can also be `null`", wrapper_name(to)));
+            }
+        } else if self.converts(to, from) {
+            d = d.help(format!("if you know that it is one, write `({t}) value`"));
+        } else {
+            for (outer, inner) in [(from, to), (to, from)] {
+                let elem = self.types.elem(outer);
+                if elem == Some(inner) {
+                    let word = if outer == from { "take one element with `[i]`" } else { "put it in braces: `{value}`" };
+                    d = d.help(word);
+                }
+            }
+            let (a, b) = (self.types.class_of(from), self.types.class_of(to));
+            if let (Some(a), Some(b)) = (a, b) {
+                let same = self.super_instance(a, self.class(b).template);
+                if let Some(same) = same {
+                    let (have, need) = (self.class(same).args.clone(), self.class(b).args.clone());
+                    let differs = have.iter().zip(&need).find(|(x, y)| x != y);
+                    if let Some((x, y)) = differs {
+                        let (x, y) = (self.show(*x), self.show(*y));
+                        d = d.help(format!("the types between `<` and `>` must be equal: `{x}` is not `{y}`"));
+                    }
+                }
+            }
         }
         self.report(d);
     }
@@ -91,6 +212,19 @@ impl<'a> Checker<'a> {
         }
         let span = e.span;
         Expr::new(ExprKind::Cast(Box::new(e)), to, span)
+    }
+
+    /// `(type) e`, where the type is more specific than that of `e`: checked when it runs.
+    pub(crate) fn downcast(&mut self, e: Expr, to: Ty) -> Expr {
+        let span = e.span;
+        let class = match self.types.unboxed(to) {
+            Some(prim) => self.wrapper(prim),
+            None => self.class_for(to),
+        };
+        let Some(class) = class else { return Expr::error(span) };
+        let ty = self.class(class).ty;
+        let object = Expr::new(ExprKind::Downcast(Box::new(e)), ty, span);
+        self.coerce(object, to)
     }
 
     pub(crate) fn make_binary(&mut self, op: BinOp, l: Expr, r: Expr, ty: Ty, span: Span) -> Expr {

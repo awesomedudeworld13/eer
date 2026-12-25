@@ -1,0 +1,42 @@
+// Mistakes when using classes and objects.
+abstract class Shape {
+    abstract double area();
+}
+
+class Circle extends Shape {
+    private double radius;
+    final int id = 3;
+    Circle(double radius) { this.radius = radius; }
+    double area() { return 3.14 * radius * radius; }
+}
+
+class Person {
+    String name;
+}
+
+class Point {
+    int x, y;
+}
+
+void main() {
+    Shape s = new Shape();
+    Circle c = new Circle();
+    Circle d = new Circle("big");
+    d.radius = 2;
+    d.id = 4;
+    d.colour = 5;
+    d.grow();
+    Circle e = s;
+    String t = d;
+    int n = null;
+    Point p = new Point(1, 2);
+    p.size();
+    Person q = new Persn();
+    boolean b = d instanceof String;
+    var nothing = null;
+    int[] xs = {1, 2.5};
+    xs.length = 3;
+    xs.size();
+    this.x = 1;
+    Point.x = 3;
+}

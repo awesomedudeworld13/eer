@@ -1,0 +1,48 @@
+error: `Square` does not have the method `double area()` that `Shape` requires
+  --> tests/errors/classes.eer:14:7
+   |
+14 | class Square extends Shape {
+   |       ^^^^^^
+
+error: `Leaf` is `final`, so it cannot be extended
+  --> tests/errors/classes.eer:19:22
+   |
+19 | class Branch extends Leaf {}
+   |                      ^^^^
+
+error: `name` is already declared with these parameters
+  --> tests/errors/classes.eer:28:9
+   |
+28 |     int name() { return 1; }
+   |         ^^^^
+note: the first declaration is here
+  --> tests/errors/classes.eer:27:12
+   |
+27 |     String name() { return name; }
+   |            ^^^^
+
+error: this returns `int`, but the method it overrides returns `String`
+  --> tests/errors/classes.eer:28:9
+   |
+28 |     int name() { return 1; }
+   |         ^^^^
+note: it overrides this one
+  --> tests/errors/classes.eer:22:12
+   |
+22 |     String name();
+   |            ^^^^
+
+error: `bark` does not override anything
+  --> tests/errors/classes.eer:32:5
+   |
+32 |     @Override
+   |     ^^^^^^^^^
+
+error: `radius` belongs to an object, but there is none here
+  --> tests/errors/classes.eer:11:33
+   |
+11 |     static int count() { return radius > 0 ? 1 : 0; }
+   |                                 ^^^^^^
+   = help: this code is `static`; call it on an object: `object.radius`
+
+6 errors

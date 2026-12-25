@@ -118,7 +118,7 @@ impl ClassKind {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ClassDecl {
     pub kind: ClassKind,
     pub name: Sym,
@@ -137,6 +137,29 @@ pub struct ClassDecl {
     /// The `(int x, int y)` of a record.
     pub components: Vec<Param>,
     pub mods: Modifiers,
+    /// Every name in the body. Those of variables around a local class become part of it.
+    pub names: Vec<Sym>,
+}
+
+impl ClassDecl {
+    pub fn empty(name: Sym, name_span: Span) -> ClassDecl {
+        ClassDecl {
+            kind: ClassKind::Class,
+            name,
+            name_span,
+            type_params: Vec::new(),
+            parent: None,
+            interfaces: Vec::new(),
+            fields: Vec::new(),
+            methods: Vec::new(),
+            inits: Vec::new(),
+            nested: Vec::new(),
+            constants: Vec::new(),
+            components: Vec::new(),
+            mods: Modifiers::default(),
+            names: Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -155,7 +178,7 @@ pub struct FieldDecl {
     pub mods: Modifiers,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct EnumConstant {
     pub name: Sym,
     pub span: Span,
@@ -317,6 +340,8 @@ pub enum ExprKind {
     Cast(TypeExpr, Box<Expr>),
     InstanceOf(Box<Expr>, Pattern),
     New { ty: TypeExpr, args: Vec<Arg>, body: Option<Rc<ClassDecl>> },
+    /// `outer.new Inner()`; the second part is a `New`.
+    InnerNew(Box<Expr>, Box<Expr>),
     /// `new int[3][]` has one length and one more dimension.
     NewArray { elem: TypeExpr, dims: Vec<Expr>, extra_dims: usize },
     /// `new int[] {1, 2}`; the type is that of the whole array.

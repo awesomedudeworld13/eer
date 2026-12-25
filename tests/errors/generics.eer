@@ -1,0 +1,32 @@
+// Mistakes with type parameters and functions.
+class Box<T> {
+    T value;
+    Box(T value) { this.value = value; }
+    T get() { return value; }
+}
+
+<T extends Comparable<T>> T largest(T a, T b) {
+    return a.compareTo(b) > 0 ? a : b;
+}
+
+class Plain {}
+
+int twice((int) -> int f, int x) { return f(f(x)); }
+
+void main() {
+    Box<String> a = new Box<>(5);
+    Box<int> b = new Box<int>("x");
+    String s = b.get();
+    Box<int, int> c = null;
+    print(largest(new Plain(), new Plain()));
+    print(twice(x -> "a", 3));
+    print(twice((x, y) -> x, 3));
+    print(twice(x -> y, 3));
+    print(twice(5, 3));
+    int x = 1;
+    print(twice(x -> x, 3));
+    (int) -> int f = v -> { print(v); };
+    f("text");
+    f(1, 2);
+    var g = v -> v;
+}

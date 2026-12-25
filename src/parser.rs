@@ -6,6 +6,7 @@ use crate::diag::Diagnostic;
 use crate::lexer::{Kw, Tok, Token, P};
 use crate::source::{Span, Sym};
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 /// An error that has already been added to the diagnostics.
@@ -40,6 +41,20 @@ pub fn parse(tokens: Vec<Token>) -> (Module, Vec<Diagnostic>) {
     let mut p = Parser { toks: tokens, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false };
     let module = p.module();
     (module, p.diags)
+}
+
+/// Parses members that the compiler adds to a class itself, such as the `equals` of a record.
+/// Messages about them point to `span`.
+pub fn parse_members(source: &str, class: Sym, kind: ClassKind, span: Span) -> ClassDecl {
+    let (mut tokens, _) = crate::lexer::lex(&format!("{{ {source} }}"), span.file);
+    tokens.iter_mut().for_each(|t| t.span = span);
+    let mut p = Parser { toks: tokens, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false };
+    let mut decl = ClassDecl::empty(class, span);
+    // Only a class body with constants is parsed differently.
+    decl.kind = if kind == ClassKind::Enum { ClassKind::Class } else { kind };
+    let result = p.class_body(&mut decl);
+    debug_assert!(result.is_ok() && p.diags.is_empty(), "{source}\n{:?}", p.diags);
+    decl
 }
 
 /// What one declaration in a file or class body turned out to be.
@@ -695,6 +710,7 @@ impl Parser {
             constants: Vec::new(),
             components,
             mods,
+            names: Vec::new(),
         };
         self.class_body(&mut decl)?;
         // C and C++ end a class with `};`.
@@ -703,6 +719,20 @@ impl Parser {
     }
 
     fn class_body(&mut self, decl: &mut ClassDecl) -> PResult<()> {
+        let start = self.pos;
+        let result = self.class_members(decl);
+        let mut seen = HashSet::new();
+        for t in &self.toks[start..self.pos] {
+            if let Tok::Ident(name) = t.tok {
+                if seen.insert(name) {
+                    decl.names.push(name);
+                }
+            }
+        }
+        result
+    }
+
+    fn class_members(&mut self, decl: &mut ClassDecl) -> PResult<()> {
         let open = self.expect(P::LBrace)?;
         if decl.kind == ClassKind::Enum {
             self.enum_constants(decl)?;
@@ -765,21 +795,7 @@ impl Parser {
 
     /// The `{ ... }` after `new Type(...)` or an enum constant.
     fn anonymous_body(&mut self, name: Sym, name_span: Span) -> PResult<Rc<ClassDecl>> {
-        let mut decl = ClassDecl {
-            kind: ClassKind::Class,
-            name,
-            name_span,
-            type_params: Vec::new(),
-            parent: None,
-            interfaces: Vec::new(),
-            fields: Vec::new(),
-            methods: Vec::new(),
-            inits: Vec::new(),
-            nested: Vec::new(),
-            constants: Vec::new(),
-            components: Vec::new(),
-            mods: Modifiers::default(),
-        };
+        let mut decl = ClassDecl::empty(name, name_span);
         self.class_body(&mut decl)?;
         Ok(Rc::new(decl))
     }
@@ -1729,7 +1745,24 @@ impl Parser {
                         e = self.make(ExprKind::Call { callee, type_args, args }, span);
                         continue;
                     }
-                    let (name, name_span) = self.expect_name("a member name")?;
+                    // `outer.new Inner()`
+                    if self.at_kw(Kw::New) {
+                        let new = self.new_expr()?;
+                        let span = start.to(new.span);
+                        e = self.make(ExprKind::InnerNew(Box::new(e), Box::new(new)), span);
+                        continue;
+                    }
+                    // `Outer.this`, `Shape.super.area()` and `String.class`
+                    let word = match self.tok() {
+                        Tok::Kw(Kw::This) => Some("this"),
+                        Tok::Kw(Kw::Super) => Some("super"),
+                        Tok::Kw(Kw::Class) => Some("class"),
+                        _ => None,
+                    };
+                    let (name, name_span) = match word {
+                        Some(word) => (Sym::new(word), self.bump().span),
+                        None => self.expect_name("a member name")?,
+                    };
                     let span = start.to(name_span);
                     e = self.make(ExprKind::Field { base: Box::new(e), name, name_span }, span);
                 }
