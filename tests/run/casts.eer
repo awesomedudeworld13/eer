@@ -1,0 +1,28 @@
+// Values that are kept as objects, and taken out of them again.
+
+int count(Object... values) {
+    int ints = 0;
+    for (Object v : values) if (v instanceof int n && n > 0) ints += n;
+    return ints;
+}
+
+void main() {
+    Object o = 5;
+    int plain = (int) o;
+    Integer boxed = (Integer) o;
+    print(plain, boxed, (int) o + 1, (double) (Object) 2.5, (char) (Object) 'x', (boolean) (Object) true);
+    print(count(1, "two", 3, 4L, null));
+
+    Object none = null;
+    print((Integer) none);
+    try {
+        print((int) none);
+    } catch (NullPointerException e) {
+        print("null is no int");
+    }
+    try {
+        print((long) o);
+    } catch (ClassCastException e) {
+        print("an int is no long");
+    }
+}
