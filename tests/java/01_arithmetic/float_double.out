@@ -1,0 +1,54 @@
+0.1 + 0.2 = 0.30000000000000004
+0.1f + 0.2f = 0.3
+0.1f + 0.2 = 0.30000000149011613
+0.1 + 0.2 == 0.3: false
+0.1f == 0.1: false
+0.5f == 0.5: true
+(double) 0.1f = 0.10000000149011612
+(float) 0.1 = 0.1
+1f / 3 = 0.33333334
+1.0 / 3 = 0.3333333333333333
+(float) (1.0 / 3) = 0.33333334
+float sum 99.99905, double sum 99.9999999999986
+float 2^24 + 1 = 1.6777216E7, equal: true
+double 2^53 + 1 = 9.007199254740992E15, equal: true
+double 2^53 + 2 = 9.007199254740994E15
+int to float and back: 16777216, equal: true
+int + float: 1.6777216E7, int + double: 1.6777217E7
+nan NaN, inf Infinity, -inf -Infinity
+inf - inf = NaN, inf * 0 = NaN, inf + 1 = Infinity
+1 / inf = 0.0, -1 / inf = -0.0
+nan with nan: false false false true false false
+nan with 1: false false false true false false
+inf with inf: false true true false true false
+0.0 with -0.0: false true true false true false
+1 with 2: true true false true false false
+!(nan < 1): true, nan >= 1: false
+isNaN true false, isInfinite true
+compare(nan, inf) = 1
+compare(0.0, -0.0) = 1
+compare(1.5, 2.5) = -1
+1 / -0.0 = -Infinity
+0.0 - 0.0 = 0.0, -0.0 - 0.0 = -0.0, -0.0 + 0.0 = 0.0
+-zero = -0.0, 0 - zero = 0.0, zero * -1 = -0.0
+overflow Infinity Infinity 6.805646932770577E38
+underflow 0.0 -0.0
+double max to float Infinity
+small to float 0.0
+a * a - product = 0.0
+third * 3 - 1 = 0.0
+(x + y) + y = 1.6777216E7, x + (y + y) = 1.6777218E7
+big * 10 / 10 = Infinity, in double = 9.999999680285692E37
+(1e20 + 1) - 1e20 = 0.0, 1 + (1e20 - 1e20) = 1.0
+0.7++ = 1.7
+2.5f-- = 1.5
+steps of 0.1 below 1: 11
+steps of 0.1f below 1: 10
+sqrt(2) ~ 1.5
+sqrt(2) ~ 1.4166666666666665
+sqrt(2) ~ 1.4142156862745097
+sqrt(2) ~ 1.4142135623746899
+sqrt(2) ~ 1.414213562373095
+sqrt(2) ~ 1.414213562373095
+sqrt(2) = 1.4142135623730951
+fahrenheit 97.88000000000001 or 68.6

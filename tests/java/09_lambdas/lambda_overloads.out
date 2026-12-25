@@ -1,0 +1,23 @@
+Runnable
+Supplier 5
+Supplier 6
+Runnable
+Supplier 1, counter 2
+Runnable, counter 5
+Runnable, counter 6
+Runnable, counter 1006
+Supplier 5
+printing Runnable
+Function 3, BiFunction 5, Supplier 1
+Consumer 4
+Function used!
+Function 4
+int 4, double 0.5, double 1.0
+primitive 1, boxed 7
+int 1, text one
+Runnable Object Object Runnable
+text a, number 1
+x 0 actions, 1 actions, 3 actions
+14
+36
+value5 6 -1

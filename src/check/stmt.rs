@@ -1,8 +1,9 @@
 //! Statements.
 
+use super::pattern::Bindings;
 use super::*;
-use crate::ast::{Declarator, StmtKind as Ast, VarDecl};
-use crate::ir::{Const, Stmt, StmtKind};
+use crate::ast::{BinOp, Declarator, ForEach, StmtKind as Ast, VarDecl};
+use crate::ir::{Const, Expr, ExprKind, Stmt, StmtKind};
 use crate::parser::strip_parens;
 
 impl<'a> Checker<'a> {
@@ -29,13 +30,15 @@ impl<'a> Checker<'a> {
         out
     }
 
-    fn block(&mut self, b: &ast::Block) -> Vec<Stmt> {
+    pub(crate) fn block(&mut self, b: &ast::Block) -> Vec<Stmt> {
         self.scoped(|c| c.stmts(&b.stmts))
     }
 
     /// Checks the body of an `if` or a loop, which has its own scope even without braces.
-    fn body(&mut self, s: &ast::Stmt) -> Vec<Stmt> {
+    /// `names` come from patterns in the condition.
+    pub(crate) fn body(&mut self, s: &ast::Stmt, names: &[(Sym, LocalId)]) -> Vec<Stmt> {
         self.scoped(|c| {
+            c.bind(names);
             let mut out = Vec::new();
             c.stmt(s, None, &mut out);
             out
@@ -46,14 +49,7 @@ impl<'a> Checker<'a> {
         let span = s.span;
         let kind = match &s.kind {
             Ast::Empty => return,
-            Ast::Expr(e) => {
-                let mut value = self.expr(e, None);
-                // Nobody sees the result, so `i++` can work like `++i`.
-                if let ir::ExprKind::OpAssign { old, .. } = &mut value.kind {
-                    *old = false;
-                }
-                StmtKind::Expr(value)
-            }
+            Ast::Expr(e) => StmtKind::Expr(self.effect(e)),
             Ast::Var(decl) => return self.local_var(decl, out),
             Ast::Block(b) => StmtKind::Block(None, self.block(b)),
             Ast::Unsafe(b) => {
@@ -63,20 +59,30 @@ impl<'a> Checker<'a> {
                 StmtKind::Block(None, body)
             }
             Ast::If { cond, then, els } => {
-                let cond = self.condition(cond);
+                let (cond, names) = self.condition(cond);
                 let before = self.cx().flow.clone();
-                let then = self.body(then);
+                let then = self.body(then, &names.if_true);
                 let after_then = std::mem::replace(&mut self.cx().flow, before);
-                let els = els.as_ref().map_or(Vec::new(), |e| self.body(e));
+                let els = els.as_ref().map_or(Vec::new(), |e| self.body(e, &names.if_false));
                 let after_else = std::mem::take(&mut self.cx().flow);
+                // `if (!(shape instanceof Circle c)) return;` makes `c` known after it.
+                if !after_then.live {
+                    self.bind(&names.if_false);
+                }
+                if !after_else.live {
+                    self.bind(&names.if_true);
+                }
                 self.cx().flow = after_then.join(after_else);
                 StmtKind::If(cond, then, els)
             }
             Ast::While { cond, body } => {
                 let target = self.push_target(label, true);
-                let cond = self.condition(cond);
+                let (cond, names) = self.condition(cond);
                 let after_cond = self.cx().flow.clone();
-                let body = self.body(body);
+                let body = self.body(body, &names.if_true);
+                if self.cx().targets.last().unwrap().breaks.is_none() {
+                    self.bind(&names.if_false);
+                }
                 self.end_loop(&cond, after_cond);
                 StmtKind::Loop {
                     target,
@@ -89,9 +95,9 @@ impl<'a> Checker<'a> {
             }
             Ast::DoWhile { body, cond } => {
                 let target = self.push_target(label, true);
-                let body = self.body(body);
+                let body = self.body(body, &[]);
                 self.join_continues();
-                let cond = self.condition(cond);
+                let (cond, _) = self.condition(cond);
                 let after_cond = self.cx().flow.clone();
                 self.end_loop(&cond, after_cond);
                 StmtKind::Loop {
@@ -111,21 +117,20 @@ impl<'a> Checker<'a> {
                     }
                     let fresh = c.cx().scopes.last().unwrap().iter().map(|(_, id)| *id).collect();
                     let target = c.push_target(label, true);
-                    let cond = cond.as_ref().map(|e| c.condition(e));
+                    let mut names = Bindings::default();
+                    let cond = cond.as_ref().map(|e| {
+                        let (cond, found) = c.condition(e);
+                        names = found;
+                        cond
+                    });
                     let after_cond = c.cx().flow.clone();
-                    let body = c.body(body);
+                    let body = c.body(body, &names.if_true);
                     c.join_continues();
-                    let step = step
-                        .iter()
-                        .map(|e| {
-                            let mut value = c.expr(e, None);
-                            if let ir::ExprKind::OpAssign { old, .. } = &mut value.kind {
-                                *old = false;
-                            }
-                            value
-                        })
-                        .collect();
-                    let endless = ir::Expr::constant(Const::Bool(true), Ty::BOOL, span);
+                    let step = c.scoped(|c| {
+                        c.bind(&names.if_true);
+                        step.iter().map(|e| c.effect(e)).collect()
+                    });
+                    let endless = Expr::constant(Const::Bool(true), Ty::BOOL, span);
                     c.end_loop(cond.as_ref().unwrap_or(&endless), after_cond);
                     code.push(Stmt {
                         kind: StmtKind::Loop { target, cond, test_first: true, step, body, fresh },
@@ -145,7 +150,7 @@ impl<'a> Checker<'a> {
                     return self.stmt(inner, Some(*label), out);
                 }
                 let target = self.push_target(Some(*label), false);
-                let body = self.body(inner);
+                let body = self.body(inner, &[]);
                 let t = self.cx().targets.pop().unwrap();
                 if let Some(breaks) = t.breaks {
                     let flow = std::mem::take(&mut self.cx().flow);
@@ -163,16 +168,36 @@ impl<'a> Checker<'a> {
             Ast::Assert { cond, message } => {
                 let text = self.sources.text_of(strip_parens(cond).span);
                 let text = Rc::from(text.split_whitespace().collect::<Vec<_>>().join(" "));
-                let cond = self.condition(cond);
-                let message = message.as_ref().map(|m| self.expr(m, None));
+                let (cond, names) = self.condition(cond);
+                let message = message.as_ref().map(|m| {
+                    let value = self.expr(m, None);
+                    self.text_part(value)
+                });
+                self.bind(&names.if_true);
                 StmtKind::Assert { cond, text, message }
             }
-            _ => {
+            Ast::ForEach(f) => StmtKind::Block(None, self.for_each(f, label, span)),
+            Ast::Switch(s) => StmtKind::Block(None, self.switch_stmt(s)),
+            Ast::Yield(e) => return self.give(e, out),
+            Ast::Class(decl) => return self.local_class(decl),
+            Ast::Throw(e) => self.throw(e),
+            Ast::Try(t) => self.try_stmt(t, span),
+            Ast::Synchronized(..) | Ast::Asm(_) => {
                 self.error(span, "this statement is not supported yet");
                 return;
             }
         };
         out.push(Stmt { kind, span });
+    }
+
+    /// Checks an expression whose value nobody sees.
+    pub(crate) fn effect(&mut self, e: &ast::Expr) -> Expr {
+        let mut value = self.expr(e, None);
+        // Then `i++` can work like `++i`.
+        if let ExprKind::OpAssign { old, .. } = &mut value.kind {
+            *old = false;
+        }
+        value
     }
 
     // ----- variables -----
@@ -183,17 +208,17 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn declarator(&mut self, v: &Declarator, is_final: bool, out: &mut Vec<Stmt>) {
+    pub(crate) fn declarator(&mut self, v: &Declarator, is_final: bool, out: &mut Vec<Stmt>) {
         let Some(ty) = &v.ty else {
             // `var x = value;`
             let init = match &v.init {
-                Some(init) => self.initial_value(init, None),
+                Some(init) => self.initial_value(init),
                 None => {
                     self.report(
                         Diagnostic::error(v.span, format!("`var {}` needs a value", v.name))
                             .help("without one, write the type of the variable"),
                     );
-                    ir::Expr::error(v.span)
+                    Expr::error(v.span)
                 }
             };
             let id = self.declare_local(v.name, init.ty, is_final, v.span);
@@ -204,19 +229,154 @@ impl<'a> Checker<'a> {
         // The variable is in scope in its own value, but has none yet: `int x = x + 1;`.
         let id = self.declare_local(v.name, ty, is_final, v.span);
         self.cx().flow.unset.insert(id);
+        let outer = self.cx().initializing.replace(id);
         let init = v.init.as_ref().map(|init| self.expr_to(init, ty));
+        self.cx().initializing = outer;
         if init.is_some() {
             self.cx().flow.unset.remove(&id);
+        }
+        if is_final && (ty.is_prim() || ty == Ty::STRING) {
+            let value = init.as_ref().and_then(|e| e.as_const().cloned());
+            self.cx().info[id.0 as usize].constant = value;
         }
         out.push(Stmt { kind: StmtKind::Let(id, init), span: v.span });
     }
 
+    /// The value of a variable that takes its type from it.
+    pub(crate) fn initial_value(&mut self, init: &ast::Expr) -> Expr {
+        let value = self.expr(init, None);
+        let problem = match value.ty {
+            Ty::VOID => "this gives no value, so it cannot be stored",
+            Ty::NULL => "`null` alone does not say which type the variable has",
+            _ => return value,
+        };
+        self.report(
+            Diagnostic::error(value.span, problem).help("write the type instead of `var`"),
+        );
+        Expr::error(value.span)
+    }
+
+    /// `for (int x : values)`
+    fn for_each(&mut self, f: &ForEach, label: Option<Sym>, span: Span) -> Vec<Stmt> {
+        let values = self.expr(&f.iter, None);
+        let mut code = Vec::new();
+        let at = values.span;
+        let local = |id, ty| Expr::new(ExprKind::Local(id), ty, at);
+        let store = |id, e| Stmt { kind: StmtKind::Let(id, Some(e)), span: at };
+        if let Some(elem) = self.types.elem(values.ty) {
+            let ty = values.ty;
+            let array = self.new_local(Sym::new("array"), ty, true, at);
+            let count = self.new_local(Sym::new("count"), Ty::INT, true, at);
+            let i = self.new_local(Sym::new("i"), Ty::INT, false, at);
+            self.cx().locals[i.0 as usize].mutated = true;
+            code.push(store(array, values));
+            let length = ExprKind::ArrayLength(Box::new(local(array, ty)));
+            code.push(store(count, Expr::new(length, Ty::INT, at)));
+            code.push(store(i, Expr::constant(Const::Int(0), Ty::INT, at)));
+            let index = local(i, Ty::INT);
+            let cond = ExprKind::Binary(BinOp::Lt, Box::new(index.clone()), Box::new(local(count, Ty::INT)));
+            let cond = Expr::new(cond, Ty::BOOL, at);
+            let one = Expr::constant(Const::Int(1), Ty::INT, at);
+            let next = ExprKind::OpAssign {
+                op: BinOp::Add,
+                place: Box::new(index.clone()),
+                value: Box::new(one),
+                compute: Ty::INT,
+                old: false,
+            };
+            let step = vec![Expr::new(next, Ty::INT, at)];
+            let value = ExprKind::Index(Box::new(local(array, ty)), Box::new(index));
+            let value = Expr::new(value, elem, at);
+            let (target, body) = self.for_each_body(f, value, label);
+            let fresh = Vec::new();
+            code.push(Stmt {
+                kind: StmtKind::Loop { target, cond: Some(cond), test_first: true, step, body, fresh },
+                span,
+            });
+            return code;
+        }
+        let class = self.class_for(values.ty);
+        let iterable = self.special.iterable;
+        let found = class.zip(iterable).and_then(|(c, id)| self.super_instance(c, id));
+        let Some(_) = found else {
+            if !values.ty.is_error() {
+                let shown = self.show(values.ty);
+                let mut d = Diagnostic::error(at, format!("`{shown}` cannot be gone through with `for`"))
+                    .help("it works on arrays and on classes that implement `Iterable`");
+                if values.ty.is_integral() {
+                    d = Diagnostic::error(at, "a number cannot be gone through with `for`")
+                        .help(format!("to count, write `for (int {0} = 0; {0} < n; {0}++)`", f.name));
+                }
+                self.report(d);
+            }
+            self.for_each_body(f, Expr::error(at), label);
+            return code;
+        };
+        let iterator = self.call_plain(values, "iterator");
+        let ty = iterator.ty;
+        let it = self.new_local(Sym::new("iterator"), ty, true, at);
+        code.push(store(it, iterator));
+        let cond = self.call_plain(local(it, ty), "hasNext");
+        let value = self.call_plain(local(it, ty), "next");
+        let (target, body) = self.for_each_body(f, value, label);
+        let (step, fresh) = (Vec::new(), Vec::new());
+        code.push(Stmt {
+            kind: StmtKind::Loop { target, cond: Some(cond), test_first: true, step, body, fresh },
+            span,
+        });
+        code
+    }
+
+    /// The body of a `for` loop over values, which starts by naming the current one.
+    fn for_each_body(&mut self, f: &ForEach, value: Expr, label: Option<Sym>) -> (TargetId, Vec<Stmt>) {
+        let target = self.push_target(label, true);
+        // The values may have run out at once.
+        let before = self.cx().flow.clone();
+        let body = self.scoped(|c| {
+            let ty = f.ty.as_ref().map_or(value.ty, |t| c.resolve_value_type(t));
+            let value = c.coerce(value, ty);
+            let id = c.declare_local(f.name, ty, false, f.name_span);
+            let mut body = vec![Stmt { kind: StmtKind::Let(id, Some(value)), span: f.name_span }];
+            c.stmt(&f.body, None, &mut body);
+            body
+        });
+        let unknown = Expr::constant(Const::Bool(false), Ty::BOOL, f.name_span);
+        self.end_loop(&unknown, before);
+        (target, body)
+    }
+
+    /// Calls a method without parameters.
+    pub(crate) fn call_plain(&mut self, object: Expr, name: &str) -> Expr {
+        self.call_known(object, name, Vec::new())
+    }
+
+    /// Calls a method for a part of the language that relies on it. The arguments have to have
+    /// the right types.
+    pub(crate) fn call_known(&mut self, object: Expr, name: &str, args: Vec<Expr>) -> Expr {
+        let span = object.span;
+        let Some(c) = self.class_for(object.ty) else { return Expr::error(span) };
+        let found = self.methods_named(c, Sym::new(name));
+        let Some(m) = found.into_iter().find(|m| self.template(*m).ast.params.len() == args.len()) else {
+            return Expr::error(span);
+        };
+        let (ret, owner) = (self.signature(m).ret, self.template(m).owner.unwrap());
+        let callee = self.method_callee(m, Vec::new());
+        let ty = self.this_type(owner);
+        let mut all = vec![self.upcast(object, ty)];
+        all.extend(args);
+        Expr::new(ExprKind::Call(callee, all), ret, span)
+    }
+
     // ----- jumps and loops -----
 
-    fn push_target(&mut self, label: Option<Sym>, is_loop: bool) -> TargetId {
-        let id = TargetId(self.next_target);
+    pub(crate) fn new_target(&mut self) -> TargetId {
         self.next_target += 1;
-        self.cx().targets.push(Target { id, label, is_loop, breaks: None, continues: None });
+        TargetId(self.next_target - 1)
+    }
+
+    pub(crate) fn push_target(&mut self, label: Option<Sym>, is_loop: bool) -> TargetId {
+        let id = self.new_target();
+        self.cx().targets.push(Target { id, label, is_loop, breaks: None, continues: None, result: None });
         id
     }
 
@@ -230,7 +390,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Works out what holds after a loop: its condition was false, or something broke out.
-    fn end_loop(&mut self, cond: &ir::Expr, after_cond: Flow) {
+    fn end_loop(&mut self, cond: &Expr, after_cond: Flow) {
         let cx = self.cx();
         let target = cx.targets.pop().unwrap();
         let mut flow = after_cond;
@@ -243,7 +403,13 @@ impl<'a> Checker<'a> {
         };
     }
 
-    fn jump(&mut self, label: Option<(Sym, Span)>, is_break: bool, span: Span, out: &mut Vec<Stmt>) {
+    pub(crate) fn jump(
+        &mut self,
+        label: Option<(Sym, Span)>,
+        is_break: bool,
+        span: Span,
+        out: &mut Vec<Stmt>,
+    ) {
         let word = if is_break { "break" } else { "continue" };
         let cx = self.cx();
         let found = cx.targets.iter().rposition(|t| match label {
@@ -251,6 +417,9 @@ impl<'a> Checker<'a> {
             // Only a named `break` leaves a plain block.
             None => t.is_loop || (is_break && t.label.is_none()),
         });
+        if cx.targets[found.unwrap_or(0)..].iter().any(|t| t.result.is_some()) {
+            return self.leaves_value(word, span);
+        }
         let Some(i) = found else {
             match label {
                 Some((label, at)) => self.error(at, format!("there is no label `{label}` around this")),
@@ -262,6 +431,20 @@ impl<'a> Checker<'a> {
             self.error(span, "`continue` needs the label of a loop");
             return;
         }
+        self.jump_to(i, is_break, span, out);
+    }
+
+    fn leaves_value(&mut self, word: &str, span: Span) {
+        self.report(
+            Diagnostic::error(span, format!("`{word}` cannot leave a `switch` that gives a value"))
+                .help("write `yield value;` to end the case"),
+        );
+        self.cx().flow.live = false;
+    }
+
+    /// Leaves or repeats a target, given by its position.
+    pub(crate) fn jump_to(&mut self, i: usize, is_break: bool, span: Span, out: &mut Vec<Stmt>) {
+        let cx = self.cx();
         let flow = cx.flow.clone();
         cx.flow.live = false;
         let target = &mut cx.targets[i];
@@ -276,7 +459,16 @@ impl<'a> Checker<'a> {
     }
 
     fn return_stmt(&mut self, value: Option<&ast::Expr>, span: Span) -> StmtKind {
-        let ret = self.cx().ret;
+        if self.cx().targets.iter().any(|t| t.result.is_some()) {
+            self.leaves_value("return", span);
+        }
+        let Some(ret) = self.cx().ret else {
+            // A lambda whose result type depends on what it returns.
+            let value = value.map(|e| self.expr(e, None));
+            let ty = value.as_ref().map_or(Ty::VOID, |v| v.ty);
+            self.cx().returns.push(ty);
+            return StmtKind::Return(value);
+        };
         match value {
             None => {
                 if ret != Ty::VOID && !ret.is_error() {

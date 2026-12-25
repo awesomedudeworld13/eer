@@ -1,0 +1,22 @@
+factorial 1 120 2432902008176640000
+fib 6765 in 21891 calls
+gcd 21 1 9
+power 1099511627776 1594323 -32 1
+ackermann 9 61
+mcCarthy 91 91 140
+1:AC 2:AB 1:CB 3:AC 1:BA 2:BC 1:AC moves 7
+moves for ten 1023
+palindrome true false true
+reverse noisrucer
+base 11111111 ff 0 50664
+digit sum 45
+deep 12502500
+search 5 0 -1
+max 42
+abc acb bac bca cba cab 
+subsets of 10: 5
+filled 3 5 2 0
+~~#~~
+~##~~
+#~~#~
+3> 2> 1> go <1 <2 <3 

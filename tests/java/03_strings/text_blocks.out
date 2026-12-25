@@ -1,0 +1,70 @@
+plain (25)
+[Hello,$
+  indented,$
+back.$
+]
+no newline at the end (7)
+[one$
+two]
+closing quotes further left (19)
+[    four$
+      six$
+]
+closing quotes further right (5)
+[zero$
+]
+empty (0)
+[]
+one word (4)
+[word]
+empty lines (9)
+[a$
+$
+b$
+$
+$
+c$
+]
+quotes (54)
+["quoted" and ""two"" and """ three$
+'single' and "end"$
+]
+escapes (48)
+[tab	here$
+two$
+lines$
+back\slash$
+unicode A$
+octal A$
+]
+joined lines (19)
+[one two three$
+four$
+]
+trailing spaces go away unless written with an escape (13)
+[kept $
+a    b$
+]
+only the common indentation goes (25)
+[  three$
+ two$
+one$
+   four$
+]
+tabs written as escapes stay (11)
+[	one$
+		two$
+]
+{
+  "name": "Ada",
+  "born": 1815,
+  "ratio": 1.50
+}
+<p>Ada</p>
+true false
+2 1 y
+1: 2
+2: 1
+3: 0
+4: 3
+.#3

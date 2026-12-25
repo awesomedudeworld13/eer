@@ -1,0 +1,14 @@
+ok
+short of 40
+who is zoe?
+ok
+60 90, failures 2
+limit is 1000
+missing 1 true false
+null null true
+5 is fine
+low: too low, cause null
+high: too high, cause n = 10
+generic
+missing 1; limit is 2; plain; 
+thrown 111

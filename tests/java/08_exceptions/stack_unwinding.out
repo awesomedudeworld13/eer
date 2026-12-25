@@ -1,0 +1,14 @@
+limit 4, depth 0: up4 up3 up2 up1 up0
+failed at b: a b
+6: a b c add
+x is still 10
+array [1, 2, 3], i 1
+array [1, 2, 3], i 2
+text start: piece bad
+1,2 not found 0,0
+-2 [12, 6, 0, 0]
+2 [4, 3, 0, 0]
+sum 15
+unexpected x
+caught 2000, depth 0, log 8000
+ended with 2009

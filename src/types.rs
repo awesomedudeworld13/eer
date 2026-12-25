@@ -2,7 +2,6 @@
 
 use crate::ast::{BinOp, Prim};
 use std::collections::HashMap;
-use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Ty(pub u32);
@@ -72,7 +71,11 @@ pub enum TyKind {
     /// A value stored in place.
     Struct(ClassId),
     Array(Ty),
-    Fn(Rc<[Ty]>, Ty),
+    /// `Integer` and friends: a primitive value or `null`, stored in place.
+    Boxed(Ty),
+    /// `Nullable<T>`, which is `Integer` if `T` is `int` and `T` itself if that is a class.
+    /// Only used while `T` is still being worked out.
+    Nullable(Ty),
     /// The second part is true for `volatile T*`.
     Ptr(Ty, bool),
     /// `T name[n]`: n values stored in place.
@@ -235,12 +238,14 @@ pub fn arithmetic_type(a: Ty, b: Ty, op: BinOp) -> Option<Ty> {
 pub struct Types {
     kinds: Vec<TyKind>,
     map: HashMap<TyKind, Ty>,
+    /// Types that mention a type argument which is still being worked out.
+    open: Vec<bool>,
 }
 
 impl Types {
     pub fn new() -> Types {
         let int = |bits, signed| TyKind::Int(IntTy { bits, signed });
-        let mut t = Types { kinds: Vec::new(), map: HashMap::new() };
+        let mut t = Types { kinds: Vec::new(), map: HashMap::new(), open: Vec::new() };
         // The order matches the constants in `impl Ty`.
         for kind in [
             TyKind::Error,
@@ -270,10 +275,34 @@ impl Types {
         if let Some(&t) = self.map.get(&kind) {
             return t;
         }
+        let open = match &kind {
+            TyKind::Infer(_) => true,
+            TyKind::Array(t) | TyKind::Ptr(t, _) | TyKind::Fixed(t, _) | TyKind::Nullable(t) => {
+                self.is_open(*t)
+            }
+            _ => false,
+        };
+        self.add(kind, open)
+    }
+
+    fn add(&mut self, kind: TyKind, open: bool) -> Ty {
         let t = Ty(self.kinds.len() as u32);
         self.kinds.push(kind.clone());
         self.map.insert(kind, t);
+        self.open.push(open);
         t
+    }
+
+    /// The type of a class. `open` says whether its type arguments mention unknown ones.
+    pub fn class(&mut self, kind: TyKind, open: bool) -> Ty {
+        match self.map.get(&kind) {
+            Some(&t) => t,
+            None => self.add(kind, open),
+        }
+    }
+
+    pub fn is_open(&self, t: Ty) -> bool {
+        self.open[t.0 as usize]
     }
 
     pub fn kind(&self, t: Ty) -> &TyKind {
@@ -288,13 +317,63 @@ impl Types {
         self.intern(TyKind::Ptr(elem, volatile))
     }
 
-    pub fn func(&mut self, params: Vec<Ty>, ret: Ty) -> Ty {
-        self.intern(TyKind::Fn(Rc::from(params), ret))
+    pub fn infer(&mut self, n: usize) -> Ty {
+        self.intern(TyKind::Infer(n as u32))
     }
 
-    /// True for types whose values are references that may be `null`.
+    /// The nullable type for a primitive one: `Integer` for `int`.
+    pub fn boxed(&mut self, prim: Ty) -> Ty {
+        self.intern(TyKind::Boxed(prim))
+    }
+
+    pub fn boxed_if_prim(&mut self, t: Ty) -> Ty {
+        if t.is_prim() {
+            self.boxed(t)
+        } else {
+            t
+        }
+    }
+
+    /// The type that holds every value of `t` and `null`.
+    pub fn nullable(&mut self, t: Ty) -> Ty {
+        if t.is_prim() {
+            self.boxed(t)
+        } else if matches!(self.kind(t), TyKind::Infer(_)) {
+            self.intern(TyKind::Nullable(t))
+        } else {
+            t
+        }
+    }
+
+    /// The primitive inside `Integer` and friends.
+    pub fn unboxed(&self, t: Ty) -> Option<Ty> {
+        match self.kind(t) {
+            TyKind::Boxed(p) => Some(*p),
+            _ => None,
+        }
+    }
+
+    pub fn elem(&self, t: Ty) -> Option<Ty> {
+        match self.kind(t) {
+            TyKind::Array(e) => Some(*e),
+            _ => None,
+        }
+    }
+
+    pub fn class_of(&self, t: Ty) -> Option<ClassId> {
+        match self.kind(t) {
+            TyKind::Class(c) | TyKind::Struct(c) => Some(*c),
+            _ => None,
+        }
+    }
+
+    /// True for types whose values are references to objects.
     pub fn is_ref(&self, t: Ty) -> bool {
-        matches!(self.kind(t), TyKind::Null | TyKind::Class(_) | TyKind::Array(_) | TyKind::Fn(..))
+        matches!(self.kind(t), TyKind::Null | TyKind::Class(_) | TyKind::Array(_))
+    }
+
+    pub fn is_nullable(&self, t: Ty) -> bool {
+        self.is_ref(t) || matches!(self.kind(t), TyKind::Ptr(..) | TyKind::Boxed(_))
     }
 
     pub fn is_ptr(&self, t: Ty) -> bool {

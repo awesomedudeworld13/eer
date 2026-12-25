@@ -1,0 +1,77 @@
+[0] -> 0
+[42] -> 42
+[-42] -> -42
+[+7] -> 7
+[007] -> 7
+[-0] -> 0
+[2147483647] -> 2147483647
+[-2147483648] -> -2147483648
+[2147483648] is not an int
+[-2147483649] is not an int
+[] is not an int
+[ 5] is not an int
+[5 ] is not an int
+[1_000] is not an int
+[1,000] is not an int
+[12a] is not an int
+[0x10] is not an int
+[1.0] is not an int
+[-] is not an int
+[+] is not an int
+[--5] is not an int
+[99999999999999999999] is not an int
+[0] -> 0.0
+[1] -> 1.0
+[-1.5] -> -1.5
+[+2.5] -> 2.5
+[.5] -> 0.5
+[5.] -> 5.0
+[1e3] -> 1000.0
+[1E-3] -> 0.001
+[1.5e+2] -> 150.0
+[  3.25  ] -> 3.25
+[1e400] -> Infinity
+[-1e400] -> -Infinity
+[1e-400] -> 0.0
+[NaN] -> NaN
+[Infinity] -> Infinity
+[-Infinity] -> -Infinity
+[1.5f] -> 1.5
+[1.5d] -> 1.5
+[0x1p3] -> 8.0
+[] is not a double
+[ ] is not a double
+[abc] is not a double
+[1,5] is not a double
+[1.2.3] is not a double
+[1e] is not a double
+[infinity] is not a double
+[0.1] -> 0.1
+[123456789012345678901234567890] -> 1.2345678901234568E29
+[4.9e-324] -> 4.9E-324
+[9007199254740993] -> 9.007199254740992E15
+[0.30000000000000004] -> 0.30000000000000004
+radix 255 -10 1295 511 2147483647
+long 9223372036854775807 -5 9223372036854775807
+small -128 32767 0.1
+128 is not a byte
+boolean true true false false false
+valueOf 13 2.5 7
+unsigned -1 4294967295 4294967295
+binary 0 1010 11111111111111111111111111111000
+hex ff ffffffff 0
+octal 10 37777777777
+long hex ffffffffffffffff 10000000000
+long binary 101 64
+toString ff -ff 101 z -9 202
+minimum -2147483648 -10000000000000000000000000000000 10000000000000000000000000000000
+compare -1 0 1 -1 1 1
+max 5 3 8 2.5
+divideUnsigned 2147483647 5
+conversions 44 300.0 300 3 -3
+equals true false true
+compareTo 1 -1
+hash -7 1 1231 1237 1072693248 -1507852285
+bits 4607182418800017408 2.0 1065353216 3.1415927
+total 1060
+9876543210 true

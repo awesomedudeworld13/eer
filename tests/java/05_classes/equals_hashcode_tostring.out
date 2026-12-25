@@ -1,0 +1,18 @@
+true false true true false true
+false false true false
+33 33 63 33 0
+(1,2) (1,2) (1,2) 5 (2,1)
+P(1,2) true false true false
+3474 961
+false true
+[(1,2), (2,1), P(1,2)] true 0 false
+true [(2,1), P(1,2)]
+true false true 2 true
+1 second null
+plain 2 true false
+colliding 4 true false true
+[The, cat, Dog]
+30817 1 1074126976 30817
+30817 3105 7 1231 97 2
+null nothing (1,2) default
+(1,2);text;5;null;P(1,2);

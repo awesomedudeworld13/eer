@@ -1,0 +1,16 @@
+24 007 4.8
+7 28 20 9
+abc: shorter than 6 false; abcdef: no ! false; abc def!: has a space false; abcdef!: null true; 
+0,1,2,3,4 | 0,11,24,39,56 | 0,9,36,81
+0,-8,-32
+(For input string: "x1") (checked) -1 other fine fine
+....#...##...
+..#####.##...
+..##.##.##...
+.##...####...
+..##.##.##...
+..#####.##.##
+....#...##.##
+none0 three3 
+0123 10 -10
+2 2 2 2

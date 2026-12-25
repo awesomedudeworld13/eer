@@ -1,0 +1,20 @@
+// An exception that nobody catches ends the program, with a report on the error output.
+class ConfigError extends RuntimeException {}
+
+void load(String name) {
+    try {
+        Integer.parseInt(name);
+    } catch (NumberFormatException e) {
+        throw new ConfigError("cannot load " + name, e);
+    }
+}
+
+void main() {
+    print("start");
+    try {
+        load("settings");
+    } finally {
+        print("`finally` still runs");
+    }
+    print("not here");
+}

@@ -1,0 +1,38 @@
+indexOf('a') 0
+indexOf('a', 1) 3
+indexOf('a', 10) 10
+indexOf('a', 11) -1
+indexOf('a', -5) 0
+indexOf('a', 100) -1
+indexOf(97) 0
+indexOf(bra) 1
+indexOf(bra, 2) 8
+indexOf(bra, 9) -1
+indexOf(brb) -1
+indexOf(all) 0
+indexOf(longer) -1
+indexOf(empty) 0 4 11
+lastIndexOf('a') 10
+lastIndexOf('a', 9) 7
+lastIndexOf('a', 0) 0
+lastIndexOf('b', 0) -1
+lastIndexOf('a', -1) -1
+lastIndexOf(abra) 7
+lastIndexOf(abra, 6) 0
+lastIndexOf(empty) 11
+startsWith(cad, 4) true
+startsWith(cad, 3) false
+startsWith(a, -1) false
+startsWith(empty, 11) true
+startsWith(empty, 12) false
+regionMatches true true false true
+count(a) 5, count(abra) 2
+aaaa: overlapping 3, apart 2
+bold null |
+archive.tar readme c x
+to@0 be@3 or@6 not@9 to@13 be@16 longest not
+first letter that appears once: w
+without vowels: prgrmmng lngg
+unique letters: misp
+rotation: true
+needle at 1000, from the end 1000

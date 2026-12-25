@@ -1,0 +1,11 @@
+[c=3 b=2 a=1] 1 [a=1 c=3 b=2]
+[d=4 a=1 c=3] null removed b2
+[e=5 c=33 d=4] 3 removed b2 a1
+hits 1, misses 1
+s1 s4 s9 s1 s16 s25 s1 s4 s25 s9 computed 7 [3=s9 5=s25 2=s4 1=s1]
+1: 231 with 128, hits 23, misses 13725, size 1
+10: 231 with 128, hits 145, misses 9808, size 10
+100: 231 with 128, hits 282, misses 3879, size 100
+1000: 231 with 128, hits 298, misses 609, size 609
+[e=E] e false null
+capacity 0

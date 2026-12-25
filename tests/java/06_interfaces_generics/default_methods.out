@@ -1,0 +1,12 @@
+dog walks at 5
+horse walks at 40
+duck walks and duck swims at 5
+robot rolls at 5
+nobody walks at 5
+duck walks and duck swims at depth 3
+Left Base Last>Chain>Left
+Left
+[info] start|[WARN] CAREFUL|[info] warned|[info] a|[info] b|
+<[WARN] from a lambda><[info] x><[info] y>
+false 16 30 true
+1000000 1000 3000 2.5 two

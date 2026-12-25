@@ -1,0 +1,16 @@
+[0, 0, 1, 2, 3, 0, 1] [0, 1, 2, 3]
+abra [0, 7, 12, 19] true
+a [0, 3, 5, 7, 10, 12, 15, 17, 19, 22] true
+cad [4, 16] true
+raa [] true
+abracadabra abracadabra [0] true
+bra a [8] true
+[0, 1, 2, 3] [] []
+[0, 1, 0, 0, 4, 1, 0, 0, 0, 8, 1, 0, 0, 5, 1, 0, 0, 1, 0]
+[geeksskeeg] [bab] [x] [] [aba] 
+ana [to be] []
+readme.txt~*.txt true; readme.txt~r?adme.* true; abc~a*b*c*d false; ~* true; ~? false; mississippi~m*iss*pi true; mississippi~m*is?*ss*?i*pi false; aaa~aa false; adceb~*a*b true; 
+3 1 0 3 5
+BANC none bc
+[1, 1.0.0.1, 1.9, 1.9.3, 1.10, 2, 10.1] 0 -1
+aaabbcdddddddddd [] abcccabcccd xxxxxxxxxx y

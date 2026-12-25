@@ -266,6 +266,9 @@ impl<'a> Lexer<'a> {
         if let Some(radix) = prefix_radix {
             self.pos += 2;
             let digits_start = self.pos;
+            if let (16, Some(float)) = (radix, self.hex_float(start)) {
+                return float;
+            }
             // Take every letter that is not a suffix, so that `0b12` is reported as one number.
             while self.peek().is_ascii_alphanumeric() || self.peek() == b'_' {
                 if matches!(self.peek(), b'l' | b'L' | b'u' | b'U') {
@@ -315,6 +318,45 @@ impl<'a> Lexer<'a> {
             return self.int_literal(&text[1..], 8, start);
         }
         self.int_literal(&text, 10, start)
+    }
+
+    /// `0x1.8p1` is 1.5 * 2, as in Java and C.
+    fn hex_float(&mut self, start: usize) -> Option<Tok> {
+        let rest = &self.src[self.pos..];
+        let is_digit = |c: char| c.is_ascii_hexdigit() || c == '_';
+        let whole = rest.find(|c| !is_digit(c)).unwrap_or(rest.len());
+        let mut end = whole;
+        if rest[end..].starts_with('.') {
+            end += 1;
+            end += rest[end..].find(|c| !is_digit(c)).unwrap_or(rest.len() - end);
+        }
+        if !rest[end..].starts_with(['p', 'P']) {
+            return None;
+        }
+        let (mut value, mut exp) = (0u64, 0i32);
+        for (i, c) in rest[..end].char_indices() {
+            let Some(digit) = c.to_digit(16) else { continue };
+            exp -= if i > whole { 4 } else { 0 };
+            if value >> 58 == 0 {
+                value = value << 4 | u64::from(digit);
+            } else {
+                // Further digits only matter for rounding.
+                value |= u64::from(digit != 0);
+                exp += 4;
+            }
+        }
+        self.pos += end + 1;
+        let negative = self.peek() == b'-';
+        self.pos += usize::from(matches!(self.peek(), b'+' | b'-'));
+        let digits = self.pos;
+        self.digits();
+        let power = self.src[digits..self.pos].replace('_', "").parse().unwrap_or(99_999i32);
+        exp += if negative { -power } else { power }.clamp(-99_999, 99_999);
+        let single = matches!(self.peek(), b'f' | b'F');
+        self.pos += usize::from(single || matches!(self.peek(), b'd' | b'D'));
+        self.reject_suffix(start);
+        let value = if single { scale(value, exp, 24, -149) } else { scale(value, exp, 53, -1074) };
+        Some(Tok::Float { value, single })
     }
 
     fn int_literal(&mut self, digits: &str, radix: u32, start: usize) -> Tok {
@@ -591,6 +633,23 @@ fn is_name_start(c: char) -> bool {
     c == '_' || c == '$' || c.is_alphabetic()
 }
 
+/// `value * 2^exp`, rounded to a floating-point type with so many digits, whose last one is
+/// never worth less than `2^min`.
+fn scale(value: u64, mut exp: i32, digits: i32, min: i32) -> f64 {
+    let mut value = u128::from(value);
+    let size = 128 - value.leading_zeros() as i32;
+    let extra = (size - digits).max(min - exp).clamp(0, 100);
+    if extra > 0 {
+        let rest = value & ((1 << extra) - 1);
+        let half = 1 << (extra - 1);
+        value >>= extra;
+        value += u128::from(rest > half || (rest == half && value & 1 == 1));
+        exp += extra;
+    }
+    let first = (exp / 2).clamp(-1000, 1000);
+    value as f64 * 2f64.powi(first) * 2f64.powi((exp - first).clamp(-1000, 1000))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -626,6 +685,17 @@ mod tests {
         assert_eq!(toks("2d"), [Tok::Float { value: 2.0, single: false }]);
         assert_eq!(toks("1e3"), [Tok::Float { value: 1000.0, single: false }]);
         assert_eq!(toks("1."), [Tok::Float { value: 1.0, single: false }]);
+        let float = |s| match toks(s)[..] {
+            [Tok::Float { value, .. }] => value,
+            ref other => panic!("{s}: {other:?}"),
+        };
+        assert_eq!(float("0x1p3"), 8.0);
+        assert_eq!(float("0x1.8p1"), 3.0);
+        assert_eq!(float("0x.8P-1f"), 0.25);
+        assert_eq!(float("0x1.fffffffffffffP+1023"), f64::MAX);
+        assert_eq!(float("0x0.0000000000001p-1022"), 5e-324);
+        assert_eq!(float("0x1.00000000000008p0"), 1.0);
+        assert_eq!(float("0x1.000000000000080001p0"), 1.0 + f64::EPSILON);
         assert_eq!(toks("7L"), [Tok::Int { value: 7, suffix: IntSuffix::Long, decimal: true }]);
     }
 

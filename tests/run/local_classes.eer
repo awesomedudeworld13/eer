@@ -1,0 +1,32 @@
+interface Shape {
+    double area();
+    default String describe() { return "shape with area " + area(); }
+}
+
+abstract class Base {
+    abstract int value();
+    int twice() { return value() * 2; }
+}
+
+void main() {
+    int factor = 3;
+    Base b = new Base() {
+        int value() { return factor * 7; }
+    };
+    print(b.twice());
+
+    Shape s = new Shape() {
+        private double side = 4;
+        public double area() { return side * side; }
+    };
+    print(s.describe());
+
+    class Counter {
+        int n = factor;
+        int next() { return n++; }
+    }
+    Counter c = new Counter();
+    c.next();
+    c.next();
+    print(c.next());
+}

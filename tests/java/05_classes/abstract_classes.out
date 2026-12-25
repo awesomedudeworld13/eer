@@ -1,0 +1,22 @@
+Circle(area 7.07, perimeter 9.42)
+  ratio 0.7500
+Rectangle(area 12.00, perimeter 14.00)
+  ratio 0.8571
+Square(area 4.00, perimeter 8.00)
+  ratio 0.5000
+total 23.069, made 3
+largest Rectangle(area 12.00, perimeter 14.00), of none null
+2 items
+1. nails
+2. screws
+Squares
+1. 0^2 = 0
+2. 1^2 = 1
+3. 2^2 = 4
+4. 3^2 = 9
+end --
+lines 7
+meow meow
+tweet tweet
+hello hello
+legs 8

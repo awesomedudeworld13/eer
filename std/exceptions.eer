@@ -1,0 +1,208 @@
+// What can go wrong. The classes have the names and texts of Java's, and the same parents, so
+// that `catch` works the same way. Unlike in Java, no method has to announce with `throws`
+// what it may throw.
+//
+// A class without constructors has those of its parent.
+
+/// Everything that can be thrown.
+class Throwable {
+    private String message;
+    private Throwable cause;
+    private Throwable[] suppressed = new Throwable[0];
+
+    Throwable() {}
+    Throwable(String message) { this.message = message; }
+    Throwable(String message, Throwable cause) {
+        this.message = message;
+        this.cause = cause;
+    }
+    Throwable(Throwable cause) {
+        this.cause = cause;
+        if (cause != null) message = cause.toString();
+    }
+
+    String getMessage() { return message; }
+    String getLocalizedMessage() { return getMessage(); }
+
+    /// The exception that led to this one, or `null`.
+    Throwable getCause() { return cause; }
+    Throwable initCause(Throwable cause) {
+        this.cause = cause;
+        return this;
+    }
+
+    /// Remembers an exception that happened while this one was on its way.
+    final void addSuppressed(Throwable other) {
+        Throwable[] more = new Throwable[suppressed.length + 1];
+        System.arraycopy(suppressed, 0, more, 0, suppressed.length);
+        more[suppressed.length] = other;
+        suppressed = more;
+    }
+    final Throwable[] getSuppressed() { return suppressed.clone(); }
+
+    String toString() {
+        String name = getClass().getName(), text = getLocalizedMessage();
+        return text == null ? name : name + ": " + text;
+    }
+
+    void printStackTrace() {
+        System.err.println(report());
+    }
+
+    /// The text for someone who has to find out what happened.
+    private String report() {
+        // The full name of the class would only make it longer.
+        String text = toString(), name = getClass().getName();
+        if (text.startsWith(name)) text = getClass().getSimpleName() + text.substring(name.length());
+        for (Throwable other : suppressed) text += "\nSuppressed: " + other.report();
+        if (cause != null && cause != this) text += "\nCaused by: " + cause.report();
+        return text;
+    }
+}
+
+/// Problems that a program usually cannot solve.
+class Error extends Throwable {}
+class AssertionError extends Error {
+    AssertionError() {}
+    AssertionError(Object message) { super(String.valueOf(message)); }
+    AssertionError(String message, Throwable cause) { super(message, cause); }
+}
+class VirtualMachineError extends Error {}
+class OutOfMemoryError extends VirtualMachineError {}
+class StackOverflowError extends VirtualMachineError {}
+class LinkageError extends Error {}
+class ExceptionInInitializerError extends LinkageError {
+    ExceptionInInitializerError(Throwable cause) { super(null, cause); }
+}
+
+/// Problems that a program may want to deal with.
+class Exception extends Throwable {}
+class CloneNotSupportedException extends Exception {}
+class InterruptedException extends Exception {}
+@Package("java.util.concurrent") class ExecutionException extends Exception {}
+@Package("java.util.concurrent") class TimeoutException extends Exception {}
+@Package("java.io") class IOException extends Exception {}
+@Package("java.io") class FileNotFoundException extends IOException {}
+@Package("java.io") class EOFException extends IOException {}
+@Package("java.io") class UncheckedIOException extends RuntimeException {}
+
+/// Problems that better code would have avoided.
+class RuntimeException extends Exception {}
+class ArithmeticException extends RuntimeException {}
+class ArrayStoreException extends RuntimeException {}
+class ClassCastException extends RuntimeException {}
+class IllegalArgumentException extends RuntimeException {}
+class NumberFormatException extends IllegalArgumentException {
+    static NumberFormatException of(String text, int base) {
+        String where = base == 10 ? "" : " under radix " + base;
+        return new NumberFormatException("For input string: \"" + text + "\"" + where);
+    }
+}
+class IllegalStateException extends RuntimeException {}
+class NegativeArraySizeException extends RuntimeException {}
+class NullPointerException extends RuntimeException {}
+class SecurityException extends RuntimeException {}
+class UnsupportedOperationException extends RuntimeException {}
+class IndexOutOfBoundsException extends RuntimeException {
+    IndexOutOfBoundsException() {}
+    IndexOutOfBoundsException(String message) { super(message); }
+    IndexOutOfBoundsException(long index) { super("Index out of range: " + index); }
+}
+class ArrayIndexOutOfBoundsException extends IndexOutOfBoundsException {
+    ArrayIndexOutOfBoundsException() {}
+    ArrayIndexOutOfBoundsException(String message) { super(message); }
+    ArrayIndexOutOfBoundsException(int index) { super("Array index out of range: " + index); }
+}
+class StringIndexOutOfBoundsException extends IndexOutOfBoundsException {
+    StringIndexOutOfBoundsException() {}
+    StringIndexOutOfBoundsException(String message) { super(message); }
+    StringIndexOutOfBoundsException(int index) { super("String index out of range: " + index); }
+}
+@Package("java.util") class NoSuchElementException extends RuntimeException {}
+@Package("java.util") class InputMismatchException extends NoSuchElementException {}
+@Package("java.util") class ConcurrentModificationException extends RuntimeException {}
+@Package("java.util") class EmptyStackException extends RuntimeException {}
+@Package("java.util") class MissingResourceException extends RuntimeException {}
+
+/// Something that has to be closed after use, best by `try (var x = open()) { ... }`.
+interface AutoCloseable {
+    void close();
+}
+@Package("java.io") interface Closeable extends AutoCloseable {}
+
+/// The runtime and compiled programs call these when something goes wrong.
+final class Failure {
+    @Export("eer_fail_division")
+    static void division() { throw new ArithmeticException("/ by zero"); }
+
+    @Export("eer_fail_null")
+    static void nothing(String message) { throw new NullPointerException(message); }
+
+    @Export("eer_fail_index")
+    static void index(int index, int length) {
+        throw new ArrayIndexOutOfBoundsException(outside(index, length));
+    }
+
+    @Export("eer_fail_position")
+    static void position(int index, int length) {
+        throw new StringIndexOutOfBoundsException(outside(index, length));
+    }
+
+    @Export("eer_fail_range")
+    static void range(int from, int to, int length) {
+        throw new StringIndexOutOfBoundsException(
+            "Range [" + from + ", " + to + ") out of bounds for length " + length);
+    }
+
+    @Export("eer_fail_cast")
+    static void cast(String from, String to) {
+        throw new ClassCastException(named(from) + " is not " + named(to));
+    }
+    private static String named(String type) {
+        return ("AEIOU".indexOf(type.charAt(0)) < 0 ? "a " : "an ") + type;
+    }
+
+    @Export("eer_fail_size")
+    static void size(int length) { throw new NegativeArraySizeException("" + length); }
+
+    @Export("eer_fail_copy")
+    static void copy(Object from, int at, int length, Object to, int toAt, int toLength, int count) {
+        String text;
+        if (at < 0) text = "source index " + at + " out of bounds for " + sized(from, length);
+        else if (toAt < 0) text = "destination index " + toAt + " out of bounds for " + sized(to, toLength);
+        else if (count < 0) text = "length " + count + " is negative";
+        else if ((long) at + count > length) {
+            text = "last source index " + Integer.toUnsignedString(at + count) + " out of bounds for " + sized(from, length);
+        } else {
+            text = "last destination index " + Integer.toUnsignedString(toAt + count) + " out of bounds for "
+                + sized(to, toLength);
+        }
+        throw new ArrayIndexOutOfBoundsException("arraycopy: " + text);
+    }
+    private static String sized(Object array, int length) {
+        String type = array.className();
+        String elem = type.substring(0, type.length() - 2);
+        boolean isObject = elem.endsWith("]") || Character.isUpperCase(elem.charAt(0));
+        return (isObject ? "object array" : elem) + "[" + length + "]";
+    }
+
+    @Export("eer_fail_copy_type")
+    static void copyType(Object from, Object to) {
+        String a = from.className(), b = to.className(), text;
+        if (!a.endsWith("]")) text = "source type " + a + " is not an array";
+        else if (!b.endsWith("]")) text = "destination type " + b + " is not an array";
+        else text = "type mismatch: can not copy " + a + " into " + b;
+        throw new ArrayStoreException("arraycopy: " + text);
+    }
+
+    @Export("eer_fail_assertion")
+    static void assertion(String message) { throw new AssertionError(message); }
+
+    /// Nobody caught this exception, so the program ends.
+    @Export("eer_uncaught")
+    static void uncaught(Throwable exception) { exception.printStackTrace(); }
+
+    static String outside(long index, long length) {
+        return "Index " + index + " out of bounds for length " + length;
+    }
+}

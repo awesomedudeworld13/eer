@@ -1,0 +1,23 @@
+a.meet(a): A meets A
+a.meet(b): A meets A
+b.meet(a): B meets A
+b.meet(b): B meets B
+b.meet(bAsA): B meets A
+bAsA.meet(a): B meets A
+bAsA.meet(b): B meets A
+c.meet(a): B meets A
+c.meet(b): C meets B
+c.meet(c): C meets B
+cAsB.meet(c): C meets B
+cAsB.meet(cAsA): B meets A
+cAsA.meet(c): B meets A
+((A) c).meet((B) c): B meets A
+b.scale(1): A int, b.scale(1.0): B double, bAsA.scale(1): A int
+b.scale('c'): A int, b.scale(1L): B double
+only in B, B, B
+equals: true false false false true
+object s, object 1, object 2.0, string s, integer 1, object 2.0, object s
+((1 2) 3) ((11 22) 33)
+A meets A; A meets A; A meets A
+B meets A; B meets A; B meets A
+B meets A; B meets A; B meets A

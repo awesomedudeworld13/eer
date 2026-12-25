@@ -1,0 +1,9 @@
+MERCURY  gravity 3.703, 70 kg weigh 26.44
+EARTH    gravity 9.803, 70 kg weigh 70.00
+JUPITER  gravity 24.806, 70 kg weigh 177.14
+[4, 1, 1, 3] 1 0 dollar/4
+NOT_FOUND 200 ERROR 3
+total 14, COFFEE for 3, WATER for 0
+2 true
+25 LOW MIDDLE HIGH
+2,-2 facing NORTH, behind is SOUTH

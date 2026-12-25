@@ -1,0 +1,9 @@
+list changed: [1, 3, 4, 5] after 2 null
+unnoticed: [1, 3, 5] after 3
+added: [1, 3, 5, 1]
+[2, 3, 5, 1]
+map changed: {1=a, 2=b, 3=c, 11=new}
+{1=same key, 2=same key, 3=same key, 11=same key}
+true
+the iterator is out of date
+cleared: []

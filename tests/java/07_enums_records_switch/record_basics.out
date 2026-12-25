@@ -1,0 +1,15 @@
+Point[x=3, y=-4] 3 -4 3 -1
+true false false false false true
+Line[from=Point[x=3, y=-4], to=Point[x=0, y=0]] 3 true
+Mixed[b=1, s=2, c=c, i=4, l=5, f=6.5, d=7.0, z=true, t=text, o=null]
+Empty[] true
+Name[first=Ada, last=Lovelace] LOVELACE Ada Lovelace
+Name[first=null, last=null] ? true false made 7
+[1/4, 2/5, 2/3, 3/2, 4/1] 5/6 1.0
+true false false Real[value=1.0] Real[value=-0.0]
+true Tag[text=abc] true
+2 again null
+lines 6
+Box[content=5] 6 Box[content=Box[content=deep]] 4
+Team[name=A, members=[x, y]] true
+true 3 -12

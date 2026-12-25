@@ -1,0 +1,22 @@
+// Mistakes with a `switch` that gives a value, and with the patterns in it.
+record Circle(double radius) {}
+record Pair(Object first, Object second) {}
+enum Color { RED, GREEN }
+
+void main() {
+    int x = 2;
+    int y = switch (x) {
+        case 1 -> { print("no value"); }
+        case 2 -> { return; }
+        case 3: yield 5;
+        default -> "text";
+    };
+    yield 5;
+    Pair p = new Pair(new Circle(1), new Circle(2));
+    if (p instanceof Pair(var a)) print(a);
+    if (p instanceof Circle c) print(c);
+    Color c = new Color();
+    for (int i = 0; i < 3; i++) {
+        int z = switch (i) { case 0 -> { break; } default -> 1; };
+    }
+}

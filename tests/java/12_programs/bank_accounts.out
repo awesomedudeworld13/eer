@@ -1,0 +1,31 @@
+savings 1000 of Ann: 12,500.00
+checking 1001 of Bob: 50.00
+checking 1002 of Cid: 0.00
+transfer: Bob is short of 100.50 (10050 cents)
+transfer: Cid is short of 0.01 (1 cents)
+transfer: no account 7777
+savings 1000 of Ann: 11,498.00
+overdrawn checking 1001 of Bob: -400.50
+checking 1002 of Cid: 1,451.50
+total 12,549.00, failed 3
+cannot deposit -0.05
+savings 1000 of Ann: 11,847.73
+overdrawn checking 1001 of Bob: -451.22
+checking 1002 of Cid: 1,451.50
+ 1 DEPOSIT             50.00       50.00
+ 2 DEPOSIT          1,000.00    1,050.00
+ 3 WITHDRAWAL      -1,450.50     -400.50
+ 4 FEE                 -4.00     -404.50
+ 5 FEE                 -4.04     -408.54
+ 6 FEE                 -4.08     -412.62
+ 7 FEE                 -4.12     -416.74
+ 8 FEE                 -4.16     -420.90
+ 9 FEE                 -4.20     -425.10
+10 FEE                 -4.25     -429.35
+11 FEE                 -4.29     -433.64
+12 FEE                 -4.33     -437.97
+13 FEE                 -4.37     -442.34
+14 FEE                 -4.42     -446.76
+15 FEE                 -4.46     -451.22
+deposit 15,001.50; withdrawal -2,451.50; interest 349.73; fee -51.72; 
+the entries cannot be changed

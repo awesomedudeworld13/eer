@@ -1,0 +1,16 @@
+Range[low=1, high=5] Range[low=7, high=7] Range[low=0, high=100] Range[low=3, high=8] Range[low=4, high=4]
+10 true false Range[low=15, high=20] false
+true
+Person[name=Ann, age=41] Person[name=Ann, age=42] Person[name=Eve, age=41] 3
+Person[name=x, age=3]
+rejected: negative age -1
+rejected: negative age -7
+rejected 2
+Temperature[celsius=-273.15] 293.15 100.0
+Playlist[title=mine, songs=[one]] Playlist[title=mine, songs=[one, three]] Playlist[title=varargs, songs=[a, b]] Playlist[title=none, songs=[]]
+the list is fixed
+Square[side=3.0] has area 9.0
+Rectangle[width=2.0, height=4.5] has area 9.0
+Rectangle[width=3.0, height=3.0] has area 9.0
+Pair[first=1, second=a] Pair[first=z, second=z] true
+Node[value=1, next=Node[value=2, next=Node[value=3, next=null]]] 6
