@@ -27,7 +27,7 @@ pub(crate) enum Place {
     At(Expr),
     /// `object[index]`, where a class says what that means. Holds the getter's result, if the
     /// old value is needed, and what the setter needs.
-    Operator { object: Expr, index: Expr, ty: Ty },
+    Operator { object: Expr, index: Vec<Expr>, ty: Ty },
     Error,
 }
 
@@ -314,7 +314,7 @@ impl<'a> Checker<'a> {
     // ----- elements -----
 
     /// `base[index]`
-    pub(crate) fn index(&mut self, base: &ast::Expr, index: &ast::Expr, span: Span) -> Expr {
+    pub(crate) fn index(&mut self, base: &ast::Expr, index: &[ast::Expr], span: Span) -> Expr {
         match self.index_place(base, index, span) {
             Place::Error => Expr::error(span),
             Place::At(e) => e,
@@ -322,52 +322,82 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn index_place(&mut self, base: &ast::Expr, index: &ast::Expr, span: Span) -> Place {
+    fn index_place(&mut self, base: &ast::Expr, index: &[ast::Expr], span: Span) -> Place {
         let object = self.expr(base, None);
         if object.ty.is_error() {
-            self.expr(index, None);
+            index.iter().for_each(|i| drop(self.expr(i, None)));
             return Place::Error;
         }
+        if let [_, second, ..] = index {
+            if self.types.elem(object.ty).is_some() || self.types.is_ptr(object.ty) {
+                let d = Diagnostic::error(second.span, "arrays take one index at a time");
+                self.report(d.help("write `a[i][j]`"));
+                return Place::Error;
+            }
+        }
         if let Some(elem) = self.types.elem(object.ty) {
-            let index = self.expr_to(index, Ty::INT);
+            let index = self.expr_to(&index[0], Ty::INT);
             let e = ExprKind::Index(Box::new(object), Box::new(index));
             return Place::At(Expr::new(e, elem, span));
         }
         if self.types.is_ptr(object.ty) {
-            let index = self.expr(index, None);
+            let index = self.expr(&index[0], None);
             return self.place_or_error(index, |c, index| c.pointer_element(object, index, span));
         }
         let shown = self.show(object.ty);
-        let name = Sym::new("operator[]");
-        let getter = match self.class_for(object.ty) {
-            Some(c) => self.methods_named(c, name).first().copied(),
-            None => None,
-        };
-        let Some(getter) = getter else {
-            self.expr(index, None);
+        let getters = self.operators_on(object.ty, "operator[]");
+        if getters.is_empty() {
+            index.iter().for_each(|i| drop(self.expr(i, None)));
             self.error(span, format!("`{shown}` has no elements to take with `[ ]`"));
             return Place::Error;
+        }
+        let mut sigs: Vec<_> = getters.into_iter().map(|m| self.signature(m)).collect();
+        sigs.retain(|s| s.params.len() == index.len());
+        if let [sig] = &sigs[..] {
+            let index = index.iter().zip(&sig.params).map(|(i, ty)| self.expr_to(i, *ty)).collect();
+            return Place::Operator { object, index, ty: sig.ret };
+        }
+        let index: Vec<Expr> = index.iter().map(|i| self.expr(i, None)).collect();
+        if index.iter().any(|i| i.ty.is_error()) {
+            return Place::Error;
+        }
+        let Some(sig) = sigs.into_iter().find(|s| self.all_fit(&index, &s.params)) else {
+            let types: Vec<String> = index.iter().map(|i| self.show(i.ty)).collect();
+            let given = types.join(", ");
+            self.error(span, format!("`{shown}` has no elements for an index of `{given}`"));
+            return Place::Error;
         };
-        let sig = self.signature(getter);
-        let index = self.expr_to(index, sig.params[0]);
+        let index = index.into_iter().zip(&sig.params).map(|(i, ty)| self.coerce(i, *ty)).collect();
         Place::Operator { object, index, ty: sig.ret }
     }
 
-    pub(crate) fn get_element(&mut self, object: Expr, index: Expr, span: Span) -> Expr {
-        self.call_operator("operator[]", object, vec![index], span)
+    fn operators_on(&mut self, ty: Ty, name: &str) -> Vec<TemplateId> {
+        self.class_for(ty).map_or(Vec::new(), |c| self.methods_named(c, Sym::new(name)))
     }
 
-    pub(crate) fn set_element(&mut self, object: Expr, index: Expr, value: Expr, span: Span) -> Expr {
-        self.call_operator("operator[]=", object, vec![index, value], span)
+    fn all_fit(&mut self, values: &[Expr], params: &[Ty]) -> bool {
+        values.len() == params.len() && values.iter().zip(params).all(|(v, ty)| self.can_coerce(v, *ty))
+    }
+
+    pub(crate) fn get_element(&mut self, object: Expr, index: Vec<Expr>, span: Span) -> Expr {
+        self.call_operator("operator[]", object, index, span)
+    }
+
+    pub(crate) fn set_element(&mut self, object: Expr, mut index: Vec<Expr>, value: Expr, span: Span) -> Expr {
+        index.push(value);
+        self.call_operator("operator[]=", object, index, span)
     }
 
     /// Calls an operator method whose arguments have already been checked.
     fn call_operator(&mut self, name: &str, object: Expr, args: Vec<Expr>, span: Span) -> Expr {
-        let found = match self.class_for(object.ty) {
-            Some(c) => self.methods_named(c, Sym::new(name)).first().copied(),
-            None => None,
-        };
-        let Some(m) = found else {
+        let mut found = self.operators_on(object.ty, name);
+        if found.len() > 1 {
+            found.retain(|m| {
+                let sig = self.signature(*m);
+                self.all_fit(&args, &sig.params)
+            });
+        }
+        let Some(m) = found.into_iter().next() else {
             let shown = self.show(object.ty);
             self.error(span, format!("the elements of `{shown}` cannot be changed with `[ ]`"));
             return Expr::error(span);

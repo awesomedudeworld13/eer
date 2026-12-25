@@ -336,7 +336,7 @@ impl<'a> Checker<'a> {
     // ----- parents -----
 
     /// Finds out what a class extends and implements.
-    fn header(&mut self, c: ClassId) {
+    pub(crate) fn header(&mut self, c: ClassId) {
         if self.class(c).has_header != Progress::Todo {
             return;
         }

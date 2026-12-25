@@ -1846,14 +1846,17 @@ impl Parser {
                 }
                 Tok::P(P::LBracket) => {
                     self.bump();
-                    let index = self.expr()?;
+                    let mut index = vec![self.expr()?];
+                    while self.eat(P::Comma) {
+                        index.push(self.expr()?);
+                    }
                     if self.at(P::Colon) {
                         let d = Diagnostic::error(self.span(), "Eer has no slices")
                             .help("use `Arrays.copyOfRange(a, from, to)` or `s.substring(from, to)`");
                         return self.fail(d);
                     }
                     let end = self.expect(P::RBracket)?;
-                    e = self.make(ExprKind::Index(Box::new(e), Box::new(index)), start.to(end));
+                    e = self.make(ExprKind::Index(Box::new(e), index), start.to(end));
                 }
                 Tok::P(P::PlusPlus | P::MinusMinus) => {
                     self.check_assignable(&e)?;
@@ -1903,7 +1906,8 @@ impl Parser {
                 self.bump();
                 self.bump();
             }
-            args.push(Arg { name, value: self.expr()? });
+            let value = if name.is_some() { self.initializer()? } else { self.expr()? };
+            args.push(Arg { name, value });
             if !self.eat(P::Comma) {
                 break;
             }

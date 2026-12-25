@@ -744,7 +744,7 @@ impl<'a> Checker<'a> {
                     true => self.once_place(object, &mut stmts),
                     false => self.once_into(object, &mut stmts),
                 };
-                let index = self.once_into(index, &mut stmts);
+                let index = index.into_iter().map(|i| self.once_into(i, &mut stmts)).collect();
                 Place::Operator { object, index, ty }
             }
             other => other,

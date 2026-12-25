@@ -1,0 +1,1996 @@
+// Decision trees, random forests and gradient boosting.
+
+/// The features of a training set with every value replaced by the number of its bin, which fits
+/// into one byte. A feature with at most 256 different values gets one bin per value, so no split
+/// is lost. Otherwise neighbouring values share a bin, with about the same number of rows in each.
+/// Missing values (NaN) count as one more value and get the last bin.
+@Package("eer.ml") class Bins {
+    static final int MAX = 256;
+    static final int SAMPLE = 200_000;    // rows that are enough to choose the borders of the bins
+
+    final int rows;
+    final int features;
+    final Codes byFeature;       // good for reading one feature of many rows
+    final Codes byRow;           // good for reading all features of a few rows
+    final int[] count;           // bins per feature, without the one for missing values
+    final boolean[] missing;     // whether the feature has missing values; their bin is count[feature]
+    final int[] offset;          // where the bins of a feature begin in a histogram of all features
+    final int total;             // bins of all features together
+    final double[][] low;        // the smallest value in every bin of every feature
+    final double[][] high;       // the largest one
+
+    Bins(Matrix x) {
+        rows = x.rows;
+        features = x.cols;
+        byFeature = new Codes(rows * features, 1, rows);
+        count = new int[features];
+        missing = new boolean[features];
+        offset = new int[features];
+        low = new double[features][];
+        high = new double[features][];
+        int next = 0;
+        for (int f = 0; f < features; f++) {       // the features do not depend on each other
+            binFeature(x, f);
+            offset[f] = next;
+            next += size(f);
+        }
+        total = next;
+        byRow = Codes.reordered(byFeature, rows, features);
+    }
+
+    /// The bins of a feature, including the one for missing values.
+    int size(int feature) {
+        return count[feature] + (missing[feature] ? 1 : 0);
+    }
+
+    /// The faster order for the given number of rows. Reading a byte always loads the 64 around it.
+    Codes codesFor(int size) {
+        return size < rows / 64 ? byRow : byFeature;
+    }
+
+    private void binFeature(Matrix x, int feature) {
+        double[] column = x.column(feature);
+        double[] values = withoutMissing(column);
+        missing[feature] = values.length < rows;
+        int limit = missing[feature] ? MAX - 1 : MAX;
+        double[] distinct = distinct(values, limit);
+        if (distinct != null) setBins(feature, distinct, distinct, distinct.length);
+        else chooseBins(feature, sample(values), limit);
+        assign(column, feature);
+    }
+
+    private static double[] withoutMissing(double[] column) {
+        double[] values = new double[column.length];
+        int count = 0;
+        for (int r = 0; r < column.length; r++) {
+            if (!Double.isNaN(column[r])) values[count++] = column[r];
+        }
+        return Arrays.copyOf(values, count);
+    }
+
+    private void setBins(int feature, double[] lows, double[] highs, int bins) {
+        count[feature] = bins;
+        low[feature] = Arrays.copyOf(lows, bins);
+        high[feature] = Arrays.copyOf(highs, bins);
+    }
+
+    // ----- finding the bins -----
+
+    /// The different values in ascending order, or null if there are more than the limit.
+    private static double[] distinct(double[] values, int limit) {
+        double[] table = new double[4 * MAX];               // a hash table; NaN marks a free place
+        Arrays.fill(table, Double.NaN);
+        double[] found = new double[limit];
+        int count = 0;
+        for (int i = 0; i < values.length; i++) {
+            double value = values[i] + 0.0;                 // turns -0.0 into 0.0
+            int place = hash(value) & (table.length - 1);
+            while (table[place] != value && !Double.isNaN(table[place])) place = (place + 1) & (table.length - 1);
+            if (table[place] == value) continue;
+            if (count == limit) return null;
+            table[place] = value;
+            found[count++] = value;
+        }
+        found = Arrays.copyOf(found, count);
+        Arrays.sort(found);
+        return found;
+    }
+
+    private static int hash(double value) {
+        long bits = Double.doubleToRawLongBits(value) * 0x9E3779B97F4A7C15L;
+        return (int) (bits >>> 40);
+    }
+
+    private static double[] sample(double[] values) {
+        double[] sample = values;
+        if (values.length > SAMPLE) {
+            int[] picked = new Rng(values.length).sample(values.length, SAMPLE);
+            sample = new double[SAMPLE + 2];
+            for (int i = 0; i < SAMPLE; i++) sample[i] = values[picked[i]];
+            sample[SAMPLE] = Double.NEGATIVE_INFINITY;      // so that no value lies outside
+            sample[SAMPLE + 1] = Double.POSITIVE_INFINITY;
+            for (int i = 0; i < values.length; i++) {
+                sample[SAMPLE] = Math.max(sample[SAMPLE], values[i]);
+                sample[SAMPLE + 1] = Math.min(sample[SAMPLE + 1], values[i]);
+            }
+        }
+        Arrays.sort(sample);
+        return sample;
+    }
+
+    /// Cuts sorted values into bins of about the same size, without separating equal values.
+    private void chooseBins(int feature, double[] sorted, int limit) {
+        double[] lows = new double[limit];
+        double[] highs = new double[limit];
+        int bins = 0;
+        for (int begin = 0; begin < sorted.length; bins++) {
+            int end = endOfBin(sorted, begin, (double) (sorted.length - begin) / (limit - bins));
+            lows[bins] = sorted[begin];
+            highs[bins] = sorted[end - 1];
+            begin = end;
+        }
+        setBins(feature, lows, highs, bins);
+    }
+
+    /// Takes whole values until the bin has about the wanted number of rows.
+    private static int endOfBin(double[] sorted, int begin, double wanted) {
+        int end = endOfValue(sorted, begin);
+        while (end < sorted.length && end - begin < wanted) {
+            int next = endOfValue(sorted, end);
+            boolean closerWithout = (next - begin) - wanted > wanted - (end - begin);
+            if (closerWithout) break;
+            end = next;
+        }
+        return end;
+    }
+
+    private static int endOfValue(double[] sorted, int begin) {
+        int end = begin + 1;
+        while (end < sorted.length && sorted[end] == sorted[begin]) end++;
+        return end;
+    }
+
+    // ----- assigning the values to the bins -----
+
+    private void assign(double[] column, int feature) {
+        int bins = count[feature], at = feature * rows;
+        double[] highs = Arrays.copyOf(high[feature], MAX);
+        Arrays.fill(highs, bins, MAX, Double.POSITIVE_INFINITY);
+        for (int r = 0; r < rows; r++) {
+            int bin = Double.isNaN(column[r]) ? bins : binOf(highs, column[r]);
+            byFeature.data[at + r] = (byte) bin;
+        }
+    }
+
+    /// The number of bins that end below the value: binary search in 8 steps.
+    private static int binOf(double[] highs, double value) {
+        int bin = 0;
+        for (int step = 128; step > 0; step /= 2) {
+            if (highs[bin + step - 1] < value) bin += step;
+        }
+        return bin;
+    }
+}
+
+/// The bin of every value of a training set as one byte each, either row after row or feature after
+/// feature. The bin of a value is data[row * rowStep + feature * featureStep].
+@Package("eer.ml") class Codes {
+    final byte[] data;
+    final int rowStep;
+    final int featureStep;
+
+    Codes(int size, int rowStep, int featureStep) {
+        this.data = new byte[size];
+        this.rowStep = rowStep;
+        this.featureStep = featureStep;
+    }
+
+    /// The same codes in the other order. Small tiles keep both arrays in the cache.
+    static Codes reordered(Codes from, int rows, int features) {
+        Codes to = new Codes(rows * features, from.rowStep == 1 ? features : 1, from.rowStep == 1 ? 1 : rows);
+        int tile = 64;
+        for (int top = 0; top < rows; top += tile) {
+            for (int f = 0; f < features; f++) {
+                for (int r = top; r < Math.min(top + tile, rows); r++) {
+                    to.data[r * to.rowStep + f * to.featureStep] = from.data[r * from.rowStep + f * from.featureStep];
+                }
+            }
+        }
+        return to;
+    }
+}
+
+/// The numbers per row that a tree is fitted to. The tree builder sums them up for every node and
+/// every bin. One such sum takes `width` numbers: a gradient per output, then the hessian, and then
+/// the number of rows if the model limits it (minSamplesLeaf).
+@Package("eer.ml") abstract class RowStats {
+    final int outputs;
+    final boolean counting;
+    final int width;
+
+    RowStats(int outputs, boolean counting) {
+        this.outputs = outputs;
+        this.counting = counting;
+        this.width = outputs + (counting ? 2 : 1);
+    }
+
+    /// The sum over rows[begin] to rows[end - 1].
+    abstract double[] sum(int[] rows, int begin, int end);
+
+    /// Whether all these rows want the same prediction, so that splitting them is pointless.
+    abstract boolean isPure(int[] rows, int begin, int end);
+
+    /// Copies the numbers of these rows next to each other, for the add methods below.
+    abstract void gather(int[] rows, int begin, int end);
+
+    /// Adds gathered row i to bin bins[i], for the first count rows.
+    abstract void add(int[] bins, int count, double[] histogram);
+
+    /// Adds the gathered rows, which are rows[begin] to rows[end - 1], to the bins of one feature.
+    abstract void addFeature(Bins bins, int feature, int[] rows, int begin, int end, double[] histogram);
+
+    /// Adds the gathered rows to the bins of all given features.
+    void addFeatures(Bins bins, int[] features, int[] rows, int begin, int end, double[] histogram) {
+        for (int i = 0; i < features.length; i++) addFeature(bins, features[i], rows, begin, end, histogram);
+    }
+
+    /// Rounds the values a little, so that any of them can be added up in any order without further
+    /// rounding errors: all become multiples of the same power of two, small enough to keep about 35
+    /// of the 53 bits. So the histogram of a node is exactly the difference between its parent and
+    /// its sibling, equal splits get equal gains, and summing up in parallel gives the same tree.
+    /// Positive values stay positive, because a leaf may need a hessian above zero.
+    static void makeSummable(double[] values) {
+        double largest = 0;
+        for (int i = 0; i < values.length; i++) largest = Math.max(largest, Math.abs(values[i]));
+        if (largest == 0) return;
+        double limit = 1;                         // a power of two above every possible sum
+        while (limit < largest * values.length) limit *= 2;
+        while (limit / 2 >= largest * values.length) limit /= 2;
+        double shift = 1.5 * limit;               // adding it pushes the lowest bits out
+        double least = limit * 0x1p-52;           // the smallest number that is left
+        for (int i = 0; i < values.length; i++) {
+            double rounded = (values[i] + shift) - shift;
+            values[i] = rounded == 0 && values[i] > 0 ? least : rounded;
+        }
+    }
+}
+
+/// One gradient and one hessian per row. This serves boosting, and also plain trees: there the
+/// gradient is weight * target and the hessian is the weight.
+@Package("eer.ml") class GradientStats extends RowStats {
+    final double[] gradient;                  // to be filled in before a tree is grown
+    final double[] hessian;
+    double[] target;                          // what every row wants, or null to skip that check
+    private final double[] g;                 // the gathered rows
+    private final double[] h;
+
+    GradientStats(int rows, boolean counting) {
+        super(1, counting);
+        gradient = new double[rows];
+        hessian = new double[rows];
+        g = new double[rows];
+        h = new double[rows];
+    }
+
+    double[] sum(int[] rows, int begin, int end) {
+        double[] sums = new double[width];
+        for (int i = begin; i < end; i++) {
+            sums[0] += gradient[rows[i]];
+            sums[1] += hessian[rows[i]];
+        }
+        if (counting) sums[2] = end - begin;
+        return sums;
+    }
+
+    boolean isPure(int[] rows, int begin, int end) {
+        if (target == null) return false;
+        for (int i = begin + 1; i < end; i++) {
+            if (target[rows[i]] != target[rows[begin]]) return false;
+        }
+        return true;
+    }
+
+    void gather(int[] rows, int begin, int end) {
+        for (int i = begin; i < end; i++) {
+            int row = rows[i];
+            g[i - begin] = gradient[row];
+            h[i - begin] = hessian[row];
+        }
+    }
+
+    void add(int[] bins, int count, double[] histogram) {
+        for (int i = 0; i < count; i++) {
+            int at = bins[i] * width;
+            histogram[at] += g[i];
+            histogram[at + 1] += h[i];
+            if (counting) histogram[at + 2]++;
+        }
+    }
+
+    void addFeature(Bins bins, int feature, int[] rows, int begin, int end, double[] histogram) {
+        Codes codes = bins.codesFor(end - begin);
+        byte[] data = codes.data;
+        int step = codes.rowStep, first = feature * codes.featureStep;
+        int offset = bins.offset[feature] * width;
+        for (int i = 0; i < end - begin; i++) {
+            int at = offset + (data[rows[begin + i] * step + first] & 255) * width;
+            histogram[at] += g[i];
+            histogram[at + 1] += h[i];
+            if (counting) histogram[at + 2]++;
+        }
+    }
+
+    /// Takes four features at once, which saves most of the work of fetching the row.
+    void addFeatures(Bins bins, int[] features, int[] rows, int begin, int end, double[] histogram) {
+        int i = 0;
+        if (!counting) {
+            for (; i + 3 < features.length; i += 4) {
+                addFour(bins, features, i, rows, begin, end, histogram);
+            }
+        }
+        for (; i < features.length; i++) addFeature(bins, features[i], rows, begin, end, histogram);
+    }
+
+    /// The innermost loop of training: nearly all time is spent here.
+    private void addFour(Bins bins, int[] features, int first, int[] rows, int begin, int end,
+                         double[] histogram) {
+        Codes codes = bins.codesFor(end - begin);
+        byte[] data = codes.data;
+        int step = codes.rowStep, next = codes.featureStep;
+        int f0 = features[first], f1 = features[first + 1], f2 = features[first + 2], f3 = features[first + 3];
+        int c0 = f0 * next, c1 = f1 * next, c2 = f2 * next, c3 = f3 * next;
+        int o0 = bins.offset[f0] * 2, o1 = bins.offset[f1] * 2;
+        int o2 = bins.offset[f2] * 2, o3 = bins.offset[f3] * 2;
+        for (int i = 0; i < end - begin; i++) {
+            int at = rows[begin + i] * step;
+            double gi = g[i], hi = h[i];
+            int b0 = o0 + 2 * (data[at + c0] & 255), b1 = o1 + 2 * (data[at + c1] & 255);
+            int b2 = o2 + 2 * (data[at + c2] & 255), b3 = o3 + 2 * (data[at + c3] & 255);
+            histogram[b0] += gi;
+            histogram[b0 + 1] += hi;
+            histogram[b1] += gi;
+            histogram[b1 + 1] += hi;
+            histogram[b2] += gi;
+            histogram[b2 + 1] += hi;
+            histogram[b3] += gi;
+            histogram[b3 + 1] += hi;
+        }
+    }
+}
+
+/// A class and a weight per row, for trees that tell more than two classes apart. Gradient k of a
+/// sum is the weight of the rows of class k. Splitting these K numbers by least squares is the same
+/// as splitting by Gini impurity, so one builder serves regression, boosting and classification.
+@Package("eer.ml") class ClassStats extends RowStats {
+    private final int[] label;
+    private final double[] weight;
+    private final int[] gatheredLabel;
+    private final double[] gatheredWeight;
+
+    ClassStats(int[] label, double[] weight, int classes, boolean counting) {
+        super(classes, counting);
+        this.label = label;
+        this.weight = weight;
+        this.gatheredLabel = new int[label.length];
+        this.gatheredWeight = new double[label.length];
+    }
+
+    double[] sum(int[] rows, int begin, int end) {
+        double[] sums = new double[width];
+        for (int i = begin; i < end; i++) {
+            sums[label[rows[i]]] += weight[rows[i]];
+            sums[outputs] += weight[rows[i]];
+        }
+        if (counting) sums[outputs + 1] = end - begin;
+        return sums;
+    }
+
+    boolean isPure(int[] rows, int begin, int end) {
+        for (int i = begin + 1; i < end; i++) {
+            if (label[rows[i]] != label[rows[begin]]) return false;
+        }
+        return true;
+    }
+
+    void gather(int[] rows, int begin, int end) {
+        for (int i = begin; i < end; i++) {
+            gatheredLabel[i - begin] = label[rows[i]];
+            gatheredWeight[i - begin] = weight[rows[i]];
+        }
+    }
+
+    void add(int[] bins, int count, double[] histogram) {
+        for (int i = 0; i < count; i++) addRow(i, bins[i] * width, histogram);
+    }
+
+    void addFeature(Bins bins, int feature, int[] rows, int begin, int end, double[] histogram) {
+        Codes codes = bins.codesFor(end - begin);
+        int first = feature * codes.featureStep, offset = bins.offset[feature] * width;
+        for (int i = 0; i < end - begin; i++) {
+            int bin = codes.data[rows[begin + i] * codes.rowStep + first] & 255;
+            addRow(i, offset + bin * width, histogram);
+        }
+    }
+
+    private void addRow(int i, int at, double[] histogram) {
+        histogram[at + gatheredLabel[i]] += gatheredWeight[i];
+        histogram[at + outputs] += gatheredWeight[i];
+        if (counting) histogram[at + outputs + 1]++;
+    }
+}
+
+/// The best split of a node that was found so far.
+@Package("eer.ml") class SplitPoint {
+    double gain;
+    int feature;                 // -1 if there is no split yet
+    int bin;                     // the rows up to this bin go left
+    boolean missingLeft;         // where the rows without a value go
+    final double[] left;         // the sums over both sides, see RowStats
+    final double[] right;
+
+    SplitPoint(int width) {
+        left = new double[width];
+        right = new double[width];
+    }
+
+    void clear() {
+        gain = Double.NEGATIVE_INFINITY;
+        feature = -1;
+    }
+
+    void set(double gain, int feature, int bin, boolean missingLeft) {
+        this.gain = gain;
+        this.feature = feature;
+        this.bin = bin;
+        this.missingLeft = missingLeft;
+    }
+}
+
+/// A node of a growing tree that is waiting to be split. It owns rows[begin] to rows[end - 1].
+@Package("eer.ml") class Node {
+    final int id;                // its place in the tree
+    final int begin;
+    final int end;
+    final int depth;
+    final double[] sums;         // the sums over its rows, see RowStats
+    double[] histogram;          // the sums per bin, or null if they are computed when needed
+
+    Node(int id, int begin, int end, int depth, double[] sums) {
+        this.id = id;
+        this.begin = begin;
+        this.end = end;
+        this.depth = depth;
+        this.sums = sums;
+    }
+
+    int size() {
+        return end - begin;
+    }
+}
+
+/// A decision tree in flat arrays. Node 0 is the root. Both children of a node lie next to each
+/// other, so one number is enough: child[node] is the left one and child[node] + 1 the right one.
+@Package("eer.ml") class Tree {
+    final int outputs;           // numbers per leaf: one, or one per class
+    int size;                    // the number of nodes
+    int[] child;                 // the left child, or 0 for a leaf
+    int[] feature;               // the feature that the node looks at
+    double[] threshold;          // values up to the threshold go left
+    boolean[] missingLeft;       // where missing values go
+    double[] value;              // what the node predicts, also kept for inner nodes
+    double[] gain;               // what the split improved
+    double[] cover;              // the sum of the hessians (or weights) of the rows
+
+    Tree(int outputs) {
+        this.outputs = outputs;
+        resize(16);
+        size = 1;
+    }
+
+    private void resize(int capacity) {
+        child = child == null ? new int[capacity] : Arrays.copyOf(child, capacity);
+        feature = feature == null ? new int[capacity] : Arrays.copyOf(feature, capacity);
+        threshold = threshold == null ? new double[capacity] : Arrays.copyOf(threshold, capacity);
+        missingLeft = missingLeft == null ? new boolean[capacity] : Arrays.copyOf(missingLeft, capacity);
+        value = value == null ? new double[capacity * outputs] : Arrays.copyOf(value, capacity * outputs);
+        gain = gain == null ? new double[capacity] : Arrays.copyOf(gain, capacity);
+        cover = cover == null ? new double[capacity] : Arrays.copyOf(cover, capacity);
+    }
+
+    /// Turns a leaf into an inner node with two new leaves.
+    void split(int node, int feature, double threshold, boolean missingLeft, double gain) {
+        if (size + 2 > child.length) resize(child.length * 2);
+        this.child[node] = size;
+        this.feature[node] = feature;
+        this.threshold[node] = threshold;
+        this.missingLeft[node] = missingLeft;
+        this.gain[node] = gain;
+        size += 2;
+    }
+
+    /// Turns an inner node back into a leaf. Its children have to be leaves.
+    void join(int node) {
+        child[node] = 0;
+        gain[node] = 0;
+    }
+
+    boolean isLeaf(int node) {
+        return child[node] == 0;
+    }
+
+    int leaves() {
+        int inner = 0;
+        for (int node = 0; node < size; node++) {
+            if (!isLeaf(node)) inner++;
+        }
+        return inner + 1;
+    }
+
+    int depth() {
+        return depth(0);
+    }
+
+    private int depth(int node) {
+        return isLeaf(node) ? 0 : 1 + Math.max(depth(child[node]), depth(child[node] + 1));
+    }
+
+    /// The leaf that a row ends in.
+    int leafOf(Matrix x, int row) {
+        int start = row * x.cols;
+        int node = 0;
+        while (child[node] != 0) {
+            double v = x.data[start + feature[node]];
+            if (v <= threshold[node] || (v != v && missingLeft[node])) node = child[node];    // v != v: NaN
+            else node = child[node] + 1;
+        }
+        return node;
+    }
+
+    /// Adds the importance of every feature: the summed gains of its splits.
+    void addGains(double[] importance) {
+        for (int node = 0; node < size; node++) {
+            if (!isLeaf(node)) importance[feature[node]] += gain[node];
+        }
+    }
+
+    // ----- printing -----
+
+    /// The tree as indented text; the names may be null.
+    String describe(String[] featureNames) {
+        StringBuilder text = new StringBuilder();
+        describe(0, "", featureNames, text);
+        return text.toString();
+    }
+
+    private void describe(int node, String indent, String[] names, StringBuilder text) {
+        if (isLeaf(node)) {
+            text.append(indent).append("-> ");
+            for (int k = 0; k < outputs; k++) {
+                text.append(k == 0 ? "" : ", ").append(value[node * outputs + k]);
+            }
+            text.append('\n');
+            return;
+        }
+        text.append(indent).append("if ").append(condition(node, names));
+        text.append(missingLeft[node] ? " or missing\n" : "\n");
+        describe(child[node], indent + "    ", names, text);
+        text.append(indent).append("else\n");
+        describe(child[node] + 1, indent + "    ", names, text);
+    }
+
+    /// XGBoost splits at x < 2.5, which is stored as x <= 2.4999999999999996.
+    private String condition(int node, String[] names) {
+        String name = names == null ? "x" + feature[node] : names[feature[node]];
+        double next = Math.nextUp(threshold[node]);
+        return next == (float) next ? name + " < " + (float) next : name + " <= " + threshold[node];
+    }
+
+    public String toString() {
+        return describe(null);
+    }
+}
+
+/// Grows a tree from the root down; every tree model shares this builder. The rules come from the
+/// TreeModel: when to split, how much a split gains, what a leaf predicts.
+///
+/// Every node owns a range of the array `rows`, and splitting it reorders that range so that both
+/// children own one half. To find the best split, the numbers of the rows are summed up per bin of
+/// every feature (a histogram); then every border between two bins is a candidate. Only the smaller
+/// child needs a new histogram: the one of its sibling is what remains of the parent's.
+///
+/// A builder can be used for many trees, one after another. Trees that grow at the same time need a
+/// builder each; the bins and the model are only read.
+@Package("eer.ml") class TreeBuilder {
+    private final TreeModel model;
+    private final Bins bins;
+    private final int[] rows;                        // the rows of the tree, grouped by node
+    private final int[] spare;                       // room to reorder them
+    private int[] begin = new int[16];               // the range of rows of every node
+    private int[] end = new int[16];
+
+    // the tree that is being grown
+    private RowStats stats;
+    private Tree tree;
+    private Rng rng;
+    private int[] features;                          // the features of this tree
+    private final ArrayList<int[]> levels = new ArrayList<>();       // and of each of its levels
+    private final ArrayList<Node> waiting = new ArrayList<>();
+    private final ArrayList<double[]> unused = new ArrayList<>();    // histograms to use again
+    private boolean keepHistograms;
+
+    // the search for the best split of a node
+    private SplitPoint best;
+    private double[] scratch;                        // the histogram of a single feature
+    private final int[] rowBins;                     // the bin of every row of the node
+    private final long[] mask = new long[4];         // one bit for every bin
+    private final int[] usedBins = new int[Bins.MAX];
+    private final boolean[] seen = new boolean[Bins.MAX];
+    private double[] near;                           // the sums on both sides of a border
+    private double[] far;
+
+    TreeBuilder(TreeModel model, Bins bins) {
+        this.model = model;
+        this.bins = bins;
+        this.rows = new int[bins.rows];
+        this.spare = new int[bins.rows];
+        this.rowBins = new int[bins.rows];
+    }
+
+    /// Grows a tree on the given rows.
+    Tree build(RowStats stats, int[] chosen, Rng rng) {
+        start(stats, rng);
+        System.arraycopy(chosen, 0, rows, 0, chosen.length);
+        Node root = new Node(0, 0, chosen.length, 0, stats.sum(rows, 0, chosen.length));
+        remember(root);
+        if (keepHistograms && canSplit(root)) root.histogram = fill(root);
+        waiting.add(root);
+        while (!waiting.isEmpty()) grow(waiting.remove(waiting.size() - 1));
+        return tree;
+    }
+
+    /// The rows of a node are row(firstRow(node)) to row(lastRow(node) - 1), until the next build.
+    int firstRow(int node) {
+        return begin[node];
+    }
+
+    int lastRow(int node) {
+        return end[node];
+    }
+
+    int row(int position) {
+        return rows[position];
+    }
+
+    /// Turns inner nodes back into leaves, from the bottom up, if their split gained too little.
+    void prune(double leastGain) {
+        for (int node = tree.size - 1; node >= 0; node--) {     // children come after their parent
+            if (tree.isLeaf(node) || tree.gain[node] >= leastGain) continue;
+            int left = tree.child[node];
+            if (!tree.isLeaf(left) || !tree.isLeaf(left + 1)) continue;
+            tree.join(node);
+            end[left] = begin[left];                            // these leaves own no rows any more
+            end[left + 1] = begin[left + 1];
+        }
+    }
+
+    // ----- growing -----
+
+    private void start(RowStats stats, Rng rng) {
+        if (this.stats == null || this.stats.width != stats.width) {
+            best = new SplitPoint(stats.width);
+            scratch = new double[Bins.MAX * stats.width];
+            near = new double[stats.width];
+            far = new double[stats.width];
+            unused.clear();
+        }
+        this.stats = stats;
+        this.rng = rng;
+        tree = new Tree(stats.outputs);
+        features = model.featuresOfTree(bins.features, rng);
+        levels.clear();
+        levels.add(model.featuresOfLevel(features, rng));
+        keepHistograms = model.featuresPerSplit(levels.get(0).length) * 2 > features.length;
+    }
+
+    private void grow(Node node) {
+        if (canSplit(node) && findSplit(node)) split(node);
+        else drop(node.histogram);
+    }
+
+    private boolean canSplit(Node node) {
+        return (model.maxDepth == 0 || node.depth < model.maxDepth)
+                && node.size() >= model.minSamplesSplit
+                && node.size() >= 2 * model.minSamplesLeaf
+                && !stats.isPure(rows, node.begin, node.end);
+    }
+
+    private void split(Node node) {
+        int feature = best.feature;
+        int middle = partition(node);
+        boolean missingLeft = best.missingLeft;
+        if (!bins.missing[feature] || !seen[bins.count[feature]]) {
+            missingLeft = model.missingGoesLeft(best.missingLeft, middle - node.begin, node.end - middle);
+        }
+        tree.split(node.id, feature, threshold(feature), missingLeft, best.gain);
+        int child = tree.child[node.id];
+        Node left = new Node(child, node.begin, middle, node.depth + 1, best.left.clone());
+        Node right = new Node(child + 1, middle, node.end, node.depth + 1, best.right.clone());
+        remember(left);
+        remember(right);
+        handDown(node.histogram, left, right);
+        waiting.add(right);
+        waiting.add(left);
+    }
+
+    /// Notes the rows of a node and what it would predict as a leaf.
+    private void remember(Node node) {
+        if (node.id >= begin.length) {
+            begin = Arrays.copyOf(begin, begin.length * 2);
+            end = Arrays.copyOf(end, end.length * 2);
+        }
+        begin[node.id] = node.begin;
+        end[node.id] = node.end;
+        double hessian = node.sums[stats.outputs];
+        tree.cover[node.id] = hessian;
+        for (int k = 0; k < stats.outputs; k++) {
+            tree.value[node.id * stats.outputs + k] = model.leafOutput(node.sums[k], hessian);
+        }
+    }
+
+    /// Moves the rows that go left to the front of the node's range. Returns where the others begin.
+    private int partition(Node node) {
+        Codes codes = bins.codesFor(node.size());
+        int first = best.feature * codes.featureStep, bin = best.bin;
+        int missingBin = best.missingLeft && bins.missing[best.feature] ? bins.count[best.feature] : -1;
+        Arrays.fill(seen, false);
+        int left = node.begin, right = 0;
+        for (int i = node.begin; i < node.end; i++) {
+            int row = rows[i];
+            int code = codes.data[row * codes.rowStep + first] & 255;
+            seen[code] = true;
+            int goesLeft = ((code - bin - 1) >>> 31) | (code == missingBin ? 1 : 0);    // 1 or 0
+            rows[left] = row;                        // write to both sides, advance only one:
+            spare[right] = row;                      // that is faster than an unpredictable branch
+            left += goesLeft;
+            right += 1 - goesLeft;
+        }
+        System.arraycopy(spare, 0, rows, left, right);
+        return left;
+    }
+
+    /// The border between the closest values on both sides that occur in this node.
+    private double threshold(int feature) {
+        int below = best.bin, above = best.bin + 1, count = bins.count[feature];
+        while (below >= 0 && !seen[below]) below--;
+        while (above < count && !seen[above]) above++;
+        return model.threshold(below < 0 ? Double.NEGATIVE_INFINITY : bins.high[feature][below],
+                above >= count ? Double.POSITIVE_INFINITY : bins.low[feature][above]);
+    }
+
+    // ----- histograms -----
+
+    /// Small nodes sum up their few rows when needed; that is cheaper than going through all bins.
+    private boolean needsHistogram(Node node) {
+        return (long) node.size() * bins.features >= bins.total && canSplit(node);
+    }
+
+    private void handDown(double[] histogram, Node left, Node right) {
+        if (histogram == null) return;
+        Node small = left.size() <= right.size() ? left : right;
+        Node large = small == left ? right : left;
+        if (needsHistogram(large)) {
+            small.histogram = fill(small);
+            for (int i = 0; i < histogram.length; i++) histogram[i] -= small.histogram[i];
+            large.histogram = histogram;
+            if (!needsHistogram(small)) {
+                drop(small.histogram);
+                small.histogram = null;
+            }
+        } else {
+            drop(histogram);
+            if (needsHistogram(small)) small.histogram = fill(small);
+        }
+    }
+
+    private double[] fill(Node node) {
+        double[] histogram;
+        if (unused.isEmpty()) {
+            histogram = new double[bins.total * stats.width];
+        } else {
+            histogram = unused.remove(unused.size() - 1);
+            Arrays.fill(histogram, 0);
+        }
+        stats.gather(rows, node.begin, node.end);
+        stats.addFeatures(bins, features, rows, node.begin, node.end, histogram);
+        return histogram;
+    }
+
+    private void drop(double[] histogram) {
+        if (histogram != null) unused.add(histogram);
+    }
+
+    // ----- finding the best split -----
+
+    private boolean findSplit(Node node) {
+        best.clear();
+        while (levels.size() <= node.depth) levels.add(model.featuresOfLevel(features, rng));
+        int[] choice = levels.get(node.depth);
+        int wanted = model.featuresPerSplit(choice.length);
+        if (node.histogram == null) stats.gather(rows, node.begin, node.end);
+        boolean inRandomOrder = wanted < choice.length || model.shufflesFeatures();
+        boolean varies = false;      // features with a single value do not count as tried
+        for (int i = 0; i < choice.length && (i < wanted || !varies); i++) {
+            if (inRandomOrder) swap(choice, i, i + rng.nextInt(choice.length - i));
+            varies |= tryFeature(node, choice[i]);
+        }
+        return best.feature >= 0 && model.isWorthwhile(best.gain, node.sums, stats.outputs);
+    }
+
+    /// Looks for a better split on one feature. Returns false if all rows have the same value.
+    private boolean tryFeature(Node node, int feature) {
+        if (node.histogram != null) {
+            int offset = bins.offset[feature] * stats.width;
+            int used = listBins(feature, node.histogram, offset);
+            scan(node, feature, node.histogram, offset, used);
+            return true;
+        }
+        int used = listBins(node, feature);
+        if (used + missingRows(feature) < 2) return false;
+        stats.add(rowBins, node.size(), scratch);
+        scan(node, feature, scratch, 0, used);
+        clearScratch(feature, used);
+        return true;
+    }
+
+    /// Tries every border between two bins. If the feature has missing values, this takes two passes,
+    /// because they can go to either side. Of equally good borders, the one that comes first wins.
+    private void scan(Node node, int feature, double[] histogram, int offset, int used) {
+        boolean twice = bins.missing[feature] && bins.count[feature] > 1;
+        if (model.prefersHighBorders()) {
+            if (twice) pass(node, feature, histogram, offset, used, true, false);
+            pass(node, feature, histogram, offset, used, false, true);
+        } else {
+            pass(node, feature, histogram, offset, used, true, false);
+            if (twice) pass(node, feature, histogram, offset, used, true, true);
+        }
+    }
+
+    private void pass(Node node, int feature, double[] histogram, int offset, int used,
+                      boolean up, boolean missingLeft) {
+        Arrays.fill(near, 0);
+        if (up == missingLeft && bins.missing[feature]) {
+            int at = offset + bins.count[feature] * stats.width;
+            System.arraycopy(histogram, at, near, 0, stats.width);
+        }
+        if (stats.outputs == 1) passOne(node, feature, histogram, offset, used, up, missingLeft);
+        else passMany(node, feature, histogram, offset, used, up, missingLeft);
+    }
+
+    /// Moves bin after bin from the far side to the near side of the border. Going up, the near side
+    /// is the left one, going down it is the right one. Missing values stay where they are.
+    private void passOne(Node node, int feature, double[] histogram, int offset, int used,
+                         boolean up, boolean missingLeft) {
+        double g = node.sums[0], h = node.sums[1], count = node.size();
+        double nearG = near[0], nearH = near[1], nearCount = stats.counting ? near[2] : 0;
+        for (int i = 0; i < used; i++) {
+            int bin = usedBins[up ? i : used - 1 - i];
+            int at = offset + bin * stats.width;
+            nearG += histogram[at];
+            nearH += histogram[at + 1];
+            if (stats.counting) nearCount += histogram[at + 2];
+            double farG = g - nearG, farH = h - nearH;
+            if (farH <= 0 || farH < model.minChildWeight) break;
+            if (nearH <= 0 || nearH < model.minChildWeight) continue;
+            if (stats.counting) {
+                if (count - nearCount < model.minSamplesLeaf) break;
+                if (nearCount < model.minSamplesLeaf) continue;
+            }
+            double gain = up ? model.splitGain(nearG, nearH, farG, farH)
+                    : model.splitGain(farG, farH, nearG, nearH);
+            if (!(gain > best.gain)) continue;
+            best.set(gain, feature, up ? bin : bin - 1, missingLeft);
+            keep(up ? best.left : best.right, nearG, nearH, nearCount);
+            keep(up ? best.right : best.left, farG, farH, count - nearCount);
+        }
+    }
+
+    private void keep(double[] sums, double g, double h, double count) {
+        sums[0] = g;
+        sums[1] = h;
+        if (stats.counting) sums[2] = count;
+    }
+
+    /// The same for several outputs per leaf.
+    private void passMany(Node node, int feature, double[] histogram, int offset, int used,
+                          boolean up, boolean missingLeft) {
+        int outputs = stats.outputs, width = stats.width;
+        for (int i = 0; i < used; i++) {
+            int bin = usedBins[up ? i : used - 1 - i];
+            int at = offset + bin * width;
+            for (int k = 0; k < width; k++) {
+                near[k] += histogram[at + k];
+                far[k] = node.sums[k] - near[k];
+            }
+            if (far[outputs] <= 0 || far[outputs] < model.minChildWeight) break;
+            if (near[outputs] <= 0 || near[outputs] < model.minChildWeight) continue;
+            if (stats.counting) {
+                if (far[outputs + 1] < model.minSamplesLeaf) break;
+                if (near[outputs + 1] < model.minSamplesLeaf) continue;
+            }
+            double gain = up ? model.splitGain(near, far, outputs) : model.splitGain(far, near, outputs);
+            if (!(gain > best.gain)) continue;
+            best.set(gain, feature, up ? bin : bin - 1, missingLeft);
+            System.arraycopy(up ? near : far, 0, best.left, 0, width);
+            System.arraycopy(up ? far : near, 0, best.right, 0, width);
+        }
+    }
+
+    // ----- the bins in use, in ascending order and without the one for missing values -----
+
+    /// Lists the bins that contribute anything to a histogram.
+    private int listBins(int feature, double[] histogram, int offset) {
+        int used = 0;
+        for (int bin = 0; bin < bins.count[feature]; bin++) {
+            int at = offset + bin * stats.width;
+            boolean empty = true;
+            for (int k = 0; k <= stats.outputs && empty; k++) empty = histogram[at + k] == 0;
+            if (!empty) usedBins[used++] = bin;
+        }
+        return used;
+    }
+
+    /// Lists the bins of the rows of a small node, and notes the bin of every row.
+    private int listBins(Node node, int feature) {
+        Codes codes = bins.codesFor(node.size());
+        int first = feature * codes.featureStep;
+        Arrays.fill(mask, 0);
+        for (int i = node.begin; i < node.end; i++) {
+            int bin = codes.data[rows[i] * codes.rowStep + first] & 255;
+            rowBins[i - node.begin] = bin;
+            mask[bin >> 6] |= 1L << (bin & 63);
+        }
+        int used = 0;
+        for (int word = 0; word < 4; word++) {
+            for (long bits = mask[word]; bits != 0; bits &= bits - 1) {      // clears the lowest bit
+                usedBins[used++] = word * 64 + Long.numberOfTrailingZeros(bits);
+            }
+        }
+        return used - missingRows(feature);
+    }
+
+    /// 1 if a row of the listed node has no value, otherwise 0.
+    private int missingRows(int feature) {
+        int bin = bins.count[feature];
+        if (!bins.missing[feature]) return 0;
+        return (int) (mask[bin >> 6] >>> (bin & 63)) & 1;
+    }
+
+    private void clearScratch(int feature, int used) {
+        int width = stats.width;
+        for (int i = 0; i < used; i++) {
+            for (int k = 0; k < width; k++) scratch[usedBins[i] * width + k] = 0;
+        }
+        if (bins.missing[feature]) {
+            for (int k = 0; k < width; k++) scratch[bins.count[feature] * width + k] = 0;
+        }
+    }
+
+    private static void swap(int[] items, int a, int b) {
+        int item = items[a];
+        items[a] = items[b];
+        items[b] = item;
+    }
+}
+
+/// What all models made of trees have in common: the limits of growth, the weights of the rows, and
+/// the rules by which a tree is split. To change a rule, set its lambda or override its method:
+///
+///     gain        splitGain(gl, hl, gr, hr)    what a split improves
+///     leafValue   leafOutput(g, h)             what a leaf predicts
+///     weight      rowWeight(row)               how much a row counts
+///
+/// Here g and h are sums over the rows of a leaf, or of the left (gl, hl) and right (gr, hr) side of
+/// a split. Boosters sum up gradients and hessians. DecisionTree and RandomForest sum up the target,
+/// or the rows of a class, as g and the weights of the rows as h, so that g / h is the mean.
+@Package("eer.ml") abstract class TreeModel extends Model {
+    int maxDepth = 0;                // levels of splits, 0 for no limit
+    int minSamplesSplit = 2;         // nodes with fewer rows stay leaves
+    int minSamplesLeaf = 1;          // the rows every leaf has to have
+    double minChildWeight = 0;       // the sum of hessians every leaf has to have
+    double maxFeatures = 0;          // features each split tries: 0 all, below 1 a share, else a number
+    long seed = 0;
+
+    double[] weights;                // the weight of every row
+    (Row) -> double weight;              // row -> weight, instead of the array
+    (double, double, double, double) -> double gain;                  // (gl, hl, gr, hr) -> what a split improves
+    (double, double) -> double leafValue;             // (g, h) -> what a leaf predicts
+
+    // ----- the rules of a tree -----
+
+    /// How much better two leaves are than one. The split with the largest gain is taken; the first
+    /// one if there are several. This has to be a pure function.
+    double splitGain(double gl, double hl, double gr, double hr) {
+        if (gain != null) return gain(gl, hl, gr, hr);
+        return Math.max(0, leafScore(gl, hl) + leafScore(gr, hr) - leafScore(gl + gr, hl + hr));
+    }
+
+    /// The same for trees with one gradient per class; the hessian comes after the gradients.
+    double splitGain(double[] left, double[] right, int outputs) {
+        double sum = 0;
+        for (int k = 0; k < outputs; k++) sum += splitGain(left[k], left[outputs], right[k], right[outputs]);
+        return sum;
+    }
+
+    /// How well a single value fits the rows of a leaf: the squared error that it removes.
+    double leafScore(double g, double h) {
+        return g * g / h;
+    }
+
+    /// What a leaf predicts.
+    double leafOutput(double g, double h) {
+        return leafValue != null ? leafValue(g, h) : g / h;
+    }
+
+    /// Whether the best split of a node is good enough. The sums are those of the node.
+    boolean isWorthwhile(double gain, double[] sums, int outputs) {
+        return gain >= 0;
+    }
+
+    /// The border between two values, one of which is infinite if only missing values are split off.
+    double threshold(double below, double above) {
+        double middle = below / 2 + above / 2;
+        return middle < above ? middle : below;
+    }
+
+    /// Where missing values go if the node has none: with the majority.
+    boolean missingGoesLeft(boolean foundLeft, int leftRows, int rightRows) {
+        return leftRows > rightRows;
+    }
+
+    /// Whether the highest of several equally good borders wins, and not the lowest.
+    boolean prefersHighBorders() {
+        return false;
+    }
+
+    // ----- the features to look at, in ascending order -----
+
+    int[] featuresOfTree(int features, Rng rng) {
+        return Rng.range(features);
+    }
+
+    int[] featuresOfLevel(int[] ofTree, Rng rng) {
+        return ofTree.clone();
+    }
+
+    int featuresPerSplit(int available) {
+        if (maxFeatures == 0) return available;
+        double count = maxFeatures < 1 ? maxFeatures * available : maxFeatures;
+        return (int) Math.max(1, Math.min(available, count));
+    }
+
+    /// Whether the best of several equally good features is a random one, and not the first. Small
+    /// nodes often have many of them, and trees that are to be averaged should not all take the same.
+    boolean shufflesFeatures() {
+        return false;
+    }
+
+    // ----- weights -----
+
+    double rowWeight(Row row) {
+        if (weight != null) return weight(row);
+        return weights != null ? weights[row.index] : 1;
+    }
+
+    double[] rowWeights(Matrix x, double[] y) {
+        Row row = new Row(x, y, featureNames, categories);
+        double[] values = new double[x.rows];
+        for (int r = 0; r < values.length; r++) {
+            row.index = r;
+            values[r] = rowWeight(row);
+            if (!(values[r] >= 0)) {
+                throw new IllegalArgumentException("the weight of row " + r + " is " + values[r]);
+            }
+        }
+        return values;
+    }
+
+    /// The rows with a weight; the others are left out.
+    static int[] rowsWithWeight(double[] weights) {
+        int[] rows = new int[weights.length];
+        int count = 0;
+        for (int r = 0; r < rows.length; r++) {
+            if (weights[r] > 0) rows[count++] = r;
+        }
+        if (count == 0) throw new IllegalArgumentException("all weights are zero");
+        return Arrays.copyOf(rows, count);
+    }
+
+    // ----- importances -----
+
+    /// Scales importances so that they add up to 1.
+    static void normalise(double[] importance) {
+        double sum = 0;
+        for (int i = 0; i < importance.length; i++) sum += importance[i];
+        if (sum == 0) return;
+        for (int i = 0; i < importance.length; i++) importance[i] /= sum;
+    }
+}
+
+/// Trees whose leaves predict the mean target of their rows, or the share of every class. The sums
+/// that the rules in TreeModel see are g = weight * target for regression and the weight of the rows
+/// of a class for classification. Two classes need only one sum per leaf, the one of class 1. More
+/// classes have a sum each.
+@Package("eer.ml") abstract class CartModel extends TreeModel {
+    String criterion = "gini";       // how impure a node is, for classification: gini or entropy
+
+    Tree[] grown;                    // the result of fit; the model predicts their average
+
+    private double[] target;
+    private double[] rowWeights;
+
+    // ----- training -----
+
+    /// Everything that is needed before the first tree.
+    TreeBuilder prepare(Matrix x, double[] y, int classes) {
+        begin(x, y, classes);
+        if (!criterion.equals("gini") && !criterion.equals("entropy")) {
+            throw new IllegalArgumentException("unknown criterion \"" + criterion + "\"");
+        }
+        target = y;
+        rowWeights = rowWeights(x, y);
+        return new TreeBuilder(this, new Bins(x));
+    }
+
+    /// Grows one tree. Every row counts as often as given in counts, which may be null for once.
+    Tree grow(TreeBuilder builder, int[] counts, Rng rng) {
+        double[] weights = rowWeights.clone();
+        RowStats.makeSummable(weights);
+        if (counts != null) {
+            for (int r = 0; r < counts.length; r++) weights[r] *= counts[r];
+        }
+        int[] rows = rowsWithWeight(weights);
+        if (classes > 2) return builder.build(classStats(weights), rows, rng);
+        Tree tree = builder.build(targetStats(weights), rows, rng);
+        if (classes == 0) setMeans(tree, builder, counts);
+        return tree;
+    }
+
+    private RowStats targetStats(double[] weights) {
+        GradientStats stats = new GradientStats(target.length, minSamplesLeaf > 1);
+        for (int r = 0; r < target.length; r++) {
+            stats.gradient[r] = weights[r] * target[r];
+            stats.hessian[r] = weights[r];
+        }
+        if (classes == 0) RowStats.makeSummable(stats.gradient);
+        stats.target = target;
+        return stats;
+    }
+
+    private RowStats classStats(double[] weights) {
+        int[] labels = new int[target.length];
+        for (int r = 0; r < labels.length; r++) labels[r] = (int) target[r];
+        return new ClassStats(labels, weights, classes, minSamplesLeaf > 1);
+    }
+
+    /// Computes the leaves of a regression tree again, without the rounding of makeSummable.
+    private void setMeans(Tree tree, TreeBuilder builder, int[] counts) {
+        for (int node = 0; node < tree.size; node++) {
+            if (!tree.isLeaf(node)) continue;
+            double g = 0, h = 0;
+            for (int i = builder.firstRow(node); i < builder.lastRow(node); i++) {
+                int row = builder.row(i);
+                double w = rowWeights[row] * (counts == null ? 1 : counts[row]);
+                g += w * target[row];
+                h += w;
+            }
+            tree.value[node] = leafOutput(g, h);
+        }
+    }
+
+    /// Forgets what only training needs.
+    void finish() {
+        target = null;
+        rowWeights = null;
+    }
+
+    // ----- rules -----
+
+    /// Minus the impurity of a node, times its weight. With more than two classes, for one of them.
+    double leafScore(double g, double h) {
+        if (classes == 0) return g * g / h;
+        if (criterion.equals("entropy")) {
+            return information(g, h) + (classes == 2 ? information(h - g, h) : 0);
+        }
+        return (classes == 2 ? 2 : 1) * g * g / h;
+    }
+
+    private static double information(double g, double h) {
+        return g <= 0 ? 0 : g * Math.log(g / h) / Math.log(2);
+    }
+
+    /// The gain of a split between more than two classes. For Gini this is a shortcut that does not
+    /// look at each class by itself, so a subclass with a rule of its own has to override it, too.
+    double splitGain(double[] left, double[] right, int outputs) {
+        if (gain != null || !criterion.equals("gini")) return super.splitGain(left, right, outputs);
+        double l = 0, r = 0, both = 0;
+        for (int k = 0; k < outputs; k++) {
+            double sum = left[k] + right[k];
+            l += left[k] * left[k];
+            r += right[k] * right[k];
+            both += sum * sum;
+        }
+        double hl = left[outputs], hr = right[outputs];
+        return Math.max(0, l / hl + r / hr - both / (hl + hr));
+    }
+
+    // ----- predicting -----
+
+    double[] predictValues(Matrix x) {
+        checkFeatures(x);
+        double[] sums = new double[x.rows];
+        for (int t = 0; t < grown.length; t++) addTree(grown[t], x, sums);
+        for (int r = 0; r < sums.length; r++) sums[r] /= grown.length;
+        return sums;
+    }
+
+    Matrix predictProba(Matrix x) {
+        checkFeatures(x);
+        if (classes == 2) return withComplement(predictValues(x));
+        Matrix sums = new Matrix(x.rows, classes);
+        for (int t = 0; t < grown.length; t++) addTree(grown[t], x, sums.data);
+        return sums.scale(1.0 / grown.length);
+    }
+
+    private static void addTree(Tree tree, Matrix x, double[] sums) {
+        for (int r = 0; r < x.rows; r++) addLeaf(tree, x, r, sums);
+    }
+
+    /// Adds what one tree predicts for one row.
+    static void addLeaf(Tree tree, Matrix x, int row, double[] sums) {
+        int leaf = tree.leafOf(x, row) * tree.outputs;
+        for (int k = 0; k < tree.outputs; k++) sums[row * tree.outputs + k] += tree.value[leaf + k];
+    }
+
+    /// How much every feature helped to tell the rows apart. The importances add up to 1.
+    double[] importances() {
+        double[] sums = new double[features];
+        for (int t = 0; t < grown.length; t++) {
+            double[] ofTree = new double[features];
+            grown[t].addGains(ofTree);
+            normalise(ofTree);
+            for (int f = 0; f < features; f++) sums[f] += ofTree[f];
+        }
+        normalise(sums);
+        return sums;
+    }
+}
+
+/// A single decision tree for classification or regression, as in scikit-learn.
+@Package("eer.ml") class DecisionTree extends CartModel {
+
+    void fit(Matrix x, double[] y, int classes) {
+        TreeBuilder builder = prepare(x, y, classes);
+        grown = new Tree[] {grow(builder, null, new Rng(seed))};
+        finish();
+    }
+
+    Tree tree() {
+        return grown[0];
+    }
+
+    /// The rules of the tree as indented text.
+    public String toString() {
+        return grown == null ? "DecisionTree" : grown[0].describe(featureNames);
+    }
+}
+
+/// Many trees that vote. Each one sees other rows, drawn with replacement, and each split looks at a
+/// random choice of features, so the trees make different mistakes that cancel out.
+@Package("eer.ml") class RandomForest extends CartModel {
+    int trees = 100;
+    boolean bootstrap = true;        // draw the rows of every tree; otherwise each one sees all
+    boolean outOfBag = false;        // compute oobScore
+
+    double oobScore = Double.NaN;    // the score of every row with the trees that did not see it
+
+    void fit(Matrix x, double[] y, int classes) {
+        TreeBuilder builder = prepare(x, y, classes);
+        grown = new Tree[trees];
+        for (int t = 0; t < trees; t++) {      // the trees do not depend on each other
+            Rng rng = new Rng(seed).split(t);
+            grown[t] = grow(builder, bootstrap ? drawRows(x.rows, rng) : null, rng);
+        }
+        finish();
+        if (outOfBag) oobScore = outOfBagScore(x, y);
+    }
+
+    /// How often every row is drawn when n rows are drawn with replacement.
+    private static int[] drawRows(int n, Rng rng) {
+        int[] counts = new int[n];
+        for (int i = 0; i < n; i++) counts[rng.nextInt(n)]++;
+        return counts;
+    }
+
+    /// Unless maxFeatures is set: the square root for classification, all for regression.
+    int featuresPerSplit(int available) {
+        if (maxFeatures == 0 && classes > 0) return Math.max(1, (int) Math.sqrt(available));
+        return super.featuresPerSplit(available);
+    }
+
+    boolean shufflesFeatures() {
+        return true;
+    }
+
+    private double outOfBagScore(Matrix x, double[] y) {
+        if (!bootstrap) throw new IllegalStateException("outOfBag needs bootstrap");
+        int outputs = classes > 2 ? classes : 1;
+        double[] sums = new double[x.rows * outputs];
+        int[] votes = new int[x.rows];
+        for (int t = 0; t < trees; t++) {
+            int[] counts = drawRows(x.rows, new Rng(seed).split(t));    // the same rows once more
+            for (int r = 0; r < x.rows; r++) {
+                if (counts[r] > 0) continue;
+                addLeaf(grown[t], x, r, sums);
+                votes[r]++;
+            }
+        }
+        return scoreOf(sums, votes, y);
+    }
+
+    private double scoreOf(double[] sums, int[] votes, double[] y) {
+        int outputs = classes > 2 ? classes : 1, count = 0;
+        double[] means = new double[sums.length];
+        double[] targets = new double[y.length];
+        for (int r = 0; r < y.length; r++) {
+            if (votes[r] == 0) continue;
+            for (int k = 0; k < outputs; k++) means[count * outputs + k] = sums[r * outputs + k] / votes[r];
+            targets[count++] = y[r];
+        }
+        if (count == 0) return Double.NaN;
+        means = Arrays.copyOf(means, count * outputs);
+        targets = Arrays.copyOf(targets, count);
+        if (classes == 0) return Metrics.r2(targets, means);
+        Matrix probability = classes == 2 ? withComplement(means) : new Matrix(count, outputs, means);
+        return Metrics.accuracy(targets, mostLikely(probability));
+    }
+}
+
+/// Boosting: trees are grown one after another, and each corrects what the ones before got wrong.
+/// This class runs the rounds, for GradientBoost as well as XGBoost. To take part in the training,
+/// set a lambda or override its method:
+///
+///     learningRate        rateAt(round)               the learning rate of a round
+///     loss, or gradient   chooseLoss(classes)         what is minimised
+///       and hessian
+///     metric              error(y, raw, weights)      how trainError and validError are measured
+///     onRound, stopWhen   afterRound(round)           called after every round, can end the training
+///
+/// The rules of TreeModel work here as well: gain, leafValue and weight. A loss gets the target y
+/// and the raw prediction p, which is the log-odds of class 1 for two classes. g and h are the sums
+/// of its first and second derivatives, so the usual leaf value is -g / h.
+@Package("eer.ml") abstract class Booster extends TreeModel {
+    int rounds = 100;                // the most rounds to train; each adds a tree, or one per class
+    Rate learningRate = 0.1;         // the share of every correction that is applied
+    double subsample = 1;            // the share of the rows that every tree sees, drawn at random
+    String objective = "auto";       // squared, absolute, huber, poisson, logistic or softmax
+    double huberShare = 0.9;         // for huber: the share of the errors that count as small
+
+    (Dual, Dual) -> Dual loss;              // (y, p) -> loss, instead of objective
+    (double, double) -> double gradient;              // (y, p) -> its first derivative, instead of loss
+    (double, double) -> double hessian;               // (y, p) -> its second derivative; 1 if only gradient is set
+    (double[], double[]) -> double metric;            // (y, predictions) -> error; the smaller, the better
+    RoundAction onRound;           // (round, trainError, validError) -> anything
+    RoundTest stopWhen;              // (round, trainError, validError) -> true to stop
+    Dataset validation;              // data that is not trained on, only used for validError
+    int patience = 0;                // stop after so many rounds without a better validError; 0: never
+
+    // the result of fit
+    ArrayList<Tree> grown;           // round after round, and within a round class after class
+    double[] start;                  // the raw predictions before the first tree
+    Loss trainedLoss;
+    int bestRound;                   // the last round that predictions use
+    double bestError;                // its validError, if patience is set
+
+    // the state during fit
+    private Matrix x;
+    private double[] y;
+    private Matrix validX;           // the validation data, null without
+    private double[] validY;
+    private double[] weightOfRow;
+    private double[] trainingWeight;
+    private int[] usedRows;          // the rows with a weight
+    private double[][] raw;          // the raw predictions so far, as [output][row]
+    private double[][] validRaw;
+    private double[][] gradients;    // the derivatives of the loss, also as [output][row]
+    private double[][] hessians;
+    private GradientStats[] stats;   // what the tree of every output is grown on
+    private double trainError;       // of the current round, NaN until somebody asks
+    private double validError;
+
+    // ----- the rounds -----
+
+    void fit(Matrix x, double[] y, int classes) {
+        begin(x, y, classes);
+        if (patience > 0 && validation == null) {
+            throw new IllegalArgumentException("patience needs validation data");
+        }
+        this.x = x;
+        this.y = y;
+        prepareData();
+        prepareRounds();
+        TreeBuilder builder = new TreeBuilder(this, new Bins(x));
+        for (int round = 0; round < rounds; round++) {
+            boost(builder, round);
+            findBest(round);
+            if (!afterRound(round)) break;
+        }
+        while (grown.size() > (bestRound + 1) * start.length) grown.remove(grown.size() - 1);
+        finish();
+    }
+
+    private void prepareData() {
+        weightOfRow = rowWeights(x, y);
+        trainingWeight = trainingWeights(weightOfRow, y);
+        RowStats.makeSummable(trainingWeight);
+        usedRows = rowsWithWeight(trainingWeight);
+        if (validation == null) return;
+        validX = featuresOf(validation);
+        validY = targetOf(validation);
+        checkFeatures(validX);
+    }
+
+    private void prepareRounds() {
+        trainedLoss = chooseLoss(classes);
+        start = startOf(trainedLoss, y, trainingWeight);
+        grown = new ArrayList<>();
+        raw = startingAt(start, x.rows);
+        validRaw = validation == null ? null : startingAt(start, validX.rows);
+        gradients = new double[start.length][x.rows];
+        hessians = new double[start.length][x.rows];
+        stats = new GradientStats[start.length];
+        for (int k = 0; k < stats.length; k++) stats[k] = new GradientStats(x.rows, minSamplesLeaf > 1);
+        bestRound = -1;
+        bestError = Double.POSITIVE_INFINITY;
+    }
+
+    /// Grows one tree per output. All of them are based on the predictions before the round.
+    private void boost(TreeBuilder builder, int round) {
+        trainedLoss.prepare(y, raw, trainingWeight);
+        trainedLoss.derivatives(y, raw, gradients, hessians);
+        checkDerivatives(round);
+        double rate = rateAt(round);
+        for (int k = 0; k < start.length; k++) {
+            Rng rng = new Rng(seed).split(grown.size());
+            setStats(stats[k], gradients[k], hessians[k], trainingWeight);
+            Tree tree = builder.build(stats[k], sampleRows(rng), rng);
+            finishTree(tree, builder);
+            setLeaves(tree, builder, k, rate);
+            grown.add(tree);
+            addTree(tree, builder, raw[k]);
+            if (validRaw != null) addTree(tree, validX, 0, validX.rows, validRaw[k]);
+        }
+        trainError = Double.NaN;
+        validError = Double.NaN;
+    }
+
+    /// One NaN would spoil the whole model, and only a loss of the user can cause it.
+    private void checkDerivatives(int round) {
+        for (int k = 0; k < start.length; k++) {
+            for (int r = 0; r < y.length; r++) {
+                double sum = gradients[k][r] + hessians[k][r];
+                if (Math.abs(sum) < Double.POSITIVE_INFINITY) continue;        // false for NaN, too
+                throw new ArithmeticException("in round " + round + ", the loss of row " + r + " (y = " + y[r]
+                        + ", p = " + raw[k][r] + ") has the derivatives " + gradients[k][r] + " and " + hessians[k][r]);
+            }
+        }
+    }
+
+    private int[] sampleRows(Rng rng) {
+        if (subsample >= 1) return usedRows;
+        int[] rows = rng.sample(usedRows.length, (int) Math.max(1, subsample * usedRows.length));
+        for (int i = 0; i < rows.length; i++) rows[i] = usedRows[rows[i]];
+        return rows;
+    }
+
+    private void findBest(int round) {
+        if (patience > 0 && !(validError() < bestError)) return;
+        bestRound = round;
+        if (patience > 0) bestError = validError();
+    }
+
+    private void finish() {
+        x = null;
+        y = null;
+        validX = null;
+        validY = null;
+        weightOfRow = null;
+        trainingWeight = null;
+        usedRows = null;
+        raw = null;
+        validRaw = null;
+        gradients = null;
+        hessians = null;
+        stats = null;
+    }
+
+    // ----- the leaves -----
+
+    private void setLeaves(Tree tree, TreeBuilder builder, int output, double rate) {
+        for (int leaf = 0; leaf < tree.size; leaf++) {
+            if (!tree.isLeaf(leaf)) continue;
+            if (!trainedLoss.hasCurvature() && leafValue == null) {
+                tree.value[leaf] = bestStep(builder, leaf, output);
+            } else if (refinesLeaves()) {
+                tree.value[leaf] = newtonStep(builder, leaf, output);
+            }
+            tree.value[leaf] = scale(tree.value[leaf], rate);
+        }
+    }
+
+    private double newtonStep(TreeBuilder builder, int leaf, int output) {
+        double g = 0, h = 0;
+        for (int i = builder.firstRow(leaf); i < builder.lastRow(leaf); i++) {
+            int row = builder.row(i);
+            g += trainingWeight[row] * gradients[output][row];
+            h += trainingWeight[row] * hessians[output][row];
+        }
+        return leafOutput(g, h);
+    }
+
+    private double bestStep(TreeBuilder builder, int leaf, int output) {
+        int begin = builder.firstRow(leaf), count = builder.lastRow(leaf) - begin;
+        double[] residual = new double[count];
+        double[] weight = new double[count];
+        for (int i = 0; i < count; i++) {
+            int row = builder.row(begin + i);
+            residual[i] = y[row] - raw[output][row];
+            weight[i] = trainingWeight[row];
+        }
+        return count == 0 ? 0 : trainedLoss.bestStep(residual, weight);
+    }
+
+    // ----- what a user can change -----
+
+    double rateAt(int round) {
+        return learningRate.at(round);
+    }
+
+    Loss chooseLoss(int classes) {
+        if (loss == null && gradient == null) return Loss.named(objective, classes, huberShare);
+        if (classes > 2) {
+            throw new IllegalArgumentException("a loss of one number per row cannot tell " + classes
+                    + " classes apart; override chooseLoss instead");
+        }
+        if (loss != null) return new FormulaLoss(loss, classes == 2);
+        return new GradientLoss(gradient, hessian, classes == 2);
+    }
+
+    double error(double[] y, double[][] raw, double[] weights) {
+        if (metric == null) return trainedLoss.error(y, raw, weights);
+        double[][] copy = new double[raw.length][];
+        for (int k = 0; k < raw.length; k++) copy[k] = raw[k].clone();
+        trainedLoss.transform(copy);
+        return metric(y, copy.length == 1 ? copy[0] : mostLikely(asMatrix(copy)));
+    }
+
+    /// Called after every round. Returns false to end the training.
+    boolean afterRound(int round) {
+        if (onRound != null) onRound.run(round, trainError(), validError());
+        if (stopWhen != null && stopWhen.holds(round, trainError(), validError())) return false;
+        return patience == 0 || round - bestRound < patience;
+    }
+
+    /// The error on the training data after the current round. For use in afterRound.
+    double trainError() {
+        if (Double.isNaN(trainError)) trainError = error(y, raw, weightOfRow);
+        return trainError;
+    }
+
+    /// The error on the validation data after the current round, NaN if there is none.
+    double validError() {
+        if (validation != null && Double.isNaN(validError)) {
+            double[] ones = new double[validY.length];
+            Arrays.fill(ones, 1);
+            validError = error(validY, validRaw, ones);
+        }
+        return validError;
+    }
+
+    // ----- where the boosters differ -----
+
+    /// Writes down the numbers that the next tree is grown on.
+    abstract void setStats(GradientStats stats, double[] gradient, double[] hessian, double[] weight);
+
+    /// Whether leaf values are computed anew from the hessians, because trees are grown without.
+    boolean refinesLeaves() {
+        return false;
+    }
+
+    /// Called when a tree has been grown, before its leaves get their final values.
+    void finishTree(Tree tree, TreeBuilder builder) {
+    }
+
+    double[] trainingWeights(double[] weights, double[] y) {
+        return weights.clone();
+    }
+
+    double[] startOf(Loss loss, double[] y, double[] weight) {
+        return loss.start(y, weight);
+    }
+
+    double leafOutput(double g, double h) {
+        return leafValue != null ? leafValue(g, h) : -g / h;
+    }
+
+    /// The value of a leaf times the learning rate.
+    double scale(double value, double rate) {
+        return value * rate;
+    }
+
+    /// Adds the value of a leaf to a raw prediction.
+    double add(double raw, double value) {
+        return raw + value;
+    }
+
+    // ----- predicting -----
+
+    double[] predictValues(Matrix x) {
+        double[][] raw = predictRaw(x);
+        trainedLoss.transform(raw);
+        return raw[0];
+    }
+
+    Matrix predictProba(Matrix x) {
+        double[][] raw = predictRaw(x);
+        trainedLoss.transform(raw);
+        return raw.length == 1 ? withComplement(raw[0]) : asMatrix(raw);
+    }
+
+    /// The sums of all trees, as [output][row]: log-odds for classes, for instance.
+    double[][] predictRaw(Matrix x) {
+        checkFeatures(x);
+        double[][] raw = startingAt(start, x.rows);
+        int block = 512;                     // these rows stay in the cache for all trees
+        for (int from = 0; from < x.rows; from += block) {
+            int to = Math.min(from + block, x.rows);
+            for (int t = 0; t < grown.size(); t++) addTree(grown.get(t), x, from, to, raw[t % raw.length]);
+        }
+        return raw;
+    }
+
+    private void addTree(Tree tree, Matrix x, int from, int to, double[] raw) {
+        for (int r = from; r < to; r++) raw[r] = add(raw[r], tree.value[tree.leafOf(x, r)]);
+    }
+
+    /// The same for the training data. The builder still knows where the rows of the tree ended.
+    private void addTree(Tree tree, TreeBuilder builder, double[] raw) {
+        boolean[] done = new boolean[raw.length];
+        int count = 0;
+        for (int leaf = 0; leaf < tree.size; leaf++) {
+            if (!tree.isLeaf(leaf)) continue;
+            for (int i = builder.firstRow(leaf); i < builder.lastRow(leaf); i++, count++) {
+                int row = builder.row(i);
+                raw[row] = add(raw[row], tree.value[leaf]);
+                done[row] = true;
+            }
+        }
+        for (int r = 0; r < raw.length && count < raw.length; r++) {
+            if (!done[r]) raw[r] = add(raw[r], tree.value[tree.leafOf(x, r)]);
+        }
+    }
+
+    private static double[][] startingAt(double[] start, int rows) {
+        double[][] raw = new double[start.length][rows];
+        for (int k = 0; k < start.length; k++) Arrays.fill(raw[k], start[k]);
+        return raw;
+    }
+
+    // ----- importances -----
+
+    /// How much every feature helped: the gains of its splits. The importances add up to 1.
+    double[] importances() {
+        double[] sums = new double[features];
+        for (int t = 0; t < grown.size(); t++) grown.get(t).addGains(sums);
+        normalise(sums);
+        return sums;
+    }
+}
+
+/// Gradient boosting as in scikit-learn. Every tree is fitted to the gradients by least squares, so
+/// in splitGain and gain, h is the weight of the rows. Only then does every leaf get the value that
+/// is best for the loss: a Newton step, or a median for the absolute error.
+@Package("eer.ml") class GradientBoost extends Booster {
+
+    GradientBoost() {
+        maxDepth = 3;
+    }
+
+    void setStats(GradientStats stats, double[] gradient, double[] hessian, double[] weight) {
+        for (int r = 0; r < weight.length; r++) {
+            stats.gradient[r] = gradient[r] * weight[r];
+            stats.hessian[r] = weight[r];
+        }
+        RowStats.makeSummable(stats.gradient);
+        stats.target = gradient;
+    }
+
+    boolean refinesLeaves() {
+        return true;
+    }
+
+    double leafOutput(double g, double h) {
+        if (leafValue != null) return leafValue(g, h);
+        return Math.abs(h) < 1e-150 ? 0 : -g / h;
+    }
+}
+
+/// Extreme gradient boosting. Trees are grown on first and second derivatives of the loss, and the
+/// size of the leaves is held down by lambda, alpha and gamma. With at most 256 different values per
+/// feature it gives the same trees as the original library with its exact method. For that, it uses
+/// single precision in the same places (float), so that of two almost equal splits the same one wins.
+@Package("eer.ml") class XGBoost extends Booster {
+    double lambda = 1;                   // makes leaves smaller, those with few rows the most
+    double alpha = 0;                    // makes leaves smaller by an amount, down to zero
+    double gamma = 0;                    // the least gain a split has to have
+    double colsampleByTree = 1;          // the share of features drawn for every tree
+    double colsampleByLevel = 1;         // the share of those drawn for every level of the tree
+    double scalePosWeight = 1;           // how much rows of class 1 count, if there are two classes
+    double baseScore = Double.NaN;       // the prediction to start from; NaN: the best constant
+
+    XGBoost() {
+        maxDepth = 6;
+        learningRate = 0.3;
+        minChildWeight = 1;
+    }
+
+    // ----- the rules of a tree -----
+
+    /// The step w that minimises g * w + (h + lambda) * w * w / 2 + alpha * |w|.
+    double leafOutput(double g, double h) {
+        if (leafValue != null) return leafValue(g, h);
+        return h <= 0 ? 0 : (float) (-shrink(g, (float) alpha) / (h + (float) lambda));
+    }
+
+    /// Moves g towards zero.
+    private static double shrink(double g, double amount) {
+        if (g > amount) return g - amount;
+        return g < -amount ? g + amount : 0;
+    }
+
+    /// How much a leaf lowers the loss, times two.
+    double leafScore(double g, double h) {
+        if (h <= 0) return 0;
+        double w = leafOutput(g, h);
+        double penalty = (h + (float) lambda) * (float) (w * w) + 2 * (float) alpha * Math.abs(w);
+        return (float) -(2 * g * w + penalty);
+    }
+
+    double splitGain(double gl, double hl, double gr, double hr) {
+        if (gain != null) return gain(gl, hl, gr, hr);
+        return (float) ((float) (leafScore(gl, hl) + leafScore(gr, hr)) - leafScore(gl + gr, hl + hr));
+    }
+
+    /// A split has to gain more than what may be a rounding error.
+    boolean isWorthwhile(double gain, double[] sums, int outputs) {
+        return gain > 1.1920928955078125e-7 * Math.abs(leafScore(sums[0], sums[1]));
+    }
+
+    /// The middle in single precision, or a border beyond all values if only missing ones are split
+    /// off. Here values below the border go left. Tree sends equal values left as well, so this
+    /// returns the largest number below the border.
+    double threshold(double below, double above) {
+        float low = (float) below, high = (float) above;
+        float border = (low + high) * 0.5f;
+        if (Double.isInfinite(above)) border = low + (Math.abs(low) + 1e-6f);
+        if (Double.isInfinite(below)) border = high - (Math.abs(high) + 1e-6f);
+        double last = Math.nextDown((double) border);
+        return last >= below && last < above ? last : below;
+    }
+
+    boolean missingGoesLeft(boolean foundLeft, int leftRows, int rightRows) {
+        return foundLeft;
+    }
+
+    boolean prefersHighBorders() {
+        return true;
+    }
+
+    void finishTree(Tree tree, TreeBuilder builder) {
+        if (gamma > 0) builder.prune((float) gamma);
+    }
+
+    // ----- features -----
+
+    int[] featuresOfTree(int features, Rng rng) {
+        return rng.sample(features, share(colsampleByTree, features));
+    }
+
+    int[] featuresOfLevel(int[] ofTree, Rng rng) {
+        int[] chosen = rng.sample(ofTree.length, share(colsampleByLevel, ofTree.length));
+        for (int i = 0; i < chosen.length; i++) chosen[i] = ofTree[chosen[i]];
+        return chosen;
+    }
+
+    private static int share(double ratio, int count) {
+        return (int) Math.max(1, Math.min(count, ratio * count));
+    }
+
+    // ----- rows -----
+
+    double[] trainingWeights(double[] weights, double[] y) {
+        double[] scaled = weights.clone();
+        for (int r = 0; r < y.length; r++) {
+            if (classes == 2 && y[r] == 1) scaled[r] *= scalePosWeight;
+        }
+        return scaled;
+    }
+
+    void setStats(GradientStats stats, double[] gradient, double[] hessian, double[] weight) {
+        for (int r = 0; r < weight.length; r++) {
+            float w = hessian[r] < 0 ? 0 : (float) weight[r];      // no use where the loss bends down
+            stats.gradient[r] = (float) gradient[r] * w;
+            stats.hessian[r] = (float) hessian[r] * w;
+        }
+        RowStats.makeSummable(stats.gradient);
+        RowStats.makeSummable(stats.hessian);
+    }
+
+    double scale(double value, double rate) {
+        return (float) value * (float) rate;
+    }
+
+    double add(double raw, double value) {
+        return (float) raw + (float) value;
+    }
+
+    // ----- the start -----
+
+    double[] startOf(Loss loss, double[] y, double[] weight) {
+        double[] start = loss.start(y, weight);
+        for (int k = 0; k < start.length; k++) {
+            start[k] = (float) (Double.isNaN(baseScore) ? start[k] : loss.rawOf(baseScore));
+        }
+        return start;
+    }
+
+    /// The built-in losses as the original computes them, where it differs from GradientBoost.
+    Loss chooseLoss(int classes) {
+        Loss chosen = super.chooseLoss(classes);
+        if (loss != null || gradient != null) return chosen;
+        if (chosen instanceof AbsoluteLoss) return new XGBoostAbsolute();
+        if (chosen instanceof LogisticLoss) return new XGBoostLogistic();
+        if (chosen instanceof SoftmaxLoss) return new XGBoostSoftmax(classes);
+        return chosen instanceof PoissonLoss ? new XGBoostPoisson() : chosen;
+    }
+
+    // ----- importances -----
+
+    /// What every feature contributed, over all trees. The kind is "weight" for the number of its
+    /// splits, "gain" or "cover" for their average gain or number of rows (more exactly, the sum of
+    /// hessians), and "totalGain" or "totalCover" for the sums.
+    double[] importances(String kind) {
+        double[] sums = new double[features];
+        int[] splits = new int[features];
+        for (int t = 0; t < grown.size(); t++) {
+            Tree tree = grown.get(t);
+            for (int node = 0; node < tree.size; node++) {
+                if (tree.isLeaf(node)) continue;
+                splits[tree.feature[node]]++;
+                sums[tree.feature[node]] += valueOf(kind, tree, node);
+            }
+        }
+        for (int f = 0; f < features; f++) {
+            if ((kind.equals("gain") || kind.equals("cover")) && splits[f] > 0) sums[f] /= splits[f];
+        }
+        return sums;
+    }
+
+    private static double valueOf(String kind, Tree tree, int node) {
+        switch (kind) {
+            case "weight": return 1;
+            case "gain": case "totalGain": return tree.gain[node];
+            case "cover": case "totalCover": return tree.cover[node];
+            default: throw new IllegalArgumentException("unknown importance \"" + kind + "\"");
+        }
+    }
+}
+
+/// The log loss of two classes in single precision, as the original XGBoost computes it.
+@Package("eer.ml") class XGBoostLogistic extends LogisticLoss {
+
+    void derivatives(double[] y, double[][] raw, double[][] gradient, double[][] hessian) {
+        for (int r = 0; r < y.length; r++) {
+            float probability = 1 / ((float) Math.exp(-raw[0][r]) + 1);
+            gradient[0][r] = probability - (float) y[r];
+            hessian[0][r] = Math.max(probability * (1 - probability), 1e-16f);
+        }
+    }
+
+    double rawOf(double probability) {
+        float p = Math.max(1e-6f, Math.min(1 - 1e-6f, (float) probability));
+        return (float) -Math.log(1 / p - 1);
+    }
+}
+
+/// The softmax loss as the original XGBoost computes it: with another second derivative, and in
+/// single precision. The latter matters when the hessians of a leaf add up to exactly minChildWeight.
+@Package("eer.ml") class XGBoostSoftmax extends SoftmaxLoss {
+
+    XGBoostSoftmax(int classes) {
+        super(classes);
+    }
+
+    double hessian(double p, double gradient) {
+        return Math.max(Math.abs(gradient), 1e-16);
+    }
+
+    double[] start(double[] y, double[] weight) {
+        double[] start = shares(y, weight);
+        float mean = 0;
+        for (int k = 0; k < classes; k++) {
+            start[k] = (float) Math.log((float) start[k] + 1e-6f);
+            mean += (float) start[k] / classes;
+        }
+        for (int k = 0; k < classes; k++) start[k] = (float) start[k] - mean;
+        return start;
+    }
+
+    void probabilities(double[][] raw, int row, double[] p) {
+        double largest = raw[0][row], sum = 0;
+        for (int k = 1; k < classes; k++) largest = Math.max(largest, raw[k][row]);
+        for (int k = 0; k < classes; k++) {
+            p[k] = (float) Math.exp((float) (raw[k][row] - largest));
+            sum += p[k];
+        }
+        for (int k = 0; k < classes; k++) p[k] = (float) p[k] / (float) sum;
+    }
+}
+
+/// The Poisson loss in single precision, as the original XGBoost computes it.
+@Package("eer.ml") class XGBoostPoisson extends PoissonLoss {
+
+    void derivatives(double[] y, double[][] raw, double[][] gradient, double[][] hessian) {
+        for (int r = 0; r < y.length; r++) {
+            float count = (float) Math.exp(raw[0][r]);
+            gradient[0][r] = count - (float) y[r];
+            hessian[0][r] = (2 * count + (float) y[r]) / 3;
+        }
+    }
+
+    double rawOf(double count) {
+        return (float) Math.log(Math.max((float) count, 1e-6f));
+    }
+}
+
+/// The absolute error as the original XGBoost treats it: with its corner rounded off, so that it has
+/// a second derivative and the leaves need no medians. The rounding shrinks along with the errors.
+@Package("eer.ml") class XGBoostAbsolute extends AbsoluteLoss {
+    private float scale;             // errors well below it count like squared ones
+
+    void prepare(double[] y, double[][] raw, double[] weight) {
+        double sum = 0, total = 0;
+        for (int r = 0; r < y.length; r++) {
+            sum += weight[r] * Math.sqrt(Math.abs((float) raw[0][r] - (float) y[r]));
+            total += weight[r];
+        }
+        scale = (float) (sum / total * (sum / total));
+    }
+
+    void derivatives(double[] y, double[][] raw, double[][] gradient, double[][] hessian) {
+        for (int r = 0; r < y.length; r++) {
+            float error = (float) raw[0][r] - (float) y[r];
+            float length = (float) Math.sqrt((double) scale * scale + (double) error * error);
+            float curvature = length > 0 ? scale / length : 1;
+            gradient[0][r] = error * curvature;
+            hessian[0][r] = curvature;
+        }
+    }
+
+    boolean hasCurvature() {
+        return true;
+    }
+
+    double[] start(double[] y, double[] weight) {
+        return new double[] {Quantile.of(y, weight, 0.5)};
+    }
+}

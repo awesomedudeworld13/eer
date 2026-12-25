@@ -5,6 +5,7 @@ mod func;
 mod inits;
 mod live;
 mod names;
+mod parts;
 mod tries;
 mod values;
 
@@ -15,6 +16,7 @@ use crate::types::{ClassId, Ty, TyKind};
 use func::FnGen;
 use inits::Inits;
 use live::Live;
+use parts::{Function, Parts};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
@@ -69,47 +71,72 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
         aliases: RefCell::default(),
     };
 
-    let mut code = String::new();
+    let mut functions = Vec::new();
     for id in g.live.funcs.clone() {
         let f = &program.funcs[id.0 as usize];
         if let Some(body) = &f.body {
             let header = g.header(id, Some(body));
-            code.push('\n');
-            code.push_str(&FnGen::new(&mut g, id, body).function(&header));
+            let code = format!("\n{}", FnGen::new(&mut g, id, body).function(&header));
+            let group = f.name.split(['.', '<']).next().unwrap_or("").to_string();
+            let exported = matches!(f.linkage, Linkage::Exported(_));
+            functions.push(Function { id: id.0, group, exported, inline: f.inline, code });
         }
     }
     let start = g.start_function();
     let globals = g.globals();
     let mut descriptors = String::new();
     g.descriptors(&mut descriptors);
+    let mut unboxing = String::new();
+    g.unboxing_methods(&mut unboxing);
+    let mut data = descriptors;
+    for &c in &g.singletons {
+        let (s, d) = (g.struct_name(c), g.descriptor(g.class(c).ty));
+        let _ = writeln!(data, "static struct {s} L{} = {{&{d}}};", c.0);
+    }
+    for &ty in &g.empty_arrays {
+        let _ = writeln!(data, "static EerArray E{} = {{&{}}};", ty.0, g.descriptor(ty));
+    }
+    data.push_str(&g.data);
+    data.push_str(&globals);
+    for id in &g.inits.lazy {
+        let _ = writeln!(data, "static bool ready_{};", id.0);
+    }
+    let mut inits = String::new();
+    g.lazy_inits(&mut inits);
+    let mut names = String::new();
+    g.function_names(&mut names);
 
+    let count = parts::count(functions.iter().map(|f| f.code.len()).sum());
+    let parts = (count > 1).then(|| Parts::new(&functions, &[&data, &unboxing, &inits, &start], count));
     let mut rest = String::new();
     for id in g.live.funcs.clone() {
         if !matches!(program.funcs[id.0 as usize].linkage, Linkage::Runtime(_)) {
-            let _ = writeln!(rest, "{};", g.header(id, None));
+            let declaration = g.header(id, None);
+            let declaration = parts.as_ref().map(|p| p.linkage(id.0, &declaration)).unwrap_or(declaration);
+            let _ = writeln!(rest, "{declaration};");
         }
     }
-    g.unboxing_methods(&mut rest);
+    rest.push_str(&unboxing);
     rest.push('\n');
-    rest.push_str(&descriptors);
-    for &c in &g.singletons {
-        let (s, d) = (g.struct_name(c), g.descriptor(g.class(c).ty));
-        let _ = writeln!(rest, "static struct {s} L{} = {{&{d}}};", c.0);
+    match &parts {
+        None => {
+            rest.extend([data, inits]);
+            rest.extend(functions.into_iter().map(|f| f.code));
+            rest.extend([start, names]);
+        }
+        Some(parts) => {
+            rest.extend([parts::data(&data), inits, parts.code(&functions)]);
+            rest.push_str(&parts::only_first(&(start + &names)));
+        }
     }
-    for &ty in &g.empty_arrays {
-        let _ = writeln!(rest, "static EerArray E{} = {{&{}}};", ty.0, g.descriptor(ty));
-    }
-    rest.push_str(&g.data);
-    rest.push_str(&globals);
-    g.lazy_inits(&mut rest);
-    rest.push_str(&code);
-    rest.push_str(&start);
-    g.function_names(&mut rest);
 
     // Everything else says which types it needs, so these are written last.
     let mut structs = String::new();
     g.structs(&mut structs);
     let mut out = String::new();
+    if count > 1 {
+        let _ = writeln!(out, "// parts: {count}");
+    }
     for library in &program.libraries {
         let _ = writeln!(out, "// library: {library}");
     }
@@ -197,7 +224,7 @@ impl<'a> Gen<'a> {
         if !refs.is_empty() {
             let values = values.trim_end_matches(", ");
             let values = if values.is_empty() { String::new() } else { format!(" = {{{values}}}") };
-            let _ = write!(out, "static struct {{\n{refs}}} G{values};\n");
+            let _ = write!(out, "struct Globals {{\n{refs}}};\nstatic struct Globals G{values};\n");
         }
         out
     }
@@ -356,7 +383,6 @@ impl<'a> Gen<'a> {
     fn lazy_inits(&self, out: &mut String) {
         for id in &self.inits.lazy {
             let init = &self.program.inits[id.0 as usize];
-            let _ = writeln!(out, "static bool ready_{};", id.0);
             let _ = writeln!(out, "static EER_COLD void init_{}(void) {{", id.0);
             let _ = writeln!(out, "    if (ready_{0}) return;\n    ready_{0} = true;", id.0);
             if let Some(parent) = init.parent.filter(|p| self.inits.lazy.contains(p)) {

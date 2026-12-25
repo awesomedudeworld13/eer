@@ -1,0 +1,205 @@
+/** Checks CSV reading and the operations on datasets. */
+class DatasetTest {
+    static int checks;
+
+    public static void main(String[] args) {
+        reading();
+        errors();
+        operations();
+        matching();
+        folds();
+        search();
+        System.out.println(checks + " checks passed");
+    }
+
+    static void reading() {
+        String csv = "\uFEFFname,age,\"city, country\",score,plan\r\n"
+                + "\"Ann \"\"A\"\" Lee\",31,\"Oslo, Norway\",1.5e3,pro\r\n"
+                + "Bob,,\"two\nlines\",-.5,free\r\n"
+                + "\r\n"
+                + "  Cy  , 7 ,\"Oslo, Norway\",+2.,free\r\n"
+                + "Dee,1e-2,,NA,\"pro\"";
+        Dataset data = Dataset.parse(csv, "plan");
+        expect(data.rows(), 4);
+        expect(data.features(), 4);
+        expect(Arrays.toString(data.featureNames), "[name, age, city, country, score]");
+        expect(Arrays.toString(data.classNames), "[free, pro]");
+        expect(Arrays.toString(data.y), "[1.0, 0.0, 0.0, 1.0]");
+        expect(Arrays.toString(data.column("age")), "[31.0, NaN, 7.0, 0.01]");
+        expect(Arrays.toString(data.column("score")), "[1500.0, -0.5, 2.0, NaN]");
+        expect(Arrays.toString(data.column("name")), "[0.0, 1.0, 2.0, 3.0]");
+        expect(data.row(0).text("name"), "Ann \"A\" Lee");
+        expect(data.row(1).text("city, country"), "two\nlines");
+        expect(data.row(2).text("city, country"), "Oslo, Norway");
+        expect(data.row(3).text("city, country"), "null");
+        expect(data.row(3).isMissing("city, country"), true);
+        Dataset numbers = Dataset.parse("a,b\n1,2\n3,4\n", "a");
+        expect(numbers.classes(), 0);
+        expect(Arrays.toString(numbers.y), "[1.0, 3.0]");
+        Dataset flags = Dataset.parse("a,b\n1,5\n0,6\n1,7\n", "a").withClasses();
+        expect(Arrays.toString(flags.classNames), "[0, 1]");
+        expect(Arrays.toString(flags.y), "[1.0, 0.0, 1.0]");
+    }
+
+    static void errors() {
+        expectError(() -> Dataset.parse("a,b\n1,2,3\n", "a"), "record 2 has 3 cells, the header has 2");
+        expectError(() -> Dataset.parse("a,b\n1,\"2\n", "a"), "a quote is never closed");
+        expectError(() -> Dataset.parse("a,b\n1,2\n", "c"), "there is no column \"c\"");
+        expectError(() -> new LinearRegression().fit(Dataset.parse("a,b\n1,2\n,3\n", "a")), "the target of row 1 is NaN");
+        expectError(() -> new LinearRegression().fit(Dataset.parse("a,b\n1,2\n1,\n", "a")),
+                "row 1 has a missing value in feature 0, which this model does not support");
+        expectError(() -> numbers(10).row(0).get("z"), "there is no feature \"z\"");
+        XGBoost impatient = new XGBoost();
+        impatient.patience = 3;
+        expectError(() -> impatient.fit(numbers(10)), "patience needs validation data");
+        XGBoost wrong = new XGBoost();
+        wrong.objective = "logistic";
+        expectError(() -> wrong.fit(numbers(10)), "the objective \"logistic\" does not fit regression");
+        wrong.objective = "squarred";
+        expectError(() -> wrong.fit(numbers(10)), "unknown objective \"squarred\"");
+        expectError(() -> wrong.fit(numbers(10).withClasses()), "unknown objective \"squarred\"");
+        XGBoost spoiled = new XGBoost();
+        spoiled.baseScore = 0;
+        spoiled.loss = (y, p) -> Math.sqrt(p - y);
+        expectError(() -> spoiled.fit(numbers(10)), "in round 0, the loss of row 0 (y = 0.0, p = 0.0) "
+                + "has the derivatives Infinity and 1.0");
+        NeuralNet wild = new NeuralNet();
+        wild.learningRate = 1e200;
+        expectError(() -> wild.fit(numbers(10)), "the training got out of control; a smaller learningRate may help");
+        Model[] models = {new XGBoost(), new GradientBoost(), new DecisionTree(), new RandomForest(), new KNearest(),
+            new LinearRegression(), new Lasso(), new LogisticRegression(), new NaiveBayes(), new NeuralNet()};
+        for (int i = 0; i < models.length; i++) {
+            Model model = models[i];
+            boolean classes = model instanceof LogisticRegression || model instanceof NaiveBayes;
+            model.fit(classes ? numbers(30).withClasses() : numbers(30));
+            expectError(() -> model.predict(new Matrix(1, 3)), "the model was trained on 2 features, not 3");
+        }
+    }
+
+    /** Two files number their texts differently, and their columns may be in another order. */
+    static void matching() {
+        Dataset train = Dataset.parse("city,size,plan\nRome,1,b\nOslo,2,c\nRome,3,b\nOslo,4,c\nBonn,5,a\nBonn,6,a\n", "plan");
+        Dataset test = Dataset.parse("extra,plan,size,city\n9,c,2,Oslo\n9,b,1,Rome\n9,d,1,Rome\n9,b,1,Paris\n", "plan");
+        expect(Arrays.toString(train.column("city")), "[2.0, 1.0, 2.0, 1.0, 0.0, 0.0]");
+        expect(Arrays.toString(test.column("city")), "[0.0, 2.0, 2.0, 1.0]");
+        Matrix matched = test.featuresFor(train.featureNames, train.categories);
+        expect(Arrays.toString(matched.data), "[1.0, 2.0, 2.0, 1.0, 2.0, 1.0, NaN, 1.0]");
+        expect(Arrays.toString(test.targetFor(train.classNames)), "[2.0, 1.0, -1.0, 1.0]");
+        DecisionTree tree = new DecisionTree();
+        tree.fit(train);
+        expect(Arrays.toString(Arrays.copyOf(tree.predict(test), 3)), "[2.0, 1.0, 1.0]");
+        Dataset unknown = Dataset.parse("size,city\n2,Oslo\n1,Rome\n", null);
+        expect(Arrays.toString(tree.predict(unknown)), "[2.0, 1.0]");
+        expectError(() -> tree.fit(unknown), "the target of row 0 is NaN");
+        tree.fit(train);
+        expect(tree.score(test.select(new int[] {0, 1, 2})), 2.0 / 3);
+        expect(train.featuresFor(train.featureNames, train.categories) == train.x, true);
+        Dataset flags = Dataset.parse("a,b\n1,0\n2,1\n3,0\n4,1\n", "b").withClasses();
+        expect(Arrays.toString(Dataset.parse("a,b\n1,1\n2,1\n", "b").targetFor(flags.classNames)), "[1.0, 1.0]");
+        Dataset texts = Dataset.parse("city,size,plan\n1,2,c\n", "plan");
+        expectError(() -> tree.predict(texts), "the feature \"city\" holds texts in one dataset and numbers in the other");
+        expectError(() -> tree.predict(flags), "there is no column \"city\"");
+        XGBoost boost = new XGBoost();
+        boost.minChildWeight = 0;
+        boost.validation = test.select(new int[] {0, 1});
+        boost.patience = 3;
+        double[] last = new double[1];
+        boost.onRound = (round, trainError, validError) -> last[0] = validError - trainError;
+        boost.fit(train);
+        expect(Math.abs(last[0]) < 0.05, true);       // the validation rows are also in the training data
+    }
+
+    /** Rows with the features a = 0, 1, 2... and b = a * a, and the target a % 3. */
+    static Dataset numbers(int rows) {
+        Matrix x = new Matrix(rows, 2);
+        double[] y = new double[rows];
+        for (int r = 0; r < rows; r++) {
+            x.set(r, 0, r);
+            x.set(r, 1, r * r);
+            y[r] = r % 3;
+        }
+        return new Dataset(x, y, new String[] {"a", "b"}, null, null);
+    }
+
+    static void operations() {
+        Dataset data = numbers(100);
+        Dataset large = data.filter(row -> row.get("a") >= 90 && row.target() == 0);
+        expect(Arrays.toString(large.column("a")), "[90.0, 93.0, 96.0, 99.0]");
+        Dataset wider = data.withFeature("sum", row -> row.get("a") + row.get("b"));
+        expect(wider.row(7).get("sum"), 56.0);
+        expect(wider.withoutFeature("a").featureNames.length, 2);
+        expect(wider.withoutFeature("a").row(7).get("sum"), 56.0);
+        Split split = data.split(0.8, 5);
+        expect(split.train.rows(), 80);
+        expect(split.test.rows(), 20);
+        boolean[] seen = new boolean[100];
+        for (int r = 0; r < 80; r++) seen[(int) split.train.x.get(r, 0)] = true;
+        for (int r = 0; r < 20; r++) seen[(int) split.test.x.get(r, 0)] = true;
+        for (int r = 0; r < 100; r++) expect(seen[r], true);
+        for (int r = 0; r < 20; r++) expect(split.test.y[r], split.test.x.get(r, 0) % 3);
+        expect(Arrays.equals(data.shuffle(3).y, data.shuffle(3).y), true);
+        expect(Arrays.equals(data.shuffle(3).y, data.shuffle(4).y), false);
+    }
+
+    static void folds() {
+        Split[] folds = numbers(10).folds(3);
+        expect(Arrays.toString(folds[0].test.column("a")), "[0.0, 1.0, 2.0, 3.0]");
+        expect(Arrays.toString(folds[1].test.column("a")), "[4.0, 5.0, 6.0]");
+        expect(Arrays.toString(folds[2].train.column("a")), "[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]");
+        Split[] byClass = numbers(90).withClasses().folds(5);
+        for (int i = 0; i < 5; i++) {
+            Matrix counts = Metrics.confusion(byClass[i].test.y, byClass[i].test.y);
+            for (int k = 0; k < 3; k++) expect(counts.get(k, k), 6.0);
+        }
+    }
+
+    static void search() {
+        Dataset data = numbers(200).withFeature("c", row -> row.get("a") % 3).shuffle(1).withClasses();
+        GridSearch search = new GridSearch(p -> {
+            DecisionTree tree = new DecisionTree();
+            tree.maxDepth = p.getInt("maxDepth");
+            tree.minSamplesLeaf = p.getInt("minSamplesLeaf");
+            return tree;
+        });
+        search.add("maxDepth", 1, 2, 3);
+        search.add("minSamplesLeaf", 1, 90);
+        Model best = search.fit(data);
+        expect(search.tried.size(), 6);
+        expect(search.best.toString(), "maxDepth=2.0, minSamplesLeaf=1.0");
+        expect(search.bestScore, 1.0);
+        expect(best.score(data), 1.0);
+        GridSearch random = new GridSearch(p -> {
+            KNearest model = new KNearest();
+            model.k = p.getInt("k");
+            return model;
+        });
+        random.samples = 7;
+        random.add("k", rng -> 1 + rng.nextInt(20));
+        random.fit(data);
+        expect(random.scores.size(), 7);
+        double[] byMetric = CrossValidation.scores(data, 4, () -> new NaiveBayes(), (y, p) -> -Metrics.mae(y, p));
+        expect(byMetric.length == 4 && byMetric[0] <= 0, true);
+        search.metric = (y, p) -> Metrics.f1(y, p);
+        search.fit(data);
+        expect(search.bestScore, 1.0);
+    }
+
+    interface Action { void run(); }
+
+    static void expectError(Action action, String message) {
+        String got = "no error";
+        try {
+            action.run();
+        } catch (RuntimeException error) {
+            got = error.getMessage();
+        }
+        expect(got, message);
+    }
+
+    static void expect(Object got, Object wanted) {
+        checks++;
+        if (!String.valueOf(got).equals(String.valueOf(wanted))) {
+            throw new AssertionError("got " + got + " instead of " + wanted);
+        }
+    }
+}
