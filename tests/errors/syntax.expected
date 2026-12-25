@@ -1,0 +1,40 @@
+error: this string is never closed
+  --> tests/errors/syntax.eer:13:11
+   |
+13 |     print("unfinished);
+   |           ^
+   = help: use a text block for several lines: """..."""
+
+error: `def` is not used in Eer
+ --> tests/errors/syntax.eer:1:1
+  |
+1 | def greet(name):
+  | ^^^
+  = help: functions start with their return type: `int add(int a, int b) { ... }`
+
+error: expected `;` after this
+ --> tests/errors/syntax.eer:8:13
+  |
+8 |     int x = 5
+  |             ^
+
+error: expected a value, found `;`
+ --> tests/errors/syntax.eer:9:13
+  |
+9 |     int y = ;
+  |             ^
+
+error: expected `(` after `if`
+  --> tests/errors/syntax.eer:10:8
+   |
+10 |     if x > 3 {
+   |        ^
+   = help: the condition goes in parentheses: `if (x > 0)`
+
+error: expected `,` or `)`, found `}`
+  --> tests/errors/syntax.eer:14:1
+   |
+14 | }
+   | ^
+
+6 errors

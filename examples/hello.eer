@@ -1,0 +1,30 @@
+// Run it with: eer run examples/hello.eer
+
+void main() {
+    print("Hello, world!");
+
+    int sum = 0;
+    for (int i = 1; i <= 100; i++) {
+        sum += i;
+    }
+    print("1 + 2 + ... + 100 =", sum);
+
+    for (int n = 10; n <= 40; n += 10) {
+        print("fib(" + n + ") =", fib(n));
+    }
+    print("2 to the 10th:", power(2, exponent = 10));
+}
+
+int fib(int n) {
+    if (n < 2) return n;
+    return fib(n - 1) + fib(n - 2);
+}
+
+// Parameters can have default values, and arguments can be named.
+double power(double base, int exponent = 2) {
+    double result = 1;
+    for (int i = 0; i < exponent; i++) {
+        result *= base;
+    }
+    return result;
+}
