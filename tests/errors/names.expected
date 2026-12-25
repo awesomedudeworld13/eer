@@ -1,0 +1,162 @@
+error: `total` is already declared
+ --> tests/errors/names.eer:2:5
+  |
+2 | int total = 1;
+  |     ^^^^^
+note: the first declaration is here
+ --> tests/errors/names.eer:1:5
+  |
+1 | int total = 0;
+  |     ^^^^^
+
+error: `area` is already declared with these parameters
+ --> tests/errors/names.eer:5:5
+  |
+5 | int area(int a, int b) -> a * b;
+  |     ^^^^
+note: the first declaration is here
+ --> tests/errors/names.eer:4:5
+  |
+4 | int area(int width, int height) -> width * height;
+  |     ^^^^
+
+error: `count` is already declared
+  --> tests/errors/names.eer:14:9
+   |
+14 |     int count = 2;
+   |         ^^^^^
+note: the first declaration is here
+  --> tests/errors/names.eer:13:9
+   |
+13 |     int count = 1;
+   |         ^^^^^
+
+error: there is no function called `pritn`
+  --> tests/errors/names.eer:15:5
+   |
+15 |     pritn(count);
+   |     ^^^^^
+   = help: did you mean `print`?
+
+error: there is no variable called `cuont`
+  --> tests/errors/names.eer:16:11
+   |
+16 |     print(cuont);
+   |           ^^^^^
+   = help: did you mean `count`?
+
+error: `count` is already declared
+  --> tests/errors/names.eer:17:14
+   |
+17 |     for (int count = 0; count < 3; count++) { }
+   |              ^^^^^
+note: the first declaration is here
+  --> tests/errors/names.eer:14:9
+   |
+14 |     int count = 2;
+   |         ^^^^^
+
+error: `perimeter` takes at most 2 arguments, but got 3
+  --> tests/errors/names.eer:18:21
+   |
+18 |     perimeter(1, 2, 3);
+   |                     ^
+   = help: its declaration is `int perimeter(int width, int height = 1)`
+
+error: the argument `width` of `perimeter` is missing
+  --> tests/errors/names.eer:19:5
+   |
+19 |     perimeter();
+   |     ^^^^^^^^^^^
+   = help: its declaration is `int perimeter(int width, int height = 1)`
+
+error: `perimeter` has no parameter `heigth`
+  --> tests/errors/names.eer:20:26
+   |
+20 |     perimeter(width = 1, heigth = 2);
+   |                          ^^^^^^
+   = help: did you mean `height`?
+   = help: its declaration is `int perimeter(int width, int height = 1)`
+
+error: this parameter already has a value
+  --> tests/errors/names.eer:21:18
+   |
+21 |     perimeter(1, width = 2);
+   |                  ^^^^^
+   = help: its declaration is `int perimeter(int width, int height = 1)`
+
+error: cannot use `String` as `int`
+  --> tests/errors/names.eer:22:15
+   |
+22 |     perimeter("a");
+   |               ^^^ expected `int`, found `String`
+   = help: a string is not a number, even if it holds digits
+
+error: no `same` takes these arguments: (String)
+  --> tests/errors/names.eer:23:5
+   |
+23 |     same("a");
+   |     ^^^^^^^^^
+   = help: there is `int same(int x)`
+   = help: there is `int same(long x)`
+
+error: `count` is a variable, not a function
+  --> tests/errors/names.eer:24:5
+   |
+24 |     count(1);
+   |     ^^^^^
+
+error: there is no variable called `perimeter`
+  --> tests/errors/names.eer:25:11
+   |
+25 |     print(perimeter);
+   |           ^^^^^^^^^
+   = help: `perimeter` is a function; call it with `perimeter(...)`
+
+error: there is no type `str`
+  --> tests/errors/names.eer:26:5
+   |
+26 |     str s = "a";
+   |     ^^^
+   = help: did you mean `String`?
+
+error: there is no type `strng`
+  --> tests/errors/names.eer:27:5
+   |
+27 |     strng t = "a";
+   |     ^^^^^
+   = help: did you mean `String`?
+
+error: `print` has no parameter `separator`
+  --> tests/errors/names.eer:28:16
+   |
+28 |     print("a", separator=", ");
+   |                ^^^^^^^^^
+   = help: it has `sep`, printed between values, and `end`, printed last
+
+error: there is no variable called `None`
+  --> tests/errors/names.eer:29:11
+   |
+29 |     print(None);
+   |           ^^^^
+   = help: did you mean `null`?
+
+error: this call fits more than one `ambiguous`: (int, int)
+  --> tests/errors/names.eer:37:5
+   |
+37 |     ambiguous(1, 1);
+   |     ^^^^^^^^^^^^^^^
+   = help: cast an argument to choose one
+   = help: there is `void ambiguous(int a, double b)`
+   = help: there is `void ambiguous(double a, int b)`
+
+error: `print` has no parameter `sum`
+  --> tests/errors/names.eer:39:11
+   |
+39 |     print(sum = 5);
+   |           ^^^
+   = help: it has `sep`, printed between values, and `end`, printed last
+   = help: to change the variable `sum`, write `(sum = ...)`
+
+... and 1 more
+21 errors

@@ -1,0 +1,14 @@
+Hello, Eer!
+3345 195c ab 98
+null: null nullx xnull
+true: true char: x float: 1.5 double: 1.0E100 long: 4611686018427387904
+true false false true false
+onetwothree
+one, two;
+tab	quote" backslash\ unicode é é ü 漢字 🎉
+A text block
+  keeps "inner" spaces,
+and joins lines.
+
+numbers: 0.1 1.0E21 1234567.0 1.2345678E7 0.001 1.0E-4 100.0 3.4E38 -0.0 0.3333333333333333
+specials: Infinity -Infinity NaN 4.9E-324 1.7976931348623157E308

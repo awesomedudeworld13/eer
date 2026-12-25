@@ -1,0 +1,173 @@
+//! Runs the C compiler, and keeps what it made so that nothing is compiled twice.
+
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+#[derive(Clone, Debug, Hash)]
+pub struct Options {
+    /// The number in `-O2`.
+    pub level: u8,
+    /// Use every instruction this computer has. The program may not run on others.
+    pub native: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { level: 2, native: false }
+    }
+}
+
+/// The runtime, which is part of the compiler. The first file includes the others.
+const RUNTIME: &[(&str, &str)] = &[
+    ("eer_rt.c", include_str!("../runtime/eer_rt.c")),
+    ("eer_rt.h", include_str!("../runtime/eer_rt.h")),
+    ("internal.h", include_str!("../runtime/internal.h")),
+    ("memory.c", include_str!("../runtime/memory.c")),
+    ("number.c", include_str!("../runtime/number.c")),
+    ("pow10.h", include_str!("../runtime/pow10.h")),
+    ("string.c", include_str!("../runtime/string.c")),
+];
+
+fn hash(value: impl Hash) -> String {
+    let mut h = DefaultHasher::new();
+    value.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+/// Compiles C code to an executable in the cache and returns its path.
+pub fn binary(code: &str, options: &Options) -> Result<PathBuf, String> {
+    let cc = compiler()?;
+    let cache = cache_dir()?;
+    let flags = flags(options);
+    let runtime_key = hash((RUNTIME, &cc, &flags));
+    let binary = cache.join(format!("{}.bin", hash((code, &runtime_key))));
+    if binary.exists() {
+        return Ok(binary);
+    }
+    let dir = cache.join(&runtime_key);
+    let runtime = dir.join("eer_rt.o");
+    if !runtime.exists() {
+        std::fs::create_dir_all(&dir).map_err(|e| cannot_write(&dir, e))?;
+        for (name, text) in RUNTIME {
+            write(&dir.join(name), text)?;
+        }
+        into_place(&runtime, |out| {
+            compile(Command::new(&cc).args(&flags).arg("-c").arg(dir.join("eer_rt.c")).arg("-o").arg(out))
+        })?;
+    }
+    let source = binary.with_extension("c");
+    write(&source, code)?;
+    into_place(&binary, |out| {
+        let mut c = Command::new(&cc);
+        c.args(&flags).arg("-I").arg(&dir).arg(&source).arg(&runtime);
+        compile(c.args(["-pthread", "-lm", "-o"]).arg(out))
+    })?;
+    Ok(binary)
+}
+
+fn flags(options: &Options) -> Vec<String> {
+    let mut flags: Vec<String> = [
+        "-std=gnu11",
+        "-w",
+        "-g1",
+        // Whole numbers wrap around, and floating point follows the source exactly.
+        "-fwrapv",
+        "-ffp-contract=off",
+        "-fno-math-errno",
+        "-fno-trapping-math",
+        "-pthread",
+    ]
+    .map(String::from)
+    .to_vec();
+    flags.push(format!("-O{}", options.level));
+    if options.native {
+        flags.push("-march=native".into());
+    }
+    flags
+}
+
+/// The C compiler to use.
+fn compiler() -> Result<String, String> {
+    if let Ok(cc) = std::env::var("EER_CC") {
+        return Ok(cc);
+    }
+    let found = ["clang", "gcc", "cc"].into_iter().find(|cc| {
+        Command::new(cc).arg("--version").output().is_ok_and(|o| o.status.success())
+    });
+    found.map(String::from).ok_or_else(|| {
+        "Eer needs a C compiler, but found neither clang nor gcc.\n\
+         Install one, or set EER_CC to the path of yours."
+            .into()
+    })
+}
+
+fn cache_dir() -> Result<PathBuf, String> {
+    let var = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let dir = var("EER_CACHE")
+        .or_else(|| var("XDG_CACHE_HOME").map(|d| d.join("eer")))
+        .or_else(|| var("HOME").map(|d| d.join(".cache/eer")))
+        .unwrap_or_else(|| std::env::temp_dir().join("eer-cache"));
+    std::fs::create_dir_all(&dir).map_err(|e| cannot_write(&dir, e))?;
+    Ok(dir)
+}
+
+fn cannot_write(path: &Path, e: std::io::Error) -> String {
+    format!("cannot write `{}`: {e}", path.display())
+}
+
+/// Writes a file so that a compiler running at the same time never sees half of it.
+fn write(path: &Path, text: &str) -> Result<(), String> {
+    into_place(path, |out| std::fs::write(out, text).map_err(|e| cannot_write(out, e)))
+}
+
+/// Lets `make` create a file under a temporary name, and then moves it to `path`.
+fn into_place(path: &Path, make: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    let mut name = path.file_name().unwrap().to_os_string();
+    name.push(format!(".{}.tmp", std::process::id()));
+    let temp = path.with_file_name(name);
+    let result = make(&temp)
+        .and_then(|()| std::fs::rename(&temp, path).map_err(|e| cannot_write(path, e)));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
+}
+
+fn compile(command: &mut Command) -> Result<(), String> {
+    let output = command.output().map_err(|e| {
+        format!("cannot start the C compiler `{}`: {e}", command.get_program().to_string_lossy())
+    })?;
+    if output.status.success() {
+        return Ok(());
+    }
+    let text = String::from_utf8_lossy(&output.stderr);
+    let text: Vec<&str> = text.lines().take(30).collect();
+    Err(format!(
+        "the C compiler rejected the generated code. This is a bug in Eer.\n{}",
+        text.join("\n")
+    ))
+}
+
+/// Runs a program and passes on its exit code.
+pub fn execute(binary: &Path, args: &[String]) -> ExitCode {
+    let mut command = Command::new(binary);
+    command.args(args);
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // Becomes the program, so signals and exit codes need no translation.
+        let e = command.exec();
+        eprintln!("error: cannot run `{}`: {e}", binary.display());
+        ExitCode::FAILURE
+    }
+    #[cfg(not(unix))]
+    match command.status() {
+        Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
+        Err(e) => {
+            eprintln!("error: cannot run `{}`: {e}", binary.display());
+            ExitCode::FAILURE
+        }
+    }
+}

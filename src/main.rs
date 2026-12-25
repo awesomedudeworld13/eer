@@ -1,0 +1,49 @@
+//! `eer`, the compiler for the Eer language.
+
+mod ast;
+mod build;
+mod check;
+mod codegen;
+mod diag;
+mod driver;
+mod ir;
+mod lexer;
+mod parser;
+mod source;
+mod types;
+
+use std::process::ExitCode;
+
+const HELP: &str = "\
+Eer compiler
+
+Usage:
+  eer run <file.eer> [arguments]     compile and run a program
+  eer build <file.eer> [-o <name>]   compile a program to an executable
+  eer check <file.eer>               look for mistakes without compiling
+  eer emit-c <file.eer>              print the generated C code
+  eer <file.eer> [arguments]         same as `eer run`
+
+Options, given before the file:
+  -O0, -O1, -O2, -O3   how hard to optimise (default: -O2)
+  --native             use every instruction this computer has (default for `run`)
+  -h, --help           show this text
+  -V, --version        show the version
+
+The environment variable EER_CC selects the C compiler; the default is clang, then gcc.
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match driver::Command::parse(&args) {
+        Ok(command) => command.run(),
+        Err(message) if message.is_empty() => {
+            print!("{HELP}");
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("error: {message}\n\nRun `eer --help` for the options.");
+            ExitCode::from(2)
+        }
+    }
+}

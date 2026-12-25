@@ -1,0 +1,61 @@
+int fib(int n) {
+    if (n < 2) return n;
+    return fib(n - 1) + fib(n - 2);
+}
+
+// Functions can call each other whatever their order.
+boolean isEven(int n) -> n == 0 || isOdd(n - 1);
+boolean isOdd(int n) -> n != 0 && isEven(n - 1);
+
+// The number and types of the arguments decide which one is called.
+String kind(int x) -> "int";
+String kind(long x) -> "long";
+String kind(double x) -> "double";
+String kind(String x) -> "String";
+String kind(int x, int y) -> "two ints";
+String wide(long x) -> "long";
+String wide(double x) -> "double";
+
+// Parameters can have default values, and arguments can be named.
+String box(int width, int height = 2, String fill = "*", boolean hollow = false)
+    -> width + "x" + height + " " + fill + " " + hollow;
+
+int trace(String name, int value) {
+    print(name, end=" ");
+    return value;
+}
+
+int subtract(int a, int b) -> a - b;
+
+long gcd(long a, long b) {
+    while (b != 0) {
+        long t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+void countdown(int n) {
+    if (n == 0) {
+        print("liftoff");
+        return;
+    }
+    print(n, end="... ");
+    countdown(n - 1);
+}
+
+void main() {
+    print(fib(20), isEven(10), isOdd(7), gcd(1071, 462));
+    byte b = 1;
+    print(kind(1), kind(1L), kind(1.0), kind("a"), kind(1, 2), kind(b), kind('c'), kind(1f));
+    print(wide(1), wide(1f));
+    print(box(3));
+    print(box(3, 4));
+    print(box(3, fill = "#"));
+    print(box(height = 1, width = 9, hollow = true));
+    // Arguments run in the order they are written, even if they are named.
+    print(subtract(b = trace("first", 1), a = trace("second", 10)));
+    print(trace("a", 1) + trace("b", 2) * trace("c", 3));
+    countdown(3);
+}

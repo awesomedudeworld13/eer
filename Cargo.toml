@@ -1,0 +1,19 @@
+[package]
+name = "eer"
+version = "0.1.0"
+edition = "2021"
+description = "Compiler for the Eer programming language"
+publish = false
+
+[[bin]]
+name = "eer"
+path = "src/main.rs"
+
+[dependencies]
+
+# The test suite runs the compiler hundreds of times, so keep debug builds quick.
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+opt-level = 3
