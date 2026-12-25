@@ -1,0 +1,52 @@
+// Choosing between functions with the same name by what a lambda says about itself.
+int counter = 0;
+void quiet() { counter++; }
+
+void run(Runnable r) { print("runnable"); r.run(); }
+<T> T run(Supplier<T> s) { print("supplier"); return s.get(); }
+
+int number(ToIntFunction<String> f) { print("int"); return f.applyAsInt("four"); }
+double number(ToDoubleFunction<String> f) { print("double"); return f.applyAsDouble("four"); }
+
+void each(Consumer<String> c) { print("consumer"); c.accept("x"); }
+void each(BiConsumer<String, Integer> c) { print("biconsumer"); c.accept("x", 1); }
+
+int slowSquare(int x) { return x * x; }
+IntUnaryOperator twice(IntUnaryOperator f) { return x -> f.applyAsInt(f.applyAsInt(x)); }
+
+class Calculator {
+    IntBinaryOperator operator(char c) {
+        return switch (c) {
+            case '+' -> (a, b) -> a + b;
+            case '*' -> (a, b) -> a * b;
+            default -> throw new IllegalArgumentException("unknown: " + c);
+        };
+    }
+}
+
+class Tools {
+    static <T> T same(T x) { return x; }
+}
+
+void main() {
+    int n = 5;
+    run(() -> quiet());
+    print(run(() -> n + 1));
+    print(run(() -> n++));
+    print(number((String s) -> s.length()));
+    print(number((String s) -> s.length() / 8.0));
+    print(number(String::length));
+    each(s -> print("one " + s));
+    each((s, i) -> print("two " + s + i));
+    print(twice(this::slowSquare).applyAsInt(3));
+    print(this.slowSquare(4), this.counter);
+    print(new Calculator().operator('+').applyAsInt(3, 4), new Calculator().operator('*').applyAsInt(3, 4));
+    IntFunction<String[]> make = String[]::new;
+    print(make.apply(3).length);
+    Function<Integer, int[][]> grid = int[][]::new;
+    print(grid.apply(2).length);
+    Function<Integer, Integer> f = Tools::<Integer>same;
+    print(f.apply(9));
+    Comparator<String> byLength = Comparator.comparing(String::length);
+    print(byLength.thenComparing(Comparator.naturalOrder()).compare("ab", "ba"));
+}

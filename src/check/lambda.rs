@@ -11,15 +11,23 @@ use crate::ast::{Arg, ExprKind as Ast, Lambda, LambdaBody, MethodRef, Param, Typ
 use crate::ir::{Expr, ExprKind, New, Stmt, StmtKind};
 
 /// The code of a lambda while its result type is still open.
-struct Code {
+pub(crate) struct Code {
     params: Vec<LocalId>,
     stmts: Vec<Stmt>,
     /// The type of what it returns.
-    ret: Ty,
+    pub ret: Ty,
 }
 
 impl<'a> Checker<'a> {
     pub(crate) fn lambda(&mut self, lambda: &Lambda, want: Option<Ty>, span: Span) -> Expr {
+        if self.is_arrow_of_c(lambda, span) {
+            return Expr::error(span);
+        }
+        if let Some(want) = want {
+            if self.implicit_function(want, lambda.params.len()).is_some() {
+                return self.lambda_for(lambda, want, &mut [], &[], None, span);
+            }
+        }
         let is_function = match want {
             Some(want) if want.is_error() => return Expr::error(span),
             Some(want) => self.types.class_of(want).is_some_and(|c| self.function_of(c).is_some()),
@@ -58,6 +66,14 @@ impl<'a> Checker<'a> {
         self.finish_lambda(ty, types, code, span)
     }
 
+    /// The constructor marked with `@Implicit` that takes a function with `count` parameters.
+    pub(crate) fn implicit_function(&mut self, ty: Ty, count: usize) -> Option<(TemplateId, Ty)> {
+        self.implicit_constructors(ty).into_iter().find(|(_, param)| {
+            let f = self.types.class_of(*param).and_then(|c| self.function_of(c));
+            f.is_some_and(|f| f.params.len() == count)
+        })
+    }
+
     fn unknown_param(&mut self, p: &Param) -> Ty {
         self.report(
             Diagnostic::error(p.span, format!("the type of `{}` is not known here", p.name))
@@ -78,6 +94,10 @@ impl<'a> Checker<'a> {
         hint: Option<Ty>,
         span: Span,
     ) -> Expr {
+        if let Some((m, param)) = self.implicit_function(target, lambda.params.len()) {
+            let e = self.lambda_for(lambda, param, bounds, fallbacks, hint, span);
+            return if e.ty.is_error() { e } else { self.construct_implicitly(m, param, e, target) };
+        }
         let class = self.types.class_of(target);
         let Some((class, f)) = class.and_then(|c| Some((c, self.function_of(c)?))) else {
             let want = self.close(target, bounds, fallbacks);
@@ -94,15 +114,25 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         }
         let mut types = Vec::new();
+        let mut is_guess = false;
         for (i, p) in lambda.params.iter().enumerate() {
             let param = f.params[i];
             let ty = match &p.ty {
                 Some(t) => self.resolve_value_type(t),
                 None => {
-                    let ty = self.subst(param, &known(bounds));
+                    let mut ty = self.subst(param, &known(bounds));
+                    if let TyKind::Infer(i) = *self.types.kind(ty) {
+                        // `? super T` is a `T`.
+                        let of = fallbacks.get(i as usize).copied().unwrap_or(Ty::OBJECT);
+                        if self.types.is_open(of) {
+                            ty = self.subst(of, &known(bounds));
+                        }
+                    }
                     if !self.types.is_open(ty) {
                         ty
                     } else if let Some(hint) = hint.filter(|_| i == 0) {
+                        // `Map.Entry::getKey` leaves open what is in the entry.
+                        is_guess = self.types.class_of(hint).is_some_and(|c| !self.class(c).args.is_empty());
                         hint
                     } else {
                         match self.close(param, bounds, fallbacks) {
@@ -124,6 +154,7 @@ impl<'a> Checker<'a> {
         let want = self.subst(f.ret, &known(bounds));
         let ret = Some(want).filter(|t| !self.types.is_open(*t));
         let code = self.lambda_code(lambda, &types, ret, span);
+        self.is_guess |= is_guess;
         if ret.is_none() {
             let is_plain = self.function_name(self.class(class).template, &self.class(class).args).is_some();
             if code.ret == Ty::VOID {
@@ -154,9 +185,10 @@ impl<'a> Checker<'a> {
 
     /// Checks the body of a lambda. The function stays open until `finish_lambda`, because the
     /// type of its result may only be known then.
-    fn lambda_code(&mut self, lambda: &Lambda, types: &[Ty], ret: Option<Ty>, span: Span) -> Code {
+    pub(crate) fn lambda_code(&mut self, lambda: &Lambda, types: &[Ty], ret: Option<Ty>, span: Span) -> Code {
         let unsafe_depth = self.fns.last().map_or(0, |cx| cx.unsafe_depth);
         let has_outer = !self.fns.is_empty();
+        let body_want = self.body_want.take();
         self.enter(ret);
         self.cx().is_lambda = has_outer;
         self.cx().unsafe_depth = unsafe_depth;
@@ -170,7 +202,10 @@ impl<'a> Checker<'a> {
         let (stmts, found) = match &lambda.body {
             LambdaBody::Expr(e) => {
                 let is_void = ret == Some(Ty::VOID);
-                let value = self.expr(e, ret.filter(|_| !is_void));
+                let value = match body_want.filter(|_| ret.is_none()) {
+                    Some(want) => self.expr_wanted(e, Some(want)),
+                    None => self.expr(e, ret.filter(|_| !is_void)),
+                };
                 let found = value.ty;
                 let kind = if is_void || (found == Ty::VOID && ret.is_none()) {
                     StmtKind::Expr(value)
@@ -183,7 +218,9 @@ impl<'a> Checker<'a> {
                 (vec![Stmt { kind, span: e.span }], found)
             }
             LambdaBody::Block(b) => {
+                let is_guess = self.is_guess;
                 let stmts = self.stmts(&b.stmts);
+                self.is_guess = is_guess;
                 let returns = std::mem::take(&mut self.cx().returns);
                 // A lambda that only throws fits any type of result, like `null` does.
                 let nothing = if self.cx().flow.live { Ty::VOID } else { Ty::NULL };
@@ -237,12 +274,14 @@ impl<'a> Checker<'a> {
                 linkage: ir::Linkage::Eer,
                 params,
                 has_this: false,
+                changes_this: false,
                 c_variadic: false,
                 ret: f.ret,
                 body: Some(body),
                 span,
                 is_std: self.sources.is_std(span),
                 inline: false,
+                unchecked: false,
                 class: None,
                 class_init: None,
                 has_effects: false,
@@ -293,9 +332,20 @@ impl<'a> Checker<'a> {
         fallbacks: &[Ty],
         span: Span,
     ) -> Expr {
+        let implicit = self.implicit_constructors(target);
+        let mut functions = implicit.iter().filter(|(_, p)| self.types.class_of(*p).is_some());
+        if let Some(&(m, param)) = functions.next() {
+            let e = self.method_ref_for(r, param, bounds, fallbacks, span);
+            return if e.ty.is_error() { e } else { self.construct_implicitly(m, param, e, target) };
+        }
         let Some(f) = self.types.class_of(target).and_then(|c| self.function_of(c)) else {
-            let shown = self.close(target, bounds, fallbacks);
-            let shown = self.show(shown);
+            let want = self.close(target, bounds, fallbacks);
+            if want != target {
+                let e = self.method_ref_for(r, want, &mut [], &[], span);
+                self.unify(target, e.ty, bounds);
+                return e;
+            }
+            let shown = self.show(want);
             self.error(span, format!("a method reference cannot be used as `{shown}`"));
             return Expr::error(span);
         };
@@ -305,7 +355,8 @@ impl<'a> Checker<'a> {
         let args: Vec<Arg> = (0..count).map(arg).collect();
         let call = |base: ast::Expr, args: Vec<Arg>| {
             let callee = Ast::Field { base: Box::new(base), name: r.name, name_span: span };
-            node(Ast::Call { callee: Box::new(node(callee, span)), type_args: Vec::new(), args }, span)
+            let type_args = r.type_args.clone();
+            node(Ast::Call { callee: Box::new(node(callee, span)), type_args, args }, span)
         };
         let params = names.iter().map(|&name| Param { name, span, ty: None, default: None, variadic: false });
         let mut lambda = |c: &mut Self, body: ast::Expr, hint: Option<Ty>| {
@@ -326,6 +377,18 @@ impl<'a> Checker<'a> {
             let object = self.expr(base, None);
             if object.ty.is_error() {
                 return object;
+            }
+            let mut object = object;
+            let is_new = matches!(object.kind, ExprKind::New(_));
+            if self.types.is_ref(object.ty) && !is_new {
+                // Java finds out now if there is no object.
+                let class = self.special.objects.expect("part of the standard library");
+                let raw = self.class_templates[class.0 as usize].raw;
+                let checks = self.methods_named(raw, Sym::new("requireNonNull"));
+                let check = checks.into_iter().find(|m| self.template(*m).ast.params.len() == 1);
+                let f = self.instance(check.expect("part of the library"), vec![object.ty]);
+                let (ty, span) = (object.ty, object.span);
+                object = Expr::new(ExprKind::Call(ir::Callee::Func(f), vec![object]), ty, span);
             }
             return self.with_hidden(object, |c, object| lambda(c, call(object, args), None));
         }
@@ -396,7 +459,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether the text before `::` names a type and not a variable.
-    fn is_type_name(&mut self, e: &ast::Expr) -> bool {
+    pub(crate) fn is_type_name(&mut self, e: &ast::Expr) -> bool {
         let mut path = Vec::new();
         let mut e = e;
         loop {
@@ -417,7 +480,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Works out a value once and lets `f` refer to it by a name that no program can use.
-    fn with_hidden(&mut self, value: Expr, f: impl FnOnce(&mut Self, ast::Expr) -> Expr) -> Expr {
+    pub(crate) fn with_hidden(&mut self, value: Expr, f: impl FnOnce(&mut Self, ast::Expr) -> Expr) -> Expr {
         let span = value.span;
         let name = Sym::new("hidden value");
         let id = self.new_local(name, value.ty, true, span);
@@ -448,7 +511,7 @@ impl<'a> Checker<'a> {
         let class = self.types.class_of(e.ty).unwrap();
         let from = self.function_of(class).unwrap();
         let name = self.template(from.method).ast.name;
-        let method = MethodRef { ty: None, base: None, name };
+        let method = MethodRef { ty: None, base: None, type_args: Vec::new(), name };
         self.with_hidden(e, |c, object| {
             let method = MethodRef { base: Some(object), ..method };
             c.method_ref_for(&method, to, &mut [], &[], span)

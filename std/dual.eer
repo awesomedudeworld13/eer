@@ -1,0 +1,59 @@
+// Exact derivatives of formulas.
+
+/// A number together with how it changes with another one: its first and second derivative.
+///
+/// A formula written with operators and the functions of `Math` works for these numbers too, and
+/// then also gives its exact derivatives:
+///
+///     (Dual) -> Dual loss = p -> Math.log(Math.cosh(p - 3));
+///     Dual at = loss(Dual.variable(5));   // at.value, at.slope and at.bend
+///
+/// A plain number is one that never changes, so it can stand wherever a `Dual` is expected.
+struct Dual {
+    final double value;
+    /// The first derivative.
+    final double slope;
+    /// The second derivative.
+    final double bend;
+
+    @Implicit Dual(double value) { this(value, 0, 0); }
+    Dual(double value, double slope, double bend) {
+        this.value = value;
+        this.slope = slope;
+        this.bend = bend;
+    }
+
+    /// The number that all derivatives refer to.
+    static Dual variable(double value) { return new Dual(value, 1, 0); }
+
+    /// The result of a function that has the value `f` here, and the derivatives `df` and `ddf`.
+    @Inline Dual through(double f, double df, double ddf) {
+        return new Dual(f, df * slope, ddf * slope * slope + df * bend);
+    }
+
+    static Dual operator+(Dual a, Dual b) { return new Dual(a.value + b.value, a.slope + b.slope, a.bend + b.bend); }
+    static Dual operator+(Dual a, double b) { return new Dual(a.value + b, a.slope, a.bend); }
+    static Dual operator+(double a, Dual b) { return new Dual(a + b.value, b.slope, b.bend); }
+    static Dual operator-(Dual a, Dual b) { return new Dual(a.value - b.value, a.slope - b.slope, a.bend - b.bend); }
+    static Dual operator-(Dual a, double b) { return new Dual(a.value - b, a.slope, a.bend); }
+    static Dual operator-(double a, Dual b) { return new Dual(a - b.value, -b.slope, -b.bend); }
+    static Dual operator-(Dual a) { return new Dual(-a.value, -a.slope, -a.bend); }
+    static Dual operator*(Dual a, Dual b) {
+        return new Dual(a.value * b.value, a.slope * b.value + a.value * b.slope,
+            a.bend * b.value + 2 * a.slope * b.slope + a.value * b.bend);
+    }
+    static Dual operator*(Dual a, double b) { return new Dual(a.value * b, a.slope * b, a.bend * b); }
+    static Dual operator*(double a, Dual b) { return b * a; }
+    static Dual operator/(Dual a, Dual b) {
+        double v = a.value / b.value, slope = (a.slope - v * b.slope) / b.value;
+        return new Dual(v, slope, (a.bend - 2 * slope * b.slope - v * b.bend) / b.value);
+    }
+    static Dual operator/(Dual a, double b) { return new Dual(a.value / b, a.slope / b, a.bend / b); }
+    static Dual operator/(double a, Dual b) { return new Dual(a) / b; }
+
+    // Comparisons only look at the values.
+    static boolean operator<(Dual a, Dual b) { return a.value < b.value; }
+    boolean operator==(Dual other) { return value == other.value; }
+
+    String toString() { return value + " (slope " + slope + ", bend " + bend + ")"; }
+}

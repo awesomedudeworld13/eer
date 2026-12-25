@@ -1,0 +1,216 @@
+// Compares the collections with slow and simple versions of themselves, over many random steps.
+
+long state = 42;
+
+int random(int limit) {
+    state = state * 6364136223846793005L + 1442695040888963407L;
+    return (int) ((state >>> 33) % limit);
+}
+
+void check(boolean isRight, String what, int step) {
+    if (!isRight) throw new IllegalStateException(what + " went wrong in step " + step);
+}
+
+/// Keys and values in two lists, in the order in which the keys were added.
+class SlowMap {
+    List<int> keys = new ArrayList<>();
+    List<String> values = new ArrayList<>();
+
+    void put(int key, String value) {
+        int at = keys.indexOf(key);
+        if (at < 0) {
+            keys.add(key);
+            values.add(value);
+        } else {
+            values.set(at, value);
+        }
+    }
+    String get(int key) {
+        int at = keys.indexOf(key);
+        return at < 0 ? null : values.get(at);
+    }
+    void remove(int key) {
+        int at = keys.indexOf(key);
+        if (at < 0) return;
+        keys.remove(at);
+        values.remove(at);
+    }
+    void renew(int key) {
+        String value = get(key);
+        remove(key);
+        put(key, value);
+    }
+    String toString() {
+        StringBuilder out = new StringBuilder("{");
+        for (int i = 0; i < keys.size(); i++) out.append(i > 0 ? ", " : "").append(keys[i]).append('=').append(values[i]);
+        return out.append('}').toString();
+    }
+}
+
+void maps(boolean byAccess, int range, int steps) {
+    Map<int, String> map = new LinkedHashMap<>(4, 0.75f, byAccess);
+    SlowMap slow = new SlowMap();
+    for (int step = 0; step < steps; step++) {
+        // Keys that differ only in their upper bits collide more often.
+        int key = random(range) * (step % 3 == 0 ? 1 : 65536);
+        int choice = random(100);
+        if (choice < 45) {
+            String value = "v" + step;
+            boolean isOld = slow.get(key) != null;
+            check(Objects.equals(map.put(key, value), slow.get(key)), "put", step);
+            slow.put(key, value);
+            if (byAccess && isOld) slow.renew(key);
+        } else if (choice < 80) {
+            check(Objects.equals(map.remove(key), slow.get(key)), "remove", step);
+            slow.remove(key);
+        } else if (choice < 95) {
+            check(Objects.equals(map.get(key), slow.get(key)), "get", step);
+            if (byAccess && slow.get(key) != null) slow.renew(key);
+        } else if (choice < 97) {
+            // Removes every other key while going through them.
+            Iterator<int> all = map.keySet().iterator();
+            List<int> gone = new ArrayList<>();
+            for (int i = 0; all.hasNext(); i++) {
+                int k = all.next();
+                if (i % 2 == 0) {
+                    all.remove();
+                    gone.add(k);
+                }
+            }
+            for (int k : gone) slow.remove(k);
+        } else if (choice == 97) {
+            map.clear();
+            slow = new SlowMap();
+        } else {
+            map.merge(key, "!", (a, b) -> a + b);
+            boolean isOld = slow.get(key) != null;
+            slow.put(key, isOld ? slow.get(key) + "!" : "!");
+            if (byAccess && isOld) slow.renew(key);
+        }
+        check(map.size() == slow.keys.size(), "size", step);
+        if (step % 7 == 0) check(map.toString().equals(slow.toString()), "the order", step);
+    }
+    print("maps", byAccess, range, map.size());
+}
+
+void deques(int steps) {
+    Deque<int> deque = new ArrayDeque<>();
+    List<int> slow = new ArrayList<>();
+    for (int step = 0; step < steps; step++) {
+        int item = random(50);
+        switch (random(9)) {
+            case 0, 1: deque.addFirst(item); slow.add(0, item); break;
+            case 2, 3: deque.addLast(item); slow.add(item); break;
+            case 4: check(Objects.equals(deque.pollFirst(), slow.isEmpty() ? null : (Integer) slow.remove(0)), "pollFirst", step); break;
+            case 5: check(Objects.equals(deque.pollLast(), slow.isEmpty() ? null : (Integer) slow.removeLast()), "pollLast", step); break;
+            case 6: check(deque.remove((Integer) item) == slow.remove((Integer) item), "remove", step); break;
+            case 7: deque.removeIf(x -> x % 7 == item % 7); slow.removeIf(x -> x % 7 == item % 7); break;
+            case 8:
+                Iterator<int> back = deque.descendingIterator();
+                for (int i = slow.size() - 1; i >= 0; i--) check(back.next() == slow.get(i), "backwards", step);
+                break;
+        }
+        check(deque.toString().equals(slow.toString()), "a deque", step);
+    }
+    print("deques", deque.size() == slow.size());
+}
+
+void queues(int steps) {
+    PriorityQueue<int> queue = new PriorityQueue<>();
+    List<int> slow = new ArrayList<>();
+    for (int step = 0; step < steps; step++) {
+        int item = random(100);
+        int choice = random(10);
+        if (choice < 5) {
+            queue.add(item);
+            slow.add(item);
+        } else if (choice < 8) {
+            Integer smallest = slow.isEmpty() ? null : (Integer) Collections.min(slow);
+            check(Objects.equals(queue.poll(), smallest), "poll", step);
+            if (smallest != null) slow.remove(smallest);
+        } else if (choice == 8) {
+            check(queue.remove((Integer) item) == slow.remove((Integer) item), "remove", step);
+        } else {
+            // An iterator must give every item once, even if others are removed on the way.
+            List<int> seen = new ArrayList<>();
+            Iterator<int> all = queue.iterator();
+            while (all.hasNext()) {
+                int x = all.next();
+                seen.add(x);
+                if (x % 5 == 0) {
+                    all.remove();
+                    slow.remove((Integer) x);
+                }
+            }
+            seen.removeIf(x -> x % 5 == 0);
+            Collections.sort(seen);
+            slow.sort(null);
+            check(seen.equals(slow), "the iterator", step);
+        }
+        check(queue.size() == slow.size(), "size", step);
+    }
+    print("queues", queue.size() == slow.size());
+}
+
+class Card implements Comparable<Card> {
+    int value, position;
+    Card(int value, int position) { this.value = value; this.position = position; }
+    int compareTo(Card other) { return Integer.compare(value, other.value); }
+}
+
+void sorting() {
+    for (int size : new int[] {0, 1, 2, 3, 12, 13, 24, 25, 26, 100, 199, 200, 201, 202, 1000, 5000}) {
+        for (int kind = 0; kind < 7; kind++) {
+            int[] numbers = new int[size];
+            for (int i = 0; i < size; i++) {
+                numbers[i] = switch (kind) {
+                    case 0 -> random(1_000_000) - 500_000;
+                    case 1 -> random(5);
+                    case 2 -> i;
+                    case 3 -> size - i;
+                    case 4 -> i % 2 == 0 ? i : size - i;
+                    case 5 -> 7;
+                    default -> i < size / 2 ? i : size - i;
+                };
+            }
+            // Counting shows whether the same numbers are still there.
+            Map<int, int> counts = new HashMap<>();
+            for (int x : numbers) counts.merge(x, 1, Integer::sum);
+            Card[] cards = new Card[size];
+            List<Integer> list = new ArrayList<>();
+            double[] halves = new double[size];
+            for (int i = 0; i < size; i++) {
+                cards[i] = new Card(numbers[i], i);
+                list.add(numbers[i]);
+                halves[i] = numbers[i] / 2.0;
+            }
+
+            Arrays.sort(numbers);
+            Arrays.sort(cards);
+            Collections.sort(list);
+            Arrays.sort(halves);
+            for (int i = 0; i < size; i++) {
+                counts.merge(numbers[i], -1, Integer::sum);
+                check(cards[i].value == numbers[i] && list.get(i) == numbers[i] && halves[i] == numbers[i] / 2.0, "sorting", size);
+                if (i == 0) continue;
+                check(numbers[i - 1] <= numbers[i], "the order of numbers", size);
+                check(numbers[i - 1] != numbers[i] || cards[i - 1].position < cards[i].position, "keeping the order", size);
+            }
+            for (int count : counts.values()) check(count == 0, "keeping the numbers", size);
+
+            Arrays.sort(cards, Comparator.comparingInt((Card c) -> c.position).reversed());
+            for (int i = 0; i < size; i++) check(cards[i].position == size - 1 - i, "a comparator", size);
+        }
+    }
+    print("sorting");
+}
+
+void main() {
+    maps(false, 12, 20000);
+    maps(false, 300, 20000);
+    maps(true, 12, 20000);
+    maps(true, 300, 10000);
+    deques(20000);
+    queues(20000);
+    sorting();
+}

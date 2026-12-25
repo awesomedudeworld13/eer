@@ -2,6 +2,7 @@
 //!
 //! - `tests/run/*.eer`: the output of the program is in `*.expected`.
 //! - `tests/errors/*.eer`: programs with mistakes; the compiler's messages are in `*.expected`.
+//! - `tests/tables/*.eer`: where the garbage collector finds references is in `*.expected`.
 //! - `tests/java/**/*.java`: valid Java programs; `*.out` holds what the real Java printed.
 //!   `tests/java/pending.txt` lists the ones that Eer cannot run yet.
 //!
@@ -156,6 +157,7 @@ fn java() {
     };
     if std::env::var_os("EER_BLESS").is_some() {
         let names = for_all(&files, |file| (!run(file).0).then(|| name_of(file) + "\n"));
+        assert!(std::env::var_os("EER_TEST").is_none(), "without all programs, the list would lose some");
         std::fs::write(&list, names.concat()).unwrap();
         return;
     }
@@ -172,4 +174,32 @@ fn java() {
         }
     });
     fail_with(&failures, files.len());
+}
+
+/// Where the garbage collector finds references in each type of a program, from the C code.
+fn reference_table(file: &Path) -> String {
+    let code = eer(&["emit-c"], file).stdout;
+    let source = std::fs::read_to_string(file).unwrap();
+    let mut table = String::new();
+    for line in code.lines().filter(|l| l.starts_with("static const EerType") && !l.contains("\"java.lang.\"")) {
+        let after = |start: &str| line.split(start).nth(1).unwrap_or_default();
+        let name = after(".name = \"").split('"').next().unwrap();
+        if !source.contains(name.split(['<', '[', '(']).next().unwrap()) {
+            continue; // from the standard library
+        }
+        let kind = after("EER_KIND_").split([',', '}']).next().unwrap();
+        table += &format!("{name}: {kind}\n");
+        for place in line.split("offsetof(").skip(1) {
+            let path = place.split(", ").nth(1).unwrap().split(')').next().unwrap();
+            // `m74_text` is the field `text`; the number depends on what else is compiled.
+            let parts: Vec<&str> = path.split('.').map(|p| p.split_once('_').map_or(p, |(_, name)| name)).collect();
+            table += &format!("    {}\n", parts.join("."));
+        }
+    }
+    table
+}
+
+#[test]
+fn reference_tables() {
+    check_all(files(&root().join("tests/tables"), "eer"), reference_table);
 }

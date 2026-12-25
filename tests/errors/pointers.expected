@@ -1,0 +1,135 @@
+error: a `void*` does not tell what it points at
+ --> tests/errors/pointers.eer:9:11
+  |
+9 |     print(*v);
+  |           ^^
+  = help: cast it first: `(int*) pointer`
+
+error: a `void*` does not tell the size of what it points at
+  --> tests/errors/pointers.eer:10:11
+   |
+10 |     print(v + 1);
+   |           ^^^^^
+   = help: cast it to `byte*` to count in bytes
+
+error: `*` works on pointers, and this is of type `int`
+  --> tests/errors/pointers.eer:11:11
+   |
+11 |     print(*n);
+   |           ^^
+
+error: this is only a value and has no address
+  --> tests/errors/pointers.eer:12:12
+   |
+12 |     print(&LIMIT);
+   |            ^^^^^
+   = help: put it into a variable, and take the address of that
+
+error: this is only a value and has no address
+  --> tests/errors/pointers.eer:13:12
+   |
+13 |     print(&make());
+   |            ^^^^^^
+   = help: put it into a variable, and take the address of that
+
+error: this is only a value and has no address
+  --> tests/errors/pointers.eer:14:12
+   |
+14 |     print(&make().x);
+   |            ^^^^^^^^
+   = help: put it into a variable, and take the address of that
+
+error: `int*` and `float*` cannot be compared with each other
+  --> tests/errors/pointers.eer:15:11
+   |
+15 |     print(p == f);
+   |           ^^^^^^
+   = help: cast one of them: `(float*) pointer`
+
+error: `+` does not work on `int*` and `float*`
+  --> tests/errors/pointers.eer:16:11
+   |
+16 |     print(p + f);
+   |           ^^^^^
+
+error: `*` does not work on `int*` and `int`
+  --> tests/errors/pointers.eer:17:11
+   |
+17 |     print(p * 2);
+   |           ^^^^^
+
+error: `int*` has no method `length`
+  --> tests/errors/pointers.eer:18:7
+   |
+18 |     p.length();
+   |       ^^^^^^
+
+error: `int*` has no fields
+  --> tests/errors/pointers.eer:19:7
+   |
+19 |     p.x = 1;
+   |       ^
+
+error: cannot use `double` as `long`
+  --> tests/errors/pointers.eer:20:7
+   |
+20 |     p[1.5] = 2;
+   |       ^^^ expected `long`, found `double`
+   = help: write `(long) value` to drop the fraction
+
+error: `+` does not work on `int*`
+  --> tests/errors/pointers.eer:21:5
+   |
+21 |     p += p;
+   |     ^^^^^^
+
+error: `p -> ...` is a lambda
+  --> tests/errors/pointers.eer:22:11
+   |
+22 |     print(p->x);
+   |           ^^^^
+   = help: for what the pointer `p` points at, write `p.field`
+
+error: `int*` does not fit in `int`
+  --> tests/errors/pointers.eer:23:17
+   |
+23 |     int small = (int) p;
+   |                 ^^^^^^^
+   = help: an address has 64 bits: cast it to `long` or `ulong`
+
+error: `int*` cannot be cast to `boolean`
+  --> tests/errors/pointers.eer:24:17
+   |
+24 |     boolean b = (boolean) p;
+   |                 ^^^^^^^^^^^
+
+error: this address is a negative `int`
+  --> tests/errors/pointers.eer:25:23
+   |
+25 |     int* big = (int*) (0xFE20_0000 + 4);
+   |                       ^^^^^^^^^^^^^^^^^
+   = help: add `L` to its numbers, so that they are of type `long`
+
+error: cannot use `int*` as `float*`
+  --> tests/errors/pointers.eer:30:16
+   |
+30 |     float* g = p;
+   |                ^ expected `float*`, found `int*`
+   = help: in `unsafe` code, `(float*) value` treats it as one
+
+error: cannot use `volatile int*` as `int*`
+  --> tests/errors/pointers.eer:31:14
+   |
+31 |     int* h = device;
+   |              ^^^^^^ expected `int*`, found `volatile int*`
+   = help: in `unsafe` code, `(int*) value` treats it as one
+
+error: cannot use `int` as `int*`
+  --> tests/errors/pointers.eer:32:14
+   |
+32 |     int* i = 5;
+   |              ^ expected `int*`, found `int`
+   = help: in `unsafe` code, `(int*) value` treats it as one
+
+... and 5 more
+25 errors

@@ -14,6 +14,9 @@ pub(crate) enum Base {
     Class(ClassId),
     /// `super`: this object, but with the methods of the given parent.
     Super(Expr, ClassId),
+    /// `this` outside of any class, where it stands for the functions and variables of the
+    /// program. Java puts them into a class without a name.
+    Program,
     /// Something wrong that has been reported.
     Error,
 }
@@ -24,7 +27,7 @@ pub(crate) enum Place {
     At(Expr),
     /// `object[index]`, where a class says what that means. Holds the getter's result, if the
     /// old value is needed, and what the setter needs.
-    Operator { object: Expr, index: Expr, ty: Ty },
+    Operator { object: Expr, index: Vec<Expr>, ty: Ty },
     Error,
 }
 
@@ -46,6 +49,9 @@ impl<'a> Checker<'a> {
         let span = e.span;
         if let Ast::Super = e.kind {
             return self.super_base(None, span);
+        }
+        if matches!(e.kind, Ast::This) && self.env.class.is_none() {
+            return Base::Program;
         }
         if let Ast::Field { base, name, .. } = &e.kind {
             // `Shape.super.describe()` picks one of several interfaces.
@@ -94,6 +100,7 @@ impl<'a> Checker<'a> {
         };
         let class = self.env.class.unwrap();
         let parent = match path {
+            None if self.types.is_struct(this.ty) => ClassId::OBJECT,
             None => match self.supertypes(class).get(1) {
                 Some(parent) => *parent,
                 None => ClassId::OBJECT,
@@ -114,6 +121,19 @@ impl<'a> Checker<'a> {
         Base::Super(this, parent)
     }
 
+    /// `Name.class`
+    fn class_literal(&mut self, c: ClassId, span: Span) -> Expr {
+        let class = self.class(c);
+        let (ty, package, name) = (class.ty, class.package.clone(), class.name.clone());
+        let holder = self.special.class.expect("part of the standard library");
+        let raw = self.class_templates[holder.0 as usize].raw;
+        let of = self.methods_named(raw, Sym::new("of"))[0];
+        let f = self.instance(of, vec![ty]);
+        let ret = self.funcs[f.0 as usize].ret;
+        let text = |s: String| Expr::constant(crate::ir::Const::Str(s.into()), Ty::STRING, span);
+        Expr::new(ExprKind::Call(Callee::Func(f), vec![text(package), text(name)]), ret, span)
+    }
+
     // ----- fields -----
 
     /// `base.name`
@@ -125,8 +145,14 @@ impl<'a> Checker<'a> {
                 return Expr::error(span);
             }
             "class" => {
-                self.error(span, "classes are not objects in Eer, so `.class` is not supported");
-                return Expr::error(span);
+                return match self.base(base) {
+                    Base::Class(c) => self.class_literal(c, span),
+                    Base::Error => Expr::error(span),
+                    _ => {
+                        self.error(span, "`.class` belongs behind the name of a class");
+                        Expr::error(span)
+                    }
+                };
             }
             _ => {}
         }
@@ -147,10 +173,20 @@ impl<'a> Checker<'a> {
                 }
                 Expr::error(span)
             }
+            Base::Super(object, _) if self.types.is_struct(object.ty) => {
+                self.member(object, name, name_span, span)
+            }
             Base::Super(object, parent) => {
                 let ty = self.class(parent).ty;
                 self.member(Expr { ty, ..object }, name, name_span, span)
             }
+            Base::Program => match self.find_global(name) {
+                Some(id) => self.global(id, span),
+                None => {
+                    self.unknown_name(name, name_span, "variable");
+                    Expr::error(span)
+                }
+            },
             Base::Value(value) => self.member(value, name, name_span, span),
         }
     }
@@ -177,8 +213,12 @@ impl<'a> Checker<'a> {
         if self.types.elem(value.ty).is_some() && name.as_str() == "length" {
             return Expr::new(ExprKind::ArrayLength(Box::new(value)), Ty::INT, span);
         }
+        let value = self.through_pointer(value, name);
+        if value.ty.is_error() {
+            return value;
+        }
         let shown = self.show(value.ty);
-        let Some(c) = self.class_for(value.ty) else {
+        let Some(c) = self.class_for(value.ty).filter(|_| !self.types.is_ptr(value.ty)) else {
             self.error(name_span, format!("`{shown}` has no fields"));
             return Expr::error(span);
         };
@@ -209,6 +249,10 @@ impl<'a> Checker<'a> {
                     .note(first, "it is declared here"),
             );
         }
+        let object = match self.class(owner).kind {
+            ClassKind::Struct => self.unbox(object),
+            _ => object,
+        };
         Expr::new(ExprKind::Field(Box::new(object), owner, index), ty, span)
     }
 
@@ -270,7 +314,7 @@ impl<'a> Checker<'a> {
     // ----- elements -----
 
     /// `base[index]`
-    pub(crate) fn index(&mut self, base: &ast::Expr, index: &ast::Expr, span: Span) -> Expr {
+    pub(crate) fn index(&mut self, base: &ast::Expr, index: &[ast::Expr], span: Span) -> Expr {
         match self.index_place(base, index, span) {
             Place::Error => Expr::error(span),
             Place::At(e) => e,
@@ -278,54 +322,88 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn index_place(&mut self, base: &ast::Expr, index: &ast::Expr, span: Span) -> Place {
+    fn index_place(&mut self, base: &ast::Expr, index: &[ast::Expr], span: Span) -> Place {
         let object = self.expr(base, None);
         if object.ty.is_error() {
-            self.expr(index, None);
+            index.iter().for_each(|i| drop(self.expr(i, None)));
             return Place::Error;
         }
+        if let [_, second, ..] = index {
+            if self.types.elem(object.ty).is_some() || self.types.is_ptr(object.ty) {
+                let d = Diagnostic::error(second.span, "arrays take one index at a time");
+                self.report(d.help("write `a[i][j]`"));
+                return Place::Error;
+            }
+        }
         if let Some(elem) = self.types.elem(object.ty) {
-            let index = self.expr_to(index, Ty::INT);
+            let index = self.expr_to(&index[0], Ty::INT);
             let e = ExprKind::Index(Box::new(object), Box::new(index));
             return Place::At(Expr::new(e, elem, span));
         }
+        if self.types.is_ptr(object.ty) {
+            let index = self.expr(&index[0], None);
+            return self.place_or_error(index, |c, index| c.pointer_element(object, index, span));
+        }
         let shown = self.show(object.ty);
-        let name = Sym::new("operator[]");
-        let getter = match self.class_for(object.ty) {
-            Some(c) => self.methods_named(c, name).first().copied(),
-            None => None,
-        };
-        let Some(getter) = getter else {
-            self.expr(index, None);
+        let getters = self.operators_on(object.ty, "operator[]");
+        if getters.is_empty() {
+            index.iter().for_each(|i| drop(self.expr(i, None)));
             self.error(span, format!("`{shown}` has no elements to take with `[ ]`"));
             return Place::Error;
+        }
+        let mut sigs: Vec<_> = getters.into_iter().map(|m| self.signature(m)).collect();
+        sigs.retain(|s| s.params.len() == index.len());
+        if let [sig] = &sigs[..] {
+            let index = index.iter().zip(&sig.params).map(|(i, ty)| self.expr_to(i, *ty)).collect();
+            return Place::Operator { object, index, ty: sig.ret };
+        }
+        let index: Vec<Expr> = index.iter().map(|i| self.expr(i, None)).collect();
+        if index.iter().any(|i| i.ty.is_error()) {
+            return Place::Error;
+        }
+        let Some(sig) = sigs.into_iter().find(|s| self.all_fit(&index, &s.params)) else {
+            let types: Vec<String> = index.iter().map(|i| self.show(i.ty)).collect();
+            let given = types.join(", ");
+            self.error(span, format!("`{shown}` has no elements for an index of `{given}`"));
+            return Place::Error;
         };
-        let sig = self.signature(getter);
-        let index = self.expr_to(index, sig.params[0]);
+        let index = index.into_iter().zip(&sig.params).map(|(i, ty)| self.coerce(i, *ty)).collect();
         Place::Operator { object, index, ty: sig.ret }
     }
 
-    pub(crate) fn get_element(&mut self, object: Expr, index: Expr, span: Span) -> Expr {
-        self.call_operator("operator[]", object, vec![index], span)
+    fn operators_on(&mut self, ty: Ty, name: &str) -> Vec<TemplateId> {
+        self.class_for(ty).map_or(Vec::new(), |c| self.methods_named(c, Sym::new(name)))
     }
 
-    pub(crate) fn set_element(&mut self, object: Expr, index: Expr, value: Expr, span: Span) -> Expr {
-        self.call_operator("operator[]=", object, vec![index, value], span)
+    fn all_fit(&mut self, values: &[Expr], params: &[Ty]) -> bool {
+        values.len() == params.len() && values.iter().zip(params).all(|(v, ty)| self.can_coerce(v, *ty))
+    }
+
+    pub(crate) fn get_element(&mut self, object: Expr, index: Vec<Expr>, span: Span) -> Expr {
+        self.call_operator("operator[]", object, index, span)
+    }
+
+    pub(crate) fn set_element(&mut self, object: Expr, mut index: Vec<Expr>, value: Expr, span: Span) -> Expr {
+        index.push(value);
+        self.call_operator("operator[]=", object, index, span)
     }
 
     /// Calls an operator method whose arguments have already been checked.
     fn call_operator(&mut self, name: &str, object: Expr, args: Vec<Expr>, span: Span) -> Expr {
-        let found = match self.class_for(object.ty) {
-            Some(c) => self.methods_named(c, Sym::new(name)).first().copied(),
-            None => None,
-        };
-        let Some(m) = found else {
+        let mut found = self.operators_on(object.ty, name);
+        if found.len() > 1 {
+            found.retain(|m| {
+                let sig = self.signature(*m);
+                self.all_fit(&args, &sig.params)
+            });
+        }
+        let Some(m) = found.into_iter().next() else {
             let shown = self.show(object.ty);
             self.error(span, format!("the elements of `{shown}` cannot be changed with `[ ]`"));
             return Expr::error(span);
         };
         let sig = self.signature(m);
-        let callee = self.method_callee(m, Vec::new());
+        let (callee, object) = self.callee_on(object, m, Vec::new());
         let mut values = vec![object];
         for (arg, ty) in args.into_iter().zip(&sig.params) {
             values.push(self.coerce(arg, *ty));
@@ -352,7 +430,9 @@ impl<'a> Checker<'a> {
                 }
                 Some(Named::Field(object, owner, i)) => {
                     self.check_final_field(&object, owner, i, span);
-                    Place::At(self.field_of(object, owner, i, span, span))
+                    let place = self.field_of(object, owner, i, span, span);
+                    self.check_change(&place, span);
+                    Place::At(place)
                 }
                 Some(Named::Global(id)) => self.global_place(id, span),
                 Some(Named::NoObject) => {
@@ -375,6 +455,7 @@ impl<'a> Checker<'a> {
                     ExprKind::Field(object, owner, i) => {
                         let (object, owner, i) = (object.clone(), *owner, *i);
                         self.check_final_field(&object, owner, i, span);
+                        self.check_change(&e, span);
                         Place::At(e)
                     }
                     ExprKind::Global(id) => self.global_place(*id, span),
@@ -393,6 +474,10 @@ impl<'a> Checker<'a> {
                 }
             }
             Ast::Index(base, index) => self.index_place(base, index, span),
+            Ast::Unary(ast::UnOp::Deref, pointer) => {
+                let pointer = self.expr(pointer, None);
+                self.place_or_error(pointer, |c, pointer| c.pointee_of(pointer, span))
+            }
             _ => {
                 let e = self.expr(target, None);
                 if !e.ty.is_error() {
@@ -401,6 +486,15 @@ impl<'a> Checker<'a> {
                 Place::Error
             }
         }
+    }
+
+    /// The place that `f` finds with the help of a value, unless one of the two has a mistake.
+    fn place_or_error(&mut self, value: Expr, f: impl FnOnce(&mut Self, Expr) -> Expr) -> Place {
+        if value.ty.is_error() {
+            return Place::Error;
+        }
+        let place = f(self, value);
+        if place.ty.is_error() { Place::Error } else { Place::At(place) }
     }
 
     /// Finds out whether something is a class, without reporting mistakes.
@@ -436,7 +530,10 @@ impl<'a> Checker<'a> {
             return;
         }
         let (name, first) = (field.name, field.span);
-        let is_this = matches!(object.kind, ExprKind::Local(LocalId(0)));
+        let is_this = match &object.kind {
+            ExprKind::Deref(p) => matches!(p.kind, ExprKind::Local(LocalId(0))),
+            kind => matches!(kind, ExprKind::Local(LocalId(0))),
+        };
         if !is_this || self.cx().constructs != Some(owner) || self.cx().is_lambda {
             self.cannot_change(name.as_str(), span, first);
         }
@@ -494,10 +591,17 @@ impl<'a> Checker<'a> {
             self.error(span, "this gives no value that could be turned into text");
             return Expr::error(span);
         }
-        if ty == Ty::STRING || !self.types.is_ref(ty) || ty == Ty::NULL {
+        if self.types.is_ptr(ty) {
+            return self.pointer_text(e);
+        }
+        let is_struct = self.types.is_struct(self.types.unboxed(ty).unwrap_or(ty));
+        if ty == Ty::STRING || !(self.types.is_ref(ty) || is_struct) || ty == Ty::NULL {
             return e;
         }
         let Some(callee) = self.to_string_callee(ty) else { return Expr::error(span) };
+        if is_struct {
+            return self.struct_text(e, callee);
+        }
         Expr::new(ExprKind::Text(Box::new(e), callee), Ty::STRING, span)
     }
 

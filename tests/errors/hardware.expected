@@ -1,0 +1,66 @@
+error: a packed struct cannot refer to objects
+ --> tests/errors/hardware.eer:3:12
+  |
+3 |     String name;
+  |            ^^^^ the garbage collector would not find this
+  = help: remove `@Packed`, or use a pointer
+
+error: the alignment has to be 1, 2, 4, 8 or 16: `@Align(16)`
+ --> tests/errors/hardware.eer:6:1
+  |
+6 | @Align(3) struct Odd {
+  | ^^^^^^^^^
+
+error: `m -shared` is not the name of a library
+  --> tests/errors/hardware.eer:10:34
+   |
+10 | @Link("m -shared") native double cbrt(double x);
+   |                                  ^^^^
+
+error: `asm` is only allowed in `unsafe` code
+  --> tests/errors/hardware.eer:15:5
+   |
+15 |     asm("nop");
+   |     ^^^^^^^^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: assembly code does not say that it writes this
+  --> tests/errors/hardware.eer:17:32
+   |
+17 |         asm("mov %1, %0" : "r"(x) : "r"(2));
+   |                                ^
+   = help: start with `=` for an output, or `+` if it is read, too: `"=r"`
+
+error: assembly code works on numbers and pointers, and this is of type `String`
+  --> tests/errors/hardware.eer:18:42
+   |
+18 |         asm("mov %1, %0" : "=r"(x) : "r"("text"));
+   |                                          ^^^^^^
+
+error: this cannot be assigned to
+  --> tests/errors/hardware.eer:19:29
+   |
+19 |         asm("inc %0" : "+r"(5));
+   |                             ^
+
+error: `y` might not have a value yet
+  --> tests/errors/hardware.eer:21:29
+   |
+21 |         asm("inc %0" : "+r"(y));
+   |                             ^
+
+error: calling `allocate` is only allowed in `unsafe` code
+  --> tests/errors/hardware.eer:23:12
+   |
+23 |     Memory.allocate(5);
+   |            ^^^^^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: calling `free` is only allowed in `unsafe` code
+  --> tests/errors/hardware.eer:24:5
+   |
+24 |     free(null);
+   |     ^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+10 errors

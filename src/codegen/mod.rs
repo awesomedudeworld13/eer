@@ -5,17 +5,20 @@ mod func;
 mod inits;
 mod live;
 mod names;
+mod parts;
 mod tries;
+mod values;
 
 use crate::check::{Class, Program};
 use crate::ir::{self, Const, FuncId, GlobalId, Linkage};
-use crate::source::{SourceMap, Span};
+use crate::source::SourceMap;
 use crate::types::{ClassId, Ty, TyKind};
 use func::FnGen;
 use inits::Inits;
 use live::Live;
+use parts::{Function, Parts};
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -28,12 +31,21 @@ pub(crate) struct Gen<'a> {
     pub lambda_classes: HashMap<FuncId, ClassId>,
     /// Objects of lambdas that hold no variables.
     singletons: BTreeSet<ClassId>,
+    /// The types of arrays without elements. There is one of each.
+    empty_arrays: BTreeSet<Ty>,
     strings: HashMap<Rc<str>, usize>,
     /// Constant data: string literals and the contents of arrays.
     data: String,
     tables: usize,
-    /// The C types of variables that lambdas share with the function around them.
-    cells: RefCell<BTreeSet<String>>,
+    /// The types of variables that lambdas share with the function around them, by the name
+    /// that they have in C.
+    cells: RefCell<BTreeMap<String, Ty>>,
+    /// Types that need a definition in C.
+    values: RefCell<BTreeSet<Ty>>,
+    /// Methods of structs that are called on objects.
+    unboxing: RefCell<BTreeSet<FuncId>>,
+    /// The types of what pointers point at, if memory is used as several types.
+    aliases: RefCell<BTreeMap<String, Ty>>,
 }
 
 /// Generates one C file for the whole program.
@@ -49,43 +61,88 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
         live,
         lambda_classes,
         singletons: BTreeSet::new(),
+        empty_arrays: BTreeSet::new(),
         strings: HashMap::new(),
         data: String::new(),
         tables: 0,
-        cells: RefCell::new(BTreeSet::new()),
+        cells: RefCell::default(),
+        values: RefCell::default(),
+        unboxing: RefCell::default(),
+        aliases: RefCell::default(),
     };
 
-    let mut code = String::new();
+    let mut functions = Vec::new();
     for id in g.live.funcs.clone() {
         let f = &program.funcs[id.0 as usize];
         if let Some(body) = &f.body {
             let header = g.header(id, Some(body));
-            let text = FnGen::new(&mut g, id, body).function();
-            let _ = write!(code, "\n{header} {{\n{text}}}\n");
+            let code = format!("\n{}", FnGen::new(&mut g, id, body).function(&header));
+            let group = f.name.split(['.', '<']).next().unwrap_or("").to_string();
+            let exported = matches!(f.linkage, Linkage::Exported(_));
+            functions.push(Function { id: id.0, group, exported, inline: f.inline, code });
         }
     }
     let start = g.start_function();
     let globals = g.globals();
-
-    let mut out = String::from("#include \"eer_rt.h\"\n\n");
-    g.structs(&mut out);
-    for id in g.live.funcs.clone() {
-        if !matches!(program.funcs[id.0 as usize].linkage, Linkage::Runtime(_)) {
-            let _ = writeln!(out, "{};", g.header(id, None));
-        }
-    }
-    out.push('\n');
-    g.descriptors(&mut out);
+    let mut descriptors = String::new();
+    g.descriptors(&mut descriptors);
+    let mut unboxing = String::new();
+    g.unboxing_methods(&mut unboxing);
+    let mut data = descriptors;
     for &c in &g.singletons {
         let (s, d) = (g.struct_name(c), g.descriptor(g.class(c).ty));
-        let _ = writeln!(out, "static struct {s} L{} = {{&{d}}};", c.0);
+        let _ = writeln!(data, "static struct {s} L{} = {{&{d}}};", c.0);
     }
-    out.push_str(&g.data);
-    out.push_str(&globals);
-    g.lazy_inits(&mut out);
-    out.push_str(&code);
-    out.push_str(&start);
-    out
+    for &ty in &g.empty_arrays {
+        let _ = writeln!(data, "static EerArray E{} = {{&{}}};", ty.0, g.descriptor(ty));
+    }
+    data.push_str(&g.data);
+    data.push_str(&globals);
+    for id in &g.inits.lazy {
+        let _ = writeln!(data, "static bool ready_{};", id.0);
+    }
+    let mut inits = String::new();
+    g.lazy_inits(&mut inits);
+    let mut names = String::new();
+    g.function_names(&mut names);
+
+    let count = parts::count(functions.iter().map(|f| f.code.len()).sum());
+    let parts = (count > 1).then(|| Parts::new(&functions, &[&data, &unboxing, &inits, &start], count));
+    let mut rest = String::new();
+    for id in g.live.funcs.clone() {
+        if !matches!(program.funcs[id.0 as usize].linkage, Linkage::Runtime(_)) {
+            let declaration = g.header(id, None);
+            let declaration = parts.as_ref().map(|p| p.linkage(id.0, &declaration)).unwrap_or(declaration);
+            let _ = writeln!(rest, "{declaration};");
+        }
+    }
+    rest.push_str(&unboxing);
+    rest.push('\n');
+    match &parts {
+        None => {
+            rest.extend([data, inits]);
+            rest.extend(functions.into_iter().map(|f| f.code));
+            rest.extend([start, names]);
+        }
+        Some(parts) => {
+            rest.extend([parts::data(&data), inits, parts.code(&functions)]);
+            rest.push_str(&parts::only_first(&(start + &names)));
+        }
+    }
+
+    // Everything else says which types it needs, so these are written last.
+    let mut structs = String::new();
+    g.structs(&mut structs);
+    let mut out = String::new();
+    if count > 1 {
+        let _ = writeln!(out, "// parts: {count}");
+    }
+    for library in &program.libraries {
+        let _ = writeln!(out, "// library: {library}");
+    }
+    out.push_str("#include \"eer_rt.h\"\n\n");
+    g.value_types(&mut out);
+    out + &structs + &rest
 }
 
 impl<'a> Gen<'a> {
@@ -150,7 +207,7 @@ impl<'a> Gen<'a> {
             let global = &self.program.globals[id.0 as usize];
             let ty = self.cty(global.ty);
             let name = format!("g{}_{}", id.0, names::sanitize(&global.name));
-            if self.program.types.is_ref(global.ty) {
+            if self.has_refs(global.ty) {
                 let _ = writeln!(refs, "    {ty} {name};");
                 if let Some(c) = &global.value {
                     let _ = write!(values, ".{name} = {}, ", self.constant(c, global.ty));
@@ -167,14 +224,14 @@ impl<'a> Gen<'a> {
         if !refs.is_empty() {
             let values = values.trim_end_matches(", ");
             let values = if values.is_empty() { String::new() } else { format!(" = {{{values}}}") };
-            let _ = write!(out, "static struct {{\n{refs}}} G{values};\n");
+            let _ = write!(out, "struct Globals {{\n{refs}}};\nstatic struct Globals G{values};\n");
         }
         out
     }
 
     pub(crate) fn global_name(&self, id: GlobalId) -> String {
         let global = &self.program.globals[id.0 as usize];
-        let group = if self.program.types.is_ref(global.ty) { "G." } else { "" };
+        let group = if self.has_refs(global.ty) { "G." } else { "" };
         format!("{group}g{}_{}", id.0, names::sanitize(&global.name))
     }
 
@@ -196,10 +253,10 @@ impl<'a> Gen<'a> {
             Ty::STRING => "EerString*",
             _ => match self.program.types.kind(t) {
                 TyKind::Ptr(to, volatile) => {
-                    let volatile = if *volatile { "volatile " } else { "" };
-                    return format!("{volatile}{}*", self.cty(*to));
+                    return format!("{}{}*", self.cty(*to), if *volatile { " volatile" } else { "" });
                 }
-                TyKind::Boxed(p) => return format!("{}n", self.cty(*p)),
+                TyKind::Boxed(p) if p.is_prim() => return format!("{}n", self.cty(*p)),
+                TyKind::Boxed(_) | TyKind::Struct(_) => return self.value_type(t),
                 _ => "void*",
             },
         };
@@ -213,9 +270,8 @@ impl<'a> Gen<'a> {
 
     /// The struct for a shared variable of this type: `Cell_i32`.
     pub(crate) fn cell(&self, ty: Ty) -> String {
-        let cty = self.cty(ty);
-        let name = if cty.contains('*') { "ref".to_string() } else { cty };
-        self.cells.borrow_mut().insert(name.clone());
+        let name = self.elem_name(ty);
+        self.cells.borrow_mut().insert(name.clone(), ty);
         format!("Cell_{name}")
     }
 
@@ -227,8 +283,11 @@ impl<'a> Gen<'a> {
 
     /// The name for elements of arrays, which the runtime uses in the names of its macros.
     pub(crate) fn elem_name(&self, ty: Ty) -> String {
-        let cty = self.cty(ty);
-        if cty.contains('*') { "ref".into() } else { cty }
+        match self.program.types.is_ptr(ty) {
+            true => self.value_type(ty),
+            false if self.program.types.is_ref(ty) => "ref".into(),
+            false => self.cty(ty),
+        }
     }
 
     // ----- constants -----
@@ -244,9 +303,15 @@ impl<'a> Gen<'a> {
             Const::Float(v) => names::float(*v, ty == Ty::FLOAT),
             Const::Int(v) => match ty {
                 Ty::DOUBLE | Ty::FLOAT => names::float(*v as f64, ty == Ty::FLOAT),
+                _ if self.program.types.is_ptr(ty) => format!("(({}) {:#x})", self.cty(ty), *v as u64),
                 _ => names::int(*v, ty),
             },
         }
+    }
+
+    pub(crate) fn empty_array(&mut self, ty: Ty) -> String {
+        self.empty_arrays.insert(ty);
+        format!("((void*) &E{})", ty.0)
     }
 
     /// A string constant, stored once in the program however often it is used.
@@ -255,12 +320,16 @@ impl<'a> Gen<'a> {
         let n = *self.strings.entry(s.clone()).or_insert(next);
         if n == next {
             let length = s.chars().count();
+            let mut bytes = s.as_bytes().to_vec();
+            if length != s.len() {
+                bytes.resize(s.len() + 16, 0); // EER_MARK_SIZE
+            }
             let _ = writeln!(
                 self.data,
                 "static EerString s{n} = EER_LITERAL({length}, {}, {}, {});",
                 s.len(),
                 names::java_hash(s),
-                names::c_string(s.as_bytes())
+                names::c_string(&bytes)
             );
         }
         format!("(&s{n})")
@@ -284,8 +353,9 @@ impl<'a> Gen<'a> {
     /// `eer_start` sets the global variables and calls `main`.
     fn start_function(&mut self) -> String {
         let main = &self.program.funcs[self.program.main.0 as usize];
-        let mut out = String::from("\ni32 eer_start(i32 count, char **args) {\n");
-        if self.live.globals.iter().any(|g| self.program.types.is_ref(self.program.globals[g.0 as usize].ty)) {
+        // Nothing after this comes from an Eer file.
+        let mut out = String::from("\n#line 1 \"start.c\"\ni32 eer_start(i32 count, char **args) {\n");
+        if self.live.globals.iter().any(|g| self.has_refs(self.program.globals[g.0 as usize].ty)) {
             out.push_str("    eer_gc_add_roots(&G, &G + 1);\n");
         }
         for init in &self.inits.at_start {
@@ -313,7 +383,6 @@ impl<'a> Gen<'a> {
     fn lazy_inits(&self, out: &mut String) {
         for id in &self.inits.lazy {
             let init = &self.program.inits[id.0 as usize];
-            let _ = writeln!(out, "static bool ready_{};", id.0);
             let _ = writeln!(out, "static EER_COLD void init_{}(void) {{", id.0);
             let _ = writeln!(out, "    if (ready_{0}) return;\n    ready_{0} = true;", id.0);
             if let Some(parent) = init.parent.filter(|p| self.inits.lazy.contains(p)) {
@@ -323,11 +392,35 @@ impl<'a> Gen<'a> {
         }
     }
 
-    /// A `#line` directive, so that debuggers and stack traces show the Eer source.
-    pub(crate) fn position(&self, span: Span) -> (usize, &'a str) {
-        (self.sources.line_of(span), &self.sources.file(span.file).name)
+    /// A text with the name of each function, for stack traces. The sign between the number and
+    /// the name says how to show it; see `throw.c`.
+    fn function_names(&self, out: &mut String) {
+        out.push_str("const char eer_function_names[] =");
+        let throwable = self.program.classes.iter().position(|c| c.name == "Throwable");
+        let fields: BTreeSet<FuncId> =
+            self.program.classes.iter().filter_map(|c| c.field_init.flatten()).collect();
+        for &id in &self.live.funcs {
+            let f = &self.program.funcs[id.0 as usize];
+            if f.linkage != Linkage::Eer {
+                continue;
+            }
+            let makes_exception = f.name.ends_with(".new") && {
+                let mut class = f.params.first().and_then(|t| self.program.types.class_of(*t));
+                while class.is_some_and(|c| Some(c.0 as usize) != throwable) {
+                    class = self.class(class.unwrap()).parent;
+                }
+                class.is_some()
+            };
+            let sign = match () {
+                _ if makes_exception || f.name == "Throwable.fillInStackTrace" => '!',
+                _ if fields.contains(&id) => '~',
+                _ if f.is_std => '+',
+                _ => ' ',
+            };
+            let _ = write!(out, "\n    {}", names::c_string(format!("{}{sign}{}\n", id.0, f.name).as_bytes()));
+        }
+        out.push_str("\n    \"\";\n");
     }
-
 }
 
 /// True if using the value twice costs nothing and needs no parentheses.

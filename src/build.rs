@@ -4,6 +4,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Debug, Hash)]
 pub struct Options {
@@ -23,12 +24,24 @@ impl Default for Options {
 const RUNTIME: &[(&str, &str)] = &[
     ("eer_rt.c", include_str!("../runtime/eer_rt.c")),
     ("eer_rt.h", include_str!("../runtime/eer_rt.h")),
+    ("fdlibm.c", include_str!("../runtime/fdlibm.c")),
+    ("files.c", include_str!("../runtime/files.c")),
+    ("format.c", include_str!("../runtime/format.c")),
+    ("hardware.c", include_str!("../runtime/hardware.c")),
+    ("hardware.h", include_str!("../runtime/hardware.h")),
     ("internal.h", include_str!("../runtime/internal.h")),
     ("memory.c", include_str!("../runtime/memory.c")),
+    ("memory.h", include_str!("../runtime/memory.h")),
     ("number.c", include_str!("../runtime/number.c")),
     ("pow10.h", include_str!("../runtime/pow10.h")),
+    ("stack.c", include_str!("../runtime/stack.c")),
+    ("stack.h", include_str!("../runtime/stack.h")),
     ("string.c", include_str!("../runtime/string.c")),
     ("throw.c", include_str!("../runtime/throw.c")),
+    ("trace.c", include_str!("../runtime/trace.c")),
+    ("trace.h", include_str!("../runtime/trace.h")),
+    ("unicode.c", include_str!("../runtime/unicode.c")),
+    ("unicode_data.h", include_str!("../runtime/unicode_data.h")),
 ];
 
 fn hash(value: impl Hash) -> String {
@@ -41,7 +54,13 @@ fn hash(value: impl Hash) -> String {
 pub fn binary(code: &str, options: &Options) -> Result<PathBuf, String> {
     let cc = compiler()?;
     let cache = cache_dir()?;
-    let flags = flags(options);
+    let mut flags = flags(options);
+    if !is_clang(&cc) {
+        // Otherwise gcc makes one out of equal functions or calls, and two out of one function,
+        // and traces show that.
+        let more = ["-fno-ipa-icf", "-fno-tree-tail-merge", "-fno-crossjumping", "-fno-partial-inlining"];
+        flags.extend(more.map(String::from));
+    }
     let runtime_key = hash((RUNTIME, &cc, &flags));
     let binary = cache.join(format!("{}.bin", hash((code, &runtime_key))));
     if binary.exists() {
@@ -61,19 +80,69 @@ pub fn binary(code: &str, options: &Options) -> Result<PathBuf, String> {
     }
     let source = binary.with_extension("c");
     into_place(&source, |out| write(out, code))?;
-    into_place(&binary, |out| {
+    // The code starts with the number of its parts, if there are several.
+    let parts = code.lines().next().and_then(|l| l.strip_prefix("// parts: ")?.parse().ok());
+    let objects: Vec<PathBuf> =
+        (0..parts.unwrap_or(0)).map(|p: usize| binary.with_extension(format!("{p}.o"))).collect();
+    let compile_part = |part: usize| {
+        into_place(&objects[part], |out| {
+            let mut c = Command::new(&cc);
+            c.args(&flags).arg("-I").arg(&dir).arg(format!("-DEER_PART={part}"));
+            compile(c.arg("-c").arg(&source).arg("-o").arg(out))
+        })
+    };
+    in_parallel(objects.len(), compile_part)?;
+    let linked = into_place(&binary, |out| {
         let mut c = Command::new(&cc);
-        c.args(&flags).arg("-I").arg(&dir).arg(&source).arg(dir.join("eer_rt.o"));
+        c.args(&flags).arg("-I").arg(&dir).arg(dir.join("eer_rt.o"));
+        match objects.is_empty() {
+            true => c.arg(&source),
+            false => c.args(&objects),
+        };
+        // The code starts with the libraries that it needs.
+        let comments = code.lines().take_while(|l| l.starts_with("// "));
+        c.args(comments.filter_map(|l| l.strip_prefix("// library: ")).map(|l| format!("-l{l}")));
         compile(c.args(["-pthread", "-lm", "-o"]).arg(out))
-    })?;
-    Ok(binary)
+    });
+    for object in &objects {
+        let _ = std::fs::remove_file(object);
+    }
+    linked.map(|()| binary)
+}
+
+/// Does `count` jobs, as many at the same time as the computer has processors.
+fn in_parallel(count: usize, job: impl Fn(usize) -> Result<(), String> + Sync) -> Result<(), String> {
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut result = Ok(());
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= count {
+                return result;
+            }
+            result = result.and(job(i));
+        }
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(count);
+    std::thread::scope(|s| {
+        let threads: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
+        threads.into_iter().map(|t| t.join().expect("a job does not panic")).collect()
+    })
 }
 
 fn flags(options: &Options) -> Vec<String> {
     let mut flags: Vec<String> = [
         "-std=gnu11",
         "-w",
+        // Stack traces need to know the line of each call, and where its caller is. They read
+        // this version of the debug information.
         "-g1",
+        "-gdwarf-4",
+        "-fno-omit-frame-pointer",
+        // A call at the end of a function stays a call, so endless recursion is noticed.
+        "-fno-optimize-sibling-calls",
+        // Large variables cannot jump over the guard at the end of the stack.
+        "-fstack-clash-protection",
         // Whole numbers wrap around, and floating point follows the source exactly.
         "-fwrapv",
         "-ffp-contract=off",
@@ -103,6 +172,11 @@ fn compiler() -> Result<String, String> {
          Install one, or set EER_CC to the path of yours."
             .into()
     })
+}
+
+fn is_clang(cc: &str) -> bool {
+    let macros = Command::new(cc).args(["-dM", "-E", "-xc", "/dev/null"]).output();
+    macros.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("__clang__"))
 }
 
 fn cache_dir() -> Result<PathBuf, String> {

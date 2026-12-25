@@ -1,0 +1,1265 @@
+// Tables of numbers, and the data that models learn from.
+
+/// A table of numbers, stored row after row in one array: the element (r, c) is data[r * cols + c].
+@Package("eer.ml") class Matrix {
+    final int rows;
+    final int cols;
+    final double[] data;
+
+    Matrix(int rows, int cols) {
+        this(rows, cols, new double[rows * cols]);
+    }
+
+    Matrix(int rows, int cols, double[] data) {
+        if (data.length != rows * cols) {
+            throw new IllegalArgumentException(data.length + " numbers do not fill " + rows + " x " + cols);
+        }
+        this.rows = rows;
+        this.cols = cols;
+        this.data = data;
+    }
+
+    static Matrix of(double[][] rows) {
+        Matrix m = new Matrix(rows.length, rows.length == 0 ? 0 : rows[0].length);
+        for (int r = 0; r < m.rows; r++) m.setRow(r, rows[r]);
+        return m;
+    }
+
+    static Matrix identity(int n) {
+        Matrix m = new Matrix(n, n);
+        for (int i = 0; i < n; i++) m.data[i * n + i] = 1;
+        return m;
+    }
+
+    /// A matrix with one column.
+    static Matrix columnOf(double[] values) {
+        return new Matrix(values.length, 1, values.clone());
+    }
+
+    // ----- access -----
+
+    double get(int row, int col) {
+        return data[row * cols + col];
+    }
+
+    double operator[](int row, int col) { return get(row, col); }
+
+    void operator[]=(int row, int col, double value) { set(row, col, value); }
+
+    void set(int row, int col, double value) {
+        data[row * cols + col] = value;
+    }
+
+    double[] row(int row) {
+        double[] values = new double[cols];
+        System.arraycopy(data, row * cols, values, 0, cols);
+        return values;
+    }
+
+    double[] column(int col) {
+        double[] values = new double[rows];
+        for (int r = 0; r < rows; r++) values[r] = data[r * cols + col];
+        return values;
+    }
+
+    void setRow(int row, double[] values) {
+        checkLength(values, cols);
+        System.arraycopy(values, 0, data, row * cols, cols);
+    }
+
+    void setColumn(int col, double[] values) {
+        checkLength(values, rows);
+        for (int r = 0; r < rows; r++) data[r * cols + col] = values[r];
+    }
+
+    /// A new matrix made of the given rows, in the given order.
+    Matrix selectRows(int[] picked) {
+        Matrix m = new Matrix(picked.length, cols);
+        for (int i = 0; i < picked.length; i++) {
+            System.arraycopy(data, picked[i] * cols, m.data, i * cols, cols);
+        }
+        return m;
+    }
+
+    Matrix copy() {
+        return new Matrix(rows, cols, data.clone());
+    }
+
+    // ----- elementwise operations -----
+
+    Matrix add(Matrix b) {
+        checkShape(b);
+        Matrix m = new Matrix(rows, cols);
+        for (int i = 0; i < data.length; i++) m.data[i] = data[i] + b.data[i];
+        return m;
+    }
+
+    Matrix sub(Matrix b) {
+        checkShape(b);
+        Matrix m = new Matrix(rows, cols);
+        for (int i = 0; i < data.length; i++) m.data[i] = data[i] - b.data[i];
+        return m;
+    }
+
+    /// Multiplies element by element. See matmul for the matrix product.
+    Matrix mul(Matrix b) {
+        checkShape(b);
+        Matrix m = new Matrix(rows, cols);
+        for (int i = 0; i < data.length; i++) m.data[i] = data[i] * b.data[i];
+        return m;
+    }
+
+    Matrix scale(double factor) {
+        Matrix m = new Matrix(rows, cols);
+        for (int i = 0; i < data.length; i++) m.data[i] = data[i] * factor;
+        return m;
+    }
+
+    Matrix map((double) -> double f) {
+        Matrix m = new Matrix(rows, cols);
+        for (int i = 0; i < data.length; i++) m.data[i] = f(data[i]);
+        return m;
+    }
+
+    // ----- statistics per column -----
+
+    double[] sum() {
+        double[] sums = new double[cols];
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) sums[c] += data[r * cols + c];
+        }
+        return sums;
+    }
+
+    double[] mean() {
+        double[] means = sum();
+        for (int c = 0; c < cols; c++) means[c] /= rows;
+        return means;
+    }
+
+    static Matrix operator+(Matrix a, Matrix b) { return a.add(b); }
+    static Matrix operator+(Matrix a, double b) { return a.map(x -> x + b); }
+    static Matrix operator+(double a, Matrix b) { return b.map(x -> a + x); }
+    static Matrix operator-(Matrix a, Matrix b) { return a.sub(b); }
+    static Matrix operator-(Matrix a, double b) { return a.map(x -> x - b); }
+    static Matrix operator-(double a, Matrix b) { return b.map(x -> a - x); }
+    static Matrix operator-(Matrix a) { return a.scale(-1); }
+    /// The matrix product.
+    static Matrix operator*(Matrix a, Matrix b) { return a.matmul(b); }
+    static double[] operator*(Matrix a, double[] b) { return a.matmul(b); }
+    static Matrix operator*(Matrix a, double b) { return a.scale(b); }
+    static Matrix operator*(double a, Matrix b) { return b.scale(a); }
+    static Matrix operator/(Matrix a, double b) { return a.map(x -> x / b); }
+
+    boolean equals(Object other) {
+        return other instanceof Matrix m && rows == m.rows && cols == m.cols && Arrays.equals(data, m.data);
+    }
+
+    int hashCode() { return 31 * rows + Arrays.hashCode(data); }
+
+    /// The standard deviation of every column, dividing by the number of rows.
+    double[] std() {
+        double[] means = mean();
+        double[] squares = new double[cols];
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < cols; c++) {
+                double d = data[r * cols + c] - means[c];
+                squares[c] += d * d;
+            }
+        }
+        for (int c = 0; c < cols; c++) squares[c] = Math.sqrt(squares[c] / rows);
+        return squares;
+    }
+
+    // ----- products -----
+
+    Matrix transpose() {
+        Matrix m = new Matrix(cols, rows);
+        int block = 32;    // small tiles keep both matrices in the cache
+        for (int top = 0; top < rows; top += block) {
+            for (int left = 0; left < cols; left += block) {
+                for (int r = top; r < Math.min(top + block, rows); r++) {
+                    for (int c = left; c < Math.min(left + block, cols); c++) {
+                        m.data[c * rows + r] = data[r * cols + c];
+                    }
+                }
+            }
+        }
+        return m;
+    }
+
+    Matrix matmul(Matrix b) {
+        if (cols != b.rows) {
+            throw new IllegalArgumentException("cannot multiply " + shape() + " by " + b.shape());
+        }
+        Matrix m = new Matrix(rows, b.cols);
+        multiply(data, b.data, m.data, rows, cols, b.cols);
+        return m;
+    }
+
+    /// Multiplies by a vector.
+    double[] matmul(double[] v) {
+        checkLength(v, cols);
+        double[] result = new double[rows];
+        for (int r = 0; r < rows; r++) {
+            double sum = 0;
+            for (int c = 0; c < cols; c++) sum += data[r * cols + c] * v[c];
+            result[r] = sum;
+        }
+        return result;
+    }
+
+    /// out += a * b, where a is n x k and b is k x m. Rows of b are added to rows of out, four at a
+    /// time, so all memory is read in order. Blocks of b stay in the cache while a row block is done.
+    static void multiply(double[] a, double[] b, double[] out, int n, int k, int m) {
+        int block = 64;
+        for (int from = 0; from < k; from += block) {
+            int to = Math.min(from + block, k);
+            for (int i = 0; i < n; i++) {
+                int j = from;
+                for (; j + 3 < to; j += 4) {
+                    int at = i * k + j;
+                    addFourRows(a[at], a[at + 1], a[at + 2], a[at + 3], b, j * m, out, i * m, m);
+                }
+                for (; j < to; j++) addRow(a[i * k + j], b, j * m, out, i * m, m);
+            }
+        }
+    }
+
+    /// out += transpose(a) * b, where a is n x k and b is n x m. Works on four rows at a time.
+    static void multiplyTransposed(double[] a, double[] b, double[] out, int n, int k, int m) {
+        int r = 0;
+        for (; r + 3 < n; r += 4) {
+            for (int i = 0; i < k; i++) {
+                double a0 = a[r * k + i], a1 = a[(r + 1) * k + i];
+                double a2 = a[(r + 2) * k + i], a3 = a[(r + 3) * k + i];
+                addFourRows(a0, a1, a2, a3, b, r * m, out, i * m, m);
+            }
+        }
+        for (; r < n; r++) {
+            for (int i = 0; i < k; i++) addRow(a[r * k + i], b, r * m, out, i * m, m);
+        }
+    }
+
+    /// Adds a0 to a3 times four rows of b, the first of which begins at `row`, to a row of out.
+    private static void addFourRows(double a0, double a1, double a2, double a3, double[] b, int row,
+                                    double[] out, int to, int m) {
+        int row1 = row + m, row2 = row1 + m, row3 = row2 + m;
+        for (int c = 0; c < m; c++) {
+            out[to + c] += a0 * b[row + c] + a1 * b[row1 + c] + a2 * b[row2 + c] + a3 * b[row3 + c];
+        }
+    }
+
+    private static void addRow(double factor, double[] b, int row, double[] out, int to, int m) {
+        for (int c = 0; c < m; c++) out[to + c] += factor * b[row + c];
+    }
+
+    /// The product of the transpose with the matrix itself, optionally with a weight per row.
+    Matrix gram(double[] weight) {
+        Matrix m = new Matrix(cols, cols);
+        for (int r = 0; r < rows; r++) {
+            int at = r * cols;
+            double w = weight == null ? 1 : weight[r];
+            for (int i = 0; i < cols; i++) {
+                double factor = w * data[at + i];
+                if (factor == 0) continue;
+                int to = i * cols;
+                for (int j = i; j < cols; j++) m.data[to + j] += factor * data[at + j];
+            }
+        }
+        for (int i = 0; i < cols; i++) {
+            for (int j = 0; j < i; j++) m.data[i * cols + j] = m.data[j * cols + i];
+        }
+        return m;
+    }
+
+    // ----- linear equations -----
+
+    /// Solves this * x = b. A square matrix goes through Cholesky if it is symmetric and positive
+    /// definite and through LU otherwise. With more rows than columns, x is the least squares solution.
+    Matrix solve(Matrix b) {
+        if (rows != b.rows) {
+            throw new IllegalArgumentException("cannot solve " + shape() + " for " + b.shape());
+        }
+        if (rows > cols) return LinearSolver.leastSquares(this, b);
+        if (rows < cols) throw new IllegalArgumentException("more unknowns than equations: " + shape());
+        if (isSymmetric()) {
+            Matrix factor = LinearSolver.cholesky(this);
+            if (factor != null) return LinearSolver.solveCholesky(factor, b);
+        }
+        return LinearSolver.solveLU(this, b);
+    }
+
+    double[] solve(double[] b) {
+        return solve(columnOf(b)).data;
+    }
+
+    Matrix inverse() {
+        return solve(identity(rows));
+    }
+
+    /// The eigenvalues and eigenvectors of a symmetric matrix, largest eigenvalue first.
+    Eigen eigen() {
+        return new Eigen(this);
+    }
+
+    boolean isSymmetric() {
+        if (rows != cols) return false;
+        for (int r = 0; r < rows; r++) {
+            for (int c = 0; c < r; c++) {
+                double a = data[r * cols + c], b = data[c * cols + r];
+                if (Math.abs(a - b) > 1e-12 * (Math.abs(a) + Math.abs(b))) return false;
+            }
+        }
+        return true;
+    }
+
+    // ----- text and checks -----
+
+    String shape() {
+        return rows + " x " + cols;
+    }
+
+    public String toString() {
+        StringBuilder text = new StringBuilder("Matrix " + shape());
+        for (int r = 0; r < Math.min(rows, 10); r++) {
+            text.append("\n ");
+            for (int c = 0; c < Math.min(cols, 10); c++) text.append(' ').append(get(r, c));
+            if (cols > 10) text.append(" ...");
+        }
+        if (rows > 10) text.append("\n  ...");
+        return text.toString();
+    }
+
+    private void checkShape(Matrix b) {
+        if (rows != b.rows || cols != b.cols) {
+            throw new IllegalArgumentException("shapes differ: " + shape() + " and " + b.shape());
+        }
+    }
+
+    private static void checkLength(double[] values, int length) {
+        if (values.length != length) {
+            throw new IllegalArgumentException("expected " + length + " numbers, got " + values.length);
+        }
+    }
+}
+
+/// A small random number generator (SplitMix64). The same seed always gives the same numbers, and
+/// split() derives independent generators, so work can be spread over threads without losing that.
+@Package("eer.ml") class Rng {
+    private long state;
+    private double spareGaussian;
+    private boolean hasSpare;
+
+    Rng(long seed) {
+        state = mix(seed);
+    }
+
+    /// An independent generator for part number i of some work, such as one tree of a forest.
+    Rng split(int i) {
+        return new Rng(state + 0x632BE59BD9B4E019L * (i + 1));
+    }
+
+    long nextLong() {
+        state += 0x9E3779B97F4A7C15L;
+        return mix(state);
+    }
+
+    /// A uniform number from 0 (included) to 1 (excluded).
+    double nextDouble() {
+        return (nextLong() >>> 11) * 1.1102230246251565E-16;    // 53 random bits times 2^-53
+    }
+
+    /// A uniform integer from 0 to bound - 1.
+    int nextInt(int bound) {
+        return (int) (nextDouble() * bound);
+    }
+
+    /// A number from the normal distribution with mean 0 and deviation 1.
+    double nextGaussian() {
+        if (hasSpare) {
+            hasSpare = false;
+            return spareGaussian;
+        }
+        double u, v, s;
+        do {
+            u = 2 * nextDouble() - 1;
+            v = 2 * nextDouble() - 1;
+            s = u * u + v * v;
+        } while (s >= 1 || s == 0);
+        double scale = Math.sqrt(-2 * Math.log(s) / s);
+        spareGaussian = v * scale;
+        hasSpare = true;
+        return u * scale;
+    }
+
+    void shuffle(int[] items) {
+        for (int i = items.length - 1; i > 0; i--) {
+            int j = nextInt(i + 1);
+            int item = items[i];
+            items[i] = items[j];
+            items[j] = item;
+        }
+    }
+
+    /// The numbers 0 to n - 1 in random order.
+    int[] permutation(int n) {
+        int[] items = range(n);
+        shuffle(items);
+        return items;
+    }
+
+    /// Picks count different numbers from 0 to n - 1, in ascending order, in one pass.
+    int[] sample(int n, int count) {
+        int[] picked = new int[count];
+        int found = 0;
+        for (int i = 0; found < count; i++) {
+            if (nextDouble() * (n - i) < count - found) picked[found++] = i;
+        }
+        return picked;
+    }
+
+    static int[] range(int n) {
+        int[] items = new int[n];
+        for (int i = 0; i < n; i++) items[i] = i;
+        return items;
+    }
+
+    private static long mix(long z) {
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
+    }
+}
+
+/// Features and target of a learning problem. If classNames is set, the target holds class indexes,
+/// otherwise numbers to predict. Missing features are NaN. All methods return new datasets.
+@Package("eer.ml") class Dataset {
+    final Matrix x;
+    final double[] y;
+    final String[] featureNames;
+    final String[] classNames;       // null for regression
+    final String[][] categories;     // per feature the texts behind its codes, null for numbers
+
+    Dataset(Matrix x, double[] y, String[] featureNames, String[] classNames, String[][] categories) {
+        this.x = x;
+        this.y = y;
+        this.featureNames = featureNames == null ? numbered("x", x.cols) : featureNames;
+        this.classNames = classNames;
+        this.categories = categories == null ? new String[x.cols][] : categories;
+        if (y.length != x.rows) {
+            throw new IllegalArgumentException(x.rows + " rows but " + y.length + " targets");
+        }
+    }
+
+    /// For numbers that are already in memory; classes is 0 for regression.
+    Dataset(Matrix x, double[] y, int classes = 0) {
+        this(x, y, null, classes == 0 ? null : numbered("", classes), null);
+    }
+
+    // ----- loading -----
+
+    /// Reads a CSV file with a header. Columns of text become category codes, empty cells become
+    /// NaN, and a target column of text becomes classes. The target may be null for a file without
+    /// one, to predict it; then it is NaN.
+    static Dataset load(String path, String target = null) {
+        return parse(Files.readString(Path.of(path)), target);
+    }
+
+    static Dataset parse(String csv, String target = null) {
+        ArrayList<String[]> lines = CsvReader.read(csv);
+        if (lines.isEmpty()) throw new IllegalArgumentException("the file is empty");
+        String[] header = lines.get(0);
+        int targetColumn = target == null ? -1 : find(header, target);
+        int features = target == null ? header.length : header.length - 1;
+
+        Matrix x = new Matrix(lines.size() - 1, features);
+        double[] y = new double[x.rows];
+        Arrays.fill(y, Double.NaN);
+        String[] names = new String[features];
+        String[] classNames = null;
+        String[][] categories = new String[features][];
+        int feature = 0;
+        for (int column = 0; column < header.length; column++) {
+            CsvColumn parsed = new CsvColumn(lines, column);
+            if (column == targetColumn) {
+                y = parsed.values;
+                classNames = parsed.categories;
+            } else {
+                x.setColumn(feature, parsed.values);
+                categories[feature] = parsed.categories;
+                names[feature++] = header[column];
+            }
+        }
+        return new Dataset(x, y, names, classNames, categories);
+    }
+
+    // ----- matching a dataset with the one that a model was trained on -----
+
+    /// The features in the given order and with the given codes for texts. Two files usually need
+    /// this, because each of them numbers the texts it contains. Unknown texts count as missing.
+    Matrix featuresFor(String[] names, String[][] texts) {
+        if (names == featureNames && texts == categories) return x;
+        Matrix matched = new Matrix(rows(), names.length);
+        for (int i = 0; i < names.length; i++) {
+            int from = find(featureNames, names[i]);
+            if ((categories[from] == null) != (texts[i] == null)) {
+                throw new IllegalArgumentException("the feature \"" + names[i]
+                        + "\" holds texts in one dataset and numbers in the other");
+            }
+            double[] values = x.column(from);
+            if (texts[i] != null) translate(values, categories[from], texts[i], Double.NaN);
+            matched.setColumn(i, values);
+        }
+        return matched;
+    }
+
+    /// The target as indexes of the given classes, -1 for a class that is not among them.
+    double[] targetFor(String[] names) {
+        if (names == classNames) return y;
+        Dataset known = withClasses();
+        double[] target = known.y.clone();
+        translate(target, known.classNames, names, -1);
+        return target;
+    }
+
+    /// Replaces indexes of the texts in `from` by indexes of the same texts in `to`.
+    private static void translate(double[] indexes, String[] from, String[] to, double unknown) {
+        double[] position = new double[from.length];
+        for (int i = 0; i < from.length; i++) {
+            position[i] = unknown;
+            for (int j = 0; j < to.length; j++) {
+                if (to[j].equals(from[i])) position[i] = j;
+            }
+        }
+        for (int r = 0; r < indexes.length; r++) {
+            if (!Double.isNaN(indexes[r])) indexes[r] = position[(int) indexes[r]];
+        }
+    }
+
+    // ----- size and access -----
+
+    int rows() {
+        return x.rows;
+    }
+
+    int features() {
+        return x.cols;
+    }
+
+    /// The number of classes, 0 for regression.
+    int classes() {
+        return classNames == null ? 0 : classNames.length;
+    }
+
+    Row row(int index) {
+        Row row = new Row(x, y, featureNames, categories);
+        row.index = index;
+        return row;
+    }
+
+    double[] column(String name) {
+        return x.column(find(featureNames, name));
+    }
+
+    // ----- new datasets -----
+
+    /// The given rows, in the given order.
+    Dataset select(int[] rows) {
+        double[] picked = new double[rows.length];
+        for (int i = 0; i < rows.length; i++) picked[i] = y[rows[i]];
+        return new Dataset(x.selectRows(rows), picked, featureNames, classNames, categories);
+    }
+
+    Dataset shuffle(long seed) {
+        return select(new Rng(seed).permutation(rows()));
+    }
+
+    /// Shuffles the rows and puts the given share of them into the training part.
+    Split split(double ratio, long seed) {
+        int[] order = new Rng(seed).permutation(rows());
+        int count = (int) Math.round(rows() * ratio);
+        return new Split(select(slice(order, 0, count)), select(slice(order, count, rows())));
+    }
+
+    Split split(double ratio) {
+        return split(ratio, 0);
+    }
+
+    /// Cuts the rows into k parts; fold i tests on part i and trains on all others. The rows stay in
+    /// order, so shuffle first if their order means something. With classes, every part gets its
+    /// share of every class.
+    Split[] folds(int k) {
+        if (k < 2 || k > rows()) throw new IllegalArgumentException("cannot make " + k + " folds");
+        int[] part = classes() > 0 ? partsByClass(k) : partsInOrder(k);
+        Split[] folds = new Split[k];
+        for (int i = 0; i < k; i++) {
+            int[] inside = new int[rows()], outside = new int[rows()];
+            int in = 0, out = 0;
+            for (int r = 0; r < rows(); r++) {
+                if (part[r] == i) inside[in++] = r;
+                else outside[out++] = r;
+            }
+            folds[i] = new Split(select(slice(outside, 0, out)), select(slice(inside, 0, in)));
+        }
+        return folds;
+    }
+
+    private int[] partsInOrder(int k) {
+        int[] part = new int[rows()];
+        int next = 0;
+        for (int i = 0; i < k; i++) {
+            int size = rows() / k + (i < rows() % k ? 1 : 0);
+            for (int j = 0; j < size; j++) part[next++] = i;
+        }
+        return part;
+    }
+
+    /// Deals the rows to the parts like cards, one class after the other, but keeps their order.
+    private int[] partsByClass(int k) {
+        int[][] size = new int[classes()][k];        // rows by class and part
+        int dealt = 0;
+        int[] order = classesByAppearance();
+        for (int c = 0; c < order.length; c++) {
+            int members = countOf(order[c]);
+            for (int j = 0; j < members; j++) size[order[c]][dealt++ % k]++;
+        }
+        int[] part = new int[rows()];
+        int[] current = new int[classes()];
+        for (int r = 0; r < rows(); r++) {
+            int label = (int) y[r];
+            while (size[label][current[label]] == 0) current[label]++;
+            size[label][current[label]]--;
+            part[r] = current[label];
+        }
+        return part;
+    }
+
+    private int[] classesByAppearance() {
+        int[] order = new int[classes()];
+        boolean[] seen = new boolean[classes()];
+        int count = 0;
+        for (int r = 0; r < rows(); r++) {
+            if (seen[(int) y[r]]) continue;
+            seen[(int) y[r]] = true;
+            order[count++] = (int) y[r];
+        }
+        return slice(order, 0, count);
+    }
+
+    private int countOf(int label) {
+        int count = 0;
+        for (int r = 0; r < rows(); r++) {
+            if (y[r] == label) count++;
+        }
+        return count;
+    }
+
+    /// Keeps the rows for which the test holds: data.filter(row -> row.get("age") >= 18).
+    Dataset filter((Row) -> boolean test) {
+        int[] kept = new int[rows()];
+        int count = 0;
+        Row row = row(0);
+        for (int r = 0; r < rows(); r++) {
+            row.index = r;
+            if (test(row)) kept[count++] = r;
+        }
+        return select(slice(kept, 0, count));
+    }
+
+    /// Adds a computed feature: data.withFeature("ratio", row -> row.get("a") / row.get("b")).
+    Dataset withFeature(String name, (Row) -> double value) {
+        int width = features();
+        Matrix wider = new Matrix(rows(), width + 1);
+        Row row = row(0);
+        for (int r = 0; r < rows(); r++) {
+            row.index = r;
+            System.arraycopy(x.data, r * width, wider.data, r * (width + 1), width);
+            wider.set(r, width, value(row));
+        }
+        String[] names = new String[width + 1];
+        String[][] texts = new String[width + 1][];
+        for (int i = 0; i < width; i++) {
+            names[i] = featureNames[i];
+            texts[i] = categories[i];
+        }
+        names[width] = name;
+        return new Dataset(wider, y, names, classNames, texts);
+    }
+
+    /// Leaves out one feature.
+    Dataset withoutFeature(String name) {
+        int dropped = find(featureNames, name);
+        Matrix narrower = new Matrix(rows(), features() - 1);
+        String[] names = new String[features() - 1];
+        String[][] texts = new String[features() - 1][];
+        for (int i = 0; i < names.length; i++) {
+            int from = i < dropped ? i : i + 1;
+            narrower.setColumn(i, x.column(from));
+            names[i] = featureNames[from];
+            texts[i] = categories[from];
+        }
+        return new Dataset(narrower, y, names, classNames, texts);
+    }
+
+    /// Turns a target of numbers, such as 0 and 1, into classes: one for every different value.
+    Dataset withClasses() {
+        if (classNames != null) return this;
+        double[] distinct = distinct(y);
+        String[] names = new String[distinct.length];
+        for (int i = 0; i < names.length; i++) names[i] = numberText(distinct[i]);
+        double[] indexes = new double[y.length];
+        for (int r = 0; r < y.length; r++) {
+            indexes[r] = Double.isNaN(y[r]) ? Double.NaN : Arrays.binarySearch(distinct, y[r]);
+        }
+        return new Dataset(x, indexes, featureNames, names, categories);
+    }
+
+    // ----- helpers -----
+
+    /// The different values without NaN, in ascending order.
+    /// The size, and the first rows as a table.
+    String toString() {
+        var text = new StringBuilder(rows() + " rows, " + features() + " features, ");
+        text.append(classNames == null ? "a number to predict" : classes() + " classes").append("\n");
+        var table = new ArrayList<List<String>>();
+        int shown = Math.min(rows(), 8), columns = Math.min(features(), 8);
+        for (int c = 0; c <= columns; c++) {
+            var cells = new ArrayList<String>();
+            cells.add(c < columns ? featureNames[c] : "-> target");
+            for (int r = 0; r < shown; r++) {
+                double value = c < columns ? x.get(r, c) : y[r];
+                String[] texts = c < columns ? categories[c] : classNames;
+                cells.add(Double.isNaN(value) ? "-" : texts != null ? texts[(int) value] : numberText(value));
+            }
+            table.add(cells);
+        }
+        for (int line = 0; line <= shown; line++) {
+            if (line > 0) text.append("\n");
+            for (var cells : table) {
+                int width = 0;
+                for (var cell : cells) width = Math.max(width, cell.length());
+                text.append("  ").append(" ".repeat(width - cells[line].length())).append(cells[line]);
+            }
+        }
+        if (shown < rows()) text.append("\n  ...");
+        return text.toString();
+    }
+
+    private static double[] distinct(double[] values) {
+        double[] sorted = values.clone();
+        Arrays.sort(sorted);    // NaN comes last
+        int count = 0;
+        for (int i = 0; i < sorted.length && !Double.isNaN(sorted[i]); i++) {
+            if (count == 0 || sorted[i] != sorted[count - 1]) sorted[count++] = sorted[i];
+        }
+        return Arrays.copyOf(sorted, count);
+    }
+
+    private static String numberText(double value) {
+        return value == Math.rint(value) ? String.valueOf((long) value) : String.valueOf(value);
+    }
+
+    private static String[] numbered(String prefix, int count) {
+        String[] names = new String[count];
+        for (int i = 0; i < count; i++) names[i] = prefix + i;
+        return names;
+    }
+
+    private static int[] slice(int[] items, int begin, int end) {
+        return Arrays.copyOfRange(items, begin, end);
+    }
+
+    private static int find(String[] names, String name) {
+        for (int i = 0; i < names.length; i++) {
+            if (names[i].equals(name)) return i;
+        }
+        throw new IllegalArgumentException("there is no column \"" + name + "\"");
+    }
+}
+
+/// One row of a dataset, as lambdas see it: row -> row.get("age") > 60. It is a view that is moved
+/// from row to row, so it costs nothing to create one lambda call per row, but do not keep it.
+@Package("eer.ml") class Row {
+    int index;    // the row it currently shows
+
+    private final Matrix x;
+    private final double[] y;
+    private final String[] names;
+    private final String[][] categories;
+    private HashMap<String, Integer> positions;
+
+    /// Everything but x may be null, if it is not known.
+    Row(Matrix x, double[] y, String[] names, String[][] categories) {
+        this.x = x;
+        this.y = y;
+        this.names = names;
+        this.categories = categories;
+    }
+
+    double get(int feature) {
+        return x.data[index * x.cols + feature];
+    }
+
+    double operator[](int feature) { return get(feature); }
+
+    double operator[](String name) { return get(name); }
+
+    double get(String name) {
+        return get(position(name));
+    }
+
+    /// The original text of a feature that was loaded from a text column, null if it is missing.
+    String text(String name) {
+        int feature = position(name);
+        double code = get(feature);
+        if (categories == null || categories[feature] == null) return String.valueOf(code);
+        return Double.isNaN(code) ? null : categories[feature][(int) code];
+    }
+
+    boolean isMissing(String name) {
+        return Double.isNaN(get(name));
+    }
+
+    /// The target value, or the class index.
+    double target() {
+        return y[index];
+    }
+
+    private int position(String name) {
+        if (positions == null) {
+            if (names == null) throw new IllegalStateException("the features have no names");
+            positions = new HashMap<>();
+            for (int i = 0; i < names.length; i++) positions.put(names[i], i);
+        }
+        Integer position = positions.get(name);
+        if (position == null) throw new IllegalArgumentException("there is no feature \"" + name + "\"");
+        return position;
+    }
+}
+
+/// Two parts of a dataset: one to train on and one to test on.
+@Package("eer.ml") class Split {
+    final Dataset train;
+    final Dataset test;
+
+    Split(Dataset train, Dataset test) {
+        this.train = train;
+        this.test = test;
+    }
+}
+
+/// Splits CSV text into cells. Cells in double quotes may contain commas, line breaks and "" for ".
+@Package("eer.ml") class CsvReader {
+    private final String text;
+    private int at;
+
+    private CsvReader(String text) {
+        this.text = text;
+        if (text.startsWith("\uFEFF")) at = 1;    // a byte order mark
+    }
+
+    /// All lines, the header first. An empty cell without quotes is null. Blank lines are skipped.
+    static ArrayList<String[]> read(String text) {
+        CsvReader reader = new CsvReader(text);
+        ArrayList<String[]> lines = new ArrayList<>();
+        int number = 0;
+        while (reader.at < text.length()) {
+            number++;
+            String[] cells = reader.line();
+            if (cells.length == 1 && cells[0] == null) continue;
+            if (!lines.isEmpty() && cells.length != lines.get(0).length) {
+                throw new IllegalArgumentException("record " + number + " has " + cells.length
+                        + " cells, the header has " + lines.get(0).length);
+            }
+            lines.add(cells);
+        }
+        return lines;
+    }
+
+    private String[] line() {
+        ArrayList<String> cells = new ArrayList<>();
+        do {
+            cells.add(cell());
+        } while (skip(','));
+        skip('\r');
+        skip('\n');
+        return cells.toArray(new String[0]);
+    }
+
+    private String cell() {
+        while (skip(' ')) { }
+        if (skip('"')) return quoted();
+        int begin = at;
+        while (at < text.length() && ",\r\n".indexOf(text.charAt(at)) < 0) at++;
+        String cell = text.substring(begin, at).trim();
+        return cell.isEmpty() ? null : cell;
+    }
+
+    private String quoted() {
+        StringBuilder cell = new StringBuilder();
+        while (true) {
+            if (at >= text.length()) throw new IllegalArgumentException("a quote is never closed");
+            char c = text.charAt(at++);
+            if (c != '"') cell.append(c);
+            else if (skip('"')) cell.append('"');
+            else break;
+        }
+        while (skip(' ')) { }
+        return cell.toString();
+    }
+
+    private boolean skip(char c) {
+        if (at >= text.length() || text.charAt(at) != c) return false;
+        at++;
+        return true;
+    }
+}
+
+/// One column of a CSV file: numbers if every cell is a number, otherwise codes for its texts.
+@Package("eer.ml") class CsvColumn {
+    final double[] values;          // NaN where the cell is empty
+    final String[] categories;      // the texts in alphabetical order, null for numbers
+
+    CsvColumn(ArrayList<String[]> lines, int column) {
+        String[] cells = new String[lines.size() - 1];
+        for (int r = 0; r < cells.length; r++) {
+            String cell = lines.get(r + 1)[column];
+            cells[r] = isMissing(cell) ? null : cell;
+        }
+        double[] numbers = numbers(cells);
+        if (numbers != null) {
+            values = numbers;
+            categories = null;
+        } else {
+            categories = categories(cells);
+            values = codes(cells);
+        }
+    }
+
+    private static boolean isMissing(String cell) {
+        return cell == null || cell.isEmpty() || cell.equals("NA") || cell.equalsIgnoreCase("nan");
+    }
+
+    /// The cells as numbers, or null if one of them is not a number.
+    private static double[] numbers(String[] cells) {
+        double[] numbers = new double[cells.length];
+        for (int r = 0; r < cells.length; r++) {
+            if (cells[r] != null && !isNumber(cells[r])) return null;
+            numbers[r] = cells[r] == null ? Double.NaN : Double.parseDouble(cells[r]);
+        }
+        return numbers;
+    }
+
+    /// Digits with an optional sign, point and exponent.
+    private static boolean isNumber(String cell) {
+        int i = cell.charAt(0) == '-' || cell.charAt(0) == '+' ? 1 : 0;
+        int digits = 0;
+        boolean point = false;
+        for (; i < cell.length(); i++) {
+            char c = cell.charAt(i);
+            if (c >= '0' && c <= '9') digits++;
+            else if (c == '.' && !point) point = true;
+            else break;
+        }
+        if (digits == 0) return false;
+        if (i == cell.length()) return true;
+        if (cell.charAt(i) != 'e' && cell.charAt(i) != 'E') return false;
+        return isExponent(cell.substring(i + 1));
+    }
+
+    private static boolean isExponent(String text) {
+        int i = text.startsWith("-") || text.startsWith("+") ? 1 : 0;
+        if (i == text.length()) return false;
+        for (; i < text.length(); i++) {
+            if (text.charAt(i) < '0' || text.charAt(i) > '9') return false;
+        }
+        return true;
+    }
+
+    private static String[] categories(String[] cells) {
+        ArrayList<String> found = new ArrayList<>();
+        HashMap<String, Integer> seen = new HashMap<>();
+        for (int r = 0; r < cells.length; r++) {
+            if (cells[r] != null && seen.put(cells[r], r) == null) found.add(cells[r]);
+        }
+        String[] sorted = found.toArray(new String[0]);
+        Arrays.sort(sorted);
+        return sorted;
+    }
+
+    private double[] codes(String[] cells) {
+        HashMap<String, Integer> code = new HashMap<>();
+        for (int i = 0; i < categories.length; i++) code.put(categories[i], i);
+        double[] codes = new double[cells.length];
+        for (int r = 0; r < cells.length; r++) {
+            codes[r] = cells[r] == null ? Double.NaN : code.get(cells[r]);
+        }
+        return codes;
+    }
+}
+
+/// Measures of how good predictions are. The targets always come first. For classes, targets and
+/// predictions are class indexes, and probabilities are a matrix with one column per class.
+@Package("eer.ml") class Metrics {
+
+    // ----- regression -----
+
+    /// Mean squared error.
+    static double mse(double[] y, double[] predicted) {
+        checkLengths(y, predicted);
+        double sum = 0;
+        for (int i = 0; i < y.length; i++) sum += (y[i] - predicted[i]) * (y[i] - predicted[i]);
+        return sum / y.length;
+    }
+
+    /// The square root of the mean squared error, in the unit of the target.
+    static double rmse(double[] y, double[] predicted) {
+        return Math.sqrt(mse(y, predicted));
+    }
+
+    /// Mean absolute error.
+    static double mae(double[] y, double[] predicted) {
+        checkLengths(y, predicted);
+        double sum = 0;
+        for (int i = 0; i < y.length; i++) sum += Math.abs(y[i] - predicted[i]);
+        return sum / y.length;
+    }
+
+    /// The share of the variance that is explained: 1 is perfect, 0 no better than the mean.
+    static double r2(double[] y, double[] predicted) {
+        double mean = 0;
+        for (int i = 0; i < y.length; i++) mean += y[i] / y.length;
+        double variance = 0;
+        for (int i = 0; i < y.length; i++) variance += (y[i] - mean) * (y[i] - mean) / y.length;
+        double error = mse(y, predicted);
+        if (variance == 0) return error == 0 ? 1 : 0;
+        return 1 - error / variance;
+    }
+
+    // ----- classification -----
+
+    static double accuracy(double[] y, double[] predicted) {
+        checkLengths(y, predicted);
+        int right = 0;
+        for (int i = 0; i < y.length; i++) {
+            if (y[i] == predicted[i]) right++;
+        }
+        return (double) right / y.length;
+    }
+
+    /// The number of rows of every class (row) that were predicted as every class (column).
+    static Matrix confusion(double[] y, double[] predicted) {
+        checkLengths(y, predicted);
+        int classes = (int) Math.max(largest(y), largest(predicted)) + 1;
+        Matrix counts = new Matrix(classes, classes);
+        for (int i = 0; i < y.length; i++) counts.data[(int) y[i] * classes + (int) predicted[i]]++;
+        return counts;
+    }
+
+    /// Of the rows predicted as the class, the share that belongs to it.
+    static double precision(double[] y, double[] predicted, int label) {
+        Matrix counts = confusion(y, predicted);
+        return label < counts.cols ? ratio(counts.get(label, label), counts.column(label)) : 0;
+    }
+
+    /// Of the rows that belong to the class, the share that was found.
+    static double recall(double[] y, double[] predicted, int label) {
+        Matrix counts = confusion(y, predicted);
+        return label < counts.rows ? ratio(counts.get(label, label), counts.row(label)) : 0;
+    }
+
+    /// The harmonic mean of precision and recall.
+    static double f1(double[] y, double[] predicted, int label) {
+        double p = precision(y, predicted, label), r = recall(y, predicted, label);
+        return p + r == 0 ? 0 : 2 * p * r / (p + r);
+    }
+
+    /// With two classes the precision of class 1, otherwise the average over all classes.
+    static double precision(double[] y, double[] predicted) {
+        return average(y, predicted, 0);
+    }
+
+    static double recall(double[] y, double[] predicted) {
+        return average(y, predicted, 1);
+    }
+
+    static double f1(double[] y, double[] predicted) {
+        return average(y, predicted, 2);
+    }
+
+    private static double average(double[] y, double[] predicted, int kind) {
+        int classes = confusion(y, predicted).rows;
+        double sum = 0;
+        for (int label = classes <= 2 ? 1 : 0; label < Math.max(classes, 2); label++) {
+            if (kind == 0) sum += precision(y, predicted, label);
+            else if (kind == 1) sum += recall(y, predicted, label);
+            else sum += f1(y, predicted, label);
+        }
+        return classes <= 2 ? sum : sum / classes;
+    }
+
+    /// The mean of -log(probability of the right class).
+    static double logLoss(double[] y, Matrix probability) {
+        double sum = 0;
+        for (int i = 0; i < y.length; i++) sum -= logOf(probability.get(i, (int) y[i]));
+        return sum / y.length;
+    }
+
+    /// The same for two classes, given the probability of class 1.
+    static double logLoss(double[] y, double[] probability) {
+        checkLengths(y, probability);
+        double sum = 0;
+        for (int i = 0; i < y.length; i++) {
+            sum -= logOf(y[i] == 1 ? probability[i] : 1 - probability[i]);
+        }
+        return sum / y.length;
+    }
+
+    /// The area under the ROC curve: how often a row of class 1 gets a higher score than a row of
+    /// class 0. Equal scores count half.
+    static double auc(double[] y, double[] score) {
+        checkLengths(y, score);
+        double[] positive = scoresOf(y, score, 1), negative = scoresOf(y, score, 0);
+        Arrays.sort(positive);
+        Arrays.sort(negative);
+        double wins = 0;
+        int lower = 0, notHigher = 0;
+        for (int i = 0; i < positive.length; i++) {
+            while (lower < negative.length && negative[lower] < positive[i]) lower++;
+            while (notHigher < negative.length && negative[notHigher] <= positive[i]) notHigher++;
+            wins += (lower + notHigher) / 2.0;
+        }
+        return wins / ((double) positive.length * negative.length);
+    }
+
+    // ----- helpers -----
+
+    private static double[] scoresOf(double[] y, double[] score, int label) {
+        double[] picked = new double[y.length];
+        int count = 0;
+        for (int i = 0; i < y.length; i++) {
+            if (y[i] == label) picked[count++] = score[i];
+        }
+        return Arrays.copyOf(picked, count);
+    }
+
+    /// Keeps the logarithm finite when a model is certain and wrong.
+    private static double logOf(double probability) {
+        double tiny = 2.220446049250313E-16;
+        return Math.log(Math.min(Math.max(probability, tiny), 1 - tiny));
+    }
+
+    private static double ratio(double part, double[] parts) {
+        double sum = 0;
+        for (int i = 0; i < parts.length; i++) sum += parts[i];
+        return sum == 0 ? 0 : part / sum;
+    }
+
+    private static double largest(double[] values) {
+        double largest = 0;
+        for (int i = 0; i < values.length; i++) largest = Math.max(largest, values[i]);
+        return largest;
+    }
+
+    private static void checkLengths(double[] y, double[] predicted) {
+        if (y.length != predicted.length) {
+            throw new IllegalArgumentException(y.length + " targets but " + predicted.length + " predictions");
+        }
+    }
+}
+
+/// Quantiles of weighted values.
+@Package("eer.ml") class Quantile {
+
+    /// The smallest value for which the values up to it have at least the given share of the weight.
+    static double of(double[] values, double[] weight, double share) {
+        int[] order = order(values);
+        double wanted = share * total(weight), sum = 0;
+        for (int i = 0; i < order.length; i++) {
+            sum += weight[order[i]];
+            if (sum >= wanted && weight[order[i]] > 0) return values[order[i]];
+        }
+        return values[order[order.length - 1]];
+    }
+
+    /// The median. It is the mean of the two values in the middle if their halves weigh the same.
+    static double median(double[] values, double[] weight) {
+        int[] order = order(values);
+        double wanted = total(weight) / 2, sum = 0;
+        for (int i = 0; i < order.length; i++) {
+            sum += weight[order[i]];
+            if (sum < wanted || weight[order[i]] == 0) continue;
+            double value = values[order[i]];
+            if (sum > wanted) return value;
+            while (i + 1 < order.length && weight[order[i + 1]] == 0) i++;
+            return i + 1 < order.length ? value / 2 + values[order[i + 1]] / 2 : value;
+        }
+        return Double.NaN;
+    }
+
+    private static double total(double[] weight) {
+        double sum = 0;
+        for (int i = 0; i < weight.length; i++) sum += weight[i];
+        return sum;
+    }
+
+    /// The positions of the values from the smallest to the largest: a merge sort of indexes.
+    static int[] order(double[] values) {
+        int n = values.length;
+        int[] from = Rng.range(n), to = new int[n];
+        for (int width = 1; width < n; width *= 2) {
+            for (int begin = 0; begin < n; begin += 2 * width) {
+                merge(values, from, to, begin, Math.min(begin + width, n), Math.min(begin + 2 * width, n));
+            }
+            int[] swap = from;
+            from = to;
+            to = swap;
+        }
+        return from;
+    }
+
+    private static void merge(double[] values, int[] from, int[] to, int begin, int middle, int end) {
+        int left = begin, right = middle;
+        for (int i = begin; i < end; i++) {
+            boolean takeLeft = right >= end || (left < middle && values[from[left]] <= values[from[right]]);
+            to[i] = takeLeft ? from[left++] : from[right++];
+        }
+    }
+}
+
+/// Shifts and scales every feature so that it has mean 0 and standard deviation 1.
+@Package("eer.ml") class StandardScaler {
+    double[] mean;
+    double[] scale;          // 1 for a feature that never changes
+
+    void fit(Matrix x) {
+        mean = x.mean();
+        scale = x.std();
+        for (int c = 0; c < scale.length; c++) {
+            if (scale[c] <= 1e-15 * Math.max(1, Math.abs(mean[c]))) scale[c] = 1;
+        }
+    }
+
+    Matrix transform(Matrix x) {
+        Matrix scaled = new Matrix(x.rows, x.cols);
+        for (int r = 0; r < x.rows; r++) {
+            for (int c = 0; c < x.cols; c++) scaled.set(r, c, (x.get(r, c) - mean[c]) / scale[c]);
+        }
+        return scaled;
+    }
+
+    Matrix fitTransform(Matrix x) {
+        fit(x);
+        return transform(x);
+    }
+
+    /// Turns scaled values back into the original ones.
+    Matrix inverse(Matrix scaled) {
+        Matrix x = new Matrix(scaled.rows, scaled.cols);
+        for (int r = 0; r < x.rows; r++) {
+            for (int c = 0; c < x.cols; c++) x.set(r, c, scaled.get(r, c) * scale[c] + mean[c]);
+        }
+        return x;
+    }
+}

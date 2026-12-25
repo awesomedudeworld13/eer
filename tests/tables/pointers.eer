@@ -1,0 +1,32 @@
+// A pointer may lead into the middle of an object, or to memory that is not Eer's. So the
+// garbage collector looks at every word of an object that has one.
+
+struct Linked { String name; Linked* next; }
+class Holder { int number; int* place; String text; }
+class Without { int number; String text; }
+
+int* shared;
+
+void main() {
+    Linked[] list = new Linked[2];
+    int*[] pointers = new int*[2];
+    Holder h = new Holder();
+    Without w = new Without();
+    int n = 5;
+    unsafe {
+        list[0].next = &list[1];
+        h.place = &h.number;
+        pointers[1] = h.place;
+        shared = &n;
+        int[] numbers = { 1, 2 };
+        int* p = &numbers[0];
+        () -> int read = () -> *p;
+        Runnable change = () -> { p++; };
+        change.run();
+        *shared = 6;
+        print(read(), *pointers[1], n, w.text, list[0].next == &list[1]);
+        Object o = list[1];
+        Object q = h.place;
+        print(o, q == null);
+    }
+}

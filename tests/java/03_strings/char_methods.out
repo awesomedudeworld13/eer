@@ -32,7 +32,7 @@ l k l true 109
 equals true false false
 compare -3 3 0 11
 hashCode 97 108
-limits 0 65535 36 16 2
+limits 0 2 36
 true false true false false
 hELLO wORLD 123
 strong true

@@ -54,6 +54,10 @@ pub struct Class {
     pub lambda: Option<FuncId>,
     /// The name of its struct in the runtime, for classes that the runtime uses itself.
     pub c_struct: Option<String>,
+    /// For structs: `@Packed` leaves no gaps between the fields, and `@Align(16)` makes all
+    /// addresses a multiple of a number.
+    pub is_packed: bool,
+    pub align: u32,
     /// What Java's `getName` puts before the name: `java.lang.`.
     pub package: String,
     pub span: Span,
@@ -65,7 +69,7 @@ pub struct Class {
     is_live: bool,
     is_checked: bool,
     /// Runs the field initialisers, once it is known whether there are any.
-    field_init: Option<Option<FuncId>>,
+    pub field_init: Option<Option<FuncId>>,
     /// The only abstract method, if there is exactly one.
     function: Option<Option<Rc<Function>>>,
 }
@@ -99,7 +103,7 @@ pub(crate) struct Function {
 }
 
 /// Name of the hidden field that holds the object around an inner one.
-const OUTER: &str = "outer object";
+pub(crate) const OUTER: &str = "outer object";
 
 /// Which classes have objects and which methods are called on objects whose class is only known
 /// at run time. Each combination needs the version of the method that the class has.
@@ -137,6 +141,12 @@ impl<'a> Checker<'a> {
     ) -> ClassTemplateId {
         let ast = synth::expand(ast, base.is_some());
         let id = ClassTemplateId(self.class_templates.len() as u32);
+        for (i, m) in ast.methods.iter().enumerate() {
+            let same = |o: &Rc<FuncDecl>| o.name == m.name && o.params.len() == m.params.len();
+            if ast.methods[..i].iter().any(same) {
+                self.twins.insert(m.name);
+            }
+        }
         self.class_templates.push(ClassTemplate {
             ast: ast.clone(),
             name,
@@ -219,8 +229,8 @@ impl<'a> Checker<'a> {
         let ty = if self.special.array == Some(id) && !args.is_empty() {
             self.types.array(args[0])
         } else {
-            let open = args.iter().any(|a| self.types.is_open(*a))
-                || outer.is_some_and(|o| self.types.is_open(self.class(o).ty));
+            let inside = args.iter().copied().chain(outer.map(|o| self.class(o).ty));
+            let open = inside.map(|t| self.types.open_count(t)).max().unwrap_or(0) as u32;
             let kind = match ast.kind {
                 ClassKind::Struct => TyKind::Struct(class),
                 _ => TyKind::Class(class),
@@ -246,6 +256,8 @@ impl<'a> Checker<'a> {
             captures,
             lambda: None,
             c_struct,
+            is_packed: ast.kind == ClassKind::Struct && ast.mods.attr("Packed").is_some(),
+            align: 1,
             package,
             span: ast.name_span,
             methods: Vec::new(),
@@ -270,7 +282,7 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> ClassId {
         let class = ClassId(self.classes.len() as u32);
-        let ty = self.types.class(TyKind::Class(class), false);
+        let ty = self.types.class(TyKind::Class(class), 0);
         self.classes.push(Class {
             template: self.class(ClassId::OBJECT).template,
             args: Vec::new(),
@@ -284,6 +296,8 @@ impl<'a> Checker<'a> {
             captures,
             lambda: Some(func),
             c_struct: None,
+            is_packed: false,
+            align: 1,
             package: String::new(),
             span,
             methods: Vec::new(),
@@ -322,7 +336,7 @@ impl<'a> Checker<'a> {
     // ----- parents -----
 
     /// Finds out what a class extends and implements.
-    fn header(&mut self, c: ClassId) {
+    pub(crate) fn header(&mut self, c: ClassId) {
         if self.class(c).has_header != Progress::Todo {
             return;
         }
@@ -338,8 +352,13 @@ impl<'a> Checker<'a> {
             }
         }
         self.in_env(self.class_env(c), |s| {
-            if let Some(p) = &ast.parent {
-                parent = s.resolve_parent(p, &ast, false);
+            match &ast.parent {
+                Some(p) if ast.kind == ClassKind::Struct => s.report(
+                    Diagnostic::error(p.span, "a struct cannot extend anything")
+                        .help("it can implement interfaces, and have another struct as a field"),
+                ),
+                Some(p) => parent = s.resolve_parent(p, &ast, false),
+                None => {}
             }
             for i in &ast.interfaces {
                 interfaces.extend(s.resolve_parent(i, &ast, true));
@@ -396,6 +415,13 @@ impl<'a> Checker<'a> {
         let name = self.show(ty);
         let class = match self.types.kind(ty) {
             TyKind::Class(c) => *c,
+            TyKind::Struct(_) => {
+                self.report(
+                    Diagnostic::error(t.span, format!("`{name}` is a struct, so it cannot be extended"))
+                        .help("use a class instead, or have the struct as a field"),
+                );
+                return None;
+            }
             _ => {
                 self.error(t.span, format!("`{name}` cannot be extended"));
                 return None;
@@ -451,7 +477,7 @@ impl<'a> Checker<'a> {
             i += 1;
         }
         // Anything behind an interface is also an object.
-        if !all.contains(&ClassId::OBJECT) && self.class(c).kind != ClassKind::Struct {
+        if !all.contains(&ClassId::OBJECT) {
             all.push(ClassId::OBJECT);
         }
         let all: Rc<[ClassId]> = all.into();
@@ -543,6 +569,9 @@ impl<'a> Checker<'a> {
         let class = &mut self.classes[c.0 as usize];
         class.fields = fields;
         class.methods = methods;
+        if ast.kind == ClassKind::Struct {
+            self.check_size(c);
+        }
         self.class(c)
     }
 
@@ -559,9 +588,20 @@ impl<'a> Checker<'a> {
             if theirs.mods.vis == Visibility::Private {
                 continue;
             }
-            let sig = self.signature(m);
-            let open = sig.fallbacks.len().min(self.class(c).args.len());
-            let sig = Sig { fallbacks: vec![Ty::OBJECT; open], declared: open, ..(*sig).clone() };
+            // The types that `?` stands for are numbered after the type parameters of the class.
+            let mut sig = (*self.signature(m)).clone();
+            let (first, open) = (sig.declared, self.open_args(c));
+            let moved = |i: usize| if i < first { i } else { i - first + open };
+            let map: Vec<Option<Ty>> =
+                (0..sig.fallbacks.len()).map(|i| Some(self.types.infer(moved(i)))).collect();
+            sig.params = sig.params.iter().map(|p| self.subst(*p, &map)).collect();
+            let wild: Vec<Ty> = sig.fallbacks[first..].iter().map(|f| self.subst(*f, &map)).collect();
+            sig.fallbacks = vec![Ty::OBJECT; open];
+            sig.fallbacks.extend(wild);
+            for r in &mut sig.relations {
+                *r = Relation { param: moved(r.param), of: self.subst(r.of, &map), ..*r };
+            }
+            sig.declared = open;
             let id = self.add_template(synth::passing_constructor(ast, &theirs), env.clone(), Some(c), false);
             self.templates[id.0 as usize].sig = Some(Rc::new(sig));
             made.push(id);
@@ -611,7 +651,7 @@ impl<'a> Checker<'a> {
                 let sig = self.signature(m);
                 let mut is_new = true;
                 for old in &mut found {
-                    if self.signature(*old).params != sig.params {
+                    if self.signature(*old).params != sig.params || !self.is_version(c, *old, m) {
                         continue;
                     }
                     is_new = false;
@@ -627,6 +667,59 @@ impl<'a> Checker<'a> {
             }
         }
         found
+    }
+
+    /// Whether two methods that `c` has with the same name and parameters are versions of one
+    /// method. In a `List<int>`, `remove(int index)` and `remove(T item)` are not.
+    fn is_version(&mut self, c: ClassId, a: TemplateId, b: TemplateId) -> bool {
+        let name = self.template(a).ast.name;
+        if a == b || !self.twins.contains(&name) {
+            return true;
+        }
+        let params = self.signature(a).params.clone();
+        for s in self.supertypes(c).iter().copied() {
+            let mut twins = Vec::new();
+            for m in self.members(s).methods.clone() {
+                if self.template(m).ast.name == name && self.signature(m).params == params {
+                    twins.push(m);
+                }
+            }
+            if twins.len() > 1 {
+                return self.twin_of(a, &twins) == self.twin_of(b, &twins);
+            }
+        }
+        true
+    }
+
+    /// Which of several methods with the same parameters another one is a version of.
+    fn twin_of(&mut self, m: TemplateId, twins: &[TemplateId]) -> TemplateId {
+        if twins.contains(&m) {
+            return m;
+        }
+        let ret = self.signature(m).ret;
+        let same: Vec<TemplateId> =
+            twins.iter().copied().filter(|t| self.signature(*t).ret == ret).collect();
+        if let [one] = same[..] {
+            return one;
+        }
+        let shape = self.generic_params(m);
+        let fits = |t: &TemplateId| self.generic_params(*t) == shape;
+        twins.iter().copied().find(fits).unwrap_or(twins[0])
+    }
+
+    /// For each parameter whether its type is just a type parameter, like that of `add(T item)`.
+    pub(crate) fn generic_params(&self, m: TemplateId) -> Vec<bool> {
+        let t = self.template(m);
+        let owner = t.owner.map(|c| self.class_template(c).ast.clone());
+        let names = |name: Sym| {
+            let of_class = owner.iter().flat_map(|c| &c.type_params);
+            t.ast.type_params.iter().chain(of_class).any(|p| p.name == name)
+        };
+        let is_generic = |ty: &ast::TypeExpr| match &ty.kind {
+            TypeExprKind::Named { path, args } => args.is_empty() && path.len() == 1 && names(path[0]),
+            _ => false,
+        };
+        t.ast.params.iter().map(|p| p.ty.as_ref().is_some_and(is_generic)).collect()
     }
 
     /// The version of method `m` that objects of the concrete class `c` have.
@@ -645,7 +738,7 @@ impl<'a> Checker<'a> {
                 if t.ast.name != name || t.is_static || !has_body {
                     continue;
                 }
-                if self.signature(v).params != sig.params {
+                if self.signature(v).params != sig.params || !self.is_version(c, v, m) {
                     continue;
                 }
                 let Some(old) = best else {
@@ -687,7 +780,9 @@ impl<'a> Checker<'a> {
                 }
                 let sig = self.signature(m);
                 let repeats = found.is_some_and(|f| {
-                    self.template(f).ast.name == ast.name && self.signature(f).params == sig.params
+                    self.template(f).ast.name == ast.name
+                        && self.signature(f).params == sig.params
+                        && self.is_version(c, f, m)
                 });
                 if !repeats {
                     count += 1;
@@ -738,12 +833,32 @@ impl<'a> Checker<'a> {
         Callee::Virtual(f)
     }
 
+    /// How many classes are live and how many methods are called so far.
+    pub(crate) fn dispatch_size(&self) -> (usize, usize) {
+        (self.dispatch.live.len(), self.dispatch.called.len())
+    }
+
+    /// Forgets what code that was only tried out needed.
+    pub(crate) fn shrink_dispatch(&mut self, (live, called): (usize, usize)) {
+        if self.dispatch_size() == (live, called) {
+            return;
+        }
+        for c in self.dispatch.live.split_off(live) {
+            self.classes[c.0 as usize].is_live = false;
+        }
+        for (f, ..) in self.dispatch.called.split_off(called) {
+            self.dispatch.seen.remove(&f);
+        }
+        let (classes, seen) = (&self.classes, &self.dispatch.seen);
+        self.dispatch.versions.retain(|(c, f), _| classes[c.0 as usize].is_live && seen.contains(f));
+    }
+
     /// Notes that the program creates objects of a class.
     pub(crate) fn mark_live(&mut self, c: ClassId) {
         if std::mem::replace(&mut self.classes[c.0 as usize].is_live, true) {
             return;
         }
-        self.check_declaration(c);
+        self.lasting(|s| s.check_declaration(c));
         self.dispatch.live.push(c);
         for i in 0..self.dispatch.called.len() {
             self.add_version(c, i);
@@ -790,7 +905,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks how the members of a class fit together and with those of its parents.
-    fn check_declaration(&mut self, c: ClassId) {
+    pub(crate) fn check_declaration(&mut self, c: ClassId) {
         if std::mem::replace(&mut self.classes[c.0 as usize].is_checked, true) {
             return;
         }
@@ -815,7 +930,7 @@ impl<'a> Checker<'a> {
             self.check_duplicates(m, &same);
             self.check_override(c, m);
         }
-        if !ast.mods.is_abstract && !matches!(ast.kind, ClassKind::Interface | ClassKind::Struct) {
+        if !ast.mods.is_abstract && ast.kind != ClassKind::Interface {
             self.check_complete(c, &ast);
         }
         self.check_sealed(c);
@@ -912,7 +1027,11 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 names.push(first.name.as_str());
-                if first.name == ast.name && overridden.is_none() && self.signature(o).params == sig.params {
+                if first.name == ast.name
+                    && overridden.is_none()
+                    && self.signature(o).params == sig.params
+                    && self.is_version(c, m, o)
+                {
                     overridden = Some(o);
                 }
             }
@@ -941,6 +1060,8 @@ impl<'a> Checker<'a> {
             Some(format!("`{}` is `final` in the parent, so it cannot be overridden", ast.name))
         } else if first.mods.is_static != ast.mods.is_static {
             Some(format!("one `{}` is `static` and the other is not", ast.name))
+        } else if ast.mods.is_unsafe && !first.mods.is_unsafe {
+            Some(format!("`{}` is not `unsafe` in the parent, so it cannot be here", ast.name))
         } else if ret != sig.ret && !self.is_narrower(sig.ret, ret) {
             let (new, old) = (self.show(sig.ret), self.show(ret));
             Some(format!("this returns `{new}`, but the method it overrides returns `{old}`"))
@@ -993,7 +1114,8 @@ impl<'a> Checker<'a> {
         } else if let Some(parent) = parent {
             code.extend(self.implicit_super(parent, ast.name_span));
         }
-        if !calls_this {
+        let sets_all = ast.mods.attr(synth::EVERY_FIELD).is_some() && !self.has_init_block(c);
+        if !calls_this && !sets_all {
             code.extend(self.field_init_call(c, ast.name_span));
         }
         code.extend(self.stmts(rest));
@@ -1028,8 +1150,15 @@ impl<'a> Checker<'a> {
     fn field_init_call(&mut self, c: ClassId, span: Span) -> Option<Stmt> {
         let f = self.field_init(c)?;
         let this = self.this(span)?;
+        let this = self.as_receiver(this);
         let call = Expr::new(ExprKind::Call(Callee::Func(f), vec![this]), Ty::VOID, span);
         Some(Stmt { kind: ir::StmtKind::Expr(call), span })
+    }
+
+    /// Whether a class has code in braces that runs whenever an object is made.
+    fn has_init_block(&self, c: ClassId) -> bool {
+        let inits = &self.class_template(c).ast.inits;
+        inits.iter().any(|i| matches!(i, Init::Block { is_static: false, .. }))
     }
 
     /// The function that gives fields their initial values, if any have one.
@@ -1044,18 +1173,21 @@ impl<'a> Checker<'a> {
                 Init::Block { is_static, .. } => !is_static,
             });
         let (name, span, is_std) = (t.name.clone(), t.ast.name_span, t.env.file == STD);
+        let this = self.this_type(c);
         let f = needed.then(|| {
             let func = ir::Func {
                 name: format!("{name}.new"),
                 linkage: ir::Linkage::Eer,
-                params: vec![self.class(c).ty],
+                params: vec![this],
                 has_this: true,
+                changes_this: false,
                 c_variadic: false,
                 ret: Ty::VOID,
                 body: None,
                 span,
                 is_std,
                 inline: false,
+                unchecked: false,
                 class: Some(self.class(c).template.0),
                 class_init: None,
                 has_effects: false,
@@ -1085,7 +1217,7 @@ impl<'a> Checker<'a> {
         }
         let value = self.in_env(self.class_env(owner), |s| {
             s.enter(Some(Ty::VOID));
-            let this = s.class(owner).ty;
+            let this = s.this_type(owner);
             s.declare_this(this);
             let value = s.expr_to(init, ty);
             s.leave(Vec::new(), Vec::new());
@@ -1100,7 +1232,7 @@ impl<'a> Checker<'a> {
         let body = self.in_env(self.class_env(c), |s| {
             s.enter(Some(Ty::VOID));
             s.cx().constructs = Some(c);
-            let this = s.class(c).ty;
+            let this = s.this_type(c);
             let this = s.declare_this(this);
             let mut code = Vec::new();
             for init in &ast.inits {
@@ -1109,7 +1241,7 @@ impl<'a> Checker<'a> {
                         let Some(init) = &f.init else { continue };
                         let Some((owner, i)) = s.find_field(c, f.name) else { continue };
                         let ty = s.class(owner).fields[i as usize].ty;
-                        let value = s.expr_to(init, ty);
+                        let value = s.first_value(f, init, ty);
                         let Some(this) = s.this(f.name_span) else { continue };
                         let place = Expr::new(ExprKind::Field(Box::new(this), owner, i), ty, f.name_span);
                         let set = ExprKind::Assign(Box::new(place), Box::new(value));

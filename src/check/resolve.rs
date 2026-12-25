@@ -11,6 +11,10 @@ pub(crate) struct Special {
     /// `Array<T>` has the methods of `T[]`.
     pub array: Option<ClassTemplateId>,
     pub nullable: Option<ClassTemplateId>,
+    /// The class of objects that hold a pointer.
+    pub pointer: Option<ClassTemplateId>,
+    pub class: Option<ClassTemplateId>,
+    pub objects: Option<ClassTemplateId>,
     pub record: Option<ClassTemplateId>,
     pub enumeration: Option<ClassTemplateId>,
     pub iterable: Option<ClassTemplateId>,
@@ -42,8 +46,11 @@ impl<'a> Checker<'a> {
     pub(crate) fn find_special_classes(&mut self) {
         let find = |c: &Self, name: &str| c.files[STD].classes.get(&Sym::new(name)).copied();
         self.special.array = find(self, "Array");
+        self.special.pointer = find(self, "Pointer");
         self.special.nullable = find(self, "Nullable");
         self.special.record = find(self, "Record");
+        self.special.class = find(self, "Class");
+        self.special.objects = find(self, "Objects");
         self.special.enumeration = find(self, "Enum");
         self.special.iterable = find(self, "Iterable");
         self.special.iterator = find(self, "Iterator");
@@ -81,8 +88,11 @@ impl<'a> Checker<'a> {
                     TypeName::Class(id, outer) => self.class_type(id, outer, args, t.span),
                 }
             }
-            TypeExprKind::Diamond { .. } => {
-                self.error(t.span, "`<>` is only allowed after `new`");
+            TypeExprKind::Diamond { path } => {
+                match self.find_type(path) {
+                    Some(_) => self.error(t.span, "`<>` is only allowed after `new`"),
+                    None => self.unknown_type(path, t.span),
+                }
                 Ty::ERROR
             }
             TypeExprKind::Array(elem) => {
@@ -111,7 +121,7 @@ impl<'a> Checker<'a> {
                 self.error(t.span, "arrays stored in place are not supported yet");
                 Ty::ERROR
             }
-            TypeExprKind::Wildcard(_) => {
+            TypeExprKind::Wildcard(..) => {
                 self.error(t.span, "`?` is only allowed between `<` and `>`");
                 Ty::ERROR
             }
@@ -129,14 +139,17 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn type_arg(&mut self, t: &TypeExpr) -> Ty {
-        if let TypeExprKind::Wildcard(bound) = &t.kind {
+        if let TypeExprKind::Wildcard(bound, is_super) = &t.kind {
             let bound = bound.as_ref().map_or(Ty::OBJECT, |b| self.resolve_type(b));
             // In a parameter, `?` stands for whatever is passed. Elsewhere it is taken for
             // the type that it says it is at least or at most.
             return match &mut self.wildcards {
                 Some(w) if !bound.is_error() => {
-                    w.push(bound);
-                    let n = w.len() - 1;
+                    let n = w.fallbacks.len();
+                    w.fallbacks.push(bound);
+                    if *is_super || self.types.is_open(bound) {
+                        w.relations.push(Relation { param: n, is_super: *is_super, of: bound });
+                    }
                     self.types.infer(n)
                 }
                 _ => bound,
@@ -251,20 +264,28 @@ impl<'a> Checker<'a> {
                 Some(self.instantiate(array, None, vec![e]))
             }
             TyKind::Boxed(p) => self.wrapper(p),
-            _ if ty.is_prim() => self.wrapper(ty),
-            _ => None,
+            _ => self.wrapper(ty),
         }
     }
 
-    /// The class of the object that holds a primitive value, such as `Integer` for `int`.
-    pub(crate) fn wrapper(&self, prim: Ty) -> Option<ClassId> {
-        let id = self.special.wrappers.get(&prim)?;
+    /// The class of the object that holds a value that is no object, such as `Integer` for
+    /// `int`. The objects that hold a struct belong to the struct itself.
+    pub(crate) fn wrapper(&self, value: Ty) -> Option<ClassId> {
+        let id = match self.types.kind(value) {
+            TyKind::Struct(c) => return Some(*c),
+            TyKind::Ptr(..) => self.special.pointer?,
+            _ => *self.special.wrappers.get(&value)?,
+        };
         Some(self.class_templates[id.0 as usize].raw)
     }
 
-    /// The primitive type whose values the objects of this class hold.
+    /// The type whose values the objects of this class hold.
     pub(crate) fn wrapped(&self, c: ClassId) -> Option<Ty> {
-        self.special.wrapped.get(&self.class(c).template).copied()
+        let class = self.class(c);
+        if class.kind == ClassKind::Struct {
+            return Some(class.ty);
+        }
+        self.special.wrapped.get(&class.template).copied()
     }
 
     // ----- names of types -----
@@ -377,15 +398,8 @@ impl<'a> Checker<'a> {
                 (ast.type_params.clone(), self.class(*c).args.clone(), self.class_env(*c), *span)
             }
             BoundCheck::Func(id, args, span) => {
-                let t = self.template(*id);
-                let params = t.ast.type_params.clone();
-                let mut env = t.env.clone();
-                // Constructors also have the type arguments of their class.
-                let args = args[args.len() - params.len()..].to_vec();
-                for (p, a) in params.iter().zip(&args) {
-                    env.declare(p.name, TypeName::Param(*a));
-                }
-                (params, args, env, *span)
+                let (args, env) = self.declared_args(*id, args);
+                (self.template(*id).ast.type_params.clone(), args, env, *span)
             }
         };
         let mut all_fit = true;
@@ -394,13 +408,9 @@ impl<'a> Checker<'a> {
                 continue;
             }
             for bound in &p.bounds {
-                let bound = self.in_env(env.clone(), |c| c.resolve_type(bound));
-                let fits = match (self.class_for(arg), self.class_for(bound)) {
-                    (Some(a), Some(b)) => self.is_subclass(a, b),
-                    _ => true,
-                };
-                if !fits {
+                if !self.in_env(env.clone(), |c| c.satisfies(arg, bound)) {
                     all_fit = false;
+                    let bound = self.in_env(env.clone(), |c| c.resolve_type(bound));
                     let (a, b) = (self.show(arg), self.show(bound));
                     let word = match self.class_for(bound).map(|c| self.class(c).kind) {
                         Some(ClassKind::Interface) => "implement",
@@ -423,6 +433,71 @@ impl<'a> Checker<'a> {
     }
 }
 
+impl<'a> Checker<'a> {
+    /// The type arguments for the parameters that a function declares itself, and what its
+    /// code sees. The others are those of its class and those that `?` stands for.
+    pub(crate) fn declared_args(&mut self, id: TemplateId, args: &[Ty]) -> (Vec<Ty>, Env) {
+        let declared = self.signature(id).declared;
+        let t = self.template(id);
+        let mut env = t.env.clone();
+        let args = args[declared - t.ast.type_params.len()..declared].to_vec();
+        for (p, a) in t.ast.type_params.iter().zip(&args) {
+            env.declare(p.name, TypeName::Param(*a));
+        }
+        (args, env)
+    }
+
+    /// Whether a type argument fits a bound like `Comparable<? super T>`.
+    fn satisfies(&mut self, arg: Ty, bound: &TypeExpr) -> bool {
+        let ty = self.resolve_type(bound);
+        let (Some(a), Some(b)) = (self.class_for(arg), self.class_for(ty)) else { return true };
+        if self.is_subclass(a, b) {
+            return true;
+        }
+        let Some(found) = self.super_instance(a, self.class(b).template) else { return false };
+        let TypeExprKind::Named { args: wanted, .. } = &bound.kind else { return false };
+        let has = self.class(found).args.clone();
+        // An `int` is as good as an `Integer`.
+        let plain = |c: &Self, ty: Ty| c.types.unboxed(ty).unwrap_or(ty);
+        wanted.len() == has.len()
+            && wanted.iter().zip(has).all(|(want, has)| {
+                let has = plain(self, has);
+                let (want, is_super) = match &want.kind {
+                    TypeExprKind::Wildcard(None, _) => return true,
+                    TypeExprKind::Wildcard(Some(of), is_super) => (&**of, Some(*is_super)),
+                    _ => (want, None),
+                };
+                let want = self.resolve_type(want);
+                let want = plain(self, want);
+                match is_super {
+                    Some(true) => self.converts(want, has),
+                    Some(false) => self.converts(has, want),
+                    None => want == has,
+                }
+            })
+    }
+
+    /// Whether what is known about the type parameters of a function agrees with their bounds.
+    pub(crate) fn within_bounds(&mut self, id: TemplateId, known: &[Option<Ty>]) -> bool {
+        let ast = self.template(id).ast.clone();
+        if ast.type_params.iter().all(|p| p.bounds.is_empty()) {
+            return true;
+        }
+        let all: Vec<Ty> = known.iter().map(|k| k.unwrap_or(Ty::ERROR)).collect();
+        let (args, env) = self.declared_args(id, &all);
+        let is_open = |p: &TypeParam, arg: &Ty| arg.is_error().then(|| p.clone());
+        let unknown: Vec<TypeParam> =
+            ast.type_params.iter().zip(&args).filter_map(|(p, a)| is_open(p, a)).collect();
+        ast.type_params.iter().zip(&args).all(|(p, arg)| {
+            arg.is_error()
+                || self.types.is_open(*arg)
+                || p.bounds.iter().all(|b| {
+                    mentions(b, &unknown) || self.in_env(env.clone(), |c| c.satisfies(*arg, b))
+                })
+        })
+    }
+}
+
 /// True if the type refers to one of the type parameters.
 fn mentions(t: &TypeExpr, params: &[TypeParam]) -> bool {
     match &t.kind {
@@ -431,7 +506,7 @@ fn mentions(t: &TypeExpr, params: &[TypeParam]) -> bool {
         }
         TypeExprKind::Array(t) | TypeExprKind::Ptr(t, _) => mentions(t, params),
         TypeExprKind::Fn(args, ret) => mentions(ret, params) || args.iter().any(|a| mentions(a, params)),
-        TypeExprKind::Wildcard(b) => b.as_ref().is_some_and(|b| mentions(b, params)),
+        TypeExprKind::Wildcard(b, _) => b.as_ref().is_some_and(|b| mentions(b, params)),
         _ => false,
     }
 }

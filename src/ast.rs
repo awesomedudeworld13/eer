@@ -238,7 +238,8 @@ pub enum TypeExprKind {
     /// `(int, int) -> int`
     Fn(Vec<TypeExpr>, Box<TypeExpr>),
     /// `?`, `? extends T`, `? super T`
-    Wildcard(Option<Box<TypeExpr>>),
+    /// `?`, `? extends T` or, if the flag is true, `? super T`.
+    Wildcard(Option<Box<TypeExpr>>, bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -347,7 +348,8 @@ pub enum ExprKind {
     Assign { target: Box<Expr>, op: Option<BinOp>, value: Box<Expr> },
     IncDec { target: Box<Expr>, inc: bool, prefix: bool },
     Call { callee: Box<Expr>, type_args: Vec<TypeExpr>, args: Vec<Arg> },
-    Index(Box<Expr>, Box<Expr>),
+    /// `list[i]`, or `matrix[row, col]`.
+    Index(Box<Expr>, Vec<Expr>),
     Field { base: Box<Expr>, name: Sym, name_span: Span },
     Cast(TypeExpr, Box<Expr>),
     InstanceOf(Box<Expr>, Pattern),
@@ -364,6 +366,8 @@ pub enum ExprKind {
     MethodRef(Box<MethodRef>),
     Switch(Rc<Switch>),
     Sizeof(TypeExpr),
+    /// `default(T)`: what a field of that type holds at first.
+    Default(TypeExpr),
 }
 
 #[derive(Debug, Clone)]
@@ -377,6 +381,8 @@ pub struct MethodRef {
     /// `Type::name`; a plain name may turn out to be a variable instead.
     pub ty: Option<TypeExpr>,
     pub base: Option<Expr>,
+    /// `Lists::<int>sorted`
+    pub type_args: Vec<TypeExpr>,
     /// `new` for constructors.
     pub name: Sym,
 }

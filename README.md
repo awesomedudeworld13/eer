@@ -7,7 +7,7 @@ Eer is a Java-like programming language that compiles to native code. If you kno
 - **Better lambdas.** Functions have their own types, lambdas can do more than in Java, and every part of model training accepts one.
 - **`print()`.** It takes any number of values, as in Python.
 
-> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch` and exceptions work today. The garbage collector and the standard library come next. The code below shows the goal, and the [roadmap](#roadmap) shows how far along it is.
+> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions with stack traces, collections, streams, files, regular expressions, garbage collection, hardware access and machine learning work today. Threads are still missing. The [roadmap](#roadmap) shows how far along Eer is.
 
 ## Try it
 
@@ -87,6 +87,16 @@ var model = new XGBoost(
     onRound=(round, error) -> print(round, error));
 ```
 
+Or replace a rule for good, in a class of your own:
+
+```java
+class CautiousBoost extends XGBoost {
+    double leafOutput(double g, double h) { return -g / (h + lambda + 10); }
+}
+```
+
+There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost.
+
 Hardware access goes in an `unsafe` block:
 
 ```java
@@ -104,18 +114,36 @@ void send(char c) {
 }
 ```
 
+`unsafe` code can also contain assembly, call C functions, and manage memory by itself:
+
+```java
+@Link("m") native double cbrt(double x);        // a C function
+
+unsafe {
+    int* squares = (int*) Memory.allocate(10 * sizeof(int));
+    for (int i = 0; i < 10; i++) squares[i] = i * i;
+    Atomic.add(&squares[3], 1);
+    Memory.free(squares);
+    asm("cpuid" : "=a"(id) : "a"(0) : "ebx", "ecx", "edx");
+}
+```
+
 ## Where it differs from Java
 
 | | Java | Eer |
 |---|---|---|
 | Compiles to | Bytecode for a virtual machine | Native code |
 | Generics | `List<Integer>` stores objects | `List<int>` stores plain integers |
+| Arrays of a type parameter | Need a cast | `new T[10]`; and `default(T)` is what its elements start with |
+| `HashMap` and `HashSet` | Any order | The order in which things were added |
+| Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
 | Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
 | Captured variables | Must never change | Can change |
 | Exceptions | Many must be declared with `throws` | None have to be |
 | Constructors | Never inherited | Inherited by a class that writes none |
 | `==` on strings | Compares references | Compares the text |
 | Function parameters | By position | Also by name and with defaults, so models are easy to configure |
+| Fields of a new object | Set one by one after `new` | Also in one go: `new XGBoost(rounds = 200)` sets the field `rounds` |
 | Operators | Fixed | A class can define its own, so matrices support `a * b + c` |
 | Value types | Primitives only | Also `struct`, with a fixed memory layout |
 
@@ -140,8 +168,8 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 
 - [x] 1. Design
 - [x] 2. Compiler core: hello world, variables, loops, functions
-- [ ] 3. Classes: inheritance, interfaces, generics, garbage collection
-- [ ] 4. Hardware access: structs, pointers, assembly, C calls
-- [ ] 5. Lambdas and the standard library: collections, strings, math, files
-- [ ] 6. Machine learning: matrices, trees, `RandomForest`, `GradientBoost`, `XGBoost`
+- [x] 3. Classes: inheritance, interfaces, generics, garbage collection
+- [x] 4. Hardware access: structs, pointers, assembly, C calls
+- [x] 5. Lambdas and the standard library: collections, streams, strings, math, files
+- [x] 6. Machine learning: matrices, trees, `RandomForest`, `GradientBoost`, `XGBoost`
 - [ ] 7. Speed: benchmarks against Java, C++ and Python

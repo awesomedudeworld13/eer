@@ -47,6 +47,7 @@ impl<'a> Checker<'a> {
 
     fn stmt(&mut self, s: &ast::Stmt, label: Option<Sym>, out: &mut Vec<Stmt>) {
         let span = s.span;
+        self.cx().reported_unsafe = false;
         let kind = match &s.kind {
             Ast::Empty => return,
             Ast::Expr(e) => StmtKind::Expr(self.effect(e)),
@@ -182,7 +183,8 @@ impl<'a> Checker<'a> {
             Ast::Class(decl) => return self.local_class(decl),
             Ast::Throw(e) => self.throw(e),
             Ast::Try(t) => self.try_stmt(t, span),
-            Ast::Synchronized(..) | Ast::Asm(_) => {
+            Ast::Asm(asm) => StmtKind::Block(None, self.asm(asm, span)),
+            Ast::Synchronized(..) => {
                 self.error(span, "this statement is not supported yet");
                 return;
             }
@@ -359,10 +361,9 @@ impl<'a> Checker<'a> {
         let Some(m) = found.into_iter().find(|m| self.template(*m).ast.params.len() == args.len()) else {
             return Expr::error(span);
         };
-        let (ret, owner) = (self.signature(m).ret, self.template(m).owner.unwrap());
-        let callee = self.method_callee(m, Vec::new());
-        let ty = self.this_type(owner);
-        let mut all = vec![self.upcast(object, ty)];
+        let ret = self.signature(m).ret;
+        let (callee, object) = self.callee_on(object, m, Vec::new());
+        let mut all = vec![object];
         all.extend(args);
         Expr::new(ExprKind::Call(callee, all), ret, span)
     }

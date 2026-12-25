@@ -4,7 +4,8 @@
 //! to the last one on it, so code in which nothing is thrown costs nothing.
 //!
 //! Going back restores the registers as they were, and with them variables that have changed
-//! since. So those are written to a `volatile` copy each time, and read from there.
+//! since. So those are written to a `volatile` copy each time, and read from there. Structs and
+//! variables with a pointer to them have to stay in memory instead.
 
 use super::func::FnGen;
 use crate::ir::*;
@@ -37,13 +38,32 @@ impl FnGen<'_, '_> {
         walk(&self.body.code, &mut |n| {
             if let Node::Stmt(Stmt { kind: StmtKind::Try(t), .. }) = n {
                 all.extend(self.changed_in(t));
+                // Any code may change these.
+                all.extend(self.addressed.iter().filter(|id| !self.g.is_shared(self.body.local(**id))));
             }
         });
-        for &id in &all {
+        (self.pinned, self.copies) = all.into_iter().partition(|id| self.needs_memory(*id));
+        for id in self.copies.clone() {
             let (ty, copy) = (self.stored_type(id), self.copy(id));
             self.emit(format!("{ty} volatile {copy};"));
         }
-        self.copies = all;
+        let params = self.body.params.iter().chain(self.body.captures.iter().map(|c| &c.local));
+        let mut declared: Vec<LocalId> = params.copied().collect();
+        declared.extend(self.pinned.iter().filter(|id| self.body.local(**id).hoisted));
+        declared.into_iter().for_each(|id| self.pin(id));
+    }
+
+    /// Whether a variable can change in more ways than by an assignment to all of it.
+    fn needs_memory(&self, id: LocalId) -> bool {
+        self.addressed.contains(&id) || self.g.has_own_type(self.body.local(id).ty)
+    }
+
+    /// Keeps the C compiler from holding a variable in registers, because an `asm` that it does
+    /// not look into knows the address.
+    pub(super) fn pin(&mut self, id: LocalId) {
+        if self.pinned.contains(&id) {
+            self.emit(format!("__asm__ volatile(\"\" : : \"r\"(&{}) : \"memory\");", self.local(id)));
+        }
     }
 
     /// Variables from outside that code protected by `t` changes.
@@ -58,16 +78,16 @@ impl FnGen<'_, '_> {
             Node::Stmt(Stmt { kind: StmtKind::Try(t), .. }) => {
                 inside.insert(t.exception);
             }
-            Node::Expr(Expr { kind: ExprKind::Assign(p, _) | ExprKind::OpAssign { place: p, .. }, .. }) => {
-                if let ExprKind::Local(id) = p.kind {
-                    changed.insert(id);
-                }
-            }
             _ => {}
         };
-        walk(&t.body, &mut visit);
-        if let (Some(handler), true) = (&t.handler, t.finally.is_some()) {
-            walk(handler, &mut visit);
+        let handler = t.handler.iter().filter(|_| t.finally.is_some());
+        for code in [&t.body].into_iter().chain(handler) {
+            walk(code, &mut visit);
+            changed_places(code, &self.g.program.funcs, &self.g.program.types, &mut |place, _| {
+                if let ExprKind::Local(id) = place.kind {
+                    changed.insert(id);
+                }
+            });
         }
         changed.retain(|id| !inside.contains(id) && !self.g.is_shared(self.body.local(*id)));
         changed
@@ -93,7 +113,7 @@ impl FnGen<'_, '_> {
     pub(super) fn try_stmt(&mut self, t: &Try) {
         let n = t.id.0;
         let exception = self.local(t.exception);
-        let saved = self.changed_in(t);
+        let saved = &self.changed_in(t) - &self.pinned;
         self.emit("{");
         self.nested(|g| {
             g.emit(format!("void *{exception} = NULL;"));

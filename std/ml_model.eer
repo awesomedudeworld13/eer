@@ -1,0 +1,846 @@
+// What all models have in common, and tools that work with any of them.
+
+/// The base of everything that learns to predict a target. A subclass needs fit() and one of
+/// predictValues() for regression and predictProba() for classification.
+@Package("eer.ml") abstract class Model {
+    int classes;               // the number of classes seen by fit, 0 for regression
+    int features;              // the number of features seen by fit
+    String[] featureNames;     // set by fit(Dataset), otherwise null
+    String[] classNames;
+    String[][] categories;     // the texts behind the codes of text features
+
+    /// Learns from the rows of x and their targets. For classification, y holds class indexes from
+    /// 0 to classes - 1; classes = 0 means regression.
+    abstract void fit(Matrix x, double[] y, int classes = 0);
+
+    /// The predicted number for every row.
+    double[] predictValues(Matrix x) {
+        throw new UnsupportedOperationException("this model does not do regression");
+    }
+
+    /// The probability of every class (column) for every row.
+    Matrix predictProba(Matrix x) {
+        throw new UnsupportedOperationException("this model does not do classification");
+    }
+
+    /// The predicted number, or the index of the most likely class, for every row.
+    double[] predict(Matrix x) {
+        return classes == 0 ? predictValues(x) : mostLikely(predictProba(x));
+    }
+
+    /// Accuracy for classification, R2 for regression.
+    double score(Matrix x, double[] y) {
+        return classes == 0 ? Metrics.r2(y, predict(x)) : Metrics.accuracy(y, predict(x));
+    }
+
+    // ----- the same for datasets, whose features are matched by name -----
+
+    void fit(Dataset data) {
+        featureNames = data.featureNames;
+        classNames = data.classNames;
+        categories = data.categories;
+        fit(data.x, data.y, data.classes());
+    }
+
+    double[] predict(Dataset data) {
+        return predict(featuresOf(data));
+    }
+
+    Matrix predictProba(Dataset data) {
+        return predictProba(featuresOf(data));
+    }
+
+    double score(Dataset data) {
+        return score(featuresOf(data), targetOf(data));
+    }
+
+    /// The features in the order, and with the codes for texts, that the model was trained on.
+    Matrix featuresOf(Dataset data) {
+        boolean known = featureNames != null && categories != null;
+        return known ? data.featuresFor(featureNames, categories) : data.x;
+    }
+
+    double[] targetOf(Dataset data) {
+        return classNames == null ? data.y : data.targetFor(classNames);
+    }
+
+    String toString() {
+        String name = getClass().getSimpleName();
+        if (features == 0) return name + " (not trained)";
+        return name + " (" + features + " features, " + (classes == 0 ? "regression" : classes + " classes") + ")";
+    }
+
+    // ----- helpers for subclasses -----
+
+    /// Every fit() begins with this: it refuses bad targets and notes the size of the problem.
+    void begin(Matrix x, double[] y, int classes) {
+        checkTarget(x, y, classes);
+        this.classes = classes;
+        this.features = x.cols;
+    }
+
+    /// Every prediction begins with this.
+    void checkFeatures(Matrix x) {
+        if (x.cols != features) {
+            throw new IllegalArgumentException("the model was trained on " + features + " features, not " + x.cols);
+        }
+    }
+
+    /// The column with the largest number in every row; the first one if there are several.
+    static double[] mostLikely(Matrix probability) {
+        double[] best = new double[probability.rows];
+        for (int r = 0; r < probability.rows; r++) {
+            int top = 0;
+            for (int c = 1; c < probability.cols; c++) {
+                if (probability.get(r, c) > probability.get(r, top)) top = c;
+            }
+            best[r] = top;
+        }
+        return best;
+    }
+
+    /// Turns logarithms of likelihoods into probabilities that add up to 1, in place.
+    static void softmax(double[] logs) {
+        double largest = Double.NEGATIVE_INFINITY, sum = 0;
+        for (int k = 0; k < logs.length; k++) largest = Math.max(largest, logs[k]);
+        for (int k = 0; k < logs.length; k++) {
+            logs[k] = Math.exp(logs[k] - largest);           // at most 1, so it cannot overflow
+            sum += logs[k];
+        }
+        for (int k = 0; k < logs.length; k++) logs[k] /= sum;
+    }
+
+    /// Puts 1 - p next to every p.
+    static Matrix withComplement(double[] probability) {
+        Matrix both = new Matrix(probability.length, 2);
+        for (int r = 0; r < probability.length; r++) {
+            both.set(r, 0, 1 - probability[r]);
+            both.set(r, 1, probability[r]);
+        }
+        return both;
+    }
+
+    /// Turns arrays of the form [column][row] into a matrix.
+    static Matrix asMatrix(double[][] columns) {
+        Matrix m = new Matrix(columns[0].length, columns.length);
+        for (int k = 0; k < columns.length; k++) m.setColumn(k, columns[k]);
+        return m;
+    }
+
+    /// Refuses targets that would only lead to confusing results later.
+    static void checkTarget(Matrix x, double[] y, int classes) {
+        if (x.rows != y.length) {
+            throw new IllegalArgumentException(x.rows + " rows but " + y.length + " targets");
+        }
+        if (x.rows == 0) throw new IllegalArgumentException("there are no rows to learn from");
+        for (int i = 0; i < y.length; i++) {
+            if (Double.isNaN(y[i]) || Double.isInfinite(y[i])) {
+                throw new IllegalArgumentException("the target of row " + i + " is " + y[i]);
+            }
+            if (classes > 0 && (y[i] < 0 || y[i] >= classes || y[i] != (int) y[i])) {
+                throw new IllegalArgumentException("the target of row " + i + " is " + y[i]
+                        + ", not a class from 0 to " + (classes - 1));
+            }
+        }
+    }
+
+    /// For models that cannot deal with missing features.
+    static void checkComplete(Matrix x) {
+        for (int i = 0; i < x.data.length; i++) {
+            if (Double.isNaN(x.data[i])) {
+                throw new IllegalArgumentException("row " + i / x.cols + " has a missing value in feature "
+                        + i % x.cols + ", which this model does not support");
+            }
+        }
+    }
+}
+
+/// What a booster minimises: a measure of how far raw predictions are from the target. A raw
+/// prediction can be any number; for classification it is turned into a probability at the end.
+/// To define a loss row by row, extend RowLoss. This class allows several numbers per row.
+///
+/// Raw predictions, gradients and hessians are arrays[output][row].
+@Package("eer.ml") abstract class Loss {
+
+    /// The number of raw predictions per row: one, or one per class.
+    int outputs() {
+        return 1;
+    }
+
+    /// The best constant to start from, for every output.
+    abstract double[] start(double[] y, double[] weight);
+
+    /// The first and second derivative of the loss of every row by its raw predictions.
+    abstract void derivatives(double[] y, double[][] raw, double[][] gradient, double[][] hessian);
+
+    /// The mean loss of all rows.
+    abstract double error(double[] y, double[][] raw, double[] weight);
+
+    /// Turns raw predictions into probabilities, or whatever else they stand for, in place.
+    void transform(double[][] raw) {
+    }
+
+    /// The raw prediction that stands for the given one: the opposite of transform.
+    double rawOf(double prediction) {
+        return prediction;
+    }
+
+    /// Called before every round, for a loss that adapts to the errors that are left.
+    void prepare(double[] y, double[][] raw, double[] weight) {
+    }
+
+    /// False if the second derivative is zero, as for the absolute error. Then bestStep is used.
+    boolean hasCurvature() {
+        return true;
+    }
+
+    /// What to add to rows that miss their targets by the given residuals.
+    double bestStep(double[] residual, double[] weight) {
+        throw new UnsupportedOperationException();
+    }
+
+    /// The built-in losses. "auto" picks the usual one for regression, two, or more classes.
+    static Loss named(String objective, int classes, double huberShare) {
+        String name = objective;
+        if (name.equals("auto")) name = classes == 0 ? "squared" : classes <= 2 ? "logistic" : "softmax";
+        Loss loss = create(name, classes, huberShare);
+        boolean forClasses = name.equals("logistic") || name.equals("softmax");
+        if (forClasses != classes > 0 || (name.equals("logistic") && classes > 2)) {
+            throw new IllegalArgumentException("the objective \"" + name + "\" does not fit "
+                    + (classes == 0 ? "regression" : classes + " classes"));
+        }
+        return loss;
+    }
+
+    private static Loss create(String name, int classes, double huberShare) {
+        switch (name) {
+            case "squared": return new SquaredLoss();
+            case "absolute": return new AbsoluteLoss();
+            case "huber": return new HuberLoss(huberShare);
+            case "poisson": return new PoissonLoss();
+            case "logistic": return new LogisticLoss();
+            case "softmax": return new SoftmaxLoss(classes);
+            default: throw new IllegalArgumentException("unknown objective \"" + name + "\"");
+        }
+    }
+
+    static double sigmoid(double raw) {
+        return 1 / (1 + Math.exp(-raw));
+    }
+}
+
+/// A loss with one raw prediction p per row. To train with your own loss, extend this class and
+/// return it from chooseLoss() of the booster, or give the booster a lambda.
+@Package("eer.ml") abstract class RowLoss extends Loss {
+
+    /// The loss of one row.
+    abstract double value(double y, double p);
+
+    /// Its first derivative by p.
+    abstract double gradient(double y, double p);
+
+    /// Its second derivative by p, which has to be positive.
+    abstract double hessian(double y, double p);
+
+    /// What the raw prediction stands for.
+    double transform(double p) {
+        return p;
+    }
+
+    void derivatives(double[] y, double[][] raw, double[][] gradient, double[][] hessian) {
+        double[] p = raw[0], g = gradient[0], h = hessian[0];
+        for (int r = 0; r < y.length; r++) {
+            g[r] = gradient(y[r], p[r]);
+            h[r] = hessian(y[r], p[r]);
+        }
+    }
+
+    double error(double[] y, double[][] raw, double[] weight) {
+        double sum = 0, total = 0;
+        for (int r = 0; r < y.length; r++) {
+            sum += weight[r] * value(y[r], raw[0][r]);
+            total += weight[r];
+        }
+        return sum / total;
+    }
+
+    void transform(double[][] raw) {
+        for (int r = 0; r < raw[0].length; r++) raw[0][r] = transform(raw[0][r]);
+    }
+
+    // ----- the best constant -----
+
+    /// Searches where the summed gradient is zero: Newton's method, kept inside a bracket.
+    double[] start(double[] y, double[] weight) {
+        double mean = mean(y, weight);
+        double at = Double.isNaN(slope(y, weight, mean)) ? 0 : mean;
+        double low = at, high = at, step = Math.max(1, Math.abs(at)) / 8;
+        for (int i = 0; i < 60 && slope(y, weight, low) > 0; i++, step *= 2) low -= step;
+        for (int i = 0; i < 60 && slope(y, weight, high) < 0; i++, step *= 2) high += step;
+        if (!(slope(y, weight, low) <= 0 && slope(y, weight, high) >= 0)) return new double[] {0};
+        for (int i = 0; i < 100 && high - low > 1e-12 * Math.max(1, Math.abs(at)); i++) {
+            double slope = slope(y, weight, at);
+            if (slope <= 0) low = at;
+            if (slope >= 0) high = at;
+            double newton = at - slope / curvature(y, weight, at);
+            at = newton > low && newton < high ? newton : (low + high) / 2;
+        }
+        return new double[] {at};
+    }
+
+    private double slope(double[] y, double[] weight, double p) {
+        double sum = 0;
+        for (int r = 0; r < y.length; r++) sum += weight[r] * gradient(y[r], p);
+        return sum;
+    }
+
+    private double curvature(double[] y, double[] weight, double p) {
+        double sum = 0;
+        for (int r = 0; r < y.length; r++) sum += weight[r] * hessian(y[r], p);
+        return sum;
+    }
+
+    static double mean(double[] y, double[] weight) {
+        double sum = 0, total = 0;
+        for (int r = 0; r < y.length; r++) {
+            sum += weight[r] * y[r];
+            total += weight[r];
+        }
+        return sum / total;
+    }
+}
+
+/// A loss that is written as an ordinary formula, such as (y, p) -> Math.log(Math.cosh(p - y)). Dual
+/// numbers compute the exact derivatives along with it. Where the formula has no curvature, as the
+/// absolute value, 1 stands in for the second derivative, which leads to steps along the gradient.
+@Package("eer.ml") class FormulaLoss extends RowLoss {
+    private final (Dual, Dual) -> Dual formula;
+    private final boolean probability;
+
+    /// If probability is true, the raw prediction is the log-odds of class 1.
+    FormulaLoss((Dual, Dual) -> Dual formula, boolean probability) {
+        this.formula = formula;
+        this.probability = probability;
+    }
+
+    double value(double y, double p) {
+        return evaluate(y, p).value;
+    }
+
+    double gradient(double y, double p) {
+        return evaluate(y, p).slope;
+    }
+
+    double hessian(double y, double p) {
+        return usable(evaluate(y, p).bend);
+    }
+
+    void derivatives(double[] y, double[][] raw, double[][] gradient, double[][] hessian) {
+        for (int r = 0; r < y.length; r++) {
+            Dual loss = evaluate(y[r], raw[0][r]);
+            gradient[0][r] = loss.slope;
+            hessian[0][r] = usable(loss.bend);
+        }
+    }
+
+    double transform(double p) {
+        return probability ? sigmoid(p) : p;
+    }
+
+    private Dual evaluate(double y, double p) {
+        return formula(y, Dual.variable(p));
+    }
+
+    private static double usable(double hessian) {
+        return hessian > 0 ? hessian : 1;
+    }
+}
+
+/// A loss that is only known by its derivatives, given as two lambdas (y, p) -> number.
+@Package("eer.ml") class GradientLoss extends RowLoss {
+    private final (double, double) -> double first;
+    private final (double, double) -> double second;
+    private final boolean probability;
+
+    /// The second derivative may be null; then it is taken as 1.
+    GradientLoss((double, double) -> double first, (double, double) -> double second, boolean probability) {
+        this.first = first;
+        this.second = second;
+        this.probability = probability;
+    }
+
+    /// The loss itself is unknown, so the size of the gradient serves as the error.
+    double value(double y, double p) {
+        return Math.abs(gradient(y, p));
+    }
+
+    double gradient(double y, double p) {
+        return first(y, p);
+    }
+
+    double hessian(double y, double p) {
+        return second == null ? 1 : second(y, p);
+    }
+
+    double transform(double p) {
+        return probability ? sigmoid(p) : p;
+    }
+}
+
+/// Half the squared error. The best constant is the mean.
+@Package("eer.ml") class SquaredLoss extends RowLoss {
+
+    double value(double y, double p) {
+        return (p - y) * (p - y) / 2;
+    }
+
+    double gradient(double y, double p) {
+        return p - y;
+    }
+
+    double hessian(double y, double p) {
+        return 1;
+    }
+
+    /// The root of the mean squared error, because that has the unit of the target.
+    double error(double[] y, double[][] raw, double[] weight) {
+        return Math.sqrt(2 * super.error(y, raw, weight));
+    }
+
+    double[] start(double[] y, double[] weight) {
+        return new double[] {mean(y, weight)};
+    }
+}
+
+/// The absolute error, which outliers can hardly influence. The best constant is the median.
+@Package("eer.ml") class AbsoluteLoss extends RowLoss {
+
+    double value(double y, double p) {
+        return Math.abs(p - y);
+    }
+
+    double gradient(double y, double p) {
+        return p > y ? 1 : -1;
+    }
+
+    double hessian(double y, double p) {
+        return 1;
+    }
+
+    boolean hasCurvature() {
+        return false;
+    }
+
+    double[] start(double[] y, double[] weight) {
+        return new double[] {Quantile.median(y, weight)};
+    }
+
+    double bestStep(double[] residual, double[] weight) {
+        return Quantile.of(residual, weight, 0.5);
+    }
+}
+
+/// The squared error for small errors and the absolute error for large ones. What counts as small is
+/// decided anew before every round: the given share of the rows.
+@Package("eer.ml") class HuberLoss extends RowLoss {
+    final double share;
+    double delta;                    // errors above this are large
+
+    HuberLoss(double share) {
+        this.share = share;
+    }
+
+    double value(double y, double p) {
+        double error = Math.abs(p - y);
+        return error <= delta ? error * error / 2 : delta * (error - delta / 2);
+    }
+
+    double gradient(double y, double p) {
+        return Math.max(-delta, Math.min(delta, p - y));
+    }
+
+    double hessian(double y, double p) {
+        return 1;
+    }
+
+    boolean hasCurvature() {
+        return false;
+    }
+
+    double[] start(double[] y, double[] weight) {
+        return new double[] {Quantile.median(y, weight)};
+    }
+
+    void prepare(double[] y, double[][] raw, double[] weight) {
+        double[] errors = new double[y.length];
+        for (int r = 0; r < y.length; r++) errors[r] = Math.abs(y[r] - raw[0][r]);
+        delta = Quantile.of(errors, weight, share);
+    }
+
+    /// The median, moved by the mean of what is left, where large errors only count as delta.
+    double bestStep(double[] residual, double[] weight) {
+        double median = Quantile.of(residual, weight, 0.5);
+        double sum = 0, total = 0;
+        for (int i = 0; i < residual.length; i++) {
+            double rest = residual[i] - median;
+            sum += weight[i] * Math.max(-delta, Math.min(delta, rest));
+            total += weight[i];
+        }
+        return median + sum / total;
+    }
+}
+
+/// The log loss of two classes. The raw prediction is the log-odds of class 1.
+@Package("eer.ml") class LogisticLoss extends RowLoss {
+
+    double value(double y, double p) {
+        double logOfSum = p > 0 ? p + Math.log1p(Math.exp(-p)) : Math.log1p(Math.exp(p));
+        return logOfSum - y * p;
+    }
+
+    double gradient(double y, double p) {
+        return sigmoid(p) - y;
+    }
+
+    double hessian(double y, double p) {
+        double probability = sigmoid(p);
+        return Math.max(probability * (1 - probability), 1e-16);
+    }
+
+    double transform(double p) {
+        return sigmoid(p);
+    }
+
+    /// Computes the exponential function only once per row.
+    void derivatives(double[] y, double[][] raw, double[][] gradient, double[][] hessian) {
+        for (int r = 0; r < y.length; r++) {
+            double probability = sigmoid(raw[0][r]);
+            gradient[0][r] = probability - y[r];
+            hessian[0][r] = Math.max(probability * (1 - probability), 1e-16);
+        }
+    }
+
+    /// The log-odds of a probability.
+    double rawOf(double probability) {
+        double p = Math.max(1e-15, Math.min(1 - 1e-15, probability));
+        return Math.log(p / (1 - p));
+    }
+
+    double[] start(double[] y, double[] weight) {
+        return new double[] {rawOf(mean(y, weight))};
+    }
+}
+
+/// For counts, such as visits per day. The raw prediction is the logarithm of the expected count.
+@Package("eer.ml") class PoissonLoss extends RowLoss {
+
+    double value(double y, double p) {
+        return Math.exp(p) - y * p + logFactorial(y);
+    }
+
+    double gradient(double y, double p) {
+        return Math.exp(p) - y;
+    }
+
+    /// A mix of the second derivative, exp(p), and the target; it keeps the first steps small.
+    double hessian(double y, double p) {
+        return (2 * Math.exp(p) + y) / 3;
+    }
+
+    double transform(double p) {
+        return Math.exp(p);
+    }
+
+    double rawOf(double count) {
+        return Math.log(Math.max(count, 1e-6));
+    }
+
+    double[] start(double[] y, double[] weight) {
+        return new double[] {rawOf(mean(y, weight))};
+    }
+
+    /// log(y!), also for numbers in between, by Stirling's series.
+    static double logFactorial(double y) {
+        double shift = 0, x = y + 1;
+        for (; x < 10; x++) shift -= Math.log(x);
+        double square = x * x;
+        double series = (1.0 / 12 - (1.0 / 360 - (1.0 / 1260 - 1.0 / 1680 / square) / square) / square) / x;
+        return shift + (x - 0.5) * Math.log(x) - x + 0.9189385332046727 + series;
+    }
+}
+
+/// The log loss of three or more classes. There is a raw prediction for every class.
+@Package("eer.ml") class SoftmaxLoss extends Loss {
+    final int classes;
+
+    SoftmaxLoss(int classes) {
+        this.classes = classes;
+    }
+
+    int outputs() {
+        return classes;
+    }
+
+    /// The second derivative for a class with probability p. The factor makes up for the raw
+    /// predictions of a row being redundant: adding the same number to all changes nothing.
+    double hessian(double p, double gradient) {
+        return p * (1 - p) * classes / (classes - 1);
+    }
+
+    double[] start(double[] y, double[] weight) {
+        double[] share = shares(y, weight);
+        double mean = 0;
+        for (int k = 0; k < classes; k++) {
+            share[k] = Math.log(Math.max(share[k], 1e-15));
+            mean += share[k] / classes;
+        }
+        for (int k = 0; k < classes; k++) share[k] -= mean;
+        return share;
+    }
+
+    /// The share of every class.
+    double[] shares(double[] y, double[] weight) {
+        double[] share = new double[classes];
+        double total = 0;
+        for (int r = 0; r < y.length; r++) {
+            share[(int) y[r]] += weight[r];
+            total += weight[r];
+        }
+        for (int k = 0; k < classes; k++) share[k] /= total;
+        return share;
+    }
+
+    void derivatives(double[] y, double[][] raw, double[][] gradient, double[][] hessian) {
+        double[] p = new double[classes];
+        for (int r = 0; r < y.length; r++) {
+            probabilities(raw, r, p);
+            for (int k = 0; k < classes; k++) {
+                gradient[k][r] = y[r] == k ? p[k] - 1 : p[k];
+                hessian[k][r] = hessian(p[k], gradient[k][r]);
+            }
+        }
+    }
+
+    double error(double[] y, double[][] raw, double[] weight) {
+        double[] p = new double[classes];
+        double sum = 0, total = 0;
+        for (int r = 0; r < y.length; r++) {
+            probabilities(raw, r, p);
+            sum -= weight[r] * Math.log(Math.max(p[(int) y[r]], 1e-16));
+            total += weight[r];
+        }
+        return sum / total;
+    }
+
+    void transform(double[][] raw) {
+        double[] p = new double[classes];
+        for (int r = 0; r < raw[0].length; r++) {
+            probabilities(raw, r, p);
+            for (int k = 0; k < classes; k++) raw[k][r] = p[k];
+        }
+    }
+
+    /// Puts the probabilities of all classes for one row into p.
+    void probabilities(double[][] raw, int row, double[] p) {
+        double largest = raw[0][row], sum = 0;
+        for (int k = 1; k < classes; k++) largest = Math.max(largest, raw[k][row]);
+        for (int k = 0; k < classes; k++) {
+            p[k] = Math.exp(raw[k][row] - largest);      // at most 1, so it cannot overflow
+            sum += p[k];
+        }
+        for (int k = 0; k < classes; k++) p[k] /= sum;
+    }
+}
+
+/// Judges a kind of model by training it several times, each time on all but one part of the data,
+/// and testing it on that part: CrossValidation.scores(data, 5, () -> new RandomForest()).
+@Package("eer.ml") class CrossValidation {
+
+    /// The score of every fold: accuracy or R2.
+    static double[] scores(Dataset data, int folds, () -> Model maker) {
+        return scores(data, folds, maker, null);
+    }
+
+    /// The same with a metric of your own, such as (y, predicted) -> Metrics.f1(y, predicted).
+    static double[] scores(Dataset data, int folds, () -> Model maker, (double[], double[]) -> double metric) {
+        Split[] splits = data.folds(folds);
+        double[] scores = new double[folds];
+        for (int i = 0; i < folds; i++) {          // the folds do not depend on each other
+            Model model = maker();
+            model.fit(splits[i].train);
+            Dataset test = splits[i].test;
+            scores[i] = metric == null ? model.score(test) : metric(test.y, model.predict(test));
+        }
+        return scores;
+    }
+
+    static double mean(double[] scores) {
+        double sum = 0;
+        for (int i = 0; i < scores.length; i++) sum += scores[i];
+        return sum / scores.length;
+    }
+
+    /// How much the scores differ from fold to fold: their standard deviation.
+    static double std(double[] scores) {
+        double mean = mean(scores), sum = 0;
+        for (int i = 0; i < scores.length; i++) sum += (scores[i] - mean) * (scores[i] - mean);
+        return Math.sqrt(sum / scores.length);
+    }
+}
+
+/// Named numbers: one combination of hyperparameters in a search.
+@Package("eer.ml") class Params {
+    private final ArrayList<String> names = new ArrayList<>();
+    private final ArrayList<Double> values = new ArrayList<>();
+
+    Params with(String name, double value) {
+        Params copy = new Params();
+        copy.names.addAll(names);
+        copy.values.addAll(values);
+        copy.names.add(name);
+        copy.values.add(value);
+        return copy;
+    }
+
+    double get(String name) {
+        int position = names.indexOf(name);
+        if (position < 0) throw new IllegalArgumentException("there is no parameter \"" + name + "\"");
+        return values.get(position);
+    }
+
+    int getInt(String name) {
+        return (int) Math.round(get(name));
+    }
+
+    public String toString() {
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < names.size(); i++) {
+            text.append(i == 0 ? "" : ", ").append(names.get(i)).append('=').append(values.get(i));
+        }
+        return text.toString();
+    }
+}
+
+/// Tries many hyperparameters and keeps those with the best cross-validation score:
+///
+///     GridSearch search = new GridSearch(p -> {
+///         XGBoost model = new XGBoost();
+///         model.maxDepth = p.getInt("maxDepth");
+///         model.learningRate = p.get("learningRate");
+///         return model;
+///     });
+///     search.add("maxDepth", 3, 6, 9);
+///     search.add("learningRate", 0.03, 0.1, 0.3);
+///     Model best = search.fit(data);
+@Package("eer.ml") class GridSearch {
+    int folds = 5;
+    int samples = 0;                 // tries only so many random combinations; 0: tries all
+    long seed = 0;
+    (double[], double[]) -> double metric;            // (y, predictions) -> score, the larger the better; or null
+
+    Params best;
+    double bestScore;
+    final ArrayList<Params> tried = new ArrayList<>();
+    final ArrayList<Double> scores = new ArrayList<>();      // the mean score for each of them
+
+    private final (Params) -> Model maker;
+    private final ArrayList<String> names = new ArrayList<>();
+    private final ArrayList<double[]> choices = new ArrayList<>();       // null for random numbers
+    private final ArrayList<(Rng) -> double> sources = new ArrayList<>();
+
+    GridSearch((Params) -> Model maker) {
+        this.maker = maker;
+    }
+
+    /// A parameter with a few values to try.
+    void add(String name, double... values) {
+        names.add(name);
+        choices.add(values);
+        sources.add(null);
+    }
+
+    /// A parameter that is drawn at random: add("lambda", rng -> Math.pow(10, 3 * rng.nextDouble() - 1)).
+    void add(String name, (Rng) -> double source) {
+        names.add(name);
+        choices.add(null);
+        sources.add(source);
+    }
+
+    /// Searches, and returns a model with the best parameters that is trained on all data.
+    Model fit(Dataset data) {
+        tried.clear();
+        scores.clear();
+        if (samples > 0) sampleParams();
+        else collectAll(new Params(), 0);
+        for (int i = 0; i < tried.size(); i++) {
+            Params params = tried.get(i);
+            double[] ofFolds = CrossValidation.scores(data, folds, () -> maker(params), metric);
+            double score = CrossValidation.mean(ofFolds);
+            scores.add(score);
+            if (best == null || i == 0 || score > bestScore) {
+                best = params;
+                bestScore = score;
+            }
+        }
+        Model model = maker(best);
+        model.fit(data);
+        return model;
+    }
+
+    private void sampleParams() {
+        Rng rng = new Rng(seed);
+        for (int i = 0; i < samples; i++) {
+            Params params = new Params();
+            for (int j = 0; j < names.size(); j++) {
+                double[] values = choices.get(j);
+                double value = values != null ? values[rng.nextInt(values.length)] : sources.get(j)(rng);
+                params = params.with(names.get(j), value);
+            }
+            tried.add(params);
+        }
+    }
+
+    /// Extends the parameters by all combinations of those from the given position on.
+    private void collectAll(Params params, int position) {
+        if (position == names.size()) {
+            tried.add(params);
+            return;
+        }
+        double[] values = choices.get(position);
+        if (values == null) throw new IllegalStateException("random parameters need samples > 0");
+        for (int i = 0; i < values.length; i++) {
+            collectAll(params.with(names.get(position), values[i]), position + 1);
+        }
+    }
+}
+
+/// The learning rate: a number, or a function of the round: `round -> 0.1 * Math.pow(0.99, round)`.
+@Package("eer.ml") class Rate {
+    private final (int) -> double rate;
+
+    @Implicit Rate(double always) { rate = round -> always; }
+    @Implicit Rate((int) -> double rate) { this.rate = rate; }
+
+    double at(int round) { return rate(round); }
+}
+
+/// Something to do after every round, given its number, the error on the training data and, if
+/// it is asked for, the one on the validation data.
+@Package("eer.ml") class RoundAction {
+    private final (int, double, double) -> void action;
+
+    @Implicit RoundAction((int, double) -> void action) { this.action = (round, train, valid) -> action(round, train); }
+    @Implicit RoundAction((int, double, double) -> void action) { this.action = action; }
+
+    void run(int round, double trainError, double validError) { action(round, trainError, validError); }
+}
+
+/// A question that is asked after every round, with the same choice of parameters.
+@Package("eer.ml") class RoundTest {
+    private final (int, double, double) -> boolean test;
+
+    @Implicit RoundTest((int, double) -> boolean test) { this.test = (round, train, valid) -> test(round, train); }
+    @Implicit RoundTest((int, double, double) -> boolean test) { this.test = test; }
+
+    boolean holds(int round, double trainError, double validError) { return test(round, trainError, validError); }
+}

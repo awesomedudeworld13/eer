@@ -1,0 +1,1820 @@
+--- 
+true true: 0-0 split [][][]
+false true: 0-0 1-1 2-2 3-3 split [a, b, c][a, b, c][a, b, c, ]
+--- ,
+false false: split [][][]
+true true: 0-1 split [][, ][, ]
+false false: 1-2 3-4 4-5 6-7 7-8 split [a, b, , c][a, b, ,c,,][a, b, , c, , ]
+false true: 0-1 split [, a][, a][, a]
+--- \s*,\s*
+false false: 1-4 5-6 7-11 split [a, b, c, d][a, b, c ,  d][a, b, c, d]
+--- (\d+)-(\d+)
+false true: 0-5[10][20] 10-13[3][4] split [,  and ][,  and , ][,  and , ]
+false false: split [none][none][none]
+--- [a-c&&[^b]]+
+false true: 0-1 2-5 split [, b, b][, b, b][, b, b]
+--- [^\d\s]+
+false true: 0-2 6-8 split [,  12 , 3][,  12 , 3][,  12 , 3]
+--- []a]+
+false true: 0-2 split [, b][, b][, b]
+--- [a-]+
+false true: 0-2 3-4 split [, b][, b, ][, b, ]
+--- [\[\]]
+false false: 1-2 3-4 split [x, 1][x, 1, ][x, 1, ]
+--- \p{Upper}\p{Lower}*
+false true: 0-5 6-11 12-13 13-14 14-15 split [,  ,  ][,  ,  ABC][,  ,  , , , ]
+--- \p{L}+
+false true: 0-5 6-8 9-14 split [,  ,  ,  12][,  ,  María 12][,  ,  ,  12]
+--- \P{L}+
+false false: 5-6 8-9 14-17 split [Grüße, an, María][Grüße, an, María 12][Grüße, an, María, ]
+--- \p{Punct}
+false false: 1-2 3-4 5-6 split [a, b, c][a, b, c!][a, b, c, ]
+--- hello flags 2
+false true: 0-5 6-11 12-17 split [,  ,  ][,  ,  hellO][,  ,  , ]
+--- [a-f]+ flags 2
+false true: 0-3 6-9 split [, xyz][, xyz, ][, xyz, ]
+--- ü flags 2
+false true: 0-1 split [,  Ü][,  Ü][,  Ü]
+--- ü flags 66
+false true: 0-1 2-3 split [,  ][,  , ][,  , ]
+--- ^\w+$ flags 8
+false true: 0-3 4-7 9-14 split [, 
+, 
+, 
+][, 
+, 
+three
+][, 
+, 
+, 
+]
+--- ^\w+$
+false false: split [one
+two][one
+two][one
+two]
+false true: 0-3 split [, 
+][, 
+][, 
+]
+true true: 0-3 split [][, ][, ]
+--- a.c
+false false: 4-7 split [a
+c ][a
+c , ][a
+c , ]
+--- a.c flags 32
+false true: 0-3 4-7 split [,  ][,  , ][,  , ]
+--- (?i)abc(?-i)D
+false true: 0-4 10-14 split [,  abcd ][,  abcd , ][,  abcd , ]
+--- (?i:a)b
+false true: 0-2 6-8 split [,  AB ][,  AB , ][,  AB , ]
+--- a b # comment
+ c flags 4
+false true: 0-3 split [,  a b c][,  a b c][,  a b c]
+--- a.b* flags 16
+false true: 0-4 split [,  axbb][,  axbb][,  axbb]
+--- \Qa.b\E+
+false true: 0-4 5-8 split [,  ,  axb][,  ,  axb][,  ,  axb]
+--- (?<=\$)\d+
+false false: 1-3 8-9 split [$,  13 $][$,  13 $, ][$,  13 $, ]
+--- (?<!\$)\b\d+
+false false: 4-6 split [$12 ,  $4][$12 ,  $4][$12 ,  $4]
+--- \w+(?=!)
+false true: 0-2 10-13 split [, ! there , !][, ! there , !][, ! there , !]
+--- \w+(?!!)\b
+false false: 4-9 split [hi! ,  you!][hi! ,  you!][hi! ,  you!]
+--- (\w)\1
+false false: 2-4[l] 7-9[o] 9-11[k] 11-13[e] split [he, o b, , , per][he, o b, kkeeper][he, o b, , , per]
+--- (?<first>\w)(?<second>\w)\k<first>
+false true: 0-3[a][b] 3-6[x][y] split [][, , ][, , ]
+--- (?>a+)b
+false true: 0-4 5-8 split [,  ][,  , ][,  , ]
+--- a++b
+true true: 0-4 split [][, ][, ]
+--- a*+a
+false false: split [aaa][aaa][aaa]
+--- (a+)+b
+true true: 0-6[aaaaa] split [][, ][, ]
+false false: split [aaaa][aaaa][aaaa]
+--- (a|ab)(c|bcd)(d*)
+true true: 0-4[a][bcd][] split [][, ][, ]
+--- (a*)*
+false true: 0-2[] 2-2[] 3-3[] split [, , b][, , b][, , b, ]
+false true: 0-0[] 1-1[] split [b][b, ][b, ]
+--- (a*)+
+false true: 0-2[] 2-2[] 3-3[] split [, , b][, , b][, , b, ]
+false true: 0-0[] 1-1[] split [b][b, ][b, ]
+--- (a|b)*?c
+true true: 0-4[a] split [][, ][, ]
+--- \bfoo\b
+false true: 0-3 9-12 split [,  food ][,  food , ][,  food , ]
+--- \Bo
+false false: 1-2 2-3 5-6 split [f, ,  o][f, ,  oo][f, ,  o, ]
+--- x*
+false true: 0-0 1-3 3-3 4-4 split [a, , b][a, , b][a, , b, ]
+--- \R
+false false: 1-2 3-5 6-7 split [a, b, c, d][a, b, cd][a, b, c, d]
+--- \h+\v*
+false false: 1-4 split [a, b][a, b][a, b]
+--- \x41\u0042\t\0101
+true true: 0-4 split [][, ][, ]
+--- (\+|-)?\d+(\.\d+)?([eE][+-]?\d+)?
+false true: 0-4[null][.14][null] 5-10[-][null][e10] 11-13[+][null][null] 15-16[null][null][null] split [,  ,  ,  .][,  ,  +7 .5][,  ,  ,  ., ]
+--- "([^"\\]|\\.)*"
+false false: 4-16[\"] 21-24[x] split [say ,  and ][say ,  and , ][say ,  and , ]
+--- ([a-zA-Z0-9._]+)@([a-z]+)\.(com|org)
+false true: 0-11[me][site][com] 13-30[you.too][place][org] split [, , ][, , , ][, , , ]
+--- (
+Unclosed group near index 1
+(
+--- a(b
+Unclosed group near index 3
+a(b
+--- )
+Unmatched closing ')'
+)
+--- a)
+Unmatched closing ')' near index 0
+a)
+^
+--- [
+Unclosed character class near index 0
+[
+^
+--- [a
+Unclosed character class near index 1
+[a
+ ^
+--- *
+Dangling meta character '*' near index 0
+*
+^
+--- a**
+Dangling meta character '*' near index 2
+a**
+  ^
+--- +a
+Dangling meta character '+' near index 0
++a
+^
+--- ?
+Dangling meta character '?' near index 0
+?
+^
+--- a{
+Illegal repetition near index 2
+a{
+--- a{2,1}
+Illegal repetition range near index 5
+a{2,1}
+     ^
+--- a{2
+Unclosed counted closure near index 3
+a{2
+--- \
+Unescaped trailing backslash near index 1
+\
+--- \y
+Illegal/unsupported escape sequence near index 1
+\y
+ ^
+--- [b-a]
+Illegal character range near index 3
+[b-a]
+   ^
+--- (?<1a>x)
+capturing group name does not start with a Latin letter near index 3
+(?<1a>x)
+   ^
+--- (?<a>x)(?<a>y)
+Named capturing group <a> is already defined near index 11
+(?<a>x)(?<a>y)
+           ^
+--- \k<no>
+named capturing group <no> does not exist near index 5
+\k<no>
+     ^
+--- (?z)
+Unknown inline modifier near index 2
+(?z)
+  ^
+--- \p{Nothing}
+Unknown character property name {Nothing} near index 10
+\p{Nothing}
+          ^
+--- \xg
+Illegal hexadecimal escape sequence near index 2
+\xg
+  ^
+--- (?<=a*)b
+a<1>b<2> ab2 -x-
+Smith, John $$$
+b-a \$1\\
+2 + 44 + 666 AB C
+\Qa.b\E true \Qx\E\\E\Qy\E
+No match found
+No group 1
+Illegal group reference: group index is missing
+true true false false true2
+--- (?:a|bc)|.*^
+false true: 0-0 1-2 split [ ][ , ][ , ]
+false true: 0-0 split [ c][ c][ c]
+true true: 0-0 split [][][]
+--- (a*)??b(ab|a)
+false false: split [bcbc][bcbc][bcbc]
+false false: split [cacb  ][cacb  ][cacb  ]
+false false: split [a bbc][a bbc][a bbc]
+--- bb|\w+
+false true: 0-1 2-4 split [,  ,   ][,  ,   ][,  ,   ]
+false false: split [][][]
+false true: 0-1 2-5 split [,  ][,  , ][,  , ]
+--- (ab|a){0,2}?a++(b|c).
+false false: 4-7[null][b] split [bba ][bba , ][bba , ]
+false false: split [cb][cb][cb]
+false false: split [c][c][c]
+--- \w??\w
+false false: 1-2 2-3 3-4 5-6 split [ , , ,  ][ , , b c][ , , ,  , ]
+false true: 0-1 split [,  ][,  ][,  ]
+false false: 1-2 split [ ][ , ][ , ]
+--- $b
+false false: split [   ][   ][   ]
+false false: split [cc][cc][cc]
+false false: split [cc ][cc ][cc ]
+--- (?:a|bc)\w{1,2}
+false false: split [bc ][bc ][bc ]
+false true: 0-3 split [, c][, c][, c]
+false false: split [][][]
+--- \b
+false false: 1-1 7-7 split [ , babbbb][ , babbbb, ][ , babbbb, ]
+false true: 0-0 1-1 split [c][c, ][c, ]
+false true: 0-0 4-4 split [bccb][bccb, ][bccb, ]
+--- (b?c)*(a)*\b|[ab]*+
+false true: 0-0[null][null] 1-2[null][null] 2-2[null][null] 3-4[null][null] 4-4[null][null] 5-6[null][null] 6-6[null][null] split [a, , c, , c][a, , cacb][a, , c, , c, , ]
+false true: 0-0[null][null] 1-1[null][null] 2-2[null][null] 3-4[null][a] 4-4[null][null] 5-7[null][a] 7-7[null][null] split [ ,  ,  , ,  ][ ,  ,  a aa][ ,  ,  , ,  , , ]
+false true: 0-0[null][null] 1-4[null][null] 4-4[null][null] 5-5[null][null] 6-6[null][null] split [a, ,  ,  ][a, ,   ][a, ,  ,  , ]
+--- aa??
+false false: split [b][b][b]
+false false: split [bc b][bc b][bc b]
+false false: 2-3 split [cb][cb, ][cb, ]
+--- \w{0,2}?c{2}
+false false: 1-3 split [ , abb][ , abb][ , abb]
+false false: split [bc][bc][bc]
+false false: split [ ac][ ac][ ac]
+--- \w
+false true: 0-1 1-2 2-3 3-4 4-5 split [][, , bbc][, , , , , ]
+false false: 1-2 2-3 4-5 split [ , ,  ,  ][ , ,  a ][ , ,  ,  ]
+false false: 1-2 2-3 3-4 4-5 split [ ][ , , bc][ , , , , ]
+--- \b(a)*?.+
+true true: 0-6[null] split [][, ][, ]
+true true: 0-7[null] split [][, ][, ]
+true true: 0-7[null] split [][, ][, ]
+--- c(?:a|bc)*?(?:a|bc){0,2}?
+false false: 4-5 split [    ][    , ][    , ]
+false false: split [ ][ ][ ]
+false false: split [  ][  ][  ]
+--- (b?c)*[ab]|^(b?c){0,2}?
+true true: 0-0[null][null] split [][][]
+false true: 0-0[null][null] split [ ][ ][ ]
+false true: 0-2[c][null] 2-3[null][null] 3-4[null][null] 4-5[null][null] split [, , , ,  ][, , aa ][, , , ,  ]
+--- $
+true true: 0-0 split [][][]
+false false: 2-2 split [  ][  , ][  , ]
+false false: 3-3 split [acb][acb, ][acb, ]
+--- .++
+true true: 0-3 split [][, ][, ]
+true true: 0-4 split [][, ][, ]
+true true: 0-6 split [][, ][, ]
+--- ^$|[^a]++(a)??
+true true: 0-2[null] split [][, ][, ]
+false false: 1-2[null] 3-5[null] split [a, a][a, a, ][a, a, ]
+true true: 0-1[null] split [, a][, a][, a]
+--- ^b
+false false: split [cbb][cbb][cbb]
+false false: split [  cba][  cba][  cba]
+false true: 0-1 split [, c cc  ][, c cc  ][, c cc  ]
+--- ^[^a]
+false false: split [a a  ][a a  ][a a  ]
+false true: 0-1 split [,  c][,  c][,  c]
+false true: 0-1 split [, aaac ][, aaac ][, aaac ]
+--- c[ab]|[^a]{1,2}
+true true: 0-1 split [][, ][, ]
+false false: split [][][]
+true true: 0-2 split [][, ][, ]
+--- \w+?(ab|a)
+false false: 1-4[a] split [ , a a][ , a a][ , a a]
+false false: 2-5[ab] split [b , cc][b , cc][b , cc]
+false false: split [a][a][a]
+--- ^^|\w
+false true: 0-0 1-2 2-3 3-4 split [a, , ,   ][a, , c  ][a, , ,   ]
+false true: 0-0 1-2 2-3 split [a][a, , ][a, , ]
+false true: 0-0 2-3 3-4 4-5 split [c ][c , , c][c , , , ]
+--- (ab|a){0,2}?.*+b
+false false: split [abaabc][abaabc][abaabc]
+false false: split [ bbba][ bbba][ bbba]
+false false: split [ca][ca][ca]
+--- (ab|a){1,2}.{0,2}?$
+false false: split [cb][cb][cb]
+false false: split [c][c][c]
+false false: 2-4[a] split [ac][ac, ][ac, ]
+--- \w*?\w*?\b
+false false: 1-1 2-2 split [ , c][ , c, ][ , c, ]
+false false: split [][][]
+false true: 0-0 1-3 3-3 4-4 5-5 split [a, ,  , a][a, ,  a][a, ,  , a, ]
+--- (b?c)(?:a|bc)*?
+false false: split [b][b][b]
+false true: 0-1[c] 1-2[c] split [, , baa][, , baa][, , baa]
+false true: 0-1[c] 1-2[c] split [, , a b ][, , a b ][, , a b ]
+--- [^a]*+\b\w*?
+false false: split [][][]
+false false: split [bbbcb ][bbbcb ][bbbcb ]
+false false: split [ ][ ][ ]
+--- a??|b.+?|(b|c)??
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] 6-6[null] 7-7[null] split [c, a, a,  , b, b, b][c, a, a bbb][c, a, a,  , b, b, b, ]
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] split [a, c, a, a, b][a, c, aab][a, c, a, a, b, ]
+true true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] 6-6[null] split [b, c, b, c, b, a][b, c, bcba][b, c, b, c, b, a, ]
+--- (ab|a){0,2}?(b|c)a+?
+false false: 2-4[null][b] split [ c][ c, ][ c, ]
+false false: split [bc aa a][bc aa a][bc aa a]
+false false: split [c][c][c]
+--- (?:a|bc)
+false false: 1-3 3-4 6-7 split [ , , b ][ , , b a][ , , b , ]
+false false: 2-4 split [ c,  cc][ c,  cc][ c,  cc]
+false false: split [][][]
+--- (?:a|bc)|(?:a|bc)??(b?c)+?
+true true: 0-2[null] 2-3[c] split [][, , ][, , ]
+false false: 1-2[c] 5-6[c] split [ ,    , b][ ,    , b][ ,    , b]
+false false: split [ ][ ][ ]
+--- (ab|a){2}
+false true: 0-3[a] split [, cc a][, cc a][, cc a]
+false false: split [b bcbcb][b bcbcb][b bcbcb]
+false false: split [a  a][a  a][a  a]
+--- (ab|a)??[^a]{2}
+false false: split [aaaba ][aaaba ][aaaba ]
+false false: split [a][a][a]
+false false: split [][][]
+--- (a).*?(a)(b?c)
+false false: split [aabb ab][aabb ab][aabb ab]
+false false: split [aaa a b][aaa a b][aaa a b]
+false false: split [ ][ ][ ]
+--- (?:a|bc)
+false false: split [cb  bb][cb  bb][cb  bb]
+false true: 0-1 3-5 split [, cc, c][, cc, c][, cc, c]
+false false: 2-3 split [c ][c , ][c , ]
+--- \b.\w?
+false false: split [][][]
+false false: 1-3 3-5 split [ ][ , , ][ , , ]
+false false: split [][][]
+--- [ab]*\b.*+$
+false false: split [][][]
+false false: 1-6 6-6 split [ ][ , , ][ , , ]
+false false: 1-4 4-4 split [ ][ , , ][ , , ]
+--- $(a)[^a]
+false false: split [ ac][ ac][ ac]
+false false: split [  c ][  c ][  c ]
+false false: split [caac a][caac a][caac a]
+--- (?:a|bc)*?(a)+|^(?:a|bc)*
+false true: 0-0[null] 1-2[a] split [ ,  c  c][ ,  c  c][ ,  c  c]
+false true: 0-0[null] 2-3[a] split [cc][cc, ][cc, ]
+false true: 0-0[null] 2-3[a] split [cb,  bc][cb,  bc][cb,  bc]
+--- c?|$a++\b
+false true: 0-0 1-2 2-2 split [a][a, , ][a, , ]
+false true: 0-0 1-1 2-2 3-4 4-4 split [b, a, a][b, a, ac][b, a, a, , ]
+true true: 0-1 1-1 split [][, , ][, , ]
+--- (ab|a){0,2}?(a*)+?|\w{0,2}?c?
+false true: 0-0[null][] 1-1[null][] 2-4[null][aa] 4-4[null][] 5-5[null][] 6-6[null][] 7-7[null][] split [c,  , ,  , c, b][c,  ,  cb][c,  , ,  , c, b, ]
+true true: 0-0[null][] split [][][]
+true true: 0-0[null][] split [][][]
+--- \w+.[ab]
+false true: 0-3 split [,   ][,   ][,   ]
+false false: 1-5 split [ ][ , ][ , ]
+false false: split [ aa][ aa][ aa]
+--- a*\b.+
+false false: 2-4 split [  ][  , ][  , ]
+true true: 0-4 split [][, ][, ]
+true true: 0-2 split [][, ][, ]
+--- (a*)$(?:a|bc)
+false false: split [b][b][b]
+false false: split [c][c][c]
+false false: split [ca][ca][ca]
+--- $|[ab].
+false true: 0-2 2-4 7-7 split [, , ccc][, , ccc][, , ccc, ]
+false true: 0-2 3-5 6-6 split [, c,  ][, c,  ][, c,  , ]
+true true: 0-2 2-2 split [][, , ][, , ]
+--- (a*)?|.*+(ab|a)(b|c)
+true true: 0-0[][null][null] split [][][]
+true true: 0-0[][null][null] split [][][]
+false true: 0-0[][null][null] 1-4[aaa][null][null] 4-4[][null][null] split [ ][ , , ][ , , ]
+--- $
+false false: 2-2 split [cb][cb, ][cb, ]
+false false: 7-7 split [cc  c c][cc  c c, ][cc  c c, ]
+true true: 0-0 split [][][]
+--- ^
+true true: 0-0 split [][][]
+false true: 0-0 split [ aa][ aa][ aa]
+false true: 0-0 split [ a][ a][ a]
+--- c+?|..*
+true true: 0-2 split [][, ][, ]
+true true: 0-6 split [][, ][, ]
+true true: 0-7 split [][, ][, ]
+--- bc+(b|c)??[ab]
+false false: split [aab ][aab ][aab ]
+false false: split [  ][  ][  ]
+false false: split [aa][aa][aa]
+--- $
+true true: 0-0 split [][][]
+false false: 5-5 split [a bbb][a bbb, ][a bbb, ]
+true true: 0-0 split [][][]
+--- $
+false false: 4-4 split [ccab][ccab, ][ccab, ]
+false false: 6-6 split [ caa a][ caa a, ][ caa a, ]
+false false: 6-6 split [ bca  ][ bca  , ][ bca  , ]
+--- [^a][ab]\w{2}$
+false false: split [acacab ][acacab ][acacab ]
+false false: split [aa][aa][aa]
+false false: 1-5 split [ ][ , ][ , ]
+--- (b?c)(a)(b?c)?
+false false: split [bcc][bcc][bcc]
+false false: split [ b aabc][ b aabc][ b aabc]
+false false: split [bcb][bcb][bcb]
+--- $
+false false: 2-2 split [ a][ a, ][ a, ]
+false false: 2-2 split [b ][b , ][b , ]
+false false: 4-4 split [bc a][bc a, ][bc a, ]
+--- \w(b|c){0,2}?bb
+false false: split [ab][ab][ab]
+false false: split [cb  b  ][cb  b  ][cb  b  ]
+false false: split [a][a][a]
+--- ^(a*)??
+false true: 0-0[null] split [ a][ a][ a]
+false true: 0-0[null] split [ab][ab][ab]
+false true: 0-0[null] split [ ba  ][ ba  ][ ba  ]
+--- (?:a|bc)*?
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 6-6 split [b, a, c, b, c, a][b, a, cbca][b, a, c, b, c, a, ]
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 split [ , c, c, a, a][ , c, caa][ , c, c, a, a, ]
+true true: 0-0 split [][][]
+--- (?:a|bc)+(b?c)
+false false: split [ccaaa][ccaaa][ccaaa]
+false false: split [cc][cc][cc]
+false false: split [bb b][bb b][bb b]
+--- (b|c)a++(a*){2}|\w
+false true: 0-1[null][null] 2-3[null][null] split [,  ][,  , ][,  , ]
+false true: 0-1[null][null] 1-2[null][null] 2-4[b][] 4-6[b][] split [][, , baba][, , , , ]
+false true: 0-1[null][null] 1-2[null][null] 4-5[null][null] split [, ,   ][, ,   a][, ,   , ]
+--- (a)(a*)(a*){2}|.
+true true: 0-1[null][null][null] split [][, ][, ]
+false true: 0-1[a][][] 1-2[null][null][null] 2-3[null][null][null] 3-4[null][null][null] 4-5[a][][] split [][, , cca][, , , , , ]
+false true: 0-1[null][null][null] 1-2[a][][] split [][, , ][, , ]
+--- ^c*|[^a]++[ab]*
+true true: 0-0 split [][][]
+true true: 0-0 1-3 split [ ][ , ][ , ]
+false true: 0-0 split [a][a][a]
+--- (a)a++\bc?
+false false: split [b][b][b]
+false false: 2-4[a] split [bb,  a ][bb,  a ][bb,  a ]
+false false: split [ a a bc][ a a bc][ a a bc]
+--- \b
+false false: 1-1 6-6 split [ , ccccc][ , ccccc, ][ , ccccc, ]
+false true: 0-0 2-2 3-3 5-5 split [bc,  , aa,  ][bc,  , aa ][bc,  , aa,  ]
+false true: 0-0 1-1 2-2 5-5 split [c,  , abc,   ][c,  , abc  ][c,  , abc,   ]
+--- a*
+false true: 0-0 1-3 3-3 split [ ][ , , ][ , , ]
+false true: 0-1 1-1 2-2 3-3 split [, , c,  ][, , c ][, , c,  , ]
+false true: 0-0 1-1 split [ ][ , ][ , ]
+--- (b?c)+c??
+false false: split [][][]
+false true: 0-4[c] split [,  ][,  ][,  ]
+false true: 0-1[c] split [,   a][,   a][,   a]
+--- (?:a|bc)
+false false: split [][][]
+false false: split [b  c  ][b  c  ][b  c  ]
+false false: 1-2 3-4 4-5 split [b, b][b, b, a][b, b, , ]
+--- \b[ab]
+false false: 1-2 split [ , ab][ , ab][ , ab]
+false false: split [ ][ ][ ]
+false false: split [c][c][c]
+--- b[^a]?
+false false: split [][][]
+false false: 3-5 split [caa,  ][caa,  ][caa,  ]
+false false: split [][][]
+--- [^a]+^(ab|a)??a{1,2}
+false false: split [cbcbcc ][cbcbcc ][cbcbcc ]
+false false: split [ab  ][ab  ][ab  ]
+false false: split [a  cbb][a  cbb][a  cbb]
+--- (?:a|bc)??|[ab]+?(a)+
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] 6-6[null] 7-7[null] split [b,  , b, b,  , a,  ][b,  , bb a ][b,  , b, b,  , a,  , ]
+false true: 0-0[null] 1-1[null] split [ ][ , ][ , ]
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] 6-6[null] split [b, a, c, a, b, b][b, a, cabb][b, a, c, a, b, b, ]
+--- (a)+?c{0,2}?\w+?(ab|a){2}
+false false: split [caabc ][caabc ][caabc ]
+false false: split [][][]
+false false: split [acacac][acacac][acacac]
+--- (a*)??(?:a|bc)
+false false: split [cb c   ][cb c   ][cb c   ]
+false false: split [  b][  b][  b]
+true true: 0-1[null] split [][, ][, ]
+--- \w{0,2}?|[ab]{1,2}\b
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 split [ , b, c, b, c, c,  ][ , b, cbcc ][ , b, c, b, c, c,  , ]
+true true: 0-0 split [][][]
+false true: 0-0 1-1 2-2 3-3 4-4 split [c, c, a, a][c, c, aa][c, c, a, a, ]
+--- (?:a|bc)
+false false: 1-2 2-3 3-4 split [b, , , c b][b, , ac b][b, , , c b]
+false false: split [b][b][b]
+false false: 1-2 2-4 split [b][b, , ][b, , ]
+--- (a){2}(?:a|bc){2}[ab]{2}.+
+false false: split [cb][cb][cb]
+false false: split [caaca][caaca][caaca]
+false false: split [ab  ][ab  ][ab  ]
+--- (?:a|bc)c+(b|c)(a)
+false false: split [bbc  b][bbc  b][bbc  b]
+false false: split [bacac ][bacac ][bacac ]
+false false: split [ba  ][ba  ][ba  ]
+--- (b|c)+[ab]*[^a]++(b?c){0,2}?
+false false: split [ a ][ a ][ a ]
+true true: 0-6[b][null] split [][, ][, ]
+false false: split [a][a][a]
+--- \b(b|c)
+false false: split [a ][a ][a ]
+false false: split [][][]
+false false: split [ a][ a][ a]
+--- [ab]{0,2}?.*+|b$
+true true: 0-4 4-4 split [][, , ][, , ]
+true true: 0-5 5-5 split [][, , ][, , ]
+true true: 0-5 5-5 split [][, , ][, , ]
+--- (ab|a)\w+$
+false false: split [a][a][a]
+false false: split [ ][ ][ ]
+false false: split [ba b][ba b][ba b]
+--- (a)(a*)??(a*)*b
+false false: split [][][]
+false false: split [][][]
+false false: split [ ][ ][ ]
+--- $
+false false: 7-7 split [ c bbbb][ c bbbb, ][ c bbbb, ]
+false false: 4-4 split [   a][   a, ][   a, ]
+false false: 1-1 split [b][b, ][b, ]
+--- c++
+false false: 1-2 split [a, baa][a, baa][a, baa]
+false false: split [ ][ ][ ]
+false false: split [bababab][bababab][bababab]
+--- [ab]*?b
+false false: 2-3 3-4 4-5 split [ac, , , cc][ac, , bcc][ac, , , cc]
+false false: split [][][]
+false false: 4-5 split [caac,   ][caac,   ][caac,   ]
+--- b
+false false: 3-4 split [ aa][ aa, ][ aa, ]
+false false: split [][][]
+false false: split [][][]
+--- b|(ab|a)*.*?\b
+false false: split [][][]
+true true: 0-0[null] 1-2[a] 2-2[null] split [c][c, , ][c, , ]
+true true: 0-1[null] 1-1[null] split [][, , ][, , ]
+--- (b|c)
+false false: split [a][a][a]
+false true: 0-1[b] 1-2[b] 3-4[c] split [, , a][, , ac][, , a, ]
+false false: split [ ][ ][ ]
+--- [ab]*
+false true: 0-4 4-4 5-5 split [, , c][, , c][, , c, ]
+false true: 0-0 1-2 2-2 3-3 4-4 split [c, , c, c][c, , cc][c, , c, c, ]
+false true: 0-0 1-1 2-2 3-3 4-5 5-5 6-6 7-7 split [ , c,  , c, ,  ,  ][ , c,  cb  ][ , c,  , c, ,  ,  , ]
+--- (?:a|bc){0,2}?
+false true: 0-0 1-1 split [ ][ , ][ , ]
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 6-6 split [a, c, c, a, a,  ][a, c, caa ][a, c, c, a, a,  , ]
+true true: 0-0 1-1 2-2 3-3 split [a, b, c][a, b, c][a, b, c, ]
+--- (b|c){1,2}.*+
+false false: 2-6[b] split [  ][  , ][  , ]
+true true: 0-7[c] split [][, ][, ]
+false false: split [ ][ ][ ]
+--- (b?c)(a)+a|b
+false true: 0-1[null][null] 2-3[null][null] 3-4[null][null] split [, a][, a, b][, a, , ]
+false false: 3-4[null][null] split [c  ][c  , ][c  , ]
+false false: 1-2[null][null] 3-4[null][null] split [ , a][ , a, ][ , a, ]
+--- (b|c)
+false true: 0-1[c] split [,  ][,  ][,  ]
+false true: 0-1[c] 2-3[c] split [,  ][,  , ][,  , ]
+true true: 0-1[c] split [][, ][, ]
+--- ^(a*){0,2}?
+true true: 0-0[null] split [][][]
+true true: 0-0[null] split [][][]
+false true: 0-0[null] split [ ][ ][ ]
+--- \w++\w{1,2}
+false false: split [b b][b b][b b]
+false false: split [bbaab b][bbaab b][bbaab b]
+false false: split [c ][c ][c ]
+--- c++.{1,2}
+false false: split [][][]
+false false: split [ ab bb][ ab bb][ ab bb]
+false false: split [b][b][b]
+--- [^a]
+true true: 0-1 split [][, ][, ]
+false false: split [][][]
+false true: 0-1 1-2 2-3 3-4 4-5 split [][, , cbb][, , , , , ]
+--- \w\b(a*)
+false false: 2-3[] split [aa][aa, ][aa, ]
+false true: 0-1[] 6-7[] split [,    bb][,    bb, ][,    bb, ]
+false true: 0-1[] 4-5[] split [,    ][,    , ][,    , ]
+--- (a*)*?[ab](ab|a)(a){0,2}?
+false false: split [acabca ][acabca ][acabca ]
+false false: 3-5[null][a][null] split [ ab][ ab, ][ ab, ]
+false false: split [][][]
+--- .a*+
+false true: 0-1 1-2 2-3 3-4 4-5 split [][, , bb ][, , , , , ]
+false true: 0-1 1-2 2-3 3-4 split [][, , cb][, , , , ]
+false false: split [][][]
+--- b(ab|a)|(a)??(a)+
+false true: 0-1[null][null][a] 3-4[null][null][a] split [, c ,  ][, c ,  ][, c ,  ]
+false false: split [][][]
+false false: split [cbbbcb ][cbbbcb ][cbbbcb ]
+--- a+?(?:a|bc)??
+false false: 3-4 5-6 split [c c, b][c c, b, ][c c, b, ]
+false true: 0-1 split [, b][, b][, b]
+false true: 0-1 1-2 3-4 split [, , c][, , ca][, , c, ]
+--- (?:a|bc)+?(b|c)|(b|c){0,2}?
+false true: 0-0[null][null] 1-1[null][null] 2-2[null][null] 3-3[null][null] split [b,  , c][b,  , c][b,  , c, ]
+false true: 0-3[c][null] 3-3[null][null] 4-4[null][null] 5-7[b][null] 7-7[null][null] split [, ,  , c][, ,  cab][, ,  , c, , ]
+false true: 0-0[null][null] 1-1[null][null] 2-2[null][null] 3-3[null][null] 4-6[c][null] 6-6[null][null] split [c, a,  , c][c, a,  cac][c, a,  , c, , ]
+--- (ab|a)c{0,2}?$|$
+false false: 2-3[a] 3-3[null] split [ c][ c, , ][ c, , ]
+true true: 0-2[a] 2-2[null] split [][, , ][, , ]
+true true: 0-1[a] 1-1[null] split [][, , ][, , ]
+--- ^|(a)b
+false true: 0-0[null] 2-4[a] split [cc,  c][cc,  c][cc,  c]
+false true: 0-0[null] split [accccbc][accccbc][accccbc]
+false true: 0-0[null] split [ba ][ba ][ba ]
+--- (ab|a)*|a*(b?c)+
+false true: 0-0[null][null] 1-1[null][null] 2-2[null][null] 3-3[null][null] 4-4[null][null] 5-5[null][null] 6-6[null][null] split [ , c, c,  , b, b][ , c, c bb][ , c, c,  , b, b, ]
+false true: 0-0[null][null] 1-1[null][null] 2-3[a][null] 3-3[null][null] 4-4[null][null] split [b, c, ,  ][b, c,  ][b, c, ,  , ]
+true true: 0-0[null][null] split [][][]
+--- [^a]{0,2}?^
+false true: 0-0 split [cbabcc][cbabcc][cbabcc]
+true true: 0-0 split [][][]
+true true: 0-0 split [][][]
+--- (b?c){2}c{2}(b?c){1,2}
+false false: split [ac][ac][ac]
+false false: split [aabacc][aabacc][aabacc]
+false false: split [ca][ca][ca]
+--- (b|c)+[ab]{2}c
+false false: split [cbbb][cbbb][cbbb]
+false false: split [b  ac b][b  ac b][b  ac b]
+false false: split [  bba c][  bba c][  bba c]
+--- (b|c)
+false true: 0-1[b] 3-4[c] 4-5[c] 5-6[b] split [,  a][,  a, cb][,  a, , , ]
+false true: 0-1[c] 1-2[c] 2-3[b] 3-4[c] split [][, , bc][, , , , ]
+false false: 3-4[b] split [ aa,   ][ aa,   ][ aa,   ]
+--- [ab]{0,2}?[^a]*?b
+false true: 0-1 1-4 4-6 split [][, , ab][, , , ]
+false true: 0-2 split [,  c][,  c][,  c]
+false false: split [a][a][a]
+--- ^
+false true: 0-0 split [ b b b][ b b b][ b b b]
+false true: 0-0 split [ a aab][ a aab][ a aab]
+false true: 0-0 split [ccab  ][ccab  ][ccab  ]
+--- c?
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 split [b, a,  ,  , a][b, a,   a][b, a,  ,  , a, ]
+false true: 0-0 1-1 2-2 3-3 4-4 split [b,  ,  , a][b,  ,  a][b,  ,  , a, ]
+false true: 0-0 1-1 2-2 3-3 4-4 5-6 6-7 7-7 split [b, a, a,  , a][b, a, a acc][b, a, a,  , a, , , ]
+--- (ab|a)??c{0,2}?
+true true: 0-0[null] split [][][]
+true true: 0-0[null] split [][][]
+true true: 0-0[null] split [][][]
+--- (a).+
+false false: 5-7[a] split [b  bc][b  bc, ][b  bc, ]
+true true: 0-4[a] split [][, ][, ]
+false false: split [c][c][c]
+--- (a*)?(a)(a*)
+false false: 1-2[][a][] split [c, cc][c, cc][c, cc]
+false false: split [cc][cc][cc]
+false false: split [][][]
+--- \w+(b|c)[^a]b
+false false: split [][][]
+false false: split [ bcc cb][ bcc cb][ bcc cb]
+false true: 0-4[b] split [,   b][,   b][,   b]
+--- (ab|a)*?(a*)+
+false true: 0-0[null][] 1-1[null][] 2-2[null][] 3-4[null][] 4-4[null][] split [c, c, c][c, c, ca][c, c, c, , ]
+false true: 0-0[null][] 1-1[null][] 2-3[null][] 3-3[null][] 4-5[null][] 5-5[null][] 6-7[null][] 7-7[null][] split [c, b, ,  , , b][c, b,  aba][c, b, ,  , , b, , ]
+false true: 0-0[null][] 1-1[null][] 2-2[null][] 3-3[null][] 4-4[null][] split [ , c,  , b][ , c,  b][ , c,  , b, ]
+--- (a)b|[^a]{0,2}?
+true true: 0-0[null] 1-1[null] split [b][b, ][b, ]
+true true: 0-0[null] split [][][]
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] split [a,  , a][a,  , a][a,  , a, ]
+--- (?:a|bc)
+false false: split [ cb b ][ cb b ][ cb b ]
+false false: 2-4 4-5 split [c , , b ][c , , b ][c , , b ]
+false true: 0-1 split [, c][, c][, c]
+--- a(b|c)*[^a]+
+false false: split [][][]
+false false: 3-6[c] split [   ][   , ][   , ]
+false true: 0-2[null] 2-5[c] split [][, , ][, , ]
+--- $\b
+false false: split [][][]
+false false: 2-2 split [ b][ b, ][ b, ]
+false false: split [aabcaa ][aabcaa ][aabcaa ]
+--- [^a]+
+false false: 1-5 split [a][a, ][a, ]
+true true: 0-2 split [][, ][, ]
+false false: split [][][]
+--- (b?c){2}\w*
+false false: split [][][]
+false false: split [a   bbc][a   bbc][a   bbc]
+false false: split [a][a][a]
+--- \b
+false false: split [][][]
+false true: 0-0 2-2 3-3 5-5 split [cc,  , ab,   ][cc,  , ab  ][cc,  , ab,   ]
+false true: 0-0 1-1 split [a][a, ][a, ]
+--- (b|c)*\w\b(a*)??
+false true: 0-3[c][null] 4-5[null][null] split [,  ][,  , ][,  , ]
+false false: split [ ][ ][ ]
+false false: 1-5[b][null] split [a][a, ][a, ]
+--- a{1,2}c+?
+false false: split [ b a ba][ b a ba][ b a ba]
+false false: split [a][a][a]
+false false: split [ba][ba][ba]
+--- (?:a|bc)+
+false false: split [bbbb][bbbb][bbbb]
+false false: split [ ][ ][ ]
+false false: split [ b][ b][ b]
+--- [^a]*a+?
+false true: 0-1 split [,  ][,  ][,  ]
+true true: 0-2 2-3 split [][, , ][, , ]
+false true: 0-2 split [,  ][,  ][,  ]
+--- (ab|a){2}|b(a)??[ab]+?
+false false: split [ccca][ccca][ccca]
+false false: 2-5[a][null] split [ c,  c][ c,  c][ c,  c]
+false false: split [a cb  b][a cb  b][a cb  b]
+--- .
+false true: 0-1 1-2 2-3 3-4 4-5 split [][, , ccc][, , , , , ]
+false true: 0-1 1-2 2-3 3-4 4-5 5-6 6-7 split [][, , a bab][, , , , , , , ]
+false true: 0-1 1-2 2-3 3-4 split [][, , b ][, , , , ]
+--- b(?:a|bc)|c+?
+false false: 1-2 split [a,  bb][a,  bb][a,  bb]
+false false: 2-3 split [a ,   ][a ,   ][a ,   ]
+false false: 2-3 split [aa, a][aa, a][aa, a]
+--- (b|c)[ab]?(b|c)*[^a]+
+false false: split [a b][a b][a b]
+false false: split [a][a][a]
+false false: 2-4[b][null] split [  , a][  , a][  , a]
+--- ^\w?(b?c)(b?c)+?
+false false: split [ bac][ bac][ bac]
+false false: split [a][a][a]
+false false: split [babb c ][babb c ][babb c ]
+--- (a){1,2}
+false true: 0-1[a] 5-7[a] split [, b cb][, b cb, ][, b cb, ]
+true true: 0-1[a] split [][, ][, ]
+false false: 2-3[a] 4-5[a] split [bc, c][bc, c, ][bc, c, ]
+--- $[ab]
+false false: split [bcb baa][bcb baa][bcb baa]
+false false: split [aaabc][aaabc][aaabc]
+false false: split [ aaabca][ aaabca][ aaabca]
+--- (a*){2}
+false true: 0-0[] 1-2[] 2-2[] 3-3[] 4-4[] 5-5[] split [ , , b, c, c][ , , bcc][ , , b, c, c, ]
+false true: 0-0[] 1-1[] 2-2[] 3-3[] 4-4[] 5-5[] 6-6[] split [c, b, b,  , b, c][c, b, b bc][c, b, b,  , b, c, ]
+false true: 0-0[] 1-1[] split [c][c, ][c, ]
+--- (b?c)+?
+false true: 0-1[c] split [,  ba ][,  ba ][,  ba ]
+false false: 2-3[c] split [ a,  aa][ a,  aa][ a,  aa]
+false true: 0-1[c] 1-2[c] split [, , ba][, , ba][, , ba]
+--- (?:a|bc){2}(b|c)
+false false: split [bc ][bc ][bc ]
+false false: split [abb b][abb b][abb b]
+false false: split [][][]
+--- .*+.\b(a)
+false false: split [ a ccbb][ a ccbb][ a ccbb]
+false false: split [c a][c a][c a]
+false false: split [bcacb][bcacb][bcacb]
+--- (a*)??(a)^
+false false: split [aa bc b][aa bc b][aa bc b]
+false false: split [ abb c][ abb c][ abb c]
+false false: split [cababc][cababc][cababc]
+--- b
+false true: 0-1 split [, c a][, c a][, c a]
+false false: split [][][]
+false false: 2-3 split [aa][aa, ][aa, ]
+--- b(a*)(a)*(b?c)*
+false false: 2-4[a][null][null] 5-7[][null][c] split [ a,  ][ a,  , ][ a,  , ]
+false true: 0-2[][null][c] split [,  ][,  ][,  ]
+false true: 0-4[a][null][c] split [,  ][,  ][,  ]
+--- (a*)?
+false true: 0-0[] 1-4[aaa] 4-4[] split [ ][ , , ][ , , ]
+false true: 0-1[a] 1-1[] 2-2[] 3-4[a] 4-4[] 5-5[] 6-7[a] 7-7[] split [, , b, c, ,  , b][, , bca ba][, , b, c, ,  , b, , ]
+false true: 0-0[] 1-1[] 2-2[] 3-3[] 4-4[] 5-5[] 6-6[] 7-7[] split [ , c, c, b,  ,  , c][ , c, cb  c][ , c, c, b,  ,  , c, ]
+--- (b?c)*?(b?c){0,2}?
+false true: 0-0[null][null] 1-1[null][null] 2-2[null][null] 3-3[null][null] 4-4[null][null] 5-5[null][null] split [b, b, b, b,  ][b, b, bb ][b, b, b, b,  , ]
+false true: 0-0[null][null] 1-1[null][null] 2-2[null][null] 3-3[null][null] 4-4[null][null] 5-5[null][null] split [a, c, c, b, b][a, c, cbb][a, c, c, b, b, ]
+false true: 0-0[null][null] 1-1[null][null] split [ ][ , ][ , ]
+--- (b|c)?(b?c)^
+false false: split [ ab][ ab][ ab]
+false false: split [a  ba][a  ba][a  ba]
+false false: split [b bcb][b bcb][b bcb]
+--- a
+false false: split [   bcb][   bcb][   bcb]
+false false: 1-2 split [c,  ][c,  ][c,  ]
+false false: 5-6 split [c c  ][c c  , ][c c  , ]
+--- (b|c)+
+false true: 0-2[c] 3-4[b] split [, a,   ][, a,   ][, a,   ]
+false false: 2-3[c] 4-5[c] split [ a,  ][ a,  , ][ a,  , ]
+false true: 0-2[b] 3-5[b] 6-7[c] split [, a,  ][, a,  c][, a,  , ]
+--- (?:a|bc)+?$$a{1,2}
+false false: split [aa][aa][aa]
+false false: split [ cc a][ cc a][ cc a]
+false false: split [][][]
+--- ..(a)*?\b
+false false: split [b ][b ][b ]
+false false: 2-4[null] split [  , b][  , b][  , b]
+false false: split [][][]
+--- \w(a*)+[^a]+^
+false false: split [ a][ a][ a]
+false false: split [][][]
+false false: split [ac ab ][ac ab ][ac ab ]
+--- [ab]?(?:a|bc)(b?c)*?[ab]+?
+false false: 1-4[null] split [c][c, ][c, ]
+false true: 0-4[c] split [,  ][,  ][,  ]
+false false: split [ ][ ][ ]
+--- [ab]+(?:a|bc)\w*+
+false false: split [b  cb][b  cb][b  cb]
+false true: 0-5 split [,   ][,   ][,   ]
+false false: split [a b][a b][a b]
+--- .
+false true: 0-1 1-2 2-3 3-4 4-5 5-6 split [][, , acc ][, , , , , , ]
+false true: 0-1 1-2 2-3 3-4 4-5 5-6 split [][, ,    a][, , , , , , ]
+false true: 0-1 1-2 split [][, , ][, , ]
+--- $
+false false: 4-4 split [  cb][  cb, ][  cb, ]
+false false: 6-6 split [aa cc ][aa cc , ][aa cc , ]
+false false: 6-6 split [bac  b][bac  b, ][bac  b, ]
+--- \b$
+false false: 5-5 split [bccca][bccca, ][bccca, ]
+false false: 5-5 split [bbc a][bbc a, ][bbc a, ]
+false false: 5-5 split [abacc][abacc, ][abacc, ]
+--- (?:a|bc){1,2}^b
+false false: split [][][]
+false false: split [  a caa][  a caa][  a caa]
+false false: split [ baac][ baac][ baac]
+--- [ab]{0,2}?(?:a|bc)(b|c)+[^a]*+
+false false: split [a][a][a]
+false true: 0-4[b] split [, a][, a][, a]
+false false: split [bbb ][bbb ][bbb ]
+--- \b(b|c)*(a)
+false false: split [bcc b][bcc b][bcc b]
+false false: split [b   b ][b   b ][b   b ]
+false false: 2-5[c][a] split [  ][  , ][  , ]
+--- $
+false false: 1-1 split [c][c, ][c, ]
+false false: 5-5 split [baa b][baa b, ][baa b, ]
+false false: 3-3 split [ac ][ac , ][ac , ]
+--- \b
+false false: split [][][]
+false true: 0-0 5-5 split [aaaaa][aaaaa, ][aaaaa, ]
+false true: 0-0 1-1 split [c][c, ][c, ]
+--- (b|c)\b(a*)
+false false: 3-4[b][] split [bbb][bbb, ][bbb, ]
+false false: split [][][]
+false false: 3-4[c][] split [a b][a b, ][a b, ]
+--- (ab|a){2}$c(a*)
+false false: split [ a cc c][ a cc c][ a cc c]
+false false: split [ abc ][ abc ][ abc ]
+false false: split [cbaa][cbaa][cbaa]
+--- (?:a|bc){1,2}
+false false: 1-3 split [b,  c][b,  c][b,  c]
+false false: 3-4 split [ b , b][ b , b][ b , b]
+false true: 0-2 split [, b ][, b ][, b ]
+--- [^a][^a]
+false false: split [b][b][b]
+false true: 0-2 split [, b][, b][, b]
+false false: split [c][c][c]
+--- b
+false false: split [][][]
+false false: split [c  c][c  c][c  c]
+false false: split [ a][ a][ a]
+--- \b(a)
+false true: 0-1[a] split [, a][, a][, a]
+false false: split [cc][cc][cc]
+false false: split [b][b][b]
+--- c+\w*(b|c)*?$
+false false: 6-7[null] split [ c a a][ c a a, ][ c a a, ]
+false false: split [b cbaa ][b cbaa ][b cbaa ]
+false false: split [bb aaa][bb aaa][bb aaa]
+--- \b(b?c)*?[ab]{1,2}
+false true: 0-2[null] 3-4[null] split [,  ,  c][,  ,  c][,  ,  c]
+true true: 0-2[c] split [][, ][, ]
+false true: 0-1[null] split [,  ][,  ][,  ]
+--- (?:a|bc)
+false false: 2-3 3-4 split [c , , c][c , , c][c , , c]
+false false: split [][][]
+false false: 3-4 split [ cb, b][ cb, b][ cb, b]
+--- (a*){1,2}|[ab]
+true true: 0-1[] 1-1[] split [][, , ][, , ]
+false true: 0-0[] 1-1[] 2-2[] split [ ,  ][ ,  , ][ ,  , ]
+true true: 0-0[] split [][][]
+--- c{0,2}?|a*+(ab|a)
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] 6-6[null] 7-7[null] split [ ,  , a, b, b, b,  ][ ,  , abbb ][ ,  , a, b, b, b,  , ]
+true true: 0-0[null] split [][][]
+false true: 0-0[null] 1-1[null] 2-2[null] split [ ,  ][ ,  , ][ ,  , ]
+--- (a*){2}
+false true: 0-0[] 1-1[] 2-2[] split [b, b][b, b, ][b, b, ]
+false true: 0-0[] 1-1[] 2-2[] 3-3[] split [c,  ,  ][c,  ,  ][c,  ,  , ]
+false true: 0-0[] 1-1[] 2-3[] 3-3[] 4-4[] 5-5[] split [c, c, ,  ,  ][c, c,   ][c, c, ,  ,  , ]
+--- [ab]|[^a]{1,2}|(b|c)*?|.??
+false true: 0-1[null] 1-2[null] 2-3[null] 3-3[null] split [][, , a][, , , , ]
+false true: 0-2[null] 2-3[null] 3-4[null] 4-4[null] split [][, , a][, , , , ]
+false true: 0-2[null] 2-3[null] 3-5[null] 5-5[null] split [][, ,  b][, , , , ]
+--- (?:a|bc)^
+false false: split [ a][ a][ a]
+false false: split [babac a][babac a][babac a]
+false false: split [acccc c][acccc c][acccc c]
+--- (b?c)$[ab]++.
+false false: split [caccb][caccb][caccb]
+false false: split [ bcbc][ bcbc][ bcbc]
+false false: split [  bb][  bb][  bb]
+--- b(ab|a)
+false false: split [b][b][b]
+false false: split [][][]
+false false: split [bca cc ][bca cc ][bca cc ]
+--- [^a]{2}
+false false: split [][][]
+false true: 0-2 2-4 split [, ,  ][, ,  ][, ,  ]
+false false: split [acaca][acaca][acaca]
+--- ^(?:a|bc)?
+false true: 0-0 split [bbac][bbac][bbac]
+true true: 0-0 split [][][]
+false true: 0-1 split [, cabb][, cabb][, cabb]
+--- b(a*)??
+false false: 2-3[null] 3-4[null] split [a , , cc][a , , cc][a , , cc]
+false false: split [cac][cac][cac]
+false false: 2-3[null] 4-5[null] split [ c, c, c ][ c, c, c ][ c, c, c ]
+--- (a)*?(b?c)*?$\w
+false false: split [a][a][a]
+false false: split [ccb][ccb][ccb]
+false false: split [bbb][bbb][bbb]
+--- [^a]{1,2}b$
+false false: 5-7 split [bcb a][bcb a, ][bcb a, ]
+false false: split [aa][aa][aa]
+false false: split [b ][b ][b ]
+--- (ab|a)+?
+false false: split [ cbc  ][ cbc  ][ cbc  ]
+false false: split [][][]
+false false: split [cbccc][cbccc][cbccc]
+--- ^(b?c)\wc++
+false false: split [b][b][b]
+false false: split [b ][b ][b ]
+false false: split [a][a][a]
+--- (ab|a)??^(ab|a){2}.*
+false false: split [cacac][cacac][cacac]
+false false: split [ac][ac][ac]
+false false: split [cab ][cab ][cab ]
+--- [^a]*+\b
+false false: split [b  bac ][b  bac ][b  bac ]
+false true: 0-1 1-1 split [, , a ][, , a ][, , a ]
+false false: 2-5 5-5 split [ca][ca, , ][ca, , ]
+--- c++(b|c){1,2}[^a]{0,2}?(ab|a)*
+false false: split [ca ][ca ][ca ]
+false false: split [a  aa][a  aa][a  aa]
+false false: split [b][b][b]
+--- [^a]+?^a+b
+false false: split [ ][ ][ ]
+false false: split [bbbb][bbbb][bbbb]
+false false: split [aacab ][aacab ][aacab ]
+--- [^a]*+a+^\w+
+false false: split [][][]
+false false: split [ ][ ][ ]
+false false: split [][][]
+--- \b[ab]*.?
+false false: split [][][]
+false false: 1-2 3-3 split [ , c][ , c, ][ , c, ]
+false true: 0-1 5-6 6-7 7-7 split [, abca][, abca, b][, abca, , , ]
+--- (a)*?
+false true: 0-0[null] 1-1[null] split [ ][ , ][ , ]
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] 6-6[null] split [a, c, a, a, b,  ][a, c, aab ][a, c, a, a, b,  , ]
+false true: 0-0[null] 1-1[null] 2-2[null] split [a,  ][a,  , ][a,  , ]
+--- \w[^a]*?
+false true: 0-1 1-2 2-3 3-4 split [][, , cb][, , , , ]
+false false: split [][][]
+true true: 0-1 split [,   ][,   ][,   ]
+--- a??b(ab|a){2}
+false false: split [aca][aca][aca]
+false false: split [cc  c c][cc  c c][cc  c c]
+false false: split [aa][aa][aa]
+--- $(a)
+false false: split [ a bbaa][ a bbaa][ a bbaa]
+false false: split [ a   ][ a   ][ a   ]
+false false: split [][][]
+--- (b|c){2}$c?
+false false: split [bac    ][bac    ][bac    ]
+false false: split [bcba  ][bcba  ][bcba  ]
+false false: split [caaa  ][caaa  ][caaa  ]
+--- a*?(b?c)*(ab|a)(b?c)??
+true true: 0-1[null][a][null] 1-2[null][a][null] split [][, , ][, , ]
+false false: 2-3[null][a][null] 3-4[null][a][null] split [b , , c][b , , c][b , , c]
+false false: 3-5[c][a][null] split [   , c][   , c][   , c]
+--- ca??
+false false: split [][][]
+false false: 1-2 split [b, ba][b, ba][b, ba]
+false true: 0-1 2-3 split [, b][, b, ][, b, ]
+--- (b?c)
+false false: split [][][]
+false false: split [aab  ][aab  ][aab  ]
+false false: 4-5[c] split [ba a, b][ba a, b][ba a, b]
+--- \b
+false true: 0-0 1-1 split [c][c, ][c, ]
+false false: 1-1 2-2 3-3 5-5 split [ , b,  , ca,  ][ , b,  ca ][ , b,  , ca,  ]
+false true: 0-0 2-2 3-3 4-4 split [cb,  , a,   ][cb,  , a  ][cb,  , a,   ]
+--- (a)
+false false: 2-3[a] split [bc,  cb][bc,  cb][bc,  cb]
+false false: split [b][b][b]
+false false: split [][][]
+--- $|[ab]*+(?:a|bc)[ab]+
+false false: 7-7 split [acc ac ][acc ac , ][acc ac , ]
+false false: 2-2 split [ab][ab, ][ab, ]
+false false: 2-2 split [cc][cc, ][cc, ]
+--- (a*)|\b$(ab|a)*
+false true: 0-1[a][null] 1-1[][null] 2-2[][null] split [, , c][, , c][, , c, ]
+false true: 0-0[][null] 1-1[][null] 2-2[][null] 3-4[a][null] 4-4[][null] 5-5[][null] split [c,  , c, , b][c,  , cab][c,  , c, , b, ]
+true true: 0-0[][null] split [][][]
+--- (a*)?[^a]++
+false true: 0-5[] split [, a][, a][, a]
+false true: 0-2[] split [, aa][, aa][, aa]
+false true: 0-4[] split [, a][, a][, a]
+--- (?:a|bc){2}
+false false: split [  a][  a][  a]
+false false: split [ a][ a][ a]
+false false: split [bcc   c][bcc   c][bcc   c]
+--- ..+[^a]++
+true true: 0-7 split [][, ][, ]
+false false: split [][][]
+false true: 0-5 split [, a][, a][, a]
+--- (a)
+false false: split [ b  ][ b  ][ b  ]
+true true: 0-1[a] split [][, ][, ]
+false false: split [cc b ][cc b ][cc b ]
+--- \w{2}(b?c)+?[^a]
+false false: split [babbc][babbc][babbc]
+false false: split [ ][ ][ ]
+false false: split [ccaa][ccaa][ccaa]
+--- (?:a|bc)^
+false false: split [ c  c a][ c  c a][ c  c a]
+false false: split [b bb][b bb][b bb]
+false false: split [cacc][cacc][cacc]
+--- (?:a|bc)*|[ab]{0,2}?c??
+false true: 0-0 1-2 2-2 3-4 4-4 5-5 6-6 split [ , , c, , c,  ][ , , cac ][ , , c, , c,  , ]
+true true: 0-0 split [][][]
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 6-6 split [ , c, b, b,  ,  ][ , c, bb  ][ , c, b, b,  ,  , ]
+--- (a*){2}\b[ab]?
+false false: 1-2[] 6-6[] split [ , bbbb][ , bbbb, ][ , bbbb, ]
+false false: split [][][]
+true true: 0-1[] 1-1[] split [][, , ][, , ]
+--- [^a]*+
+true true: 0-0 split [][][]
+false true: 0-0 1-6 6-6 split [a][a, , ][a, , ]
+true true: 0-1 1-1 split [][, , ][, , ]
+--- [^a]
+false true: 0-1 1-2 3-4 4-5 split [, , a, , a][, , abca][, , a, , a]
+false false: split [][][]
+false true: 0-1 1-2 split [][, , ][, , ]
+--- [ab]*+
+true true: 0-1 1-1 split [][, , ][, , ]
+true true: 0-0 split [][][]
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 6-6 split [c,  , c,  , c, c][c,  , c cc][c,  , c,  , c, c, ]
+--- .(a*)*?a
+false false: split [ cc][ cc][ cc]
+false false: split [ac][ac][ac]
+true true: 0-2[null] split [, a][, a][, a]
+--- \w++
+false false: 1-7 split [ ][ , ][ , ]
+false false: 1-3 split [ ][ , ][ , ]
+false true: 0-3 split [,  ][,  ][,  ]
+--- (a){1,2}
+false false: 2-3[a] split [c , c ][c , c ][c , c ]
+false true: 0-2[a] 2-3[a] 5-6[a] split [, , bc][, , bca][, , bc, ]
+false false: 4-5[a] split [c bc,  ][c bc,  ][c bc,  ]
+--- (b|c)|[^a]+|(ab|a)a{2}
+false false: split [][][]
+false true: 0-1[null][null] 2-3[c][null] split [, a, a][, a, a][, a, a]
+false false: 1-2[c][null] 2-5[null][null] split [a][a, , ][a, , ]
+--- [ab]*+[^a]
+false true: 0-1 1-5 5-6 split [, , , b][, ,  b][, , , b]
+false true: 0-2 2-3 3-4 4-6 split [][, , ca ][, , , , ]
+false true: 0-1 1-2 2-3 3-5 5-6 6-7 split [][, , cacc ][, , , , , , ]
+--- (b?c)?$(a*){0,2}?(b|c)
+false false: split [bb c c][bb c c][bb c c]
+false false: split [][][]
+false false: split [bc ][bc ][bc ]
+--- \b.*\b[ab]*+
+true true: 0-6 6-6 split [][, , ][, , ]
+true true: 0-2 2-2 split [][, , ][, , ]
+false false: 1-2 2-2 split [ ][ , , ][ , , ]
+--- (a*)c|\b(ab|a)
+false false: split [][][]
+false false: split [][][]
+false false: split [b ][b ][b ]
+--- (a)+?c
+false false: 1-3[a] split [c,  a][c,  a][c,  a]
+false false: split [b][b][b]
+false false: split [c  aa][c  aa][c  aa]
+--- \b
+false false: 1-1 3-3 split [ , aa,   ][ , aa,   ][ , aa,   ]
+false true: 0-0 2-2 4-4 5-5 split [cc,   , a][cc,   , a][cc,   , a, ]
+false true: 0-0 1-1 2-2 6-6 split [a,  , aacc][a,  , aacc][a,  , aacc, ]
+--- $(a)+|\b
+false false: split [][][]
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] split [a,  , a,  , a,  ][a,  , a a ][a,  , a,  , a,  ]
+false true: 0-0[null] 3-3[null] split [bab][bab, ][bab, ]
+--- (a)+(a)(ab|a)
+false false: split [ ac  ac][ ac  ac][ ac  ac]
+false false: split [b b  ][b b  ][b b  ]
+false false: split [ ][ ][ ]
+--- \b(b|c)
+false false: 4-5[c] split [acc ][acc , ][acc , ]
+true true: 0-1[c] split [][, ][, ]
+false false: 1-2[b] split [ , caac][ , caac][ , caac]
+--- (a*)*?(b|c)$|(b?c)+?
+false true: 0-1[null][null][c] 1-2[null][null][c] 2-4[null][null][bc] split [, , ,  ][, , bc ][, , ,  ]
+false false: 3-4[null][null][c] 4-5[null][null][c] 5-6[null][c][null] split [ba ][ba , , c][ba , , , ]
+true true: 0-1[null][c][null] split [][, ][, ]
+--- c?\w
+false true: 0-1 1-2 split [][, , ][, , ]
+false true: 0-1 1-3 split [][, , ][, , ]
+false true: 0-1 1-2 2-3 3-5 split [][, , bcc][, , , , ]
+--- c+?(?:a|bc)*
+false false: split [  b][  b][  b]
+false false: split [bba ][bba ][bba ]
+false false: 1-2 2-3 split [ , ,  b][ , ,  b][ , ,  b]
+--- [ab](a)?(a*)??$
+false false: 4-6[a][null] split [c ab][c ab, ][c ab, ]
+true true: 0-1[null][null] split [][, ][, ]
+false false: 3-4[null][null] split [aac][aac, ][aac, ]
+--- (?:a|bc){2}.*+
+false false: split [b c b][b c b][b c b]
+false false: split [ ][ ][ ]
+false false: split [bbccb ][bbccb ][bbccb ]
+--- (a*){2}
+false true: 0-0[] 1-1[] 2-2[] 3-4[] 4-4[] 5-5[] split [b, b, b, ,  ][b, b, ba ][b, b, b, ,  , ]
+false true: 0-0[] 1-2[] 2-2[] 3-3[] 4-4[] 5-5[] split [ , , b, b, b][ , , bbb][ , , b, b, b, ]
+false true: 0-1[] 1-1[] 2-2[] 3-4[] 4-4[] split [, , b,  ][, , b a][, , b,  , , ]
+--- c(a){1,2}|(?:a|bc)
+false true: 0-2[a] 3-5[null] split [, b][, b, ][, b, ]
+false false: split [][][]
+false false: split [cb ][cb ][cb ]
+--- b
+false false: 1-2 split [ ][ , ][ , ]
+false false: split [][][]
+false true: 0-1 split [, c][, c][, c]
+--- (a)*a(ab|a)?(a){2}
+false false: split [ bc ac][ bc ac][ bc ac]
+false false: split [caa  ][caa  ][caa  ]
+false false: split [ cbacba][ cbacba][ cbacba]
+--- $[^a]
+false false: split [cacbb][cacbb][cacbb]
+false false: split [ bccb c][ bccb c][ bccb c]
+false false: split [a  ][a  ][a  ]
+--- (b|c)a++\b[^a]
+false false: split [bbab ][bbab ][bbab ]
+false false: split [ bba][ bba][ bba]
+false false: split [ cab][ cab][ cab]
+--- b$
+false false: split [a c ][a c ][a c ]
+false false: split [b aa][b aa][b aa]
+false false: split [ccbab ][ccbab ][ccbab ]
+--- c
+false false: 5-6 split [abab ][abab , ][abab , ]
+false false: split [b][b][b]
+false true: 0-1 1-2 split [, , a][, , a][, , a]
+--- (a*)*?(a*)*
+false true: 0-0[null][] 1-1[null][] 2-3[null][] 3-3[null][] split [c, c][c, c, ][c, c, , ]
+false true: 0-0[null][] 1-2[null][] 2-2[null][] 3-3[null][] 4-6[null][] 6-6[null][] split [ , ,  ,  ][ , ,   aa][ , ,  ,  , , ]
+false true: 0-0[null][] 1-1[null][] 2-3[null][] 3-3[null][] 4-4[null][] split [c, c, ,  ][c, c,  ][c, c, ,  , ]
+--- (?:a|bc)|c{1,2}
+false true: 0-1 2-3 4-6 split [, b,  ][, b,  bc][, b,  , ]
+false false: 1-2 split [b][b, ][b, ]
+false false: split [ b ][ b ][ b ]
+--- a{0,2}?b
+false false: 1-2 split [ , acc][ , acc][ , acc]
+false false: 1-2 split [c, ac][c, ac][c, ac]
+false false: split [a][a][a]
+--- (b?c)+
+false false: 2-3[c] 5-6[c] split [  ,   ][  ,   , ][  ,   , ]
+true true: 0-1[c] split [][, ][, ]
+false true: 0-1[c] split [, b  ][, b  ][, b  ]
+--- [ab]b(?:a|bc){2}
+false false: split [c][c][c]
+false false: split [cbca][cbca][cbca]
+false false: split [b ca][b ca][b ca]
+--- (ab|a)a?a??
+false false: split [b][b][b]
+false true: 0-1[a] 3-4[a] split [, cb][, cb, ][, cb, ]
+false false: split [cbc ][cbc ][cbc ]
+--- [ab]{2}(ab|a){1,2}[^a]{2}(?:a|bc)+
+false false: split [ac cbcb][ac cbcb][ac cbcb]
+false false: split [][][]
+false false: split [a cba][a cba][a cba]
+--- (ab|a)+?|a{0,2}?.
+false true: 0-1[null] 1-2[a] split [][, , ][, , ]
+false true: 0-1[null] 1-2[null] 2-3[null] 3-4[null] split [][, , cb][, , , , ]
+false true: 0-1[null] 1-2[a] 2-3[a] 3-4[null] 4-5[null] split [][, , a b][, , , , , ]
+--- (?:a|bc)
+false false: 2-3 split [ b][ b, ][ b, ]
+false false: split [][][]
+false false: split [ccc  c][ccc  c][ccc  c]
+--- .^.{1,2}
+false false: split [][][]
+false false: split [  ][  ][  ]
+false false: split [  c][  c][  c]
+--- [ab]+?
+false true: 0-1 split [,  c ][,  c ][,  c ]
+false false: 2-3 3-4 5-6 split [  , , c,  ][  , , cb ][  , , c,  ]
+false true: 0-1 2-3 3-4 split [,  , ,    ][,  , a   ][,  , ,    ]
+--- \b\w??$
+false false: 2-2 split [aa][aa, ][aa, ]
+false false: split [a ac b ][a ac b ][a ac b ]
+false false: 5-6 6-6 split [cbba ][cbba , , ][cbba , , ]
+--- (?:a|bc)
+false true: 0-1 1-2 2-3 split [, , , b ][, , ab ][, , , b ]
+false false: split [ ][ ][ ]
+false false: 2-3 3-4 split [b ][b , , ][b , , ]
+--- \w{1,2}c*+
+false true: 0-2 2-4 4-5 6-7 split [, , ,  ][, , b c][, , ,  , ]
+false true: 0-2 2-4 5-7 split [, ,  ][, ,  bc][, ,  , ]
+false false: 1-2 split [ ,  ][ ,  ][ ,  ]
+--- c??a+(b?c)a*
+false false: 4-6[c] split [ba b, b][ba b, b][ba b, b]
+false false: 3-5[c] split [aab][aab, ][aab, ]
+false false: split [ c  bbb][ c  bbb][ c  bbb]
+--- \b^(b?c)*
+false true: 0-0[null] split [abc][abc][abc]
+false true: 0-2[c] split [, baccc][, baccc][, baccc]
+false false: split [][][]
+--- c{2}(a*)b.+?
+false false: split [b baac][b baac][b baac]
+false false: split [cb c ][cb c ][cb c ]
+false false: split [cbcbbac][cbcbbac][cbcbbac]
+--- .*+
+true true: 0-1 1-1 split [][, , ][, , ]
+true true: 0-2 2-2 split [][, , ][, , ]
+true true: 0-6 6-6 split [][, , ][, , ]
+--- \b(b?c)\w{2}
+false false: split [c][c][c]
+false false: split [][][]
+false false: split [bbbbcbb][bbbbcbb][bbbbcbb]
+--- (a*){1,2}|a{0,2}?
+false true: 0-2[] 2-2[] 3-4[] 4-4[] split [, , c][, , ca][, , c, , ]
+false true: 0-0[] 1-1[] 2-2[] 3-4[] 4-4[] split [c,  , c][c,  , ca][c,  , c, , ]
+true true: 0-0[] split [][][]
+--- (b|c)c{0,2}?
+false false: split [][][]
+false true: 0-1[b] 1-2[c] 4-5[b] split [, ,  a][, ,  ab][, ,  a, ]
+false false: split [ ][ ][ ]
+--- (ab|a)*?
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] 6-6[null] 7-7[null] split [ , c, b, c, a, a, a][ , c, bcaaa][ , c, b, c, a, a, a, ]
+false true: 0-0[null] 1-1[null] split [c][c, ][c, ]
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] split [b, c,  , b][b, c,  b][b, c,  , b, ]
+--- \w++[^a]{2}(b|c)+?
+false false: split [ab a][ab a][ab a]
+false false: split [ baaa a][ baaa a][ baaa a]
+false false: split [][][]
+--- .
+true true: 0-1 split [][, ][, ]
+false false: split [][][]
+false true: 0-1 1-2 2-3 3-4 4-5 split [][, , bc ][, , , , , ]
+--- (b?c)?|.|(?:a|bc)??
+false true: 0-0[null] 1-2[c] 2-2[null] split [ ][ , , ][ , , ]
+false true: 0-0[null] 1-2[c] 2-2[null] 3-3[null] 4-4[null] 5-6[c] 6-6[null] 7-7[null] split [a, , b, b, a, , b][a, , bbacb][a, , b, b, a, , b, ]
+true true: 0-0[null] 1-1[null] split [b][b, ][b, ]
+--- (b?c){2}(a*)+?
+false false: split [ca a  ][ca a  ][ca a  ]
+false false: split [c][c][c]
+false false: split [    a][    a][    a]
+--- (ab|a)
+false false: 2-3[a] split [bc][bc, ][bc, ]
+false false: split [][][]
+false true: 0-1[a] 4-5[a] 5-6[a] split [,   c, ,  ][,   c, a ][,   c, ,  ]
+--- a?(?:a|bc){0,2}?
+false true: 0-0 1-1 2-2 3-4 4-4 5-5 split [c, c, c, , c][c, c, cac][c, c, c, , c, ]
+false true: 0-0 1-1 2-3 3-3 4-5 5-5 6-6 split [ , b, , b, , b][ , b, bab][ , b, , b, , b, ]
+false true: 0-0 1-1 2-2 3-4 4-5 5-5 6-6 7-7 split [c, b, b, , ,  , b][c, b, baa b][c, b, b, , ,  , b, ]
+--- ^(b|c)(?:a|bc){1,2}^
+false false: split [bc a][bc a][bc a]
+false false: split [cb ][cb ][cb ]
+false false: split [cac][cac][cac]
+--- \ba*+c{0,2}?|(?:a|bc){0,2}?
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 6-6 split [c, a, b, c, b, a][c, a, bcba][c, a, b, c, b, a, ]
+false true: 0-0 1-1 2-2 3-3 4-4 split [ ,  ,  , c][ ,  ,  c][ ,  ,  , c, ]
+true true: 0-0 1-1 split [c][c, ][c, ]
+--- \w+a(b|c)+?
+false false: split [ a][ a][ a]
+false false: split [bc][bc][bc]
+false false: split [b b][b b][b b]
+--- \w{1,2}(?:a|bc)|^|(a*)
+false true: 0-3[null] 3-5[null] 5-5[] 6-6[] split [, , ,  ][, ,  ][, , ,  , ]
+false true: 0-0[null] 1-1[] 2-2[] split [c,  ][c,  , ][c,  , ]
+false true: 0-0[null] 1-1[] 2-4[null] 4-4[] 5-5[] 6-6[] split [a,  , ,  ,  ][a,  ,   ][a,  , ,  ,  , ]
+--- ^.*+|$c
+true true: 0-1 split [][, ][, ]
+true true: 0-1 split [][, ][, ]
+true true: 0-7 split [][, ][, ]
+--- [ab]+c*?
+true true: 0-1 split [][, ][, ]
+true true: 0-6 split [][, ][, ]
+false false: 2-3 split [c ][c , ][c , ]
+--- (?:a|bc)*
+false true: 0-0 1-1 2-4 4-4 split [ , c][ , c, ][ , c, , ]
+false true: 0-0 1-1 split [b][b, ][b, ]
+false true: 0-1 1-1 2-2 3-3 4-7 7-7 split [, ,  , c,  ][, ,  c bca][, ,  , c,  , , ]
+--- \w?
+false true: 0-1 1-2 2-2 3-3 split [, , ,  ][, ,  ][, , ,  , ]
+true true: 0-0 split [][][]
+false true: 0-1 1-1 2-3 3-4 4-5 5-5 split [, ,  ][, ,  aaa][, ,  , , , , ]
+--- $b
+false false: split [ab b][ab b][ab b]
+false false: split [ac][ac][ac]
+false false: split [bc][bc][bc]
+--- \wc(b|c)*(b?c)
+false false: split [cbbbc][cbbbc][cbbbc]
+false false: split [][][]
+false false: split [bbb][bbb][bbb]
+--- \b
+false false: split [][][]
+false false: 1-1 2-2 3-3 7-7 split [ , b,  , abaa][ , b,  abaa][ , b,  , abaa, ]
+false true: 0-0 6-6 split [bcbaab][bcbaab, ][bcbaab, ]
+--- [ab]
+false false: split [][][]
+false false: split [c][c][c]
+false false: split [][][]
+--- (b?c)(b?c){2}
+false false: split [cba][cba][cba]
+false false: split [ab][ab][ab]
+false false: split [aac bc ][aac bc ][aac bc ]
+--- (b|c)+?|c+?
+false false: split [][][]
+false true: 0-1[c] 1-2[b] 3-4[c] split [, ,  ,   ][, ,  c  ][, ,  ,   ]
+false true: 0-1[c] 1-2[c] 2-3[b] split [, , ,   ][, , b  ][, , ,   ]
+--- b(?:a|bc)[ab].
+false false: split [c][c][c]
+false false: split [][][]
+false false: split [aa][aa][aa]
+--- (a).+?
+true true: 0-2[a] split [][, ][, ]
+false false: split [a][a][a]
+false false: split [][][]
+--- (?:a|bc)^
+false false: split [bcb][bcb][bcb]
+false false: split [a][a][a]
+false false: split [caaaabc][caaaabc][caaaabc]
+--- c.(b?c)*(a)+?
+false false: split [ccbb a ][ccbb a ][ccbb a ]
+false false: split [  bbccc][  bbccc][  bbccc]
+false false: split [accb][accb][accb]
+--- (b?c)*?\b
+false true: 0-0[null] 1-1[null] 2-2[null] 5-5[null] split [a,  , caa][a,  , caa][a,  , caa, ]
+false false: split [][][]
+false true: 0-0[null] 2-2[null] split [ba][ba, ][ba, ]
+--- ^(ab|a)
+false false: split [c cab][c cab][c cab]
+false false: split [ ab   ][ ab   ][ ab   ]
+false false: split [c  a][c  a][c  a]
+--- \b
+false false: 2-2 3-3 5-5 6-6 split [  , c,   , a][  , c,   a][  , c,   , a, ]
+false true: 0-0 4-4 split [acca,  ][acca,  ][acca,  ]
+false true: 0-0 1-1 2-2 4-4 split [c,  , ba][c,  , ba][c,  , ba, ]
+--- (?:a|bc)+?$
+false false: split [bcc][bcc][bcc]
+false false: split [cb cac][cb cac][cb cac]
+false false: split [][][]
+--- c{2}c+?^
+false false: split [abcc][abcc][abcc]
+false false: split [ba c c][ba c c][ba c c]
+false false: split [bcb][bcb][bcb]
+--- [^a]{0,2}?
+true true: 0-0 1-1 split [b][b, ][b, ]
+true true: 0-0 split [][][]
+true true: 0-0 1-1 2-2 split [c, c][c, c, ][c, c, ]
+--- (b|c)(a)[ab]??(ab|a)*
+false false: split [a ][a ][a ]
+false false: 1-5[c][a][ab] split [b, c][b, c][b, c]
+false false: split [b][b][b]
+--- ^\w{0,2}?|c
+true true: 0-0 split [bb][bb][bb]
+true true: 0-0 1-2 split [a][a, ][a, ]
+false true: 0-0 4-5 split [  bb][  bb, ][  bb, ]
+--- (b?c)[^a]??a{0,2}?[ab]
+false false: split [a c  ][a c  ][a c  ]
+true true: 0-3[bc] split [][, ][, ]
+false false: split [ c][ c][ c]
+--- a*+
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 split [c, b,  ,  , b,  ,  ][c, b,   b  ][c, b,  ,  , b,  ,  , ]
+false true: 0-1 1-1 2-2 3-3 4-4 5-5 6-7 7-7 split [, ,  , c, b,  , b][, ,  cb ba][, ,  , c, b,  , b, , ]
+false true: 0-1 1-1 2-2 3-3 split [, ,  , c][, ,  c][, ,  , c, ]
+--- (?:a|bc){0,2}?(a*)(b?c)
+false false: split [a][a][a]
+false false: 2-4[a][c] split [ b, b][ b, b][ b, b]
+false true: 0-1[][c] split [,  a][,  a][,  a]
+--- $
+true true: 0-0 split [][][]
+true true: 0-0 split [][][]
+false false: 7-7 split [c cca b][c cca b, ][c cca b, ]
+--- (a*)*c*+
+false true: 0-0[] 1-2[] 2-2[] split [b][b, , ][b, , ]
+false true: 0-1[] 1-1[] 2-2[] split [, , b][, , b][, , b, ]
+false true: 0-1[] 1-2[] 2-2[] 3-3[] split [, , ,  ][, ,  ][, , ,  , ]
+--- [ab]{0,2}?
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 split [b,  ,  ,  , b, a, c][b,  ,   bac][b,  ,  ,  , b, a, c, ]
+false true: 0-0 1-1 2-2 3-3 4-4 split [b, a,  , a][b, a,  a][b, a,  , a, ]
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 split [a, b, b, c,  ][a, b, bc ][a, b, b, c,  , ]
+--- c(ab|a)??
+false true: 0-1[null] 3-4[null] 5-6[null] split [, a , b][, a , bc][, a , b, ]
+false false: split [][][]
+false false: 1-2[null] 4-5[null] split [a, bb][a, bb, ][a, bb, ]
+--- .
+false true: 0-1 1-2 2-3 3-4 split [][, , ca][, , , , ]
+false true: 0-1 1-2 2-3 3-4 4-5 split [][, , a b][, , , , , ]
+false true: 0-1 1-2 2-3 3-4 split [][, ,  a][, , , , ]
+--- (b|c)(b?c)*?
+false false: 3-4[b][null] 4-5[b][null] split [aaa][aaa, , ][aaa, , ]
+false true: 0-1[c][null] 1-2[b][null] 2-3[b][null] split [][, , b][, , , ]
+false true: 0-1[c][null] 4-5[b][null] split [,  aa][,  aa, ][,  aa, ]
+--- ^.++\w{0,2}?|(a*){2}
+true true: 0-5[null] 5-5[] split [][, , ][, , ]
+true true: 0-4[null] 4-4[] split [][, , ][, , ]
+true true: 0-4[null] 4-4[] split [][, , ][, , ]
+--- $$(a*){2}
+false false: 5-5[] split [b ccb][b ccb, ][b ccb, ]
+true true: 0-0[] split [][][]
+true true: 0-0[] split [][][]
+--- a?^^(a*)+
+false true: 0-0[] split [c][c][c]
+true true: 0-0[] split [][][]
+false true: 0-1[] split [, c c][, c c][, c c]
+--- (ab|a)c++|[ab]{0,2}?
+true true: 0-0[null] split [][][]
+false true: 0-0[null] 1-1[null] 2-2[null] split [c, b][c, b, ][c, b, ]
+true true: 0-0[null] split [][][]
+--- (ab|a){1,2}^[ab]{2}(ab|a)
+false false: split [][][]
+false false: split [aa][aa][aa]
+false false: split [  ][  ][  ]
+--- c[^a]?
+true true: 0-2 split [][, ][, ]
+false false: split [b][b][b]
+false false: split [][][]
+--- \w{0,2}?
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 6-6 split [c,  ,  , b, a,  ][c,  ,  ba ][c,  ,  , b, a,  , ]
+false true: 0-0 1-1 2-2 3-3 split [b, a, c][b, a, c][b, a, c, ]
+true true: 0-0 1-1 split [c][c, ][c, ]
+--- (b?c)*?
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] 6-6[null] split [a, c, b,  ,  , a][a, c, b  a][a, c, b,  ,  , a, ]
+true true: 0-0[null] split [][][]
+true true: 0-0[null] split [][][]
+--- (ab|a){2}$\bc
+false false: split [c][c][c]
+false false: split [b][b][b]
+false false: split [ab ab ][ab ab ][ab ab ]
+--- .$
+false false: 1-2 split [b][b, ][b, ]
+false false: 6-7 split [ab  ca][ab  ca, ][ab  ca, ]
+true true: 0-1 split [][, ][, ]
+--- [^a]?a
+false false: split [bbbc][bbbc][bbbc]
+false false: split [cb][cb][cb]
+false true: 0-1 split [, b][, b][, b]
+--- (?:a|bc)*?
+false true: 0-0 1-1 2-2 split [ ,  ][ ,  , ][ ,  , ]
+true true: 0-0 split [][][]
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 6-6 7-7 split [b, c, c, a, c,  , c][b, c, cac c][b, c, c, a, c,  , c, ]
+--- (a)*?$(b|c)*
+false false: 6-6[null][null] split [aacb c][aacb c, ][aacb c, ]
+false false: 1-1[null][null] split [c][c, ][c, ]
+true true: 0-1[a][null] 1-1[null][null] split [][, , ][, , ]
+--- (b?c){0,2}?^(b|c){2}
+false true: 0-2[null][c] split [,  ][,  ][,  ]
+false false: split [][][]
+false false: split [b c][b c][b c]
+--- (ab|a)+[ab][ab]+?
+false false: split [bc a][bc a][bc a]
+false false: split [][][]
+false false: split [b][b][b]
+--- (a)(b|c)
+false false: 1-3[a][c] split [ ][ , ][ , ]
+false false: split [b  a ][b  a ][b  a ]
+false false: 3-5[a][b] split [bbb, a][bbb, a][bbb, a]
+--- a*(b?c)??\b(?:a|bc){1,2}
+false false: split [][][]
+false false: split [cb  b][cb  b][cb  b]
+false true: 0-2[null] split [, bcbbc][, bcbbc][, bcbbc]
+--- c\b\w*+
+false false: split [bcbcab ][bcbcab ][bcbcab ]
+false false: split [aca][aca][aca]
+false false: 1-2 split [a,  ][a,  ][a,  ]
+--- a??\b
+false true: 0-0 1-2 2-2 split [b][b, , ][b, , ]
+false true: 0-0 2-2 3-3 4-4 split [ab,  , a,  ][ab,  , a ][ab,  , a,  ]
+false true: 0-0 2-2 3-3 6-7 7-7 split [cc,  , aac][cc,  , aaca][cc,  , aac, , ]
+--- (b|c)??[ab]
+false true: 0-1[null] 1-2[null] 2-4[c] split [, , , c][, , cac][, , , c]
+false true: 0-1[null] 1-2[null] 3-5[c] 6-7[null] split [, ,  ,  ][, ,  ca b][, ,  ,  , ]
+true true: 0-1[null] 1-2[null] split [][, , ][, , ]
+--- (a*)+
+false true: 0-0[] 1-1[] 2-2[] 3-3[] 4-5[] 5-5[] 6-6[] 7-7[] split [c, b, b, b, ,  ,  ][c, b, bba  ][c, b, b, b, ,  ,  , ]
+false true: 0-0[] 1-1[] split [ ][ , ][ , ]
+false true: 0-0[] 1-2[] 2-2[] 3-4[] 4-4[] 5-5[] 6-7[] 7-7[] split [c, , b, ,  , c][c, , ba ca][c, , b, ,  , c, , ]
+--- .{1,2}(b|c){1,2}(?:a|bc)[ab]
+false false: split [cb c c][cb c c][cb c c]
+false false: split [b  c][b  c][b  c]
+false false: split [b][b][b]
+--- a*+
+false true: 0-1 1-1 2-2 3-3 split [, , b,  ][, , b ][, , b,  , ]
+true true: 0-1 1-1 split [][, , ][, , ]
+true true: 0-1 1-1 split [][, , ][, , ]
+--- (a*){0,2}?
+true true: 0-0[null] 1-1[null] split [a][a, ][a, ]
+false true: 0-0[null] 1-1[null] 2-2[null] split [a, b][a, b, ][a, b, ]
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] 6-6[null] split [c, c, b, a, c,  ][c, c, bac ][c, c, b, a, c,  , ]
+--- \wb[^a]?\w
+false false: 1-4 split [a][a, ][a, ]
+false false: split [][][]
+false true: 0-4 4-7 split [][, , ][, , ]
+--- .
+true true: 0-1 split [][, ][, ]
+true true: 0-1 split [][, ][, ]
+false true: 0-1 1-2 2-3 3-4 4-5 split [][, , bba][, , , , , ]
+--- [ab]
+false true: 0-1 1-2 2-3 3-4 4-5 5-6 split [][, , abaa][, , , , , , ]
+false false: split [][][]
+false false: split [ ][ ][ ]
+--- (ab|a)?|(a*)(a)(b?c){2}
+false true: 0-0[null][null][null][null] 1-1[null][null][null][null] 2-2[null][null][null][null] 3-4[a][null][null][null] 4-4[null][null][null][null] 5-5[null][null][null][null] split [c, b, c, ,  ][c, b, ca ][c, b, c, ,  , ]
+false true: 0-0[null][null][null][null] 1-1[null][null][null][null] 2-2[null][null][null][null] 3-3[null][null][null][null] split [b, c, b][b, c, b][b, c, b, ]
+false true: 0-0[null][null][null][null] 1-1[null][null][null][null] 2-2[null][null][null][null] 3-4[a][null][null][null] 4-4[null][null][null][null] split [ , c, b][ , c, ba][ , c, b, , ]
+--- (ab|a){2}[^a]+?^^
+false false: split [b a][b a][b a]
+false false: split [][][]
+false false: split [ bc   c][ bc   c][ bc   c]
+--- a?[^a]*
+true true: 0-4 4-4 split [][, , ][, , ]
+false true: 0-4 4-7 7-7 split [][, , ][, , , ]
+true true: 0-2 2-2 split [][, , ][, , ]
+--- (?:a|bc){2}
+false false: split [a][a][a]
+false false: split [cc  a][cc  a][cc  a]
+false false: split [][][]
+--- (?:a|bc){1,2}
+false false: 4-5 split [cccc][cccc, ][cccc, ]
+false false: 1-2 3-4 split [c, c][c, c, ][c, c, ]
+false false: 3-4 split [cb , b][cb , b][cb , b]
+--- (?:a|bc)+?$(a)
+false false: split [ccca ][ccca ][ccca ]
+false false: split [][][]
+false false: split [bac b][bac b][bac b]
+--- b[ab]{1,2}
+false false: split [ca][ca][ca]
+false false: split [ab ][ab ][ab ]
+false false: split [b][b][b]
+--- ^\w{0,2}?^(b?c)
+false false: split [b][b][b]
+false false: split [a ca][a ca][a ca]
+false false: split [][][]
+--- [^a]cb(a*)??
+false false: split [b cabbc][b cabbc][b cabbc]
+false false: split [c][c][c]
+false false: split [b][b][b]
+--- (b?c)(?:a|bc)?b(?:a|bc)
+false false: split [aa  c a][aa  c a][aa  c a]
+false false: split [cbc][cbc][cbc]
+false false: split [b a bc][b a bc][b a bc]
+--- ca?|^
+false true: 0-1 split [, bab][, bab][, bab]
+false true: 0-0 4-5 split [ aa ][ aa , ][ aa , ]
+false true: 0-0 split [bb b][bb b][bb b]
+--- \b(b?c)
+false false: split [baba ][baba ][baba ]
+false true: 0-1[c] split [, c][, c][, c]
+false false: split [b b bb][b b bb][b b bb]
+--- (?:a|bc)(a)
+false false: split [c][c][c]
+false false: split [b bc][b bc][b bc]
+false false: split [  c ][  c ][  c ]
+--- (ab|a)c
+false false: split [  ba][  ba][  ba]
+false false: split [aa b ][aa b ][aa b ]
+false false: 2-4[a] split [cc,  a ][cc,  a ][cc,  a ]
+--- (ab|a)+?(ab|a)\w
+false false: split [c][c][c]
+false false: split [cab   ][cab   ][cab   ]
+false false: split [ a][ a][ a]
+--- (a){2}\b
+false false: split [ acba][ acba][ acba]
+false false: split [][][]
+false false: split [bc][bc][bc]
+--- (?:a|bc)|^(a)|b
+false false: 1-2[null] 2-3[null] 3-4[null] 4-5[null] split [ ][ , , ab][ , , , , ]
+false false: split [][][]
+false true: 0-1[null] 1-2[null] 3-5[null] split [, , c,  c][, , cbc c][, , c,  c]
+--- ^\b
+false false: split [][][]
+false true: 0-0 split [bc  aa][bc  aa][bc  aa]
+false true: 0-0 split [aa][aa][aa]
+--- (a*)^(ab|a){0,2}?
+false true: 0-0[][null] split [ababc][ababc][ababc]
+false true: 0-0[][null] split [accb][accb][accb]
+true true: 0-0[][null] split [][][]
+--- a++(b?c){1,2}(?:a|bc)[ab]++
+false false: split [bcca ][bcca ][bcca ]
+false false: split [ cba][ cba][ cba]
+false false: split [][][]
+--- (?:a|bc)*?
+false true: 0-0 1-1 2-2 3-3 split [c, c, a][c, c, a][c, c, a, ]
+false true: 0-0 1-1 2-2 3-3 4-4 split [b,  ,  ,  ][b,  ,   ][b,  ,  ,  , ]
+false true: 0-0 1-1 split [ ][ , ][ , ]
+--- (a*)
+false true: 0-1[a] 1-1[] 2-2[] 3-3[] 4-4[] split [, , b, b, b][, , bbb][, , b, b, b, ]
+false true: 0-0[] 1-1[] 2-2[] 3-3[] 4-4[] split [c,  , b, c][c,  , bc][c,  , b, c, ]
+false true: 0-0[] 1-2[a] 2-2[] split [c][c, , ][c, , ]
+--- (ab|a)(a){2}(b?c)(?:a|bc)
+false false: split [cab c][cab c][cab c]
+false false: split [b c][b c][b c]
+false false: split [bacaa][bacaa][bacaa]
+--- b
+false false: split [c][c][c]
+false false: split [][][]
+false false: split [][][]
+--- (a)
+false false: 4-5[a] split [ bbb,  b][ bbb,  b][ bbb,  b]
+false true: 0-1[a] 3-4[a] split [,   ][,   , ][,   , ]
+false true: 0-1[a] 2-3[a] 4-5[a] split [, c,  ][, c,  a][, c,  , ]
+--- \b
+false true: 0-0 4-4 split [abbc][abbc, ][abbc, ]
+false false: 3-3 4-4 5-5 6-6 split [   , a,  , c,  ][   , a,  c ][   , a,  , c,  ]
+false true: 0-0 4-4 5-5 6-6 split [caaa,  , a][caaa,  , a][caaa,  , a, ]
+--- $(ab|a)*\b
+false false: 3-3[null] split [baa][baa, ][baa, ]
+false false: 6-6[null] split [caccbc][caccbc, ][caccbc, ]
+false false: split [aa  ][aa  ][aa  ]
+--- \b|^(b?c)*?(a*)
+false true: 0-0[null][null] 3-3[null][null] split [abb][abb, ][abb, ]
+false true: 0-0[null][null] 1-1[null][null] 2-2[null][null] 4-4[null][null] split [c,  , ca][c,  , ca][c,  , ca, ]
+true true: 0-0[null][null] 1-1[null][null] split [a][a, ][a, ]
+--- (a*)+|\w{2}|\w*
+false true: 0-3[] 3-3[] 4-4[] 5-5[] 6-6[] split [, ,  , b,  ][, ,  b ][, ,  , b,  , ]
+true true: 0-0[] 1-1[] split [b][b, ][b, ]
+true true: 0-0[] 1-1[] 2-2[] 3-4[] 4-4[] split [b, c, b][b, c, ba][b, c, b, , ]
+--- .+?(ab|a)+
+false false: split [ ][ ][ ]
+true true: 0-7[a] split [][, ][, ]
+true true: 0-2[a] 2-7[a] split [][, , ][, , ]
+--- (a){1,2}b.
+false false: split [ca ][ca ][ca ]
+false false: 3-6[a] split [b c, c][b c, c][b c, c]
+false false: split [][][]
+--- a{2}(?:a|bc)[ab]{2}(b?c)
+false false: split [ c ab ][ c ab ][ c ab ]
+false false: split [cac cb][cac cb][cac cb]
+false false: split [aa][aa][aa]
+--- a*(ab|a)*(a){0,2}?
+false true: 0-0[null][null] 1-1[null][null] 2-2[null][null] 3-3[null][null] 4-4[null][null] 5-5[null][null] 6-6[null][null] 7-7[null][null] split [c,  , b, c,  , c, b][c,  , bc cb][c,  , b, c,  , c, b, ]
+true true: 0-0[null][null] split [][][]
+true true: 0-1[null][null] 1-1[null][null] 2-2[null][null] split [, , b][, , b][, , b, ]
+--- (b?c)^^
+false false: split [ baba][ baba][ baba]
+false false: split [a][a][a]
+false false: split [b][b][b]
+--- (?:a|bc)*?|$.{0,2}?|(ab|a)*?
+true true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] split [b, c, a][b, c, a][b, c, a, ]
+true true: 0-0[null] split [][][]
+false true: 0-0[null] 1-1[null] 2-2[null] split [ ,  ][ ,  , ][ ,  , ]
+--- (a)
+false false: split [ ][ ][ ]
+false false: split [ccc b][ccc b][ccc b]
+false false: split [ ][ ][ ]
+--- (ab|a)^(?:a|bc){2}|[ab]{1,2}
+false true: 0-1[null] 2-3[null] split [,  ][,  , ][,  , ]
+true true: 0-1[null] split [][, ][, ]
+false true: 0-2[null] 6-7[null] split [,    c][,    c, ][,    c, ]
+--- (a*)+|b\w*+(ab|a)
+false true: 0-1[][null] 1-1[][null] 2-2[][null] 3-3[][null] 4-4[][null] split [, , c,  , c][, , c c][, , c,  , c, ]
+false true: 0-0[][null] 1-1[][null] 2-2[][null] 3-4[][null] 4-4[][null] 5-5[][null] split [c,  , b, , c][c,  , bac][c,  , b, , c, ]
+false true: 0-0[][null] 1-1[][null] 2-3[][null] 3-3[][null] split [ , b][ , b, ][ , b, , ]
+--- .+
+true true: 0-7 split [][, ][, ]
+true true: 0-7 split [][, ][, ]
+false false: split [][][]
+--- \b|^
+false true: 0-0 1-1 3-3 split [ , aa][ , aa, ][ , aa, ]
+false true: 0-0 7-7 split [abcaaaa][abcaaaa, ][abcaaaa, ]
+true true: 0-0 split [][][]
+--- (a*)^
+false true: 0-0[] split [a][a][a]
+false true: 0-0[] split [ bc][ bc][ bc]
+false true: 0-0[] split [b][b][b]
+--- (a*){2}|(?:a|bc)+(b|c){1,2}(b?c)
+true true: 0-0[][null][null] split [][][]
+false true: 0-0[][null][null] 1-2[][null][null] 2-2[][null][null] 3-3[][null][null] 4-4[][null][null] 5-5[][null][null] split [c, ,  , c, b][c, ,  cb][c, ,  , c, b, ]
+false true: 0-0[][null][null] 1-2[][null][null] 2-2[][null][null] 3-3[][null][null] split [b, ,  ][b, ,  ][b, ,  , ]
+--- (a)*\b(b|c){1,2}
+false false: 1-3[null][b] split [ , b a][ , b a][ , b a]
+false false: split [][][]
+false false: split [][][]
+--- [^a]+?(b?c)
+true true: 0-2[c] split [][, ][, ]
+true true: 0-3[bc] 3-5[c] split [][, , ][, , ]
+false false: split [ ][ ][ ]
+--- [ab]*?$|\w++
+true true: 0-2 2-2 split [][, , ][, , ]
+true true: 0-0 split [][][]
+true true: 0-3 3-3 split [][, , ][, , ]
+--- b
+false false: split [cc][cc][cc]
+false false: split [aaca][aaca][aaca]
+false false: split [ ][ ][ ]
+--- (ab|a){0,2}?
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] 6-6[null] 7-7[null] split [ , c, a, b,  , c, a][ , c, ab ca][ , c, a, b,  , c, a, ]
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] 5-5[null] split [a, c, a, a, c][a, c, aac][a, c, a, a, c, ]
+false true: 0-0[null] 1-1[null] 2-2[null] 3-3[null] 4-4[null] split [ , b, a, c][ , b, ac][ , b, a, c, ]
+--- [ab](b|c){1,2}
+false false: split [ cb c][ cb c][ cb c]
+false false: split [b ccc  ][b ccc  ][b ccc  ]
+false false: split [c  ][c  ][c  ]
+--- (a)a(?:a|bc){2}b
+false false: split [ca][ca][ca]
+false false: split [a bbb ][a bbb ][a bbb ]
+false false: split [b ][b ][b ]
+--- a{0,2}?
+false true: 0-0 1-1 2-2 3-3 split [c, a, c][c, a, c][c, a, c, ]
+false true: 0-0 1-1 2-2 3-3 split [a,  , c][a,  , c][a,  , c, ]
+false true: 0-0 1-1 2-2 3-3 4-4 5-5 6-6 split [c, c, b,  , c, a][c, c, b ca][c, c, b,  , c, a, ]
+--- c{0,2}?.(b?c)[ab]+?
+false false: split [cc  b][cc  b][cc  b]
+false false: 2-5[c] split [a ,  ][a ,  ][a ,  ]
+false false: split [ c bba ][ c bba ][ c bba ]
+--- [^a]{2}c?
+false true: 0-3 split [, bac][, bac][, bac]
+false false: split [b][b][b]
+false false: split [][][]
+--- ^[^a]{2}\b(a)??
+false false: split [bca][bca][bca]
+false false: split [acaa][acaa][acaa]
+false false: split [][][]
+--- $\b(b|c)$
+false false: split [a a ][a a ][a a ]
+false false: split [   c][   c][   c]
+false false: split [][][]
+--- (a*)+(b?c){2}
+false false: split [][][]
+false false: 3-5[][c] split [ab , c][ab , c][ab , c]
+false false: split [ c ][ c ][ c ]
+--- (b?c)[ab]|[^a]++$
+false false: 1-3[c] split [c][c, ][c, ]
+false false: split [c a][c a][c a]
+false false: split [a][a][a]
+--- a*?(a)a+?|(b?c)+
+false false: split [ bb][ bb][ bb]
+false false: split [][][]
+false true: 0-1[null][c] split [,  ][,  ][,  ]
+--- .*?(?:a|bc){1,2}
+false true: 0-2 2-5 split [, ,  b][, ,  b][, ,  b]
+true true: 0-2 2-4 split [][, , ][, , ]
+true true: 0-1 1-4 split [][, , ][, , ]
+--- (b|c)??|.[^a](a*)*?
+true true: 0-0[null][null] split [][][]
+false true: 0-0[null][null] 1-1[null][null] 2-2[null][null] 3-3[null][null] split [a, a, c][a, a, c][a, a, c, ]
+false true: 0-0[null][null] 1-1[null][null] 2-2[null][null] 3-3[null][null] 4-4[null][null] 5-5[null][null] split [c, a, a, a, c][c, a, aac][c, a, a, a, c, ]
+--- [^a]{0,2}?a+?b^
+false false: split [bcb  c][bcb  c][bcb  c]
+false false: split [ a][ a][ a]
+false false: split [aab ][aab ][aab ]
+--- (b|c)+a
+false false: split [c][c][c]
+false true: 0-2[c] split [, ab][, ab][, ab]
+false false: split [ ccbc][ ccbc][ ccbc]
+--- \w[^a]++$[^a]*?
+false false: split [a][a][a]
+false false: split [][][]
+false false: 4-7 split [a  a][a  a, ][a  a, ]
+--- (a)*?(?:a|bc)??(?:a|bc)+?
+false false: split [c][c][c]
+false true: 0-1[null] 3-4[null] split [, bb][, bb, ][, bb, ]
+false false: split [ ccb][ ccb][ ccb]
+--- .++
+true true: 0-3 split [][, ][, ]
+true true: 0-6 split [][, ][, ]
+true true: 0-1 split [][, ][, ]
+--- [^a]++
+false false: split [][][]
+true true: 0-2 split [][, ][, ]
+true true: 0-1 split [][, ][, ]
+--- (ab|a)?
+false true: 0-0[null] 1-1[null] split [c][c, ][c, ]
+false true: 0-0[null] 1-1[null] split [b][b, ][b, ]
+true true: 0-0[null] split [][][]
+--- (a*)+(b?c){0,2}?(a*){2}c{2}
+false false: split [bc aa][bc aa][bc aa]
+false false: split [ ca c][ ca c][ ca c]
+false false: split [   bb][   bb][   bb]
+--- (?:a|bc)*?a{2}(ab|a)*|(a*)
+true true: 0-2[null][null] 2-2[null][] split [][, , ][, , ]
+true true: 0-0[null][] split [][][]
+false true: 0-1[null][a] 1-1[null][] 2-2[null][] split [, ,  ][, ,  ][, ,  , ]
+--- (ab|a){1,2}a*
+false false: split [bb][bb][bb]
+false false: 5-6[a] split [cbcc ][cbcc , ][cbcc , ]
+false true: 0-1[a] split [, cc][, cc][, cc]
+--- [^a]{2}
+false false: 2-4 4-6 split [ a][ a, , ][ a, , ]
+false false: 1-3 3-5 split [a][a, , ][a, , ]
+true true: 0-2 split [][, ][, ]
+true 20000 true

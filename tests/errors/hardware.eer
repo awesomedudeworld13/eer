@@ -1,0 +1,26 @@
+@Packed struct Named {
+    byte kind;
+    String name;
+}
+
+@Align(3) struct Odd {
+    int x;
+}
+
+@Link("m -shared") native double cbrt(double x);
+native unsafe void free(void* p);
+
+void main() {
+    int x = 1;
+    asm("nop");
+    unsafe {
+        asm("mov %1, %0" : "r"(x) : "r"(2));
+        asm("mov %1, %0" : "=r"(x) : "r"("text"));
+        asm("inc %0" : "+r"(5));
+        int y;
+        asm("inc %0" : "+r"(y));
+    }
+    Memory.allocate(5);
+    free(null);
+    print(cbrt(8.0));
+}

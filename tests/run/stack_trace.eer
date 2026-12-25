@@ -1,0 +1,55 @@
+// Stack traces show each call with its line, whatever the C compiler does to it.
+class Shop {
+    int[] stock = {1, 2, 3};
+    int bad = 0;
+    Shop(int n) {
+        if (n > 5) throw new IllegalArgumentException("n");
+    }
+    int sell(int i) {
+        return stock[i];
+    }
+}
+class Broken { int x = 1 / Integer.parseInt("0"); }
+class MyError extends RuntimeException { MyError(String m) { super(m); } }
+int deep(int n) { return deep(n + 1) + 1; }
+int tail(int n) { return tail(n + 1); }
+int ping(int n) { return pong(n) + 1; }
+int pong(int n) { return ping(n) + 1; }
+void attempt(() -> void f) {
+    try { f(); } catch (Throwable t) { t.printStackTrace(); }
+}
+void overflow(() -> void f) {
+    try {
+        f();
+    } catch (StackOverflowError e) {
+        var lines = new HashSet<String>();
+        for (var call : e.getStackTrace()) lines.add(call.toString());
+        var sorted = new ArrayList<>(lines);
+        sorted.sort(null);
+        print(sorted, e.getStackTrace().length > 500);
+    }
+}
+void main() {
+    var s = new Shop(1);
+    var list = List.of(3, 4);
+    attempt(() -> list.forEach(x -> {
+        System.out.println(s.sell(x - 3)
+            + list.get(x - 3)
+                .intValue() + s
+                .sell(x));
+    }));
+    attempt(() -> { new Shop(7); });
+    attempt(() -> { new Broken(); });
+    attempt(() -> { throw new MyError("mine"); });
+    overflow(() -> { deep(0); });
+    overflow(() -> { tail(0); });
+    overflow(() -> { ping(0); });
+    attempt(() -> { list.get(9); });
+    attempt(() -> { try { s.sell(9); } catch (Exception e) { throw new IllegalStateException("outer", e); } });
+    String t = null;
+    attempt(() -> { System.out.println(t
+         .length()); });
+    print(new Throwable().getStackTrace()[0].getMethodName());
+    Object o = "a";
+    Integer i = (Integer) o;
+}

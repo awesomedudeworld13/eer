@@ -1,0 +1,160 @@
+% -> java.util.UnknownFormatConversionException: Conversion = '%'
+%5 -> java.util.UnknownFormatConversionException: Conversion = '5'
+%q -> java.util.UnknownFormatConversionException: Conversion = 'q'
+%5! -> java.util.UnknownFormatConversionException: Conversion = '5'
+%.f -> java.util.UnknownFormatConversionException: Conversion = '.'
+%-d -> java.util.MissingFormatWidthException: %-d
+%0d -> java.util.MissingFormatWidthException: %0d
+%--5d -> java.util.DuplicateFormatFlagsException: Flags = '-'
+%+ d -> java.util.IllegalFormatFlagsException: Flags = '+ '
+%-05d -> java.util.IllegalFormatFlagsException: Flags = '-0'
+%0$d -> java.util.IllegalFormatArgumentIndexException: Illegal format argument index = 0
+%<d -> java.util.MissingFormatArgumentException: Format specifier '%<d'
+%2$d -> java.util.MissingFormatArgumentException: Format specifier '%2$d'
+%d %d -> java.util.MissingFormatArgumentException: Format specifier '%d'
+%.2d -> java.util.IllegalFormatPrecisionException: 2
+%#d -> java.util.FormatFlagsConversionMismatchException: Conversion = d, Flags = #
+%,x -> java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = ,
+%+x -> java.util.FormatFlagsConversionMismatchException: Conversion = x, Flags = +
+%(o -> java.util.FormatFlagsConversionMismatchException: Conversion = o, Flags = (
+%#s -> java.util.FormatFlagsConversionMismatchException: Conversion = s, Flags = #
+%+s -> java.util.FormatFlagsConversionMismatchException: Conversion = s, Flags = +
+%,e -> java.util.FormatFlagsConversionMismatchException: Conversion = e, Flags = ,
+%(a -> java.util.FormatFlagsConversionMismatchException: Conversion = a, Flags = (
+%#g -> java.util.FormatFlagsConversionMismatchException: Conversion = g, Flags = #
+%05c -> java.util.FormatFlagsConversionMismatchException: Conversion = c, Flags = 0
+%.1c -> java.util.IllegalFormatPrecisionException: 1
+%5n -> java.util.IllegalFormatWidthException: 5
+%.3% -> java.util.IllegalFormatPrecisionException: 3
+%-% -> java.util.MissingFormatWidthException: %-%
+%#% -> java.util.IllegalFormatFlagsException: Flags = '#'
+%F -> java.util.UnknownFormatConversionException: Conversion = 'F'
+%D -> java.util.UnknownFormatConversionException: Conversion = 'D'
+%99999999999d -> java.util.IllegalFormatWidthException: -2147483648
+%99999999999$d -> java.util.IllegalFormatArgumentIndexException: Format argument index: (not representable as int)
+%1$-d -> java.util.MissingFormatWidthException: %-1$d
+%+ E -> java.util.IllegalFormatFlagsException: Flags = '^+ '
+%d %q -> java.util.UnknownFormatConversionException: Conversion = 'q'
+%d -> java.util.IllegalFormatConversionException: d != java.lang.String
+%d -> java.util.IllegalFormatConversionException: d != java.lang.Double
+%d -> java.util.IllegalFormatConversionException: d != java.lang.Float
+%d -> java.util.IllegalFormatConversionException: d != java.lang.Character
+%d -> java.util.IllegalFormatConversionException: d != java.lang.Boolean
+%d -> [7]
+%d -> [8]
+%d -> [-9]
+%d -> [null]
+%d -> [-5]
+%d -> [1114112]
+%x -> java.util.IllegalFormatConversionException: x != java.lang.String
+%x -> java.util.IllegalFormatConversionException: x != java.lang.Double
+%x -> java.util.IllegalFormatConversionException: x != java.lang.Float
+%x -> java.util.IllegalFormatConversionException: x != java.lang.Character
+%x -> java.util.IllegalFormatConversionException: x != java.lang.Boolean
+%x -> [7]
+%x -> [8]
+%x -> [f7]
+%x -> [null]
+%x -> [fffffffb]
+%x -> [110000]
+%f -> java.util.IllegalFormatConversionException: f != java.lang.String
+%f -> [1.500000]
+%f -> [2.500000]
+%f -> java.util.IllegalFormatConversionException: f != java.lang.Character
+%f -> java.util.IllegalFormatConversionException: f != java.lang.Boolean
+%f -> java.util.IllegalFormatConversionException: f != java.lang.Integer
+%f -> java.util.IllegalFormatConversionException: f != java.lang.Long
+%f -> java.util.IllegalFormatConversionException: f != java.lang.Byte
+%f -> [null]
+%f -> java.util.IllegalFormatConversionException: f != java.lang.Integer
+%f -> java.util.IllegalFormatConversionException: f != java.lang.Integer
+%c -> java.util.IllegalFormatConversionException: c != java.lang.String
+%c -> java.util.IllegalFormatConversionException: c != java.lang.Double
+%c -> java.util.IllegalFormatConversionException: c != java.lang.Float
+%c -> [c]
+%c -> java.util.IllegalFormatConversionException: c != java.lang.Boolean
+%c -> []
+%c -> java.util.IllegalFormatConversionException: c != java.lang.Long
+%c -> java.util.IllegalFormatCodePointException: Code point = 0xfffffff7
+%c -> [null]
+%c -> java.util.IllegalFormatCodePointException: Code point = 0xfffffffb
+%c -> java.util.IllegalFormatCodePointException: Code point = 0x110000
+%b -> [true]
+%b -> [true]
+%b -> [true]
+%b -> [true]
+%b -> [true]
+%b -> [true]
+%b -> [true]
+%b -> [true]
+%b -> [false]
+%b -> [true]
+%b -> [true]
+%s -> [text]
+%s -> [1.5]
+%s -> [2.5]
+%s -> [c]
+%s -> [true]
+%s -> [7]
+%s -> [8]
+%s -> [-9]
+%s -> [null]
+%s -> [-5]
+%s -> [1114112]
+%h -> [36452d]
+%h -> [3ff80000]
+%h -> [40200000]
+%h -> [63]
+%h -> [4cf]
+%h -> [7]
+%h -> [8]
+%h -> [fffffff7]
+%h -> [null]
+%h -> [fffffffb]
+%h -> [110000]
+%.1a -> java.util.IllegalFormatConversionException: a != java.lang.String
+%.1a -> [0x1.8p0]
+%.1a -> [0x1.4p1]
+%.1a -> java.util.IllegalFormatConversionException: a != java.lang.Character
+%.1a -> java.util.IllegalFormatConversionException: a != java.lang.Boolean
+%.1a -> java.util.IllegalFormatConversionException: a != java.lang.Integer
+%.1a -> java.util.IllegalFormatConversionException: a != java.lang.Long
+%.1a -> java.util.IllegalFormatConversionException: a != java.lang.Byte
+%.1a -> [n]
+%.1a -> java.util.IllegalFormatConversionException: a != java.lang.Integer
+%.1a -> java.util.IllegalFormatConversionException: a != java.lang.Integer
+%5.1g| -> java.util.IllegalFormatConversionException: g != java.lang.String
+%5.1g| -> [    2|]
+%5.1g| -> [    3|]
+%5.1g| -> java.util.IllegalFormatConversionException: g != java.lang.Character
+%5.1g| -> java.util.IllegalFormatConversionException: g != java.lang.Boolean
+%5.1g| -> java.util.IllegalFormatConversionException: g != java.lang.Integer
+%5.1g| -> java.util.IllegalFormatConversionException: g != java.lang.Long
+%5.1g| -> java.util.IllegalFormatConversionException: g != java.lang.Byte
+%5.1g| -> [    n|]
+%5.1g| -> java.util.IllegalFormatConversionException: g != java.lang.Integer
+%5.1g| -> java.util.IllegalFormatConversionException: g != java.lang.Integer
+%-6S| -> [TEXT  |]
+%-6S| -> [1.5   |]
+%-6S| -> [2.5   |]
+%-6S| -> [C     |]
+%-6S| -> [TRUE  |]
+%-6S| -> [7     |]
+%-6S| -> [8     |]
+%-6S| -> [-9    |]
+%-6S| -> [NULL  |]
+%-6S| -> [-5    |]
+%-6S| -> [1114112|]
+%s %s -> [null null]
+%s -> java.util.MissingFormatArgumentException: Format specifier '%s'
+one 1 two <- d != java.lang.String d
+<- Conversion = 'q' q
+one <- Format specifier '%d' %d
+one 1 two <asked>loud
+again
+and on
+start:007 x|start:007 x
+start:007 x8 
+java.util.FormatterClosedException
+12,345.68 12.345,68
+-1,234,567 en_US en_US

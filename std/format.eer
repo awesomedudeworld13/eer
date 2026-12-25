@@ -1,0 +1,391 @@
+// Java's `printf`: text with values in it, written the way that a format such as `%-8.2f` says.
+// `runtime/format.c` reads the formats and writes the numbers.
+
+/// Writes formatted text into a `StringBuilder` or to a stream.
+@Package("java.util") final class Formatter implements Closeable {
+    // What `parse` finds out is an array with these parts. The runtime explains them.
+    private static final int INDEX = 0, FLAGS = 1, WIDTH = 2, PRECISION = 3, CONVERSION = 4, WRONG = 5;
+    private static final int POINT = 6, COMMA = 7;
+    private static final int LEFT = 1, UPPER = 2, ALTERNATE = 4, PLUS = 8, SPACE = 16, PARENTHESES = 128;
+    private static final String NAMES = "-^#+ 0,(<";
+
+    /// The point before the decimals and the comma between groups of digits. `Locale.setDefault`
+    /// changes them.
+    static char defaultPoint = '.', defaultComma = ',';
+
+    private char point = defaultPoint, comma = defaultComma;
+    private StringBuilder out;
+    private PrintStream stream;
+    private boolean isClosed;
+
+    /// Text that is ready, but not in `out` or `stream` yet.
+    private ubyte[] bytes = new ubyte[96];
+    private int size;
+
+    Formatter() { this(new StringBuilder(), null); }
+    Formatter(Locale locale) { this(new StringBuilder(), locale); }
+    Formatter(StringBuilder out) { this(out, null); }
+    Formatter(StringBuilder out, Locale locale) {
+        this.out = out;
+        use(locale);
+    }
+    Formatter(PrintStream stream) { this(stream, null); }
+    Formatter(PrintStream stream, Locale locale) {
+        this.stream = stream;
+        use(locale);
+    }
+
+    private void use(Locale locale) {
+        if (locale == null) return;
+        point = locale.point;
+        comma = locale.comma;
+    }
+
+    static String textOf(Locale locale, String format, Object[] args) {
+        Formatter f = new Formatter((StringBuilder) null, locale);
+        f.write(format, args);
+        return String.fromBytes(f.bytes, 0, f.size);
+    }
+
+    Formatter format(String format, Object... args) {
+        if (isClosed) throw new FormatterClosedException();
+        try {
+            write(format, args);
+        } finally {
+            pass(); // Java shows what comes before a mistake, too.
+        }
+        return this;
+    }
+
+    StringBuilder out() {
+        if (isClosed) throw new FormatterClosedException();
+        return out;
+    }
+    String toString() { return out().toString(); }
+    void flush() { if (stream != null) stream.flush(); }
+    void close() { isClosed = true; }
+
+    private void pass() {
+        if (stream != null) stream.write(bytes, size);
+        else if (out != null) out.append(String.fromBytes(bytes, 0, size));
+        else return;
+        size = 0;
+    }
+
+    private void reserve(int more) {
+        if (size + more > bytes.length) {
+            ubyte[] larger = new ubyte[Math.max(size + more, bytes.length * 2)];
+            System.arraycopy(bytes, 0, larger, 0, size);
+            bytes = larger;
+        }
+    }
+
+    private void write(String format, Object[] args) {
+        int[] spec = new int[8];
+        spec[POINT] = (int) point;
+        spec[COMMA] = (int) comma;
+        // A mistake in the format counts before anything is written.
+        int mistake = check(format, spec);
+        if (mistake != 0) fail(mistake, spec);
+
+        int next = 0, last = -1, at = 0;
+        while (true) {
+            int end = find(format, at);
+            reserve(end - at);
+            format.copyPart(at, end, bytes, size);
+            size += end - at;
+            if (end == format.byteSize()) return;
+            at = parse(format, end + 1, spec);
+            int index = spec[INDEX];
+            if (index == -2) {
+                writeText(spec, spec[CONVERSION] == 'n' ? "\n" : "%");
+                continue;
+            }
+            if (index == 0) last = next++;
+            else if (index > 0) last = index - 1;
+            if (last < 0 || args != null && last >= args.length) throw new MissingFormatArgumentException(nameOf(spec));
+            write(spec, args == null ? null : args[last]);
+        }
+    }
+
+    private void write(int[] spec, Object value) {
+        char conversion = (char) spec[CONVERSION];
+        if (conversion == 's' && (spec[FLAGS] & ALTERNATE) != 0) {
+            throw new FormatFlagsConversionMismatchException("#", 's');
+        }
+        if (conversion == 'b') {
+            writeText(spec, value instanceof Boolean b ? b.toString() : String.valueOf(value != null));
+        } else if (value == null) {
+            writeText(spec, "null");
+        } else if (conversion == 's') {
+            if (value instanceof String text) {
+                writeText(spec, text);
+            } else {
+                pass(); // The object may print something.
+                writeText(spec, value.toString());
+            }
+        } else if (conversion == 'h') {
+            writeText(spec, Integer.toHexString(value.hashCode()));
+        } else if (conversion == 'c') {
+            writeChar(spec, value);
+        } else if (conversion == 'd' || conversion == 'x' || conversion == 'o') {
+            writeWhole(spec, value);
+        } else if (value instanceof Double d) {
+            writeDouble(spec, d);
+        } else if (value instanceof Float f) {
+            writeDouble(spec, f);
+        } else {
+            throw new IllegalFormatConversionException(conversion, value.getClass());
+        }
+    }
+
+    private void writeText(int[] spec, String text) {
+        int precision = spec[PRECISION], flags = spec[FLAGS];
+        if (precision >= 0 && precision < text.length()) text = text.substring(0, precision);
+        if ((flags & UPPER) != 0) text = text.toUpperCase();
+        int spaces = Math.max(spec[WIDTH] - text.length(), 0), length = text.byteSize();
+        reserve(spaces + length);
+        if ((flags & LEFT) == 0) writeSpaces(spaces);
+        text.copyBytes(bytes, size);
+        size += length;
+        if ((flags & LEFT) != 0) writeSpaces(spaces);
+    }
+    private void writeSpaces(int count) {
+        for (int i = 0; i < count; i++) bytes[size + i] = ' ';
+        size += count;
+    }
+
+    private void writeChar(int[] spec, Object value) {
+        if (value instanceof Character c) {
+            writeText(spec, c.toString());
+            return;
+        }
+        if (!(value instanceof Integer || value instanceof Short || value instanceof Byte)) {
+            throw new IllegalFormatConversionException('c', value.getClass());
+        }
+        int code = ((Number) value).intValue();
+        if (code < 0 || code > 0x10FFFF) throw new IllegalFormatCodePointException(code);
+        writeText(spec, String.valueOf((char) code));
+    }
+
+    private void writeWhole(int[] spec, Object value) {
+        char conversion = (char) spec[CONVERSION];
+        int bits; // how long the type is; 0 if it has no negative numbers
+        if (value instanceof Integer) bits = 32;
+        else if (value instanceof Long) bits = 64;
+        else if (value instanceof Short) bits = 16;
+        else if (value instanceof Byte) bits = 8;
+        else if (value instanceof LongNumber big) {
+            String digits = big.digits(conversion == 'd' ? 10 : conversion == 'x' ? 16 : 8);
+            reserve(Math.max(spec[WIDTH], 0) + 3 * digits.length() + 8);
+            size += writeDigits(bytes, size, spec, big.isNegative(), digits);
+            return;
+        }
+        else if (value instanceof ULong || value instanceof UInt || value instanceof UShort || value instanceof UByte) bits = 0;
+        else throw new IllegalFormatConversionException(conversion, value.getClass());
+        int bad = conversion == 'd' ? 0 : spec[FLAGS] & (PARENTHESES | SPACE | PLUS);
+        if (bad != 0) throw new FormatFlagsConversionMismatchException(namesOf(bad), conversion);
+        reserve(Math.max(spec[WIDTH], 0) + 72);
+        size += writeLong(bytes, size, spec, ((Number) value).longValue(), bits);
+    }
+
+    private void writeDouble(int[] spec, double value) {
+        int written = writeDouble(bytes, size, spec, value);
+        if (written < 0) {
+            reserve(-written);
+            written = writeDouble(bytes, size, spec, value);
+        }
+        size += written;
+    }
+
+    @Pure private static native int find(String format, int at);
+    private static native int check(String format, int[] spec);
+    private static native int parse(String format, int at, int[] spec);
+    @Pure private static native int writeLong(ubyte[] to, int at, int[] spec, long value, int bits);
+    @Pure private static native int writeDigits(ubyte[] to, int at, int[] spec, boolean negative, String digits);
+    /// Returns how much more room it needs as a negative number if there is too little.
+    @Pure private static native int writeDouble(ubyte[] to, int at, int[] spec, double value);
+
+    // ----- mistakes -----
+
+    private static String namesOf(int flags) {
+        String names = "";
+        for (int i = 0; i < 9; i++) {
+            if ((flags >> i & 1) != 0) names += NAMES.charAt(i);
+        }
+        return names;
+    }
+
+    /// The part of the format, as Java writes it in messages.
+    private static String nameOf(int[] spec) {
+        String text = "%" + namesOf(spec[FLAGS] & ~UPPER);
+        if (spec[INDEX] > 0) text += spec[INDEX] + "$";
+        if (spec[WIDTH] >= 0) text += spec[WIDTH];
+        if (spec[PRECISION] >= 0) text += "." + spec[PRECISION];
+        String conversion = String.valueOf((char) spec[CONVERSION]);
+        return text + ((spec[FLAGS] & UPPER) != 0 ? conversion.toUpperCase() : conversion);
+    }
+
+    private static void fail(int mistake, int[] spec) {
+        char conversion = (char) spec[CONVERSION];
+        int wrong = spec[WRONG];
+        switch (mistake) {
+            case 1:
+                String text = String.valueOf((char) wrong);
+                throw new UnknownFormatConversionException(conversion == 't' ? "t" + text : text);
+            case 2: throw new IllegalFormatArgumentIndexException(wrong);
+            case 3: throw new DuplicateFormatFlagsException(namesOf(wrong));
+            case 4: throw new IllegalFormatWidthException(wrong);
+            case 5: throw new IllegalFormatPrecisionException(wrong);
+            case 6: throw new MissingFormatWidthException(nameOf(spec));
+            case 7: throw new FormatFlagsConversionMismatchException(namesOf(wrong), conversion);
+            default: throw new IllegalFormatFlagsException(namesOf(wrong));
+        }
+    }
+}
+
+/// A whole number of any size, which `%d`, `%x` and `%o` can show.
+interface LongNumber {
+    boolean isNegative();
+    /// The digits without a sign.
+    String digits(int base);
+}
+
+/// Where people are, which decides how numbers look.
+@Package("java.util") final class Locale {
+    static final Locale ROOT = new Locale("", ""), ENGLISH = new Locale("en", "");
+    static final Locale US = new Locale("en", "US"), UK = new Locale("en", "GB"), CANADA = new Locale("en", "CA");
+    static final Locale GERMAN = new Locale("de", ""), GERMANY = new Locale("de", "DE");
+    static final Locale FRENCH = new Locale("fr", ""), FRANCE = new Locale("fr", "FR");
+    static final Locale ITALIAN = new Locale("it", ""), ITALY = new Locale("it", "IT");
+    static final Locale JAPANESE = new Locale("ja", ""), JAPAN = new Locale("ja", "JP");
+    static final Locale KOREAN = new Locale("ko", ""), KOREA = new Locale("ko", "KR");
+    static final Locale CHINESE = new Locale("zh", ""), CHINA = new Locale("zh", "CN");
+    private static Locale current = US;
+
+    private final String language, country;
+    /// What stands before the decimals, and between groups of three digits.
+    final char point, comma;
+
+    Locale(String language) { this(language, ""); }
+    Locale(String language, String country) {
+        this.language = language.toLowerCase();
+        this.country = country.toUpperCase();
+        boolean swapped = "de it es nl pt id tr da el".contains(this.language) && !language.isEmpty()
+            && !"CH AT MX US".contains(country.isEmpty() ? "?" : this.country);
+        boolean spaced = "fr ru pl cs sv nb no fi uk sk bg hu".contains(this.language) && !language.isEmpty();
+        point = swapped || spaced ? ',' : '.';
+        comma = swapped ? '.' : spaced ? (this.language.equals("fr") ? '\u202F' : '\u00A0') : ',';
+    }
+    static Locale of(String language) { return new Locale(language, ""); }
+    static Locale of(String language, String country) { return new Locale(language, country); }
+    static Locale forLanguageTag(String tag) {
+        int dash = tag.indexOf('-');
+        return dash < 0 ? new Locale(tag, "") : new Locale(tag.substring(0, dash), tag.substring(dash + 1));
+    }
+
+    static Locale getDefault() { return current; }
+    /// Changes how all numbers are formatted from now on.
+    static void setDefault(Locale locale) {
+        current = locale;
+        Formatter.defaultPoint = locale.point;
+        Formatter.defaultComma = locale.comma;
+    }
+
+    String getLanguage() { return language; }
+    String getCountry() { return country; }
+    String toLanguageTag() { return language.isEmpty() ? "und" : country.isEmpty() ? language : language + "-" + country; }
+    String toString() { return country.isEmpty() ? language : language + "_" + country; }
+    boolean equals(Object other) { return other instanceof Locale l && l.toString().equals(toString()); }
+    int hashCode() { return toString().hashCode(); }
+}
+
+@Package("java.util") class IllegalFormatException extends IllegalArgumentException {}
+@Package("java.util") class UnknownFormatConversionException extends IllegalFormatException {
+    private final String conversion;
+    UnknownFormatConversionException(String conversion) {
+        super("Conversion = '" + conversion + "'");
+        this.conversion = conversion;
+    }
+    String getConversion() { return conversion; }
+}
+@Package("java.util") class IllegalFormatConversionException extends IllegalFormatException {
+    private final char conversion;
+    private final Class type;
+    IllegalFormatConversionException(char conversion, Class type) {
+        super(conversion + " != " + type.getName());
+        this.conversion = conversion;
+        this.type = type;
+    }
+    char getConversion() { return conversion; }
+    Class getArgumentClass() { return type; }
+}
+@Package("java.util") class MissingFormatArgumentException extends IllegalFormatException {
+    private final String specifier;
+    MissingFormatArgumentException(String specifier) {
+        super("Format specifier '" + specifier + "'");
+        this.specifier = specifier;
+    }
+    String getFormatSpecifier() { return specifier; }
+}
+@Package("java.util") class MissingFormatWidthException extends IllegalFormatException {
+    String getFormatSpecifier() { return getMessage(); }
+}
+@Package("java.util") class IllegalFormatWidthException extends IllegalFormatException {
+    private final int width;
+    IllegalFormatWidthException(int width) {
+        super("" + width);
+        this.width = width;
+    }
+    int getWidth() { return width; }
+}
+@Package("java.util") class IllegalFormatPrecisionException extends IllegalFormatException {
+    private final int precision;
+    IllegalFormatPrecisionException(int precision) {
+        super("" + precision);
+        this.precision = precision;
+    }
+    int getPrecision() { return precision; }
+}
+@Package("java.util") class IllegalFormatFlagsException extends IllegalFormatException {
+    private final String flags;
+    IllegalFormatFlagsException(String flags) {
+        super("Flags = '" + flags + "'");
+        this.flags = flags;
+    }
+    String getFlags() { return flags; }
+}
+@Package("java.util") class DuplicateFormatFlagsException extends IllegalFormatException {
+    private final String flags;
+    DuplicateFormatFlagsException(String flags) {
+        super("Flags = '" + flags + "'");
+        this.flags = flags;
+    }
+    String getFlags() { return flags; }
+}
+@Package("java.util") class FormatFlagsConversionMismatchException extends IllegalFormatException {
+    private final String flags;
+    private final char conversion;
+    FormatFlagsConversionMismatchException(String flags, char conversion) {
+        super("Conversion = " + conversion + ", Flags = " + flags);
+        this.flags = flags;
+        this.conversion = conversion;
+    }
+    String getFlags() { return flags; }
+    char getConversion() { return conversion; }
+}
+@Package("java.util") class IllegalFormatCodePointException extends IllegalFormatException {
+    private final int code;
+    IllegalFormatCodePointException(int code) {
+        super("Code point = 0x" + Integer.toHexString(code));
+        this.code = code;
+    }
+    int getCodePoint() { return code; }
+}
+@Package("java.util") class IllegalFormatArgumentIndexException extends IllegalFormatException {
+    IllegalFormatArgumentIndexException(int index) {
+        super(index == Integer.MIN_VALUE ? "Format argument index: (not representable as int)"
+            : "Illegal format argument index = " + index);
+    }
+}
+@Package("java.util") class FormatterClosedException extends IllegalStateException {}

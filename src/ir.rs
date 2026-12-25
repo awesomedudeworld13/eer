@@ -3,7 +3,7 @@
 
 use crate::ast::BinOp;
 use crate::source::{Span, Sym};
-use crate::types::{ClassId, Ty};
+use crate::types::{ClassId, Ty, TyKind, Types};
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -99,6 +99,17 @@ pub enum StmtKind {
     Return(Option<Expr>),
     /// Prints a message with the source position and stops, unless the condition holds.
     Assert { cond: Expr, text: Rc<str>, message: Option<Expr> },
+    Asm(Box<Asm>),
+}
+
+/// Assembly code. It can only change local variables; other statements copy those to where the
+/// results belong.
+#[derive(Debug, Clone)]
+pub struct Asm {
+    pub template: String,
+    pub outputs: Vec<(Rc<str>, LocalId)>,
+    pub inputs: Vec<(Rc<str>, Expr)>,
+    pub clobbers: Vec<Rc<str>>,
 }
 
 /// Runs `body`. If that throws something, `exception` holds it and `handler` runs. `finally`
@@ -185,8 +196,10 @@ pub enum ExprKind {
     /// From a primitive value to its nullable type, and back, which fails on `null`.
     Wrap(Box<Expr>),
     Unwrap(Box<Expr>),
-    /// From a primitive value or its nullable type to an object, and back.
+    /// From a primitive value, a struct or their nullable type to an object.
     Box(Box<Expr>),
+    /// From an object back to the nullable type. For a struct also to the plain one, if the
+    /// object is known to exist.
     Unbox(Box<Expr>),
     /// The same, but the object only lives until the end of the statement.
     StackBox(Box<Expr>),
@@ -194,6 +207,12 @@ pub enum ExprKind {
     Text(Box<Expr>, Callee),
     /// A field of an object, with the class that declares it and its position there.
     Field(Box<Expr>, ClassId, u32),
+    /// What a pointer points at.
+    Deref(Box<Expr>),
+    /// The address of a place, or of a copy of any other value.
+    AddrOf(Box<Expr>),
+    /// The value of a place at this point. Later changes of the place do not matter.
+    Copy(Box<Expr>),
     Index(Box<Expr>, Box<Expr>),
     ArrayLength(Box<Expr>),
     New(Box<New>),
@@ -212,6 +231,8 @@ pub enum ExprKind {
     Print(Vec<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
     /// Runs statements and then produces a value.
     Block(Vec<Stmt>, Box<Expr>),
+    /// The number of bytes that a value of the type takes up.
+    Size(Ty),
 }
 
 #[derive(Debug, Clone)]
@@ -255,6 +276,8 @@ pub struct Func {
     pub params: Vec<Ty>,
     /// The first parameter is an object, which must not be `null`.
     pub has_this: bool,
+    /// A method of a struct that may change the struct it is called on.
+    pub changes_this: bool,
     pub c_variadic: bool,
     pub ret: Ty,
     pub body: Option<Body>,
@@ -262,6 +285,8 @@ pub struct Func {
     /// From the standard library, so left out of stack traces.
     pub is_std: bool,
     pub inline: bool,
+    /// Its author vouches for all indexes, so they are not checked. Only for the library.
+    pub unchecked: bool,
     /// The class it belongs to, whose code can rely on its static fields.
     pub class: Option<u32>,
     /// Sets those fields. Calling this function makes sure that it has run.
@@ -308,6 +333,30 @@ impl Expr {
     /// Takes the place of an expression that had an error.
     pub fn error(span: Span) -> Expr {
         Expr::constant(Const::Null, Ty::ERROR, span)
+    }
+
+    /// What this is stored in, if it is only a part of that: `line.from` for `line.from.x`, if
+    /// that is a struct and no object.
+    pub fn whole(&self, types: &Types) -> Option<&Expr> {
+        let (ExprKind::Field(of, ..) | ExprKind::Index(of, _) | ExprKind::Unwrap(of)) = &self.kind else {
+            return None;
+        };
+        let is_in_place = matches!(types.kind(of.ty), TyKind::Struct(_) | TyKind::Fixed(..) | TyKind::Boxed(_));
+        is_in_place.then_some(of)
+    }
+
+    /// The variable, element or memory that this is a part of. A change of the part changes
+    /// that as well: `line` for `line.from.x`.
+    pub fn root(&self, types: &Types) -> &Expr {
+        self.whole(types).map_or(self, |of| of.root(types))
+    }
+
+    /// Whether this stands for something in memory, and not only for a copy of it.
+    pub fn is_place(&self, types: &Types) -> bool {
+        matches!(
+            self.root(types).kind,
+            ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Deref(_) | ExprKind::Field(..) | ExprKind::Index(..)
+        )
     }
 
     pub fn as_const(&self) -> Option<&Const> {
@@ -359,6 +408,7 @@ pub fn walk<'a>(stmts: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
             StmtKind::Assert { cond, message, .. } => {
                 message.iter().chain([cond]).for_each(|e| walk_expr(e, f));
             }
+            StmtKind::Asm(asm) => asm.inputs.iter().for_each(|(_, e)| walk_expr(e, f)),
         }
     }
 }
@@ -366,7 +416,7 @@ pub fn walk<'a>(stmts: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
 fn walk_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
     f(Node::Expr(e));
     match &e.kind {
-        ExprKind::Const(_) | ExprKind::Local(_) | ExprKind::Global(_) => {}
+        ExprKind::Const(_) | ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Size(_) => {}
         ExprKind::Unary(_, a)
         | ExprKind::Cast(a)
         | ExprKind::Upcast(a)
@@ -380,6 +430,9 @@ fn walk_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
         | ExprKind::StackBox(a)
         | ExprKind::Text(a, _)
         | ExprKind::Field(a, ..)
+        | ExprKind::Deref(a)
+        | ExprKind::AddrOf(a)
+        | ExprKind::Copy(a)
         | ExprKind::ArrayLength(a) => walk_expr(a, f),
         ExprKind::New(new) => {
             let presets = new.presets.iter().map(|(_, _, e)| e);
@@ -414,6 +467,33 @@ fn walk_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
     }
 }
 
+/// Calls `f` with the root of every place that some code changes, as a whole or in part, and
+/// with whether that happens through its address. Taking the address of something counts as
+/// changing it, and so does calling a method that may change the struct it is called on.
+pub fn changed_places<'a>(
+    code: &'a [Stmt],
+    funcs: &[Func],
+    types: &Types,
+    f: &mut dyn FnMut(&'a Expr, bool),
+) {
+    // The object of a method that does not change it. It is what `walk` comes to next.
+    let mut harmless: *const Expr = std::ptr::null();
+    walk(code, &mut |node| {
+        let Node::Expr(e) = node else { return };
+        match &e.kind {
+            ExprKind::Assign(place, _) | ExprKind::OpAssign { place, .. } => f(place.root(types), false),
+            ExprKind::Call(Callee::Func(callee), args) => {
+                let callee = &funcs[callee.0 as usize];
+                if callee.has_this && !callee.changes_this {
+                    harmless = args.as_ptr();
+                }
+            }
+            ExprKind::AddrOf(place) if !std::ptr::eq(e, harmless) => f(place.root(types), true),
+            _ => {}
+        }
+    });
+}
+
 /// Calls `f` for every statement, including those inside others. Expressions are left out, and
 /// so are the statements that some of them contain.
 pub fn change_stmts(stmts: &mut [Stmt], f: &mut dyn FnMut(&mut StmtKind)) {
@@ -436,6 +516,7 @@ pub fn change_stmts(stmts: &mut [Stmt], f: &mut dyn FnMut(&mut StmtKind)) {
             | StmtKind::Break(_)
             | StmtKind::Continue(_)
             | StmtKind::Return(_)
+            | StmtKind::Asm(_)
             | StmtKind::Assert { .. } => {}
         }
     }
