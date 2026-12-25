@@ -11,7 +11,12 @@
 
     /// Learns from the rows of x and their targets. For classification, y holds class indexes from
     /// 0 to classes - 1; classes = 0 means regression.
-    abstract void fit(Matrix x, double[] y, int classes = 0);
+    abstract void fit(Matrix x, double[] y, int classes);
+
+    /// The same for regression.
+    void fit(Matrix x, double[] y) {
+        fit(x, y, 0);
+    }
 
     /// The predicted number for every row.
     double[] predictValues(Matrix x) {

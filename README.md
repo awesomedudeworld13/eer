@@ -95,7 +95,7 @@ class CautiousBoost extends XGBoost {
 }
 ```
 
-There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost.
+There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost. The [guide](docs/machine-learning.md) shows how to use and change them.
 
 Hardware access goes in an `unsafe` block:
 
@@ -172,4 +172,5 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 4. Hardware access: structs, pointers, assembly, C calls
 - [x] 5. Lambdas and the standard library: collections, streams, strings, math, files
 - [x] 6. Machine learning: matrices, trees, `RandomForest`, `GradientBoost`, `XGBoost`
-- [ ] 7. Speed: benchmarks against Java, C++ and Python
+- [x] 7. Speed: over 22 [benchmarks](bench/README.md#results), Eer takes 0.87 times as long as Java
+- [ ] 8. Threads and `synchronized`, wildcard types such as `List<?>`, `BigInteger`

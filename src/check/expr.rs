@@ -128,10 +128,6 @@ impl<'a> Checker<'a> {
                 let ty = self.resolve_value_type(ty);
                 Expr::new(ExprKind::Size(ty), Ty::LONG, span)
             }
-            _ => {
-                self.error(span, "this is not supported yet");
-                Expr::error(span)
-            }
         }
     }
 

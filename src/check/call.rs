@@ -297,7 +297,6 @@ impl<'a> Checker<'a> {
             let f = self.instance(m.id, m.type_args.clone());
             return self.finish_call(Callee::Func(f), None, m, span);
         }
-        let owner = owner.unwrap();
         let Some(object) = object else {
             self.no_object(name, at);
             return Expr::error(span);
