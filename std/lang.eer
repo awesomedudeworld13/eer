@@ -35,7 +35,7 @@ final class String implements Comparable<String>, CharSequence {
     @Pure native boolean endsWith(String end);
 
     boolean equals(Object other) { return other instanceof String text && isEqual(text); }
-    boolean equals(String other) { return isEqual(other); }
+    boolean equals(String other) { return other != null && isEqual(other); }
     String toString() { return this; }
 
     boolean isEmpty() { return length() == 0; }

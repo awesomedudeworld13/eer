@@ -14,6 +14,9 @@ pub(crate) enum Base {
     Class(ClassId),
     /// `super`: this object, but with the methods of the given parent.
     Super(Expr, ClassId),
+    /// `this` outside of any class, where it stands for the functions and variables of the
+    /// program. Java puts them into a class without a name.
+    Program,
     /// Something wrong that has been reported.
     Error,
 }
@@ -46,6 +49,9 @@ impl<'a> Checker<'a> {
         let span = e.span;
         if let Ast::Super = e.kind {
             return self.super_base(None, span);
+        }
+        if matches!(e.kind, Ast::This) && self.env.class.is_none() {
+            return Base::Program;
         }
         if let Ast::Field { base, name, .. } = &e.kind {
             // `Shape.super.describe()` picks one of several interfaces.
@@ -151,6 +157,13 @@ impl<'a> Checker<'a> {
                 let ty = self.class(parent).ty;
                 self.member(Expr { ty, ..object }, name, name_span, span)
             }
+            Base::Program => match self.find_global(name) {
+                Some(id) => self.global(id, span),
+                None => {
+                    self.unknown_name(name, name_span, "variable");
+                    Expr::error(span)
+                }
+            },
             Base::Value(value) => self.member(value, name, name_span, span),
         }
     }

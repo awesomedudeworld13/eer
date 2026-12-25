@@ -163,8 +163,8 @@ fn same_type(a: &TypeExpr, b: &TypeExpr) -> bool {
         (TypeExprKind::Array(a), TypeExprKind::Array(b)) => same_type(a, b),
         (TypeExprKind::Ptr(a, v), TypeExprKind::Ptr(b, w)) => v == w && same_type(a, b),
         (TypeExprKind::Fn(a, r), TypeExprKind::Fn(b, s)) => all(a, b) && same_type(r, s),
-        (TypeExprKind::Wildcard(a), TypeExprKind::Wildcard(b)) => match (a, b) {
-            (Some(a), Some(b)) => same_type(a, b),
+        (TypeExprKind::Wildcard(a, x), TypeExprKind::Wildcard(b, y)) => match (a, b) {
+            (Some(a), Some(b)) => x == y && same_type(a, b),
             (a, b) => a.is_none() && b.is_none(),
         },
         _ => false,

@@ -111,7 +111,7 @@ impl<'a> Checker<'a> {
                 self.error(t.span, "arrays stored in place are not supported yet");
                 Ty::ERROR
             }
-            TypeExprKind::Wildcard(_) => {
+            TypeExprKind::Wildcard(..) => {
                 self.error(t.span, "`?` is only allowed between `<` and `>`");
                 Ty::ERROR
             }
@@ -129,14 +129,17 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn type_arg(&mut self, t: &TypeExpr) -> Ty {
-        if let TypeExprKind::Wildcard(bound) = &t.kind {
+        if let TypeExprKind::Wildcard(bound, is_super) = &t.kind {
             let bound = bound.as_ref().map_or(Ty::OBJECT, |b| self.resolve_type(b));
             // In a parameter, `?` stands for whatever is passed. Elsewhere it is taken for
             // the type that it says it is at least or at most.
             return match &mut self.wildcards {
                 Some(w) if !bound.is_error() => {
-                    w.push(bound);
-                    let n = w.len() - 1;
+                    let n = w.fallbacks.len();
+                    w.fallbacks.push(bound);
+                    if self.types.is_open(bound) {
+                        w.relations.push(Relation { param: n, is_super: *is_super, of: bound });
+                    }
                     self.types.infer(n)
                 }
                 _ => bound,
@@ -431,7 +434,7 @@ fn mentions(t: &TypeExpr, params: &[TypeParam]) -> bool {
         }
         TypeExprKind::Array(t) | TypeExprKind::Ptr(t, _) => mentions(t, params),
         TypeExprKind::Fn(args, ret) => mentions(ret, params) || args.iter().any(|a| mentions(a, params)),
-        TypeExprKind::Wildcard(b) => b.as_ref().is_some_and(|b| mentions(b, params)),
+        TypeExprKind::Wildcard(b, _) => b.as_ref().is_some_and(|b| mentions(b, params)),
         _ => false,
     }
 }
