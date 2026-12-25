@@ -122,7 +122,7 @@ impl<'a> Checker<'a> {
     }
 
     /// `Name.class`
-    fn class_literal(&mut self, c: ClassId, span: Span) -> Expr {
+    pub(crate) fn class_literal(&mut self, c: ClassId, span: Span) -> Expr {
         let class = self.class(c);
         let (ty, package, name) = (class.ty, class.package.clone(), class.name.clone());
         let holder = self.special.class.expect("part of the standard library");

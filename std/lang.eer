@@ -15,6 +15,28 @@ class Object {
     @Pure final native String packageName();
     /// A number that stays the same as long as the object exists.
     @Pure final native int identity();
+
+    // These need the lock of the object: `synchronized (object) { ... }`.
+
+    /// Gives the lock away until another thread calls `notify`.
+    final void wait() {
+        Object lock = Locks.of(this);
+        Locks.await(lock, lock, -1);
+    }
+    /// The same for `millis` milliseconds at most, unless that is 0.
+    final void wait(long millis) {
+        Object lock = Locks.of(this);
+        Locks.await(lock, lock, millis == 0 ? -1 : millis * 1000000);
+    }
+    /// Wakes one of the threads that wait for this object.
+    final void notify() {
+        Object lock = Locks.of(this);
+        Locks.signal(lock, lock, false);
+    }
+    final void notifyAll() {
+        Object lock = Locks.of(this);
+        Locks.signal(lock, lock, true);
+    }
 }
 
 /// Text that never changes. It is stored as UTF-8, but positions count characters.
@@ -644,7 +666,7 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
 
 /// What `getClass()` returns.
 /// Describes a class. `Name.class` and `object.getClass()` give one.
-final class Class<T> {
+final class Class<T> implements Named {
     private final String place, name;
 
     static <T> Class<T> of(String place, String name) { return new Class<T>(place, name); }

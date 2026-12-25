@@ -121,7 +121,7 @@ impl<'a> Checker<'a> {
         }
         self.need_unsafe("taking an address", span);
         self.check_change(&place, span);
-        let ty = self.types.ptr(place.ty, is_volatile(&place, &self.classes, &self.types));
+        let ty = self.types.ptr(place.ty, is_volatile(&place, &self.classes, &self.globals, &self.types));
         Expr::new(ExprKind::AddrOf(Box::new(place)), ty, span)
     }
 
@@ -329,11 +329,13 @@ fn operation(op: BinOp, l: Expr, r: Expr, ty: Ty, span: Span) -> Expr {
 }
 
 /// Whether each access to a place has to happen exactly as it is written, because the memory may
-/// belong to a device: a `volatile` field, or what a `volatile` pointer points at.
-pub(crate) fn is_volatile(place: &Expr, classes: &[Class], types: &Types) -> bool {
+/// belong to a device, or another thread may change it: a `volatile` field, or what a `volatile`
+/// pointer points at.
+pub(crate) fn is_volatile(place: &Expr, classes: &[Class], globals: &[ir::Global], types: &Types) -> bool {
     match &place.kind {
         ExprKind::Field(_, c, i) if classes[c.0 as usize].fields[*i as usize].is_volatile => true,
+        ExprKind::Global(id) if globals[id.0 as usize].is_volatile => true,
         ExprKind::Deref(p) => matches!(types.kind(p.ty), TyKind::Ptr(_, true)),
-        _ => place.whole(types).is_some_and(|of| is_volatile(of, classes, types)),
+        _ => place.whole(types).is_some_and(|of| is_volatile(of, classes, globals, types)),
     }
 }

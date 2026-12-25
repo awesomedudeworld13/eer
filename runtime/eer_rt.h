@@ -413,6 +413,7 @@ void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count);
 void *eer_program_args(const EerType *type, i32 count, char **args);
 
 #include "hardware.h"
+#include "threads.h"
 
 /* The compiled program. */
 i32 eer_start(i32 count, char **args);

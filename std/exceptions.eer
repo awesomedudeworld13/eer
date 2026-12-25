@@ -211,6 +211,11 @@ class NumberFormatException extends IllegalArgumentException {
     }
 }
 class IllegalStateException extends RuntimeException {}
+class IllegalMonitorStateException extends RuntimeException {}
+class IllegalThreadStateException extends IllegalArgumentException {}
+@Package("java.util.concurrent") class CancellationException extends IllegalStateException {}
+@Package("java.util.concurrent") class CompletionException extends RuntimeException {}
+@Package("java.util.concurrent") class RejectedExecutionException extends RuntimeException {}
 class NegativeArraySizeException extends RuntimeException {}
 class NullPointerException extends RuntimeException {}
 class SecurityException extends RuntimeException {}

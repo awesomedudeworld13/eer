@@ -48,6 +48,7 @@ pub struct Modifiers {
     pub is_unsafe: bool,
     pub is_volatile: bool,
     pub is_sealed: bool,
+    pub is_synchronized: bool,
     pub attrs: Vec<Attr>,
 }
 

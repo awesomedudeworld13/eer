@@ -1,0 +1,24 @@
+160000 320000 160000
+7998000
+main false true
+NEW false
+in special
+TERMINATED false
+cannot start twice
+ping pong ping pong ping pong ping pong ping pong
+true
+woken: sleep interrupted false
+true false
+inside false
+18 2 false
+other has the lock
+true
+current thread is not owner
+caught java.lang.RuntimeException: oops
+setting up Lazy
+252
+own: 7
+own: 8
+own: 7
+end of main
+last

@@ -225,7 +225,10 @@ impl<'a> Checker<'a> {
         // `None` if it can be used both with and without its value.
         let gives_value = match &l.body {
             LambdaBody::Expr(e) => Some(true).filter(|_| !is_statement(e)),
-            LambdaBody::Block(b) => Some(returns_value(&b.stmts)),
+            LambdaBody::Block(b) => {
+                let throws = b.stmts.last().is_some_and(|s| matches!(s.kind, ast::StmtKind::Throw(_)));
+                Some(returns_value(&b.stmts)).filter(|v| *v || !throws)
+            }
         };
         let is_void = f.ret == Ty::VOID;
         if gives_value.is_some_and(|v| v == is_void) {

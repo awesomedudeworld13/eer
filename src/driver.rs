@@ -157,6 +157,7 @@ const STD: &[(&str, &str)] = &[
     ("std/regex.eer", include_str!("../std/regex.eer")),
     ("std/streams.eer", include_str!("../std/streams.eer")),
     ("std/text.eer", include_str!("../std/text.eer")),
+    ("std/threads.eer", include_str!("../std/threads.eer")),
 ];
 
 /// The files of a program, in the order in which they have to be checked.
