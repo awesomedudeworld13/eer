@@ -300,7 +300,15 @@ EerString *eer_String_lower(const EerString *s);
 EerString *eer_String_replaceAllText(const EerString *s, const EerString *from, const EerString *to);
 EerString *eer_String_fromBytes(const void *bytes, i32 from, i32 to);
 void eer_String_copyBytes(const EerString *s, void *to, i32 at);
+void eer_String_copyPart(const EerString *s, i32 from, i32 to, void *bytes, i32 at);
+/* These write into an array of bytes that is large enough, and return how many bytes they wrote. */
 i32 eer_char_encode(void *to, i32 at, u32 c);
+i32 eer_long_encode(void *to, i32 at, i64 v);
+i32 eer_ulong_encode(void *to, i32 at, u64 v);
+i32 eer_double_encode(void *to, i32 at, f64 v);
+i32 eer_float_encode(void *to, i32 at, f32 v);
+i32 eer_String_countChars(const void *bytes, i32 from, i32 to);
+void eer_write_bytes(i32 file, const void *bytes, i32 size);
 
 EerString *eer_Text_ofLong(i64 v);
 EerString *eer_Text_ofULong(u64 v);
@@ -308,9 +316,15 @@ EerString *eer_Text_ofDouble(f64 v);
 EerString *eer_Text_ofFloat(f32 v);
 EerString *eer_Text_ofChar(u32 c);
 EerString *eer_Text_inBase(u64 v, i32 base);
-EerString *eer_Text_fixed(f64 v, i32 digits);
-EerString *eer_Text_scientific(f64 v, i32 digits);
+EerString *eer_Text_ofHexDouble(f64 v);
 f64n eer_Text_parseDouble(const EerString *s);
+
+i32 eer_Formatter_find(const EerString *format, i32 at);
+i32 eer_Formatter_check(const EerString *format, void *spec);
+i32 eer_Formatter_parse(const EerString *format, i32 at, void *spec);
+i32 eer_Formatter_writeLong(void *to, i32 at, const void *spec, i64 v, i32 bits);
+i32 eer_Formatter_writeDigits(void *to, i32 at, const void *spec, bool negative, const EerString *digits);
+i32 eer_Formatter_writeDouble(void *to, i32 at, const void *spec, f64 v);
 
 EER_INLINE i32 eer_f32_bits(f32 v) { return ((union { f32 f; i32 i; }) {v}).i; }
 EER_INLINE f32 eer_f32_of_bits(i32 v) { return ((union { i32 i; f32 f; }) {v}).f; }

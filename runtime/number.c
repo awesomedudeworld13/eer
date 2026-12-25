@@ -6,14 +6,34 @@
 #include "internal.h"
 #include "pow10.h"
 
+/* The numbers from 00 to 99. Two digits at a time are faster than one. */
+static const char PAIRS[] =
+    "0001020304050607080910111213141516171819202122232425262728293031323334353637383940414243444546474849"
+    "5051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+
+static i32 count_digits(u64 v) {
+    static const u64 TENS[] = {
+        1ull, 10ull, 100ull, 1000ull, 10000ull, 100000ull, 1000000ull, 10000000ull, 100000000ull,
+        1000000000ull, 10000000000ull, 100000000000ull, 1000000000000ull, 10000000000000ull,
+        100000000000000ull, 1000000000000000ull, 10000000000000000ull, 100000000000000000ull,
+        1000000000000000000ull, 10000000000000000000ull,
+    };
+    v |= 1;
+    i32 n = (64 - __builtin_clzll(v)) * 1233 >> 12; /* 1233 / 4096 is a little more than log10(2) */
+    return n + (v >= TENS[n]);
+}
+
 i32 eer_format_u64(char *out, u64 v) {
-    char tmp[20];
-    i32 n = 0;
-    do {
-        tmp[n++] = (char) ('0' + v % 10);
-        v /= 10;
-    } while (v);
-    for (i32 i = 0; i < n; i++) out[i] = tmp[n - 1 - i];
+    i32 n = count_digits(v);
+    char *p = out + n;
+    while (v >= 100) {
+        u64 rest = v / 100;
+        p -= 2;
+        memcpy(p, PAIRS + 2 * (v - rest * 100), 2);
+        v = rest;
+    }
+    if (v < 10) *out = (char) ('0' + v);
+    else memcpy(out, PAIRS + 2 * v, 2);
     return n;
 }
 
@@ -44,13 +64,24 @@ static i64 round_to_odd(u64 g1, u64 g0, u64 cp) {
     return (i64) (w | (((z & MASK63) + MASK63) >> 63));
 }
 
-/* Writes digits * 10^e the way Java does. */
-static i32 write_decimal(char *out, u64 digits, i32 e) {
+/* A number in decimal: digits * 10^exponent. */
+typedef struct Decimal {
+    u64 digits;
+    i32 exponent;
+} Decimal;
+
+/* The digits without zeros at the end. The value is 0.d1d2d3... * 10^point. */
+static i32 split_decimal(char *digits, Decimal v, i32 *point) {
+    i32 n = eer_format_u64(digits, v.digits);
+    *point = n + v.exponent;
+    while (n > 1 && digits[n - 1] == '0') n--;
+    return n;
+}
+
+/* Writes a number the way Java does. */
+static i32 write_decimal(char *out, Decimal v) {
     char d[20];
-    i32 n = eer_format_u64(d, digits);
-    /* The value is 0.d1d2d3... * 10^point */
-    i32 point = n + e;
-    while (n > 1 && d[n - 1] == '0') n--;
+    i32 point, n = split_decimal(d, v, &point);
     char *p = out;
     if (point > 0 && point <= 7) {
         for (i32 i = 0; i < point; i++) *p++ = i < n ? d[i] : '0';
@@ -74,7 +105,7 @@ static i32 write_decimal(char *out, u64 digits, i32 e) {
 }
 
 /* The number is c * 2^q. `dk` corrects the exponent after scaling a very small number. */
-static i32 shortest_f64(char *out, i32 q, u64 c, i32 dk) {
+static Decimal shortest_f64(i32 q, u64 c, i32 dk) {
     i64 odd = c & 1;
     u64 cb = c << 2;
     u64 cbr = cb + 2, cbl;
@@ -99,14 +130,14 @@ static i32 shortest_f64(char *out, i32 q, u64 c, i32 dk) {
         i64 t10 = s10 + 10;
         bool s_in = vbl + odd <= s10 << 2;
         bool t_in = (t10 << 2) + odd <= vbr;
-        if (s_in != t_in) return write_decimal(out, (u64) (s_in ? s10 : t10), k);
+        if (s_in != t_in) return (Decimal) {(u64) (s_in ? s10 : t10), k};
     }
     i64 t = s + 1;
     bool s_in = vbl + odd <= s << 2;
     bool t_in = (t << 2) + odd <= vbr;
-    if (s_in != t_in) return write_decimal(out, (u64) (s_in ? s : t), k + dk);
+    if (s_in != t_in) return (Decimal) {(u64) (s_in ? s : t), k + dk};
     i64 cmp = vb - ((s + t) << 1);
-    return write_decimal(out, (u64) (cmp < 0 || (cmp == 0 && !(s & 1)) ? s : t), k + dk);
+    return (Decimal) {(u64) (cmp < 0 || (cmp == 0 && !(s & 1)) ? s : t), k + dk};
 }
 
 static i32 write_text(char *out, const char *text) {
@@ -115,26 +146,33 @@ static i32 write_text(char *out, const char *text) {
     return (i32) n;
 }
 
-i32 eer_format_f64(char *out, f64 v) {
-    u64 bits;
-    memcpy(&bits, &v, 8);
+/* The shortest decimal for a finite number, without its sign. */
+static Decimal decimal_f64(u64 bits) {
     u64 t = bits & ((1ull << 52) - 1);
     i32 e = (i32) (bits >> 52) & 0x7FF;
-    if (e == 0x7FF && t) return write_text(out, "NaN");
-    i32 sign = 0;
-    if (bits >> 63) out[sign++] = '-';
-    out += sign;
-    if (e == 0x7FF) return sign + write_text(out, "Infinity");
     if (e) {
         i32 mq = 1075 - e;
         u64 c = 1ull << 52 | t;
         /* A whole number below 2^53 needs no search. */
-        if (mq > 0 && mq < 53 && (c >> mq) << mq == c) return sign + write_decimal(out, c >> mq, 0);
-        return sign + shortest_f64(out, -mq, c, 0);
+        if (mq > 0 && mq < 53 && (c >> mq) << mq == c) return (Decimal) {c >> mq, 0};
+        return shortest_f64(-mq, c, 0);
     }
-    if (!t) return sign + write_text(out, "0.0");
-    if (t < 3) return sign + shortest_f64(out, -1074, 10 * t, -1);
-    return sign + shortest_f64(out, -1074, t, 0);
+    if (!t) return (Decimal) {0, 0};
+    return t < 3 ? shortest_f64(-1074, 10 * t, -1) : shortest_f64(-1074, t, 0);
+}
+
+i32 eer_digits_f64(char *digits, f64 v, i32 *point) {
+    return split_decimal(digits, decimal_f64((u64) eer_f64_bits(v)), point);
+}
+
+i32 eer_format_f64(char *out, f64 v) {
+    if (v != v) return write_text(out, "NaN");
+    u64 bits = (u64) eer_f64_bits(v);
+    i32 sign = (i32) (bits >> 63);
+    *out = '-';
+    out += sign;
+    if (v - v != 0) return sign + write_text(out, "Infinity");
+    return sign + write_decimal(out, decimal_f64(bits));
 }
 
 static i32 round_to_odd_f32(u64 g, u64 cp) {
@@ -143,7 +181,7 @@ static i32 round_to_odd_f32(u64 g, u64 cp) {
     return (i32) (vb | (((x1 & 0xFFFFFFFFull) + 0xFFFFFFFFull) >> 32));
 }
 
-static i32 shortest_f32(char *out, i32 q, u32 c, i32 dk) {
+static Decimal shortest_f32(i32 q, u32 c, i32 dk) {
     i32 odd = c & 1;
     u64 cb = (u64) c << 2;
     u64 cbr = cb + 2, cbl;
@@ -166,33 +204,33 @@ static i32 shortest_f32(char *out, i32 q, u32 c, i32 dk) {
         i32 t10 = s10 + 10;
         bool s_in = vbl + odd <= s10 << 2;
         bool t_in = (t10 << 2) + odd <= vbr;
-        if (s_in != t_in) return write_decimal(out, (u64) (s_in ? s10 : t10), k);
+        if (s_in != t_in) return (Decimal) {(u64) (s_in ? s10 : t10), k};
     }
     i32 t = s + 1;
     bool s_in = vbl + odd <= s << 2;
     bool t_in = (t << 2) + odd <= vbr;
-    if (s_in != t_in) return write_decimal(out, (u64) (s_in ? s : t), k + dk);
+    if (s_in != t_in) return (Decimal) {(u64) (s_in ? s : t), k + dk};
     i32 cmp = vb - ((s + t) << 1);
-    return write_decimal(out, (u64) (cmp < 0 || (cmp == 0 && !(s & 1)) ? s : t), k + dk);
+    return (Decimal) {(u64) (cmp < 0 || (cmp == 0 && !(s & 1)) ? s : t), k + dk};
 }
 
 i32 eer_format_f32(char *out, f32 v) {
-    u32 bits;
-    memcpy(&bits, &v, 4);
+    if (v != v) return write_text(out, "NaN");
+    u32 bits = (u32) eer_f32_bits(v);
+    i32 sign = (i32) (bits >> 31);
+    *out = '-';
+    out += sign;
+    if (v - v != 0) return sign + write_text(out, "Infinity");
     u32 t = bits & ((1u << 23) - 1);
     i32 e = (i32) (bits >> 23) & 0xFF;
-    if (e == 0xFF && t) return write_text(out, "NaN");
-    i32 sign = 0;
-    if (bits >> 31) out[sign++] = '-';
-    out += sign;
-    if (e == 0xFF) return sign + write_text(out, "Infinity");
     if (e) {
         i32 mq = 150 - e;
         u32 c = 1u << 23 | t;
-        if (mq > 0 && mq < 24 && (c >> mq) << mq == c) return sign + write_decimal(out, c >> mq, 0);
-        return sign + shortest_f32(out, -mq, c, 0);
+        if (mq > 0 && mq < 24 && (c >> mq) << mq == c) {
+            return sign + write_decimal(out, (Decimal) {c >> mq, 0});
+        }
+        return sign + write_decimal(out, shortest_f32(-mq, c, 0));
     }
     if (!t) return sign + write_text(out, "0.0");
-    if (t < 8) return sign + shortest_f32(out, -149, 10 * t, -1);
-    return sign + shortest_f32(out, -149, t, 0);
+    return sign + write_decimal(out, t < 8 ? shortest_f32(-149, 10 * t, -1) : shortest_f32(-149, t, 0));
 }

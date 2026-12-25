@@ -6,6 +6,7 @@
 #include "memory.c"
 #include "number.c"
 #include "string.c"
+#include "format.c"
 #include "throw.c"
 
 /* ----- objects and arrays ----- */

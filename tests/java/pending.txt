@@ -1,13 +1,8 @@
 01_arithmetic/math_functions.java
 02_control/loops.java
-02_control/mutual_recursion.java
-02_control/nested_loops.java
 03_strings/char_methods.java
 03_strings/compare_strings.java
-03_strings/format_floats.java
-03_strings/format_integers.java
 03_strings/format_misc.java
-03_strings/format_rare_flags.java
 03_strings/parsing_numbers.java
 03_strings/split_join.java
 03_strings/string_builder.java
@@ -15,7 +10,6 @@
 03_strings/string_search.java
 03_strings/text_blocks.java
 03_strings/unicode_text.java
-04_arrays/arrays_2d.java
 04_arrays/arrays_copy.java
 04_arrays/arrays_of_objects.java
 04_arrays/arrays_parameters.java
