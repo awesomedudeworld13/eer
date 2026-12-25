@@ -57,7 +57,12 @@ impl<'a> Checker<'a> {
 
     /// Runs a block while no other thread has the lock of an object, or of the class if there is none.
     pub(crate) fn synchronized(&mut self, lock: Option<&ast::Expr>, block: &ast::Block, span: Span) -> StmtKind {
-        let lock = match lock {
+        let is_literal = match lock.map(|e| &e.kind) {
+            Some(ast::ExprKind::Field { name, .. }) => name.as_str() == "class",
+            Some(_) => false,
+            None => self.env.class.is_some(),
+        };
+        let mut lock = match lock {
             Some(e) => self.expr(e, None),
             // A static method uses the one of its class.
             None => match self.env.class {
@@ -81,8 +86,20 @@ impl<'a> Checker<'a> {
             let ret = c.funcs[f.0 as usize].ret;
             Expr::new(ExprKind::Call(Callee::Func(f), vec![value]), ret, span)
         };
-        // All objects that stand for the same class are the same lock.
-        let is_class = self.types.class_of(lock.ty).is_some_and(|c| {
+        // All objects that stand for the same class are the same lock. If the name is known, there is no
+        // need to make such an object.
+        let mut is_named = false;
+        if let ExprKind::Call(_, args) = &lock.kind {
+            if let ([place, name], true) = (&args[..], is_literal) {
+                if let (Some(Const::Str(place)), Some(Const::Str(name))) = (place.as_const(), name.as_const()) {
+                    let plain = name.split('<').next().unwrap().replace('.', "$");
+                    let name = Expr::constant(Const::Str(format!("{place}{plain}").into()), Ty::STRING, span);
+                    lock = call(self, "ofClass", name);
+                    is_named = true;
+                }
+            }
+        }
+        let is_class = !is_named && self.types.class_of(lock.ty).is_some_and(|c| {
             let template = self.class(c).template;
             Some(template) == self.special.class || lock.ty == Ty::OBJECT
         });

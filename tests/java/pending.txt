@@ -5,3 +5,4 @@
 09_lambdas/parser_combinators.java
 10_collections/arraylist_basics.java
 10_collections/optional_values.java
+15_threads/all_of.java

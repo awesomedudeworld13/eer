@@ -177,7 +177,8 @@ impl<'a> Gen<'a> {
         let params = params.join(", ");
         match &f.linkage {
             Linkage::Eer => {
-                let inline = if f.inline { "EER_INLINE" } else { "static" };
+                // C compilers refuse to inline what uses `setjmp`.
+                let inline = if f.inline && !f.body.as_ref().is_some_and(has_try) { "EER_INLINE" } else { "static" };
                 format!("{inline} {ret} {name}({params})")
             }
             Linkage::Exported(_) => format!("{ret} {name}({params})"),
@@ -435,4 +436,12 @@ impl<'a> Gen<'a> {
 /// True if using the value twice costs nothing and needs no parentheses.
 pub(crate) fn is_atom(c: &str) -> bool {
     c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+}
+
+fn has_try(body: &crate::ir::Body) -> bool {
+    let mut found = false;
+    crate::ir::walk(&body.code, &mut |n| {
+        found |= matches!(n, crate::ir::Node::Stmt(s) if matches!(s.kind, crate::ir::StmtKind::Try { .. }));
+    });
+    found
 }

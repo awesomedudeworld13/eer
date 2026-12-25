@@ -771,6 +771,9 @@ interface Iterable<T> {
     }
 }
 
+/// The type of results that are always `null`.
+final class Void {}
+
 interface Runnable {
     void run();
 }
