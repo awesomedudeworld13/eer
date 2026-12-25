@@ -1,0 +1,20 @@
+KEYWORD(int)@1:1 NAME(total)@1:5 OPERATOR(=)@1:11 NUMBER(0)@1:13 BRACKET(;)@1:14
+KEYWORD(while)@2:1 BRACKET(()@2:7 NAME(i)@2:8 OPERATOR(<=)@2:10 NUMBER(10)@2:13 BRACKET())@2:15 BRACKET({)@2:17
+NAME(total)@3:5 OPERATOR(+=)@3:11 NAME(i)@3:14 OPERATOR(*)@3:16 NUMBER(2.5)@3:18 BRACKET(;)@3:21
+NAME(i)@4:14 OPERATOR(++)@4:15 BRACKET(;)@4:17
+BRACKET(})@5:1
+KEYWORD(if)@6:1 BRACKET(()@6:4 NAME(total)@6:5 OPERATOR(>=)@6:11 NUMBER(100)@6:14 OPERATOR(||)@6:18 NAME(x)@6:21 OPERATOR(->)@6:22 NAME(y)@6:24 BRACKET())@6:25 KEYWORD(print)@6:27 BRACKET(()@6:32 TEXT(a "quoted"\ttext\n)@6:33 BRACKET())@6:55 BRACKET(;)@6:56
+END@7:1
+38 {KEYWORD=4, NAME=8, NUMBER=4, TEXT=1, OPERATOR=8, BRACKET=12, END=1}
+a>>>=b<<=c==d=e -> [a, >>>=, b, <<=, c, ==, d, =, e, .]
+1.5,2 -> [1.5, ,, 2, .]
+x1_y 3 -> [x1_y, 3, .]
+a--b -> [a, --, b, .]
+ -> [.]
+  // only a comment -> [.]
+line 1, column 10: letter 'x' in a number
+line 1, column 4: unexpected '.'
+line 2, column 3: unexpected '#'
+line 1, column 6: text never ends
+line 1, column 7: bad escape \q
+line 2, column 7: comment from line 1 never ends

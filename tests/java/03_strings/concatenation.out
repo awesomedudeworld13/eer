@@ -1,0 +1,47 @@
+3a
+a12
+a3
+3a12
+12
+98b
+ba1
+195c
+ab
+bb
+ab
+sum 11
+product 6
+minus -1 1 1
+shift 8, less true, not false
+3.5x111.5
+float 1.0, double 1.0, big 1.0E10, small 1.0E-5, minus zero -0.0
+long -9223372036854775808, byte -56, short 4464
+true/false
+anull
+nulla
+nullx
+xnull
+nullnull
+nully
+nullnull has length 8
+boxed null, object null
+a1b2.5true100c1
+start3three45
+xxxxxx 6
+price 19.05
+19.05 is the price, half is 9.52
+silent null
+null and null
+object 42, as text 42!
+a1b22c3
+i 5 6 7 7 6
+i 9 9
+oldnewnew
+conditional big A 120
+nested ([1])
+char array ok, length 31
+constant 12xtrue1.0
+true true
+0,1,2,3,4,5,6,7,8,9.
+edcba
+490 1900

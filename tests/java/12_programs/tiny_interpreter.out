@@ -1,0 +1,51 @@
+-- loop
+seven
+sum 26
+8
+-20
+51 steps, 1 frame, names {i=11, sum=26}
+-- functions
+610
+21 ***** 0
+3984 steps, 1 frame, names {}
+-- logic
+noisy 0
+0
+noisy 2
+2
+text
+1
+11 steps, 1 frame, names {}
+-- primes
+2 3 5 7 11 13 17 19 23 29 31 37 
+468 steps, 1 frame, names {d=4, found=2 3 5 7 11 13 17 19 23 29 31 37 , n=40, prime=0}
+-- print 1 / (2 - 2);
+error: division of 1 by zero
+1 steps, 1 frame, names {}
+-- print missing;
+error: unknown name missing
+1 steps, 1 frame, names {}
+-- x = 1
+error: expected ; but found <end>
+0 steps, 1 frame, names {}
+-- f(1);
+error: unknown function f
+1 steps, 1 frame, names {}
+-- fun f(a) { return a; } print f();
+error: f takes 1 values, not 0
+2 steps, 1 frame, names {}
+-- print "a" * 2;
+error: not a number: a
+1 steps, 1 frame, names {}
+-- while 1 { }
+error: too many steps
+100001 steps, 1 frame, names {}
+-- return 5;
+error: return outside of a function
+1 steps, 1 frame, names {}
+-- if 1 { print 1;
+error: a block is not closed
+0 steps, 1 frame, names {}
+-- print );
+error: unexpected )
+0 steps, 1 frame, names {}

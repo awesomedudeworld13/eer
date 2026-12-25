@@ -1,0 +1,37 @@
+charAt(5) -> StringIndexOutOfBoundsException: Index 5 out of bounds for length 3
+charAt(-1) -> StringIndexOutOfBoundsException: Index -1 out of bounds for length 3
+substring(3) -> no exception, 0
+substring(4) -> StringIndexOutOfBoundsException: Range [4, 3) out of bounds for length 3
+substring(2, 1) -> StringIndexOutOfBoundsException: Range [2, 1) out of bounds for length 3
+substring(-1, 2) -> StringIndexOutOfBoundsException: Range [-1, 2) out of bounds for length 3
+substring(0, 9) -> StringIndexOutOfBoundsException: Range [0, 9) out of bounds for length 3
+repeat(-1) -> IllegalArgumentException: count is negative: -1
+parseInt(null) -> NumberFormatException: Cannot parse null string
+parseInt(xyz, 16) -> NumberFormatException: For input string: "xyz" under radix 16
+list.get(3) -> IndexOutOfBoundsException: Index 3 out of bounds for length 3
+list.get(-1) -> IndexOutOfBoundsException: Index -1 out of bounds for length 3
+list.set(5, 0) -> IndexOutOfBoundsException: Index 5 out of bounds for length 3
+list.remove(9) -> IndexOutOfBoundsException: Index 9 out of bounds for length 3
+list.add(7, 0) -> IndexOutOfBoundsException: Index: 7, Size: 3
+subList(2, 1) -> IllegalArgumentException: fromIndex(2) > toIndex(1)
+empty list get(0) -> IndexOutOfBoundsException: Index 0 out of bounds for length 0
+linked get(2) -> IndexOutOfBoundsException: Index: 2, Size: 1
+List.of().add -> UnsupportedOperationException: null
+Arrays.asList().add -> UnsupportedOperationException: null
+iterator at the end -> NoSuchElementException: null
+empty stack -> EmptyStackException: null
+empty deque pop -> NoSuchElementException: null
+empty deque peek -> no exception, null
+empty queue remove -> NoSuchElementException: null
+empty queue poll -> no exception, null
+empty map first -> NoSuchElementException: null
+empty set last -> NoSuchElementException: null
+max of nothing -> NoSuchElementException: null
+empty optional -> NoSuchElementException: No value present
+null in ArrayDeque -> NullPointerException
+null in TreeMap -> NullPointerException
+copyOfRange(3, 1) -> IllegalArgumentException: 3 > 1
+copyOf(-2) -> NegativeArraySizeException: -2
+requireNonNull -> NullPointerException
+own message: text is missing
+list still [1, 2, 3]

@@ -47,6 +47,7 @@ pub struct Modifiers {
     pub is_default: bool,
     pub is_unsafe: bool,
     pub is_volatile: bool,
+    pub is_sealed: bool,
     pub attrs: Vec<Attr>,
 }
 
@@ -127,6 +128,8 @@ pub struct ClassDecl {
     pub parent: Option<TypeExpr>,
     /// Interfaces a class implements, or that an interface extends.
     pub interfaces: Vec<TypeExpr>,
+    /// `sealed interface Shape permits Circle, Square`
+    pub permits: Vec<TypeExpr>,
     pub fields: Vec<Rc<FieldDecl>>,
     /// Methods, constructors and operators.
     pub methods: Vec<Rc<FuncDecl>>,
@@ -150,6 +153,7 @@ impl ClassDecl {
             type_params: Vec::new(),
             parent: None,
             interfaces: Vec::new(),
+            permits: Vec::new(),
             fields: Vec::new(),
             methods: Vec::new(),
             inits: Vec::new(),

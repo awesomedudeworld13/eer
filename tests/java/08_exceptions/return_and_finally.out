@@ -1,0 +1,13 @@
+saved 1, calls 1
+object ab
+array 9
+override finally finally 2
+expression 11, calls 101
+number 12, no number, changed, calls 103
+break discards the return: -1
+nested 1, calls 106
+in loop 406
+condition true false false
+finally not empty finally end
+wide 7
+value cleanup 5

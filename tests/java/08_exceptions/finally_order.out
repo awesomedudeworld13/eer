@@ -1,0 +1,13 @@
+risky 0: try done finally after
+risky 1: try caught-argument finally after
+risky 2: try caught-state finally after
+risky 3: try finally outside-other
+no catch: a b
+nested: inner inner-finally outer-first outer-finally
+thrown in finally: finally replacement-true-0
+thrown in catch: catch-one finally outer-two
+loop: body0 finally0 end0 finally1 body2 finally2 end2 finally3
+while with two finallys: inner1 outer1 inner2 outer2 inner3 outer3
+labels: 00 f0 f1 F0 10 f0 f1 F1 f0 F2
+sum 3112
+try inside finally: one two handled-inside-finally finally-in-finally rest-of-finally last

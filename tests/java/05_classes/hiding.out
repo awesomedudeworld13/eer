@@ -1,0 +1,14 @@
+derived base base derived
+base derived base derived/base/base
+2.5 1 3.5
+Base kind, Derived kind
+base secret, derived secret, base secret, base secret
+Base label, Derived label, Base label
+x/X/X X
+x/through base/through base
+last/derived/base derived/base/base derived
+base,base base,base base,base 
+307 1
+314 8
+parameter/nested/outer
+50 2 2 50

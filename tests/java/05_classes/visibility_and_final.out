@@ -1,0 +1,11 @@
+19.99 0.01 20.00 59.97 true
+unchanged 19.99, negative -1.50
+true false true true
+21 after 2 changes
+true 80 with 10 to spare false 80 with 10 to spare
+50 90
+{color=red} [1, 2] 1 unset 3
+{color=red} [1, 2] / {color=red, shape=square} [1, 2] 4
+1:now!!:2 2:none:0 3:later:0 
+[1, 2] 50 ab
+3 2 3 v2 3

@@ -1,0 +1,105 @@
+error: `Shape` is sealed and does not allow `Triangle`
+ --> tests/errors/switch.eer:8:8
+  |
+8 | record Triangle(double base) implements Shape {}
+  |        ^^^^^^^^
+  = help: add the class to the `permits` list
+
+error: this `switch` does not cover `BLUE`
+  --> tests/errors/switch.eer:11:20
+   |
+11 |     return switch (c) {
+   |                    ^
+   = help: add a case for it, or `default` for all other values
+
+error: this `switch` does not cover `Pair(Square, Circle)`
+  --> tests/errors/switch.eer:18:20
+   |
+18 |     return switch (s) {
+   |                    ^
+   = help: add a case for it, or `default` for all other values
+
+error: there is already a case for this value
+  --> tests/errors/switch.eer:30:14
+   |
+30 |         case "a" -> 3;
+   |              ^^^
+note: it is here
+  --> tests/errors/switch.eer:28:14
+   |
+28 |         case "a" -> 1;
+   |              ^^^
+
+error: this `switch` does not cover every `String`
+  --> tests/errors/switch.eer:27:20
+   |
+27 |     return switch (s) {
+   |                    ^
+   = help: add `default` for all other values
+
+error: this case can never run
+  --> tests/errors/switch.eer:37:14
+   |
+37 |         case String s -> "string";
+   |              ^^^^^^
+   = help: a case before it takes the same values; move this one up
+
+error: `plain` can end without returning a value
+  --> tests/errors/switch.eer:47:1
+   |
+47 | }
+   | ^
+   = help: every path must return a value of type `int`
+
+error: a `case` needs a value that is known before the program runs
+  --> tests/errors/switch.eer:53:14
+   |
+53 |         case limit: break;
+   |              ^^^^^
+   = help: compare with `if`, or make this a `static final` field with a fixed value
+
+error: cannot use `double` as `int`
+  --> tests/errors/switch.eer:54:14
+   |
+54 |         case 2.5: break;
+   |              ^^^ expected `int`, found `double`
+   = help: write `(int) value` to drop the fraction
+
+error: cannot use `String` as `int`
+  --> tests/errors/switch.eer:55:14
+   |
+55 |         case "two": break;
+   |              ^^^^^ expected `int`, found `String`
+   = help: to read a number from text, write `Integer.parseInt(text)`
+
+error: there is already a case for this value
+  --> tests/errors/switch.eer:57:14
+   |
+57 |         case 1: break;
+   |              ^
+note: it is here
+  --> tests/errors/switch.eer:56:14
+   |
+56 |         case 1: break;
+   |              ^
+
+error: this `switch` already has a `default`
+  --> tests/errors/switch.eer:59:9
+   |
+59 |         default: break;
+   |         ^^^^^^^
+
+error: `Color` has no constant `PURPLE`
+  --> tests/errors/switch.eer:62:14
+   |
+62 |         case PURPLE -> print("?");
+   |              ^^^^^^
+
+error: `Color` has no constant `GREN`
+  --> tests/errors/switch.eer:63:14
+   |
+63 |         case GREN -> print("?");
+   |              ^^^^
+   = help: did you mean `GREEN`?
+
+14 errors

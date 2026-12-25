@@ -1,0 +1,12 @@
+seller Ann: 1050 1300 1000 1000
+3-letter intern Bob: 500 500 500 0
+employee Cid: 1500 1500 1500 1500
+manager of 2 Dan: 2200 2200 2200 2200
+manager of 2 Eva: 3200 3200 3200 3200
+total 8700, managers 2, sellers 1
+team costs 4000 8700 7900
+item
+box(paper(item))
+bag(box(paper(item)))
+ab.b.b. ab.b.b. 
+letters 8995

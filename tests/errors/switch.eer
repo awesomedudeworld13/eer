@@ -1,0 +1,66 @@
+// Mistakes with `switch`, enums and records.
+enum Color { RED, GREEN, BLUE }
+
+sealed interface Shape permits Circle, Square, Pair {}
+record Circle(double radius) implements Shape {}
+record Square(double side) implements Shape {}
+record Pair(Shape first, Shape second) implements Shape {}
+record Triangle(double base) implements Shape {}
+
+int number(Color c) {
+    return switch (c) {
+        case RED -> 1;
+        case GREEN -> 2;
+    };
+}
+
+int shape(Shape s) {
+    return switch (s) {
+        case Circle c -> 1;
+        case Pair(Circle a, var b) -> 2;
+        case Pair(var a, Square b) -> 3;
+        case Square q -> 4;
+    };
+}
+
+int text(String s) {
+    return switch (s) {
+        case "a" -> 1;
+        case "b" -> 2;
+        case "a" -> 3;
+    };
+}
+
+String order(Object o) {
+    return switch (o) {
+        case Object x -> "object";
+        case String s -> "string";
+    };
+}
+
+int plain(Color c) {
+    switch (c) {
+        case RED: return 1;
+        case GREEN: return 2;
+        case BLUE: return 3;
+    }
+}
+
+void main() {
+    int limit = 3;
+    int x = 2;
+    switch (x) {
+        case limit: break;
+        case 2.5: break;
+        case "two": break;
+        case 1: break;
+        case 1: break;
+        default: break;
+        default: break;
+    }
+    switch (Color.RED) {
+        case PURPLE -> print("?");
+        case GREN -> print("?");
+        case RED -> print("red");
+    }
+}

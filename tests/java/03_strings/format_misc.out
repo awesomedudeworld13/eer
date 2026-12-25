@@ -1,0 +1,38 @@
+[abc] [       abc] [abc       ]
+[abcdef] [abcdef]
+[1] [2.5] [c] [true] [10000000000]
+[null] [ null] [null ]
+[nailx3] [   sawx1]
+[[1, 2, 3]] [   [a, null]]
+builder
+[x] [A] [B] [  y] [z  ]
+[null] [ null]
+[true] [false] [false] [true] [true]
+[  true] [false ]
+100% [    7%]
+true
+xyz
+cart has 3 items at 9.99 each
+%d %s
+text and 5
+5
+no newline, then more, done
+a	b
+0,0;1,1;2,4;
+array 1 2.0
+p-q
+Name        Count      Price
+----------------------------
+hammer          2      12.50
+screws       1000       0.05
+very long name      7    1234.50
+Total                8715.50
+hammer         = 00002
+screws         = 01000
+very long name = 00007
+    a|   12|  1.5| null|
+   1  -2   3  -4
+   2  -4   6  -8
+   3  -6   9 -12
+   4  -8  12 -16
+ok is true, Y

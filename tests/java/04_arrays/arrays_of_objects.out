@@ -1,0 +1,21 @@
+made 0, first is null: true
+made 3, counts 2 11 11
+area 7.25, last Square[side=0.5]
+[Square[side=0.5], Circle[radius=1.0], Square[side=2.0]]
+present 2
+Integer
+String of length 3
+another number 3
+Character
+another number 5
+null
+int array of length 2
+something else
+shape of area 1.0
+[null, 6, 12] true 18
+null cannot become an int
+[HEARTS, CLUBS, null] true 2
+values() gives a new array: CLUBS
+a! b!
+action 2. action 1. action 0. 
+[[null, Ann], [Bob]]

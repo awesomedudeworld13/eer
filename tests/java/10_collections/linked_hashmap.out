@@ -1,0 +1,15 @@
+{zebra=1, apple=2, mango=3, berry=4}
+{zebra=100, apple=2, mango=3, berry=4}
+{zebra=100, mango=3, berry=5, apple=5} 4
+[zebra, mango, berry, apple] [100, 3, 5, 5] [zebra=100, mango=3, berry=5, apple=5]
+z100 m3 b5 a5 [101, 4, 6, 6]
+ZEBRA MANGO BERRY APPLE 117
+{mango=4} true null 0
+{mango=4, null=null, =0}
+{} true
+w - v - r 
+true false true
+{b=2, a=1, c=3, d=4} {a=1, b=2, c=3, d=4} {a=1, b=2, c=3, d=4}
+{bob=95, cid=82, ann=70, dan=70} bob
+{3=v37, 903=v137, 803=v237, 703=v337, 603=v437, 503=v537, 403=v637, 303=v737, 203=v837, 103=v937}
+903=v137 9

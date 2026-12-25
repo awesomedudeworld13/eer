@@ -1,0 +1,26 @@
++------------+------+----------+
+|cheese      |     6|       450|
+|hammer      |    10|     1,599|
+|milk        |    25|       129|
+|picnic      |     3|       701|
+|saw         |     2|   123,456|
++------------+------+----------+
+value 270930
+hammer 8: 12792
+saw 3: only 2 of 3 saw left
+milk 10: 1290
+picnic 1: 701
+nail 1: only 0 of 1 nail left
+cheese 4: 1800
+income 16583, reorders [hammer*8, picnic*8, cheese*8]
+milk (1.29); cheese (4.50); picnic (7.01) of 3; hammer (15.99); 
+Tool[name=saw, cents=123456, kilograms=12.5]; Tool[name=hammer, cents=1599, kilograms=0.8]; 
+value 253372 Food[name=milk, cents=129, daysLeft=2]
+throwing away 15 milk
+value 252412 [cheese, hammer, picnic, saw]
++------------+------+----------+
+|cheese      |     2|       450|
+|hammer      |     2|     1,599|
+|picnic      |     2|       701|
+|saw         |     2|   123,456|
++------------+------+----------+

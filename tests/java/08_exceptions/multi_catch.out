@@ -1,0 +1,17 @@
+0: nothing 2
+1: math or index: / by zero
+2: math or index: Index 2 out of bounds for length 2
+3: format or cast true
+4: format or cast false
+5: element, operation or null: null
+6: element, operation or null: six
+7: error: seven
+8: assertion: eight
+9: exception: nine
+10: element, operation or null: null
+(passing on) First: first 0
+(passing on) Second: second 1
+(passing on) SecondChild: child 2!
+fine 3
+0 1 2 3
+total 164, good 3, bad 3, all 6

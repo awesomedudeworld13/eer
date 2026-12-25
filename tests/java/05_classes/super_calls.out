@@ -1,0 +1,22 @@
+Account[Ann has 100.0]
+  refused 120.0
+  refused 2500.0
+  Ann has 100.0, limit 100.0
+Account[Bob has 100.0, overdraft 50.0]
+  withdrew 120.0
+  refused 2500.0
+  Bob has -20.0, overdraft 50.0, limit 30.0
+Premium Account[Cid has 1000.0, overdraft 500.0, gifts 0]
+  premium
+  withdrew 120.0
+  premium
+  withdrew 2500.0
+  Cid has -1620.0, overdraft 500.0, gifts 2, limit -2240.0
+First FFend
+Second>First SFSFSend
+Second>First SFSFSend
+Fourth>Second>First 4SF4SF4Send
+Second>First
+added 3, counted 6
+Ahoy PETER, I am Captain Hook!
+Captain Hook is now Smee, Ahoy YOU, I am Smee!

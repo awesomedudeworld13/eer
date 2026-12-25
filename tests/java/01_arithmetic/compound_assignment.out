@@ -1,0 +1,48 @@
+byte 10 += 1: 11
+byte += 120: -125
+byte *= 2: 6
+byte -= 200: 62
+byte /= 3: 20
+byte %= 7: 6
+byte 100 *= 1.5: -106
+byte 100 += 1e10: -1
+byte 5 ^= 0xFF: -6
+byte |= 0x100: -6
+byte &= 0x0F: 10
+short 1000 *= 100: -31072
+short += 0.9: -31071
+short <<= 3: 13576
+char 'a' += 1: b
+char += 1.7: c
+char -= 1: b
+int 5 *= 2.7: 13
+int += 3.5: 16
+int -= 0.1: 15
+int /= 0.3: 50
+int -= 2 - 1: 49
+int *= 2 + 3: 245
+int += 10000000000L: 1410065653
+int 7 += 1e20: 2147483647
+int 7 %= 4: 3
+int += itself: -2147483648
+int 'a' += 'b': 195
+long max += 1: -9223372036854775808
+long 10 *= 0.25: 2
+long max -= 0.0: 9223372036854775807
+long += 0f: 123456790519087104
+float 1 /= 3: 0.33333334
+float += 0.1: 0.43333334
+double: -1.0
+true &= false: false
+false |= true: true
+true ^= true: false
+String: a3c1.0truenull
+array 1 48 3, calls 4
+array 40, calls 105
+bytes -128 127
+field 224, static 5497558138881
+b += 300 gives 54
+chain 0 -4 8
+k += k++ * 2 + k: 21
+k -= k -= 1: 1
+xor swap in one line: 0 12

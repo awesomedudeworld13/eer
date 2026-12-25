@@ -1,0 +1,23 @@
+héllo: length 5, first h, last o, reversed olléh
+naïve café: length 10, first n, last é, reversed éfac evïan
+€100: length 4, first €, last 0, reversed 001€
+Привет: length 6, first П, last т, reversed тевирП
+こんにちは: length 5, first こ, last は, reversed はちにんこ
+Ωmega: length 5, first Ω, last a, reversed agemΩ
+á: length 2, first a, last ́, reversed ́a
+codes 97 233 8364 12354
+escapes true € 8364 é
+6 8 brûlée crème brûlee
+6 true true
+CRÈME BRÛLÉE àéîõü ñ
+привет ΑΒΓ
+132 -111 true
+hash 233 835047
+true true false true false Ü
+á 225 true
+月-本語→ 5
+[   né] [né   ] [ß]
+───│░▒▓█
+6 4 true
+i with two dots
+größe 3

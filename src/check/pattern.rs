@@ -123,6 +123,10 @@ impl<'a> Checker<'a> {
         if names.iter().any(|(n, _)| *n == name) {
             self.error(span, format!("`{name}` is already declared in this pattern"));
         }
+        if name.as_str() == "_" {
+            // `case Point(int x, _)` does not care about `y`.
+            return Expr::constant(Const::Bool(true), Ty::BOOL, span);
+        }
         let ty = value.ty;
         let id = self.scoped(|c| c.declare_local(name, ty, false, span));
         self.cx().locals[id.0 as usize].hoisted = true;
@@ -175,6 +179,10 @@ impl<'a> Checker<'a> {
                     let (shown, n, m) = (self.show(to), components.len(), parts.len());
                     let msg = format!("`{shown}` has {n} components, but this pattern has {m}");
                     self.error(*span, msg);
+                    // The names still exist, so that their uses are not reported as well.
+                    for part in parts {
+                        self.pattern(Expr::error(*span), part, names, false);
+                    }
                     return Expr::error(*span);
                 }
                 let mut test = self.type_test(value.clone(), to, class, *span);
@@ -185,9 +193,16 @@ impl<'a> Checker<'a> {
                 test = both(test, bound, *span);
                 for (component, part) in components.iter().zip(parts) {
                     let object = Expr::new(ExprKind::Local(temp), to, *span);
-                    let Some((owner, i)) = self.find_field(record, component.name) else { continue };
-                    let field = self.field_of(object, owner, i, *span, *span);
-                    let inner = self.pattern(field, part, names, false);
+                    let (value, store) = {
+                        let value = self.call_plain(object, component.name.as_str());
+                        self.once(value)
+                    };
+                    let inner = self.pattern(value, part, names, false);
+                    let inner = Expr::new(
+                        ExprKind::Block(store.into_iter().collect(), Box::new(inner)),
+                        Ty::BOOL,
+                        *span,
+                    );
                     test = both(test, inner, *span);
                 }
                 test
@@ -196,7 +211,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The type that a pattern gives its variable, and the class it tests for.
-    fn pattern_type(&mut self, t: &TypeExpr, value: Ty, has_name: bool) -> (Ty, Option<ClassId>) {
+    pub(crate) fn pattern_type(&mut self, t: &TypeExpr, value: Ty, has_name: bool) -> (Ty, Option<ClassId>) {
         let error = (Ty::ERROR, None);
         let (path, written) = match &t.kind {
             TypeExprKind::Named { path, args } => (path, args),

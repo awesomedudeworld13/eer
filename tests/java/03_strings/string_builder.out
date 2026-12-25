@@ -1,0 +1,35 @@
+empty [] 0 true
+textc123.04.5truenull
+length 21
+98 b xy 345bc!?null2
+insert at 0: oh hello
+insert at end: oh hello!
+insert inside: falseoh,1.542 hello!
+deleteCharAt(0): 123456789
+deleteCharAt(last): 12345678
+delete(2, 4): 125678
+delete(3, 100): 125
+delete(1, 1): 125
+reverse: 521
+setCharAt: Hello World
+replace: Goodbye World
+replace past the end: Goodbye Moon
+indexOf 1 9 -1 10
+substring Moon Good charAt d
+setLength(4): Good|
+setLength(6): 6 0
+abc abc true
+abc-- new abc--
+abc-- abc--more
+false true true false 0
+[] [x] []
+true false
+0, 1, 4, 9, 16, 25, 36, 49, 64, 81
+0, 1, 4, 9, 16, 25, 36, 49, 64, 
+0,1,4,9,16,25,36,49,64,
+5000 -174656956 true
+.....
+@.#..
+@.#..
+enif tub dlo
+a+b+c

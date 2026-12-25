@@ -1,0 +1,30 @@
+integer 6
+large integer 500
+string starting with h
+empty string
+double 1.5
+character y
+yes
+no
+long 20
+array of 3
+list of 2
+unknown
+unknown
+4 -1 -1
+6
+found TEXT
+Rex woof: true true true false false
+Rex yip: true true true true false
+pack of 7: true false false false true
+null: false false
+small Rex
+wolf or dog
+long text false
+yip Rex
+n 15, count 5
+double 4.0
+false 3 3.75
+abcabc
+2 strings, 5 numbers, total 519
+false true 

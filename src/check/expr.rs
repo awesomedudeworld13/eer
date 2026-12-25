@@ -2,6 +2,7 @@
 
 use super::access::Place;
 use super::names::Named;
+use super::switch::Goal;
 use super::*;
 use crate::ast::{BinOp, ExprKind as Ast, TypeExpr, TypeExprKind, UnOp as AstUnOp};
 use crate::ir::{Const, Expr, ExprKind, Stmt, StmtKind, UnOp};
@@ -12,6 +13,10 @@ use crate::types::arithmetic_type;
 impl<'a> Checker<'a> {
     /// Checks an expression and converts it to `to`.
     pub(crate) fn expr_to(&mut self, e: &ast::Expr, to: Ty) -> Expr {
+        if let Ast::Switch(s) = &strip_parens(e).kind {
+            // Each value converts on its own.
+            return self.switch_expr(s, Goal::Exactly(to), e.span);
+        }
         let value = self.expr(e, Some(to));
         self.coerce(value, to)
     }
@@ -108,6 +113,7 @@ impl<'a> Checker<'a> {
             },
             Ast::Lambda(lambda) => self.lambda(lambda, want, span),
             Ast::MethodRef(r) => self.method_ref(r, want, span),
+            Ast::Switch(s) => self.switch_expr(s, Goal::About(want), span),
             _ => {
                 self.error(span, "this is not supported yet");
                 Expr::error(span)

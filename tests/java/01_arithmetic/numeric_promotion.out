@@ -1,0 +1,66 @@
+b -> byte 5
+b + b -> int 10
+b + s -> int 11
+c + c -> int 198
+c + 1 -> int 100
+-b -> int -5
++c -> int 99
+~s -> int -7
+b++ -> byte 5
+--c -> char b
+b += 1 -> byte 7
+(b) -> byte 7
+i + l -> long 15
+l + f -> float 17.0
+f + d -> double 19.0
+i / f -> float 0.7777778
+i * 1.0 -> double 7.0
+b % l -> long 7
+b << l -> int 1792
+l >> b -> long 0
+c << 1 -> int 196
+b & s -> int 6
+i | l -> long 15
+i < d -> boolean true
+(short) i -> short 7
+1 -> int 1
+1L -> long 1
+1f -> float 1.0
+1.0 -> double 1.0
+'x' -> char x
+c + text -> String b!
+yes ? b : s -> short 7
+yes ? b : c -> int 7
+yes ? b : i -> int 7
+yes ? b : 100 -> byte 7
+yes ? b : 1000 -> int 7
+yes ? c : 0 -> char b
+yes ? c : i -> int 98
+yes ? 'a' : 0 -> char a
+yes ? 'a' : -1 -> int 97
+no ? 'a' : 98 -> char b
+yes ? s : 'a' -> int 6
+yes ? 1 : 2L -> long 1
+yes ? 1 : 2.0 -> double 1.0
+yes ? 1 : 2f -> float 1.0
+yes ? l : f -> float 8.0
+no ? 1 : 'b' -> char b
+no ? i : 'b' -> int 98
+yes ? c : constant -> char b
+1.0 1.0 1 x 10.0
+1
+1.0
+x1.0
+null
+0
+0.5
+c
+110.00000000000001 110 110
+0.666666676600774
+5.5
+101.0
+-2147483647
+2147483649
+2.1474836E9
+2.147483648E9
+9.223372E18

@@ -1,0 +1,12 @@
+15 words, 31 nodes
+carx2 card care careful careless cart cat dox2 dog doing door the their then there
+true false false false
+7 5 0 17
+[car, card, care] [the, their, then, there] []
+[car, cat] [do] [then] [careful]
+{car=1, cart=1, cat=0} {the=2, their=0, then=2, there=2}
+true true true false false true
+true true [care] 12 24
+[fl] [] []
+true [, flight] 4
+1021 44

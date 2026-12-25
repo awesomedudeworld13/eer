@@ -456,18 +456,10 @@ impl<'a> Checker<'a> {
 
 /// Changes the value of every `return` in the code of a lambda.
 fn convert_returns(stmts: &mut [Stmt], f: &mut dyn FnMut(Expr) -> Expr) {
-    for s in stmts {
-        match &mut s.kind {
-            StmtKind::Return(Some(e)) => {
-                let value = std::mem::replace(e, Expr::error(e.span));
-                *e = f(value);
-            }
-            StmtKind::If(_, a, b) => {
-                convert_returns(a, f);
-                convert_returns(b, f);
-            }
-            StmtKind::Loop { body, .. } | StmtKind::Block(_, body) => convert_returns(body, f),
-            _ => {}
+    ir::change_stmts(stmts, &mut |s| {
+        if let StmtKind::Return(Some(e)) = s {
+            let value = std::mem::replace(e, Expr::error(e.span));
+            *e = f(value);
         }
-    }
+    });
 }

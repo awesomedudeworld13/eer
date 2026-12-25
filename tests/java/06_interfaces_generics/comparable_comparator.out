@@ -1,0 +1,15 @@
+false [Nora/Blue 3:05, Zed/Again 1:05, Nora/Alone 5:01, Abe/Zebra 1:05]
+true [Abe/Zebra 1:05, Nora/Alone 5:01, Nora/Blue 3:05, Zed/Again 1:05]
+by length [Abe/Zebra 1:05, Zed/Again 1:05, Nora/Blue 3:05, Nora/Alone 5:01]
+longest first [Nora/Alone 5:01, Nora/Blue 3:05, Abe/Zebra 1:05, Zed/Again 1:05]
+natural again Abe/Zebra 1:05, Zed/Again 1:05
+true
+0
+shortest Abe/Zebra 1:05, longest Nora/Alone 5:01
+first Abe/Zebra 1:05, last Zed/Again 1:05
+[7, J, Q1, Q2, K, A1, A2] after 21 comparisons
+[A1, A2, K, Q1, Q2, J, 7]
+4 Abe/Zebra 1:05 replaced, because the order calls them equal
+Again Zebra Blue Alone 
+[33, 10, 3, 2, 1]
+[1, 10, 2, 3, 33]

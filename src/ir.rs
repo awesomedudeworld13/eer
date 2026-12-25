@@ -89,6 +89,7 @@ pub enum StmtKind {
         /// Variables of a `for` loop. Each round gets its own copy if a lambda captures them.
         fresh: Vec<LocalId>,
     },
+    Switch(Box<Switch>),
     /// Statements that `break` can leave, if there is a target.
     Block(Option<TargetId>, Vec<Stmt>),
     Break(TargetId),
@@ -96,6 +97,30 @@ pub enum StmtKind {
     Return(Option<Expr>),
     /// Prints a message with the source position and stops, unless the condition holds.
     Assert { cond: Expr, text: Rc<str>, message: Option<Expr> },
+}
+
+/// Goes to one of several groups of statements. Each runs on into the next one, unless
+/// something leaves it.
+#[derive(Debug, Clone)]
+pub struct Switch {
+    pub target: TargetId,
+    /// What constants are compared with. Reading it again gives the same value.
+    pub subject: Expr,
+    /// A reference that must not be `null`.
+    pub required: Option<Expr>,
+    /// The first test that holds decides which group to run.
+    pub tests: Vec<(Test, usize)>,
+    /// The group for everything else.
+    pub default: Option<usize>,
+    /// One of the tests always holds, or there is a default.
+    pub is_complete: bool,
+    pub groups: Vec<Vec<Stmt>>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Test {
+    Is(Const),
+    If(Expr),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -349,12 +374,44 @@ pub fn visit_stmts(stmts: &[Stmt], f: &mut dyn FnMut(&Expr)) {
                 cond.iter().chain(step).for_each(|e| visit_expr(e, f));
                 visit_stmts(body, f);
             }
+            StmtKind::Switch(s) => {
+                visit_expr(&s.subject, f);
+                s.required.iter().for_each(|e| visit_expr(e, f));
+                for (test, _) in &s.tests {
+                    if let Test::If(e) = test {
+                        visit_expr(e, f);
+                    }
+                }
+                s.groups.iter().for_each(|g| visit_stmts(g, f));
+            }
             StmtKind::Block(_, body) => visit_stmts(body, f),
             StmtKind::Break(_) | StmtKind::Continue(_) => {}
             StmtKind::Assert { cond, message, .. } => {
                 visit_expr(cond, f);
                 message.iter().for_each(|e| visit_expr(e, f));
             }
+        }
+    }
+}
+
+/// Calls `f` for every statement, including those inside others. Expressions are left out, and
+/// so are the statements that some of them contain.
+pub fn change_stmts(stmts: &mut [Stmt], f: &mut dyn FnMut(&mut StmtKind)) {
+    for s in stmts {
+        f(&mut s.kind);
+        match &mut s.kind {
+            StmtKind::If(_, a, b) => {
+                change_stmts(a, f);
+                change_stmts(b, f);
+            }
+            StmtKind::Loop { body, .. } | StmtKind::Block(_, body) => change_stmts(body, f),
+            StmtKind::Switch(s) => s.groups.iter_mut().for_each(|g| change_stmts(g, f)),
+            StmtKind::Expr(_)
+            | StmtKind::Let(..)
+            | StmtKind::Break(_)
+            | StmtKind::Continue(_)
+            | StmtKind::Return(_)
+            | StmtKind::Assert { .. } => {}
         }
     }
 }

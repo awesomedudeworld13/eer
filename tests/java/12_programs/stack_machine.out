@@ -1,0 +1,15 @@
+0:push 5, 2:dup, 3:print, 4:push 1, 6:sub, 7:dup, 8:jumpz 12, 10:jump 2, 12:drop, 13:halt
+countdown: 5 4 3 2 1 (37 steps, mostly DUP, 0 left)
+factorials: 1 2 6 24 120 720 5040 40320 362880 3628800 39916800 479001600 1932053504 (1029 steps, mostly PUSH, 0 left)
+primes: 2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 (1915 steps, mostly LOAD, 0 left)
+letters: ADGJMPSVY (101 steps, mostly PUSH, 0 left)
+collatz: 111 (1980 steps, mostly PUSH, 0 left)
+overflow: -2147483648 -3 -1 (13 steps, mostly PUSH, 0 left)
+swap: 1 2 (7 steps, mostly PUSH, 1 left)
+empty: [empty stack at 2]  (2 steps, mostly PUSH, 0 left)
+full: [full stack at 0]  (129 steps, mostly PUSH, 64 left)
+zero: [division by zero at 7] 8 (5 steps, mostly PUSH, 0 left)
+endless: [too many steps at 0]  (1000001 steps, mostly JUMP, 0 left)
+recursive: [too many calls at 0]  (33 steps, mostly CALL, 0 left)
+typo: unknown instruction plus at 2
+label: unknown label nowhere at 1

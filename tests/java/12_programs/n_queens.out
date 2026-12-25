@@ -1,0 +1,28 @@
+1: 1 solutions, 1 different, tried 1, by bits 1
+2: 0 solutions, 0 different, tried 6, by bits 0
+3: 0 solutions, 0 different, tried 18, by bits 0
+4: 2 solutions, 1 different, tried 60, by bits 2
+5: 10 solutions, 2 different, tried 220, by bits 10
+6: 4 solutions, 1 different, tried 894, by bits 4
+7: 40 solutions, 6 different, tried 3584, by bits 40
+8: 92 solutions, 12 different, tried 15720, by bits 92
+10: 724
+Q . . . . . . . 
+. . . . Q . . . 
+. . . . . . . Q 
+. . . . . Q . . 
+. . Q . . . . . 
+. . . . . . Q . 
+. Q . . . . . . 
+. . . Q . . . . 
+sudoku true
+534|678|912
+672|195|348
+198|342|567
+859|761|423
+426|853|791
+713|924|856
+961|537|284
+287|419|635
+345|286|179
+impossible false [1, 2, 3, 4, 5, 6, 7, 8, 0]

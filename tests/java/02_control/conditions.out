@@ -1,0 +1,33 @@
+100A 90A 89B 75C 60D 59F 0F 
+equilateral isosceles scalene impossible
+true false true false
+negative zero small medium large 
+2 2 2 5
+1 2 0 0
+false false: and false, or false, xor false, equal true, nand true, implies true, de morgan true
+false true: and false, or true, xor true, equal false, nand true, implies true, de morgan true
+true false: and false, or true, xor true, equal false, nand true, implies false, de morgan true
+true true: and true, or true, xor false, equal true, nand false, implies true, de morgan true
+false a
+true a
+true ac
+false abc
+true abc
+false ab
+else after xy
+false
+true
+true
+false
+false
+flag is now true
+value 25
+x 4
+x 5
+once 2
+two
+block 1
+block 2
+1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz 16 
+5 6 big?
+5

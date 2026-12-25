@@ -1,0 +1,13 @@
+Box(6) Box(five!) 11
+Box(Box(inside)) 6 2
+5.0 y true 3
+Box(null) true
+14 after 2
+<Ann, 30> <30, Ann> <Ann, 1.5> 31 3
+true false true true
+<1, b>+3 <b, 1> 4
+[<b, 0>, <a, 1>, <c, 2>] true c
+2 1 0 4 be
+2 2
+[., ., .] [., ., #] # [<0, 0>, <1, 1>]
+4 [root, a, a1, b]

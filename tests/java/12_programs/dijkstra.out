@@ -1,0 +1,9 @@
+12 towns
+Arad > Sibiu > Rimnicu > Pitesti > Bucharest (418)
+Bucharest > Pitesti > Rimnicu > Sibiu > Oradea (429)
+Arad (0)
+no way from Arad to Iasi
+same true, total 70518, farthest 39
+n0 > n22 > n59 (10)
+[0, 2, 5, 0, 1, 2147483647]
+negative cycle
