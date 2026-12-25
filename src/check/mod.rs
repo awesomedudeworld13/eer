@@ -18,6 +18,7 @@ mod pattern;
 mod resolve;
 mod statics;
 mod stmt;
+mod structs;
 mod switch;
 mod synth;
 
@@ -230,6 +231,8 @@ pub struct Checker<'a> {
     wildcards: Option<Vec<Ty>>,
     next_target: u32,
     dispatch: class::Dispatch,
+    /// The versions of default methods that structs have.
+    default_methods: HashMap<(ClassId, TemplateId), TemplateId>,
     special: resolve::Special,
     bound_checks: Vec<resolve::BoundCheck>,
     misused: resolve::Misused,
@@ -289,6 +292,7 @@ pub fn check(
         wildcards: None,
         next_target: 0,
         dispatch: class::Dispatch::default(),
+        default_methods: HashMap::new(),
         special: resolve::Special::default(),
         bound_checks: Vec::new(),
         misused: resolve::Misused::default(),
@@ -301,6 +305,7 @@ pub fn check(
     let exported = c.check_all();
     let main = c.find_main();
     c.drain_queue();
+    c.find_changes();
     let failed = c.diags.iter().any(|d| d.severity == crate::diag::Severity::Error);
     let classes = c.classes.iter().enumerate();
     let array_classes = classes
@@ -618,6 +623,7 @@ impl<'a> Checker<'a> {
                 linkage,
                 params,
                 has_this: owner.is_some() && !is_static,
+                changes_this: false,
                 c_variadic: sig.variadic && ast.mods.is_native,
                 ret,
                 body: None,
@@ -774,6 +780,7 @@ impl<'a> Checker<'a> {
         }
         match self.types.kind(t) {
             TyKind::Class(c) | TyKind::Struct(c) => self.class(*c).name.clone(),
+            TyKind::Boxed(s) if self.types.is_struct(*s) => format!("Nullable<{}>", self.show(*s)),
             TyKind::Boxed(p) => wrapper_name(*p).to_string(),
             TyKind::Nullable(t) => self.show(*t),
             TyKind::Array(e) => match self.show(*e) {

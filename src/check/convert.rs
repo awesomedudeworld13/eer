@@ -30,9 +30,9 @@ impl<'a> Checker<'a> {
             return from.widens_to(to) || constant_fits(e, to);
         }
         let from_prim = self.types.unboxed(from);
-        if let (Some(prim), true) = (from_prim, to.is_prim()) {
+        if let (Some(prim), true) = (from_prim, self.types.is_value(to)) {
             // `Integer` to `int`, or to anything that an `int` converts to.
-            return prim.widens_to(to);
+            return prim == to || prim.widens_to(to);
         }
         if let Some(prim) = self.types.unboxed(to) {
             if from.is_prim() {
@@ -42,7 +42,7 @@ impl<'a> Checker<'a> {
             let is_wrapper = self.types.class_of(from).is_some_and(|c| self.wrapped(c) == Some(prim));
             return is_wrapper || from == Ty::NULL;
         }
-        if from.is_prim() || from_prim.is_some() {
+        if self.types.is_value(from) || from_prim.is_some() {
             let wrapper = self.wrapper(from_prim.unwrap_or(from));
             return match (wrapper, self.types.class_of(to)) {
                 (Some(wrapper), Some(target)) => self.is_subclass(wrapper, target),
@@ -67,12 +67,12 @@ impl<'a> Checker<'a> {
         if from == to || from.is_error() || to.is_error() || from == Ty::NULL {
             return Ok(Expr { ty: to, ..e });
         }
-        if to.is_prim() {
+        if self.types.is_value(to) {
             let value = self.unbox(e);
             return Ok(self.cast_number(value, to));
         }
         if let Some(prim) = self.types.unboxed(to) {
-            if !from.is_prim() {
+            if !self.types.is_value(from) {
                 if let Some(c) = self.types.class_of(from) {
                     self.members(c);
                 }
@@ -81,11 +81,11 @@ impl<'a> Checker<'a> {
             let value = self.cast_number(e, prim);
             return Ok(Expr::new(ExprKind::Wrap(Box::new(value)), to, span));
         }
-        if from.is_prim() || self.types.unboxed(from).is_some() {
+        if self.types.is_value(from) || self.types.unboxed(from).is_some() {
             // An object that holds the value, for a type like `Object` or `Comparable`.
             let wrapper = self.wrapper(self.types.unboxed(from).unwrap_or(from)).unwrap();
             self.mark_live(wrapper);
-            let ty = self.class(wrapper).ty;
+            let ty = self.object_type(wrapper);
             let object = Expr::new(ExprKind::Box(Box::new(e)), ty, span);
             return Ok(self.upcast(object, to));
         }
@@ -174,10 +174,11 @@ impl<'a> Checker<'a> {
             d = d.help("write `value ? 1 : 0`");
         } else if from == Ty::NULL {
             d = Diagnostic::error(span, format!("`{t}` is never `null`"));
-            if to.is_prim() {
-                d = d.help(format!("`{}` can also be `null`", wrapper_name(to)));
+            if self.types.is_value(to) {
+                let nullable = self.types.nullable(to);
+                d = d.help(format!("`{}` can also be `null`", self.show(nullable)));
             }
-        } else if self.converts(to, from) {
+        } else if self.converts(to, from) || self.is_held_by(to_prim, from) {
             d = d.help(format!("if you know that it is one, write `({t}) value`"));
         } else {
             for (outer, inner) in [(from, to), (to, from)] {
@@ -221,10 +222,10 @@ impl<'a> Checker<'a> {
     pub(crate) fn downcast(&mut self, e: Expr, to: Ty) -> Expr {
         let span = e.span;
         let Some(class) = self.class_for(to) else { return Expr::error(span) };
-        let ty = self.class(class).ty;
+        let ty = self.object_type(class);
         let object = Expr::new(ExprKind::Downcast(Box::new(e)), ty, span);
         let value = self.types.unboxed(to).unwrap_or(to);
-        if !value.is_prim() {
+        if !self.types.is_value(value) {
             return self.coerce(object, to);
         }
         // The object holds the value; it can still be `null`.

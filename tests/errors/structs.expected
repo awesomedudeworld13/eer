@@ -1,0 +1,142 @@
+error: a `Tree` cannot contain another `Tree`
+  --> tests/errors/structs.eer:12:31
+   |
+12 | struct Tree { int value; Tree left; }
+   |                               ^^^^
+   = help: point to it with `Tree*`, or make it a class
+
+error: a struct cannot extend anything
+  --> tests/errors/structs.eer:13:22
+   |
+13 | struct Child extends Point { }
+   |                      ^^^^^
+   = help: it can implement interfaces, and have another struct as a field
+
+error: `Point` is a struct, so it cannot be extended
+  --> tests/errors/structs.eer:14:21
+   |
+14 | class Other extends Point { }
+   |                     ^^^^^
+   = help: use a class instead, or have the struct as a field
+
+error: `Square` does not have the method `double area()` that `Shape` requires
+  --> tests/errors/structs.eer:17:8
+   |
+17 | struct Square implements Shape { double side; }
+   |        ^^^^^^
+
+error: this would only change a copy of the struct
+ --> tests/errors/structs.eer:6:39
+  |
+6 |     () -> void now() { return () -> { x = 1; }; }
+  |                                       ^
+  = help: a lambda or an inner class inside a struct has a copy of `this`
+
+error: this would only change a copy
+  --> tests/errors/structs.eer:29:5
+   |
+29 |     make().x = 1;
+   |     ^^^^^^ this gives a copy of the `Point`
+   = help: put the copy into a variable, change it there, and store it again
+
+error: this would only change a copy
+  --> tests/errors/structs.eer:30:5
+   |
+30 |     make().x++;
+   |     ^^^^^^ this gives a copy of the `Point`
+   = help: put the copy into a variable, change it there, and store it again
+
+error: this would only change a copy
+  --> tests/errors/structs.eer:32:5
+   |
+32 |     box.get().y = 2;
+   |     ^^^^^^^^^ this gives a copy of the `Point`
+   = help: put the copy into a variable, change it there, and store it again
+
+error: this would only change a copy
+  --> tests/errors/structs.eer:33:5
+   |
+33 |     box[0].y += 2;
+   |     ^^^^^^ this gives a copy of the `Point`
+   = help: put the copy into a variable, change it there, and store it again
+
+error: `id` is `final`, so its value cannot change
+  --> tests/errors/structs.eer:38:5
+   |
+38 |     p.id = 5;
+   |     ^^^^
+note: it is declared here
+ --> tests/errors/structs.eer:3:15
+  |
+3 |     final int id = 1;
+  |               ^^
+
+error: `Point` is never `null`
+  --> tests/errors/structs.eer:39:9
+   |
+39 |     p = null;
+   |         ^^^^
+   = help: `Nullable<Point>` can also be `null`
+
+error: `==` does not work on `Point` and `null`
+  --> tests/errors/structs.eer:40:11
+   |
+40 |     print(p == null);
+   |           ^^^^^^^^^
+   = help: `Point` is never `null`
+
+error: `q` might not have a value yet
+  --> tests/errors/structs.eer:42:5
+   |
+42 |     q.x = 1;
+   |     ^
+
+error: the argument `x` of `Mine` is missing
+  --> tests/errors/structs.eer:43:14
+   |
+43 |     Mine m = new Mine();
+   |              ^^^^^^^^^^
+   = help: its declaration is `Mine(int x)`
+
+error: no `Point` takes 3 arguments like these
+  --> tests/errors/structs.eer:44:15
+   |
+44 |     Point r = new Point(1, 2, 3);
+   |               ^^^^^^^^^^^^^^^^^^
+   = help: there is `Point(double x, double y)`
+   = help: there is `Point()`
+
+error: cannot use `Object` as `Point`
+  --> tests/errors/structs.eer:46:15
+   |
+46 |     Point s = o;
+   |               ^ expected `Point`, found `Object`
+   = help: if you know that it is one, write `(Point) value`
+
+error: `Point` cannot be cast to `Square`
+  --> tests/errors/structs.eer:47:16
+   |
+47 |     Square t = (Square) p;
+   |                ^^^^^^^^^^
+
+error: `+` does not work on `Point`
+  --> tests/errors/structs.eer:48:11
+   |
+48 |     print(p + p, p < p);
+   |           ^^^^^
+   = help: a struct can define it: `Point operator+(Point other) { ... }`
+
+error: `<` does not work on `Point`
+  --> tests/errors/structs.eer:48:18
+   |
+48 |     print(p + p, p < p);
+   |                  ^^^^^
+
+error: `Point` cannot be extended
+  --> tests/errors/structs.eer:49:5
+   |
+49 |     new Point(1, 2) { };
+   |     ^^^^^^^^^^^^^^^^^^^
+
+... and 3 more
+23 errors

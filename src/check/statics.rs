@@ -146,6 +146,7 @@ impl<'a> Checker<'a> {
             linkage: ir::Linkage::Eer,
             params: Vec::new(),
             has_this: false,
+            changes_this: false,
             c_variadic: false,
             ret: Ty::VOID,
             body: None,

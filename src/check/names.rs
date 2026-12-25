@@ -95,12 +95,16 @@ impl<'a> Checker<'a> {
         let cell = self.cell_of(depth - 1, outer);
         let cx = &self.fns[depth - 1];
         let local = &cx.locals[outer.0 as usize];
-        let (name, ty) = (local.name, local.ty);
+        let (name, mut ty) = (local.name, local.ty);
         let is_unset = cx.flow.live && cx.flow.unset.contains(&outer);
         let is_early = (is_unset && cx.initializing != Some(outer)) || cx.info[outer.0 as usize].is_early;
         if is_unset {
             // It gets its value after the lambda is made, so they have to share it.
             self.cells[cell.0 as usize].mutated = true;
+        }
+        if let (TyKind::Ptr(this, _), "this") = (self.types.kind(ty), name.as_str()) {
+            // The struct may be gone when the lambda runs, so that has a copy.
+            ty = *this;
         }
         let id = self.add_capture(depth, cell, name, ty);
         self.fns[depth].info[id.0 as usize].is_early |= is_early;
@@ -186,7 +190,9 @@ impl<'a> Checker<'a> {
     pub(crate) fn this(&mut self, span: Span) -> Option<Expr> {
         let id = self.find_local(Sym::new("this"))?;
         let ty = self.cx().locals[id.0 as usize].ty;
-        Some(Expr::new(ExprKind::Local(id), ty, span))
+        let this = Expr::new(ExprKind::Local(id), ty, span);
+        // The methods of a struct get its address.
+        Some(self.pointee(this))
     }
 
     /// The object of the given class that this code belongs to, which may be one around `this`.

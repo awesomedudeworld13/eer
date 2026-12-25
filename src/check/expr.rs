@@ -295,13 +295,22 @@ impl<'a> Checker<'a> {
         if op == BinOp::Add && (l.ty == Ty::STRING || r.ty == Ty::STRING) {
             return self.concat(l, r, span);
         }
+        let is_equality = matches!(op, BinOp::Eq | BinOp::Ne);
+        let is_nullable = |c: &Self, t: Ty| c.types.unboxed(t).is_some_and(|t| c.types.is_struct(t));
+        let (l, r) = match is_equality {
+            false if is_nullable(self, l.ty) || is_nullable(self, r.ty) => (self.unbox(l), self.unbox(r)),
+            _ => (l, r),
+        };
         let is_object = |c: &Self, t: Ty| c.types.class_of(t).is_some() && t != Ty::STRING;
         if (is_object(self, l.ty) || is_object(self, r.ty)) && l.ty != Ty::NULL && r.ty != Ty::NULL {
             if let Some(result) = self.binary_operator(op, &l, &r, span) {
                 return result;
             }
         }
-        if matches!(op, BinOp::Eq | BinOp::Ne) {
+        if is_equality {
+            if let Some(same) = self.nullable_equality(&l, &r, span) {
+                return if op == BinOp::Ne { self.make_unary(UnOp::Not, same, span) } else { same };
+            }
             if let Some(result) = self.reference_equality(op, &l, &r, span) {
                 return result;
             }
@@ -332,7 +341,7 @@ impl<'a> Checker<'a> {
         let (lt, rt) = (l.ty, r.ty);
         for (value, other) in [(l, r), (r, l)] {
             // With `T` as `int`, a check for `null` in generic code is simply never true.
-            if value.ty.is_prim() && other.ty == Ty::NULL && self.in_generic_code() {
+            if self.types.is_value(value.ty) && other.ty == Ty::NULL && self.in_generic_code() {
                 let result = Expr::constant(Const::Bool(op == BinOp::Ne), Ty::BOOL, span);
                 let run = Stmt { kind: StmtKind::Expr(value.clone()), span };
                 return Some(Expr::new(ExprKind::Block(vec![run], Box::new(result)), Ty::BOOL, span));
@@ -382,8 +391,11 @@ impl<'a> Checker<'a> {
         } else if matches!(op, BinOp::BitAnd | BinOp::BitOr) && (lt == Ty::BOOL) != (rt == Ty::BOOL) {
             // `x & 1 == 0` groups as `x & (1 == 0)`, as in Java and C.
             d = d.help(format!("comparisons bind tighter than `{}`; add parentheses", op.text()));
-        } else if is_class(self, lt) && !op.is_comparison() {
-            d = d.help(format!("a class can define it: `{l} operator{}({r} other) {{ ... }}`", op.text()));
+        } else if let Some(c) = self.types.class_of(lt).filter(|_| is_class(self, lt) && !op.is_comparison()) {
+            let kind = self.class(c).kind.text();
+            d = d.help(format!("a {kind} can define it: `{l} operator{}({r} other) {{ ... }}`", op.text()));
+        } else if (lt == Ty::NULL && self.types.is_value(rt)) || (rt == Ty::NULL && self.types.is_value(lt)) {
+            d = d.help(format!("`{}` is never `null`", if lt == Ty::NULL { &r } else { &l }));
         }
         self.report(d);
     }
@@ -486,6 +498,10 @@ impl<'a> Checker<'a> {
         if x == Ty::BOOL && y == Ty::BOOL {
             return Some(Ty::BOOL);
         }
+        if x == y && self.types.is_struct(x) {
+            let nullable = want.filter(|w| self.types.unboxed(*w) == Some(x));
+            return Some(nullable.unwrap_or(x));
+        }
         // Where an object is expected, both only have to fit there.
         if let Some(want) = want.filter(|w| self.types.is_nullable(*w)) {
             if self.can_coerce(a, want) && self.can_coerce(b, want) {
@@ -540,7 +556,7 @@ impl<'a> Checker<'a> {
             Err(v) => v,
         };
         let is_prim = source.is_prim() || from == Ty::VOID;
-        let class = if target.is_prim() { self.wrapper(target) } else { self.class_for(to) };
+        let class = self.class_for(to);
         if let (Some(a), Some(b), false) = (self.class_for(from), class, is_prim) {
             if self.may_be(a, b) {
                 return self.downcast(value, to);
@@ -685,24 +701,14 @@ impl<'a> Checker<'a> {
         // Everything else is written out as `place = place op value`, with the parts of the
         // place worked out only once.
         let mut stmts = Vec::new();
-        let mut once = |c: &mut Self, e: Expr| {
-            let (value, store) = c.once(e);
-            stmts.extend(store);
-            value
-        };
         let place = match place {
-            Place::At(Expr { kind: ExprKind::Field(object, owner, i), ty, span }) => {
-                let object = Box::new(once(self, *object));
-                Place::At(Expr { kind: ExprKind::Field(object, owner, i), ty, span })
-            }
-            Place::At(Expr { kind: ExprKind::Index(object, index), ty, span }) => {
-                let object = Box::new(once(self, *object));
-                let index = Box::new(once(self, *index));
-                Place::At(Expr { kind: ExprKind::Index(object, index), ty, span })
-            }
+            Place::At(place) => Place::At(self.once_place(place, &mut stmts)),
             Place::Operator { object, index, ty } => {
-                let object = once(self, object);
-                let index = once(self, index);
+                let object = match object.is_place(&self.types) && self.types.is_struct(object.ty) {
+                    true => self.once_place(object, &mut stmts),
+                    false => self.once_into(object, &mut stmts),
+                };
+                let index = self.once_into(index, &mut stmts);
                 Place::Operator { object, index, ty }
             }
             other => other,
@@ -714,7 +720,7 @@ impl<'a> Checker<'a> {
             }
             Place::Error => return Expr::error(span),
         };
-        let before = if old { once(self, before) } else { before };
+        let before = if old { self.once_into(before, &mut stmts) } else { before };
         let result = self.binary_values(op, before.clone(), value, span);
         if result.ty.is_error() {
             return result;
@@ -723,7 +729,7 @@ impl<'a> Checker<'a> {
             true => self.coerce(result, ty),
             false => self.cast_value(result, ty, span),
         };
-        let result = once(self, result);
+        let result = self.once_into(result, &mut stmts);
         let set = match place {
             Place::At(place) => {
                 let ty = place.ty;

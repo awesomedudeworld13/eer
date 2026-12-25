@@ -256,15 +256,23 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// The class of the object that holds a primitive value, such as `Integer` for `int`.
+    /// The class of the object that holds a primitive value, such as `Integer` for `int`. The
+    /// objects that hold a struct belong to the struct itself.
     pub(crate) fn wrapper(&self, prim: Ty) -> Option<ClassId> {
+        if let TyKind::Struct(c) = self.types.kind(prim) {
+            return Some(*c);
+        }
         let id = self.special.wrappers.get(&prim)?;
         Some(self.class_templates[id.0 as usize].raw)
     }
 
-    /// The primitive type whose values the objects of this class hold.
+    /// The type whose values the objects of this class hold.
     pub(crate) fn wrapped(&self, c: ClassId) -> Option<Ty> {
-        self.special.wrapped.get(&self.class(c).template).copied()
+        let class = self.class(c);
+        if class.kind == ClassKind::Struct {
+            return Some(class.ty);
+        }
+        self.special.wrapped.get(&class.template).copied()
     }
 
     // ----- names of types -----
