@@ -166,7 +166,7 @@ impl<'a> Gen<'a> {
             if c == ClassId::STRING {
                 let _ = writeln!(
                     out,
-                    "const EerType eer_string_type = {{.name = \"String\", .size = sizeof(EerString), \
+                    "const EerType eer_string_type = {{.name = \"String\", .package = \"java.lang.\", .size = sizeof(EerString), \
                      .elem_size = 1, .kind = EER_KIND_STRING{}}};\n#define {name} eer_string_type",
                     self.class_parts(c)
                 );
@@ -185,9 +185,10 @@ impl<'a> Gen<'a> {
                 n => format!(", .ref_count = {n}, .refs = (const u32[]) {{{}}}", refs.join(", ")),
             };
             let shown = names::c_string(class.name.as_bytes());
+            let package = names::c_string(class.package.as_bytes());
             let _ = writeln!(
                 out,
-                "static const EerType {name} = {{.name = {shown}, .size = sizeof(struct {s}), \
+                "static const EerType {name} = {{.name = {shown}, .package = {package}, .size = sizeof(struct {s}), \
                  .kind = EER_KIND_OBJECT{refs}{parts}}};"
             );
         }
@@ -199,7 +200,7 @@ impl<'a> Gen<'a> {
             let shown = names::c_string(self.type_name(ty).as_bytes());
             let _ = writeln!(
                 out,
-                "static const EerType A{} = {{.name = {shown}, .size = sizeof(EerArray), \
+                "static const EerType A{} = {{.name = {shown}, .package = \"\", .size = sizeof(EerArray), \
                  .elem_size = sizeof({}), .kind = EER_KIND_{kind}{parts}}};",
                 ty.0,
                 self.cty(elem)

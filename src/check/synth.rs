@@ -14,11 +14,22 @@ pub(crate) fn expand(ast: &Rc<ClassDecl>, is_anonymous: bool) -> Rc<ClassDecl> {
         ClassKind::Enum => Rc::new(enumeration(ast, has_constructor)),
         ClassKind::Class if !has_constructor && !is_anonymous => {
             let mut decl = (**ast).clone();
-            add(&mut decl, &format!("{}() {{}}", ast.name));
+            add(&mut decl, &format!("@Implied {}() {{}}", ast.name));
             Rc::new(decl)
         }
         _ => ast.clone(),
     }
+}
+
+/// A constructor that only passes its parameters on to one of the parent.
+pub(crate) fn passing_constructor(class: &ClassDecl, parent: &FuncDecl) -> Rc<FuncDecl> {
+    let args: Vec<&str> = parent.params.iter().map(|p| p.name.as_str()).collect();
+    let source = format!("{}() {{ super({}); }}", class.name, args.join(", "));
+    let made = parse_members(&source, class.name, class.kind, class.name_span).methods.remove(0);
+    let mut made = Rc::into_inner(made).unwrap();
+    made.params = parent.params.clone();
+    made.mods.vis = parent.mods.vis;
+    Rc::new(made)
 }
 
 fn add(decl: &mut ClassDecl, source: &str) {

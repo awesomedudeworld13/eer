@@ -135,7 +135,10 @@ fn report(sources: &SourceMap, diags: &[Diagnostic]) -> bool {
 }
 
 /// The standard library, which is part of the compiler.
-const STD: &[(&str, &str)] = &[("std/lang.eer", include_str!("../std/lang.eer"))];
+const STD: &[(&str, &str)] = &[
+    ("std/lang.eer", include_str!("../std/lang.eer")),
+    ("std/exceptions.eer", include_str!("../std/exceptions.eer")),
+];
 
 /// The files of a program, in the order in which they have to be checked.
 #[derive(Default)]

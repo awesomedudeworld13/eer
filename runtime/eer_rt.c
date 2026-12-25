@@ -6,65 +6,22 @@
 #include "memory.c"
 #include "number.c"
 #include "string.c"
-
-/* ----- failures ----- */
-
-EER_NORETURN static void fail(const char *kind, const EerString *message) {
-    fflush(stdout);
-    if (message) fprintf(stderr, "%s: %s\n", kind, (const char *) message->data);
-    else fprintf(stderr, "%s\n", kind);
-    exit(1);
-}
-
-void eer_throw_div_zero(void) { fail("ArithmeticException", eer_string_from("/ by zero")); }
-
-void eer_throw_null(const char *message) { fail("NullPointerException", eer_string_from(message)); }
-
-void eer_throw_index(const void *array, i32 index, const char *what) {
-    char text[200];
-    if (!array) {
-        snprintf(text, sizeof text, "%s is null", what);
-        eer_throw_null(text);
-    }
-    snprintf(text, sizeof text, "Index %d out of bounds for length %d", index, EER_LENGTH(array));
-    fail("ArrayIndexOutOfBoundsException", eer_string_from(text));
-}
-
-void eer_throw_string_index(i32 index, i32 length) {
-    char text[100];
-    snprintf(text, sizeof text, "Index %d out of bounds for length %d", index, length);
-    fail("StringIndexOutOfBoundsException", eer_string_from(text));
-}
-
-void eer_throw_cast(const void *object, const char *to) {
-    char text[400];
-    snprintf(text, sizeof text, "a %s is not a %s", EER_TYPE(object)->name, to);
-    fail("ClassCastException", eer_string_from(text));
-}
-
-static EER_NORETURN void throw_negative_size(i32 length) {
-    char text[20];
-    snprintf(text, sizeof text, "%d", length);
-    fail("NegativeArraySizeException", eer_string_from(text));
-}
-
-void eer_assert_failed(const char *text, const EerString *message) {
-    fail("AssertionError", message ? message : eer_string_from(text));
-}
+#include "throw.c"
 
 /* ----- objects and arrays ----- */
 
 EerString *eer_Object_className(const void *o) { return eer_string_from(EER_TYPE(o)->name); }
+EerString *eer_Object_packageName(const void *o) { return eer_string_from(EER_TYPE(o)->package); }
 
 void *eer_make_array(const EerType *type, i32 length) {
-    if (EER_UNLIKELY(length < 0)) throw_negative_size(length);
+    if (EER_UNLIKELY(length < 0)) eer_fail_size(length);
     return eer_new_array(type, length);
 }
 
 void *eer_make_arrays(const EerType *const *types, const i32 *lengths, i32 n) {
     void *array = eer_make_array(types[0], lengths[0]);
     if (n > 1) {
-        if (lengths[1] < 0) throw_negative_size(lengths[1]);
+        if (lengths[1] < 0) eer_fail_size(lengths[1]);
         for (i32 i = 0; i < lengths[0]; i++) {
             void *inner = eer_make_arrays(types + 1, lengths + 1, n - 1);
             EER_AT(ref, array, i) = inner;
@@ -73,8 +30,15 @@ void *eer_make_arrays(const EerType *const *types, const i32 *lengths, i32 n) {
     return array;
 }
 
-void eer_Array_copy(const void *from, i32 at, void *to, i32 to_at, i32 count) {
-    size_t size = EER_TYPE(from)->elem_size;
+void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count) {
+    const EerType *a = EER_TYPE(from), *b = EER_TYPE(to);
+    size_t size = a->elem_size;
+    bool both_objects = a->kind == EER_KIND_REF_ARRAY && b->kind == EER_KIND_REF_ARRAY;
+    if (EER_UNLIKELY(!size || (a != b && !both_objects))) eer_fail_copy_type(from, to);
+    if (EER_UNLIKELY((at | to_at | count) < 0 || (i64) at + count > EER_LENGTH(from)
+            || (i64) to_at + count > EER_LENGTH(to))) {
+        eer_fail_copy(from, at, EER_LENGTH(from), to, to_at, EER_LENGTH(to), count);
+    }
     memmove((char *) EER_DATA(to) + (size_t) to_at * size,
         (const char *) EER_DATA(from) + (size_t) at * size, (size_t) count * size);
 }

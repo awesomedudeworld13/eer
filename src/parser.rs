@@ -1333,8 +1333,15 @@ impl Parser {
         let mut resources = Vec::new();
         if self.eat(P::LParen) {
             while !self.at(P::RParen) {
-                let mut decl = self.local_var()?;
-                resources.append(&mut decl.vars);
+                if self.at_local_var() {
+                    let mut decl = self.local_var()?;
+                    resources.append(&mut decl.vars);
+                } else {
+                    // `try (reader)` closes something that exists already.
+                    let value = self.expr()?;
+                    let (name, span) = (Sym::new(&format!("resource {}", resources.len())), value.span);
+                    resources.push(Declarator { name, ty: None, init: Some(value), span });
+                }
                 if !self.eat(P::Semi) {
                     break;
                 }

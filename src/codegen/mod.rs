@@ -5,6 +5,7 @@ mod func;
 mod inits;
 mod live;
 mod names;
+mod tries;
 
 use crate::check::{Class, Program};
 use crate::ir::{self, Const, FuncId, GlobalId, Linkage};

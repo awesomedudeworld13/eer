@@ -9,6 +9,7 @@ mod call;
 mod class;
 mod construct;
 mod convert;
+mod exceptions;
 mod expr;
 mod infer;
 mod lambda;
@@ -50,7 +51,7 @@ pub(crate) struct Template {
     pub insts: HashMap<Vec<Ty>, FuncId>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Sig {
     pub params: Vec<Ty>,
     pub ret: Ty,
@@ -178,6 +179,8 @@ pub(crate) struct FnCtx {
     pub info: Vec<LocalInfo>,
     pub scopes: Vec<Vec<(Sym, LocalId)>>,
     pub flow: Flow,
+    /// All variables that were given a value so far, in the order of the source.
+    pub assigned: Vec<LocalId>,
     pub targets: Vec<Target>,
     pub unsafe_depth: usize,
     /// A lambda also sees the variables of the function below it on the stack.
@@ -404,6 +407,12 @@ impl<'a> Checker<'a> {
     fn check_all(&mut self) -> Vec<FuncId> {
         // Every program has text, and the runtime makes it too.
         self.mark_live(ClassId::STRING);
+        for i in 0..self.class_templates.len() {
+            let t = &self.class_templates[i];
+            if t.ast.methods.iter().any(|m| m.mods.attr("Export").is_some()) {
+                self.members(t.raw);
+            }
+        }
         let mut exported = Vec::new();
         for i in 0..self.templates.len() {
             if self.templates[i].ast.mods.attr("Export").is_some() {
@@ -577,13 +586,7 @@ impl<'a> Checker<'a> {
         if let (Some(owner), false) = (owner, is_static) {
             params.insert(0, self.this_type(owner));
         }
-        let symbol = |attr: &str| {
-            let arg = &ast.mods.attr(attr)?.args.first()?.kind;
-            match arg {
-                ast::ExprKind::Str(s) => Some(s.to_string()),
-                _ => None,
-            }
-        };
+        let symbol = |attr: &str| ast.mods.text(attr).map(String::from);
         let linkage = if let Some(name) = symbol("Export") {
             ir::Linkage::Exported(name)
         } else if !ast.mods.is_native {
@@ -733,6 +736,7 @@ impl<'a> Checker<'a> {
             info: Vec::new(),
             scopes: vec![Vec::new()],
             flow: Flow::start(),
+            assigned: Vec::new(),
             targets: Vec::new(),
             unsafe_depth: 0,
             is_lambda: false,

@@ -185,7 +185,9 @@ impl<'a> Checker<'a> {
             LambdaBody::Block(b) => {
                 let stmts = self.stmts(&b.stmts);
                 let returns = std::mem::take(&mut self.cx().returns);
-                let mut found = returns.first().copied().unwrap_or(Ty::VOID);
+                // A lambda that only throws fits any type of result, like `null` does.
+                let nothing = if self.cx().flow.live { Ty::VOID } else { Ty::NULL };
+                let mut found = returns.first().copied().unwrap_or(nothing);
                 for ty in returns.iter().skip(1) {
                     found = self.join_types(found, *ty);
                 }

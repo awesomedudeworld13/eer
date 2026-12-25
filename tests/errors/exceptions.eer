@@ -1,0 +1,70 @@
+class Plain {}
+
+void main() {
+    throw "text";
+    throw new Plain();
+}
+
+void unreachable() {
+    try {
+        throw new RuntimeException();
+        print("after throw");
+    } catch (Exception e) {
+        return;
+    } finally {
+        print("fine");
+    }
+    print("never");
+}
+
+int noResult(int x) {
+    try {
+        if (x > 0) return 1;
+    } catch (RuntimeException e) {
+        throw e;
+    }
+}
+
+void order() {
+    try {
+        print(1);
+    } catch (RuntimeException e) {
+    } catch (IllegalArgumentException e) {
+    } catch (String s) {
+    } catch (Exception | IllegalStateException e) {
+    } catch (Missing e) {
+    }
+}
+
+void values() {
+    int a, b, c;
+    try {
+        a = 1;
+        c = 1;
+    } catch (Exception e) {
+        c = 2;
+    } finally {
+        b = 1;
+    }
+    print(b, c, a);
+
+    final int once;
+    try {
+        once = 1;
+    } catch (Exception e) {
+        once = 2;
+    }
+    try {
+        int inside = 1;
+    } finally {
+        print(inside);
+    }
+}
+
+void closing() {
+    try (Plain p = new Plain()) {
+    }
+    try (AutoCloseable a = null) {
+        a = null;
+    }
+}

@@ -1,4 +1,3 @@
-01_arithmetic/evaluation_order.java
 01_arithmetic/math_functions.java
 02_control/loops.java
 02_control/mutual_recursion.java
@@ -27,7 +26,6 @@
 05_classes/anonymous_and_local_classes.java
 05_classes/equals_hashcode_tostring.java
 05_classes/instanceof_patterns.java
-05_classes/object_references.java
 05_classes/static_members.java
 05_classes/static_nested.java
 05_classes/visibility_and_final.java
@@ -55,15 +53,10 @@
 08_exceptions/constructors_and_lambdas.java
 08_exceptions/custom_exceptions.java
 08_exceptions/exception_text.java
-08_exceptions/exit_in_try.java
-08_exceptions/finally_order.java
 08_exceptions/library_messages.java
 08_exceptions/multi_catch.java
 08_exceptions/nested_and_rethrow.java
-08_exceptions/return_and_finally.java
-08_exceptions/runtime_messages.java
 08_exceptions/stack_unwinding.java
-08_exceptions/try_with_resources.java
 09_lambdas/captured_variables.java
 09_lambdas/comparators.java
 09_lambdas/composition.java

@@ -461,6 +461,7 @@ impl<'a> Checker<'a> {
         let (is_final, decl) = (info.is_final, info.span);
         cx.flow.unset.remove(&id);
         cx.flow.set.insert(id);
+        cx.assigned.push(id);
         if is_first {
             return;
         }

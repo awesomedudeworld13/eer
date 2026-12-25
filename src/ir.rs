@@ -90,6 +90,8 @@ pub enum StmtKind {
         fresh: Vec<LocalId>,
     },
     Switch(Box<Switch>),
+    Throw(Expr),
+    Try(Box<Try>),
     /// Statements that `break` can leave, if there is a target.
     Block(Option<TargetId>, Vec<Stmt>),
     Break(TargetId),
@@ -97,6 +99,17 @@ pub enum StmtKind {
     Return(Option<Expr>),
     /// Prints a message with the source position and stops, unless the condition holds.
     Assert { cond: Expr, text: Rc<str>, message: Option<Expr> },
+}
+
+/// Runs `body`. If that throws something, `exception` holds it and `handler` runs. `finally`
+/// runs at the end in any case. Without a handler, `exception` tells it whether there was one.
+#[derive(Debug, Clone)]
+pub struct Try {
+    pub id: TargetId,
+    pub exception: LocalId,
+    pub body: Vec<Stmt>,
+    pub handler: Option<Vec<Stmt>>,
+    pub finally: Option<Vec<Stmt>>,
 }
 
 /// Goes to one of several groups of statements. Each runs on into the next one, unless
@@ -305,9 +318,53 @@ impl Expr {
     }
 }
 
-/// Calls `f` for every expression inside `e`, including `e` itself.
-pub fn visit_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
-    f(e);
+/// A piece of code.
+#[derive(Clone, Copy)]
+pub enum Node<'a> {
+    Stmt(&'a Stmt),
+    Expr(&'a Expr),
+}
+
+/// Calls `f` for every statement and expression, from the outside to the inside.
+pub fn walk<'a>(stmts: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
+    for s in stmts {
+        f(Node::Stmt(s));
+        match &s.kind {
+            StmtKind::Expr(e) | StmtKind::Throw(e) => walk_expr(e, f),
+            StmtKind::Let(_, e) | StmtKind::Return(e) => e.iter().for_each(|e| walk_expr(e, f)),
+            StmtKind::If(c, a, b) => {
+                walk_expr(c, f);
+                walk(a, f);
+                walk(b, f);
+            }
+            StmtKind::Loop { cond, step, body, .. } => {
+                cond.iter().chain(step).for_each(|e| walk_expr(e, f));
+                walk(body, f);
+            }
+            StmtKind::Switch(s) => {
+                s.required.iter().chain([&s.subject]).for_each(|e| walk_expr(e, f));
+                for (test, _) in &s.tests {
+                    if let Test::If(e) = test {
+                        walk_expr(e, f);
+                    }
+                }
+                s.groups.iter().for_each(|g| walk(g, f));
+            }
+            StmtKind::Try(t) => {
+                walk(&t.body, f);
+                t.handler.iter().chain(&t.finally).for_each(|code| walk(code, f));
+            }
+            StmtKind::Block(_, body) => walk(body, f),
+            StmtKind::Break(_) | StmtKind::Continue(_) => {}
+            StmtKind::Assert { cond, message, .. } => {
+                message.iter().chain([cond]).for_each(|e| walk_expr(e, f));
+            }
+        }
+    }
+}
+
+fn walk_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
+    f(Node::Expr(e));
     match &e.kind {
         ExprKind::Const(_) | ExprKind::Local(_) | ExprKind::Global(_) => {}
         ExprKind::Unary(_, a)
@@ -323,10 +380,10 @@ pub fn visit_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
         | ExprKind::StackBox(a)
         | ExprKind::Text(a, _)
         | ExprKind::Field(a, ..)
-        | ExprKind::ArrayLength(a) => visit_expr(a, f),
+        | ExprKind::ArrayLength(a) => walk_expr(a, f),
         ExprKind::New(new) => {
             let presets = new.presets.iter().map(|(_, _, e)| e);
-            new.args.iter().chain(presets).for_each(|e| visit_expr(e, f));
+            new.args.iter().chain(presets).for_each(|e| walk_expr(e, f));
         }
         ExprKind::Binary(_, a, b)
         | ExprKind::Index(a, b)
@@ -334,62 +391,25 @@ pub fn visit_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
         | ExprKind::Or(a, b)
         | ExprKind::Assign(a, b)
         | ExprKind::OpAssign { place: a, value: b, .. } => {
-            visit_expr(a, f);
-            visit_expr(b, f);
+            walk_expr(a, f);
+            walk_expr(b, f);
         }
         ExprKind::Cond(a, b, c) => {
-            visit_expr(a, f);
-            visit_expr(b, f);
-            visit_expr(c, f);
+            walk_expr(a, f);
+            walk_expr(b, f);
+            walk_expr(c, f);
         }
         ExprKind::Call(_, args)
         | ExprKind::Concat(args)
         | ExprKind::NewArray(args)
-        | ExprKind::ArrayLit(args) => {
-            args.iter().for_each(|a| visit_expr(a, f));
-        }
+        | ExprKind::ArrayLit(args) => args.iter().for_each(|a| walk_expr(a, f)),
         ExprKind::Print(parts, sep, end) => {
-            parts.iter().for_each(|a| visit_expr(a, f));
-            sep.iter().chain(end).for_each(|a| visit_expr(a, f));
+            parts.iter().for_each(|a| walk_expr(a, f));
+            sep.iter().chain(end).for_each(|a| walk_expr(a, f));
         }
         ExprKind::Block(stmts, value) => {
-            visit_stmts(stmts, f);
-            visit_expr(value, f);
-        }
-    }
-}
-
-/// Calls `f` for every expression in the statements.
-pub fn visit_stmts(stmts: &[Stmt], f: &mut dyn FnMut(&Expr)) {
-    for s in stmts {
-        match &s.kind {
-            StmtKind::Expr(e) => visit_expr(e, f),
-            StmtKind::Let(_, e) | StmtKind::Return(e) => e.iter().for_each(|e| visit_expr(e, f)),
-            StmtKind::If(c, a, b) => {
-                visit_expr(c, f);
-                visit_stmts(a, f);
-                visit_stmts(b, f);
-            }
-            StmtKind::Loop { cond, step, body, .. } => {
-                cond.iter().chain(step).for_each(|e| visit_expr(e, f));
-                visit_stmts(body, f);
-            }
-            StmtKind::Switch(s) => {
-                visit_expr(&s.subject, f);
-                s.required.iter().for_each(|e| visit_expr(e, f));
-                for (test, _) in &s.tests {
-                    if let Test::If(e) = test {
-                        visit_expr(e, f);
-                    }
-                }
-                s.groups.iter().for_each(|g| visit_stmts(g, f));
-            }
-            StmtKind::Block(_, body) => visit_stmts(body, f),
-            StmtKind::Break(_) | StmtKind::Continue(_) => {}
-            StmtKind::Assert { cond, message, .. } => {
-                visit_expr(cond, f);
-                message.iter().for_each(|e| visit_expr(e, f));
-            }
+            walk(stmts, f);
+            walk_expr(value, f);
         }
     }
 }
@@ -406,7 +426,12 @@ pub fn change_stmts(stmts: &mut [Stmt], f: &mut dyn FnMut(&mut StmtKind)) {
             }
             StmtKind::Loop { body, .. } | StmtKind::Block(_, body) => change_stmts(body, f),
             StmtKind::Switch(s) => s.groups.iter_mut().for_each(|g| change_stmts(g, f)),
+            StmtKind::Try(t) => {
+                change_stmts(&mut t.body, f);
+                t.handler.iter_mut().chain(&mut t.finally).for_each(|code| change_stmts(code, f));
+            }
             StmtKind::Expr(_)
+            | StmtKind::Throw(_)
             | StmtKind::Let(..)
             | StmtKind::Break(_)
             | StmtKind::Continue(_)

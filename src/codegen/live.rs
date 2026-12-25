@@ -49,7 +49,11 @@ pub(crate) struct Uses {
 impl Uses {
     pub fn of(program: &Program, code: &[Stmt]) -> Uses {
         let mut uses = Uses::default();
-        visit_stmts(code, &mut |e| uses.add(program, e));
+        walk(code, &mut |n| {
+            if let Node::Expr(e) = n {
+                uses.add(program, e);
+            }
+        });
         uses
     }
 

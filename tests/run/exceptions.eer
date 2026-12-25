@@ -1,0 +1,207 @@
+// Throwing, catching, cleaning up, and closing things.
+
+class BankError extends RuntimeException {
+    final int missing;
+
+    BankError(String message, int missing) {
+        super(message);
+        this.missing = missing;
+    }
+}
+
+// A class without constructors has those of its parent.
+class Offline extends IllegalStateException {}
+class VeryOffline extends Offline {}
+
+class Door implements AutoCloseable {
+    final String name;
+
+    Door(String name) {
+        if (name.isEmpty()) throw new IllegalArgumentException("a door needs a name");
+        this.name = name;
+        print("open", name);
+    }
+
+    void close() {
+        print("close", name);
+        if (name.equals("stuck")) throw new Offline("cannot close " + name);
+    }
+}
+
+int divide(int a, int b) { return a / b; }
+
+int inOrder() {
+    try {
+        return divide(6, 2);
+    } finally {
+        print("cleaning up");
+    }
+}
+
+int replaced() {
+    try {
+        return divide(1, 0);
+    } catch (ArithmeticException e) {
+        return -1;
+    } finally {
+        print("cleaning up again");
+    }
+}
+
+// `finally` has the last word.
+int swallowed() {
+    try {
+        throw new BankError("lost", 5);
+    } finally {
+        return 3;
+    }
+}
+
+// The result is known before `finally` starts.
+int kept() {
+    int x = 1;
+    try {
+        x = 2;
+        return x;
+    } finally {
+        x = 3;
+    }
+}
+
+void failures() {
+    int[] a = {1, 2, 3};
+    String nothing = null;
+    Object text = "text";
+    Integer noNumber = null;
+    Runnable[] actions = {
+        () -> print(divide(1, 0)),
+        () -> print(a[3]),
+        () -> print(new int[a[0] - 5]),
+        () -> print("abc".charAt(7)),
+        () -> print("abc".substring(2, 1)),
+        () -> print(nothing.length()),
+        () -> print("abc".compareTo(nothing)),
+        () -> print(noNumber + 1),
+        () -> print((Integer) text),
+        () -> print(Integer.parseInt("12a")),
+        () -> print(Double.parseDouble("1.5x")),
+        () -> System.arraycopy(a, 1, new int[2], 0, 3),
+        () -> { throw null; },
+        () -> { assert a.length > 3 : "too short"; },
+    };
+    for (var action : actions) {
+        try {
+            action.run();
+        } catch (RuntimeException e) {
+            print(e.getClass().getSimpleName() + ":", e.getMessage());
+        } catch (Error e) {
+            print("error:", e);
+        }
+    }
+}
+
+void several(int which) {
+    try {
+        switch (which) {
+            case 0 -> throw new BankError("not enough", 7);
+            case 1 -> throw new VeryOffline("no answer");
+            case 2 -> throw new UnsupportedOperationException();
+            default -> print("nothing happens");
+        }
+    } catch (BankError e) {
+        print(e.getMessage(), e.missing);
+    } catch (Offline | UnsupportedOperationException e) {
+        print(e.getMessage(), e.getClass().getSimpleName(), e instanceof IllegalStateException);
+    }
+}
+
+void again() {
+    try {
+        try {
+            throw new BankError("inner", 1);
+        } catch (BankError e) {
+            throw new IllegalArgumentException("outer", e);
+        } finally {
+            print("in between");
+        }
+    } catch (Exception e) {
+        print(e.getMessage(), "because of", e.getCause().getMessage());
+    }
+    try {
+        try {
+            throw new BankError("the same", 2);
+        } catch (BankError e) {
+            throw e;
+        }
+    } catch (RuntimeException e) {
+        print(e);
+    }
+}
+
+void doors() {
+    try (Door front = new Door("front"); Door back = new Door("back")) {
+        print("between", front.name, "and", back.name);
+    }
+    try (Door door = new Door("stuck")) {
+        print("fine so far");
+    } catch (Offline e) {
+        print("caught:", e.getMessage());
+    } finally {
+        print("after closing");
+    }
+    try (Door door = new Door("stuck")) {
+        throw new BankError("the first problem", 0);
+    } catch (BankError e) {
+        print(e.getMessage(), e.getSuppressed().length, e.getSuppressed()[0].getMessage());
+    }
+    try (Door good = new Door("good"); Door bad = new Door("")) {
+        print("not here");
+    } catch (IllegalArgumentException e) {
+        print(e.getMessage());
+    }
+    try (Door none = null) {
+        print("nothing to close");
+    }
+    Door mine = new Door("mine");
+    try (mine) {
+        print(mine.name);
+    }
+}
+
+void values() {
+    int count = 4;
+    int value = switch (count) {
+        case 0 -> 1;
+        default -> {
+            try {
+                yield divide(count, 0);
+            } catch (ArithmeticException e) {
+                yield 77;
+            } finally {
+                print("chosen");
+            }
+        }
+    };
+    print(value);
+    (String, int) -> int parse = (text, other) -> {
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException e) {
+            return other;
+        }
+    };
+    print(parse("12", 0), parse("twelve", -1));
+}
+
+void main() {
+    print(inOrder(), replaced(), swallowed(), kept());
+    failures();
+    for (int i = 0; i < 4; i++) several(i);
+    again();
+    doors();
+    values();
+
+    Throwable t = new Throwable(new BankError("deep", 3));
+    print(t.getMessage(), "|", t);
+    print(new BankError(null, 0), new Error().getMessage(), new ArrayIndexOutOfBoundsException(4));
+}

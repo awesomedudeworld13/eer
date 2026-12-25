@@ -566,13 +566,6 @@ impl<'a> Checker<'a> {
         if elem.is_error() {
             return Expr::error(span);
         }
-        for l in &lengths {
-            if let Some(Const::Int(v)) = l.as_const() {
-                if *v < 0 {
-                    self.error(l.span, "the length of an array cannot be negative");
-                }
-            }
-        }
         let mut ty = elem;
         for _ in 0..dims.len() + extra {
             ty = self.types.array(ty);

@@ -28,6 +28,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("number.c", include_str!("../runtime/number.c")),
     ("pow10.h", include_str!("../runtime/pow10.h")),
     ("string.c", include_str!("../runtime/string.c")),
+    ("throw.c", include_str!("../runtime/throw.c")),
 ];
 
 fn hash(value: impl Hash) -> String {
@@ -46,22 +47,23 @@ pub fn binary(code: &str, options: &Options) -> Result<PathBuf, String> {
     if binary.exists() {
         return Ok(binary);
     }
-    let dir = cache.join(&runtime_key);
-    let runtime = dir.join("eer_rt.o");
-    if !runtime.exists() {
-        std::fs::create_dir_all(&dir).map_err(|e| cannot_write(&dir, e))?;
-        for (name, text) in RUNTIME {
-            write(&dir.join(name), text)?;
-        }
-        into_place(&runtime, |out| {
-            compile(Command::new(&cc).args(&flags).arg("-c").arg(dir.join("eer_rt.c")).arg("-o").arg(out))
+    let dir = cache.join(format!("{runtime_key}.rt"));
+    if !dir.exists() {
+        // All at once: clang mixes files up if one of them is replaced while it is reading.
+        into_place(&dir, |dir| {
+            std::fs::create_dir_all(dir).map_err(|e| cannot_write(dir, e))?;
+            for (name, text) in RUNTIME {
+                write(&dir.join(name), text)?;
+            }
+            let (source, object) = (dir.join("eer_rt.c"), dir.join("eer_rt.o"));
+            compile(Command::new(&cc).args(&flags).arg("-c").arg(source).arg("-o").arg(object))
         })?;
     }
     let source = binary.with_extension("c");
-    write(&source, code)?;
+    into_place(&source, |out| write(out, code))?;
     into_place(&binary, |out| {
         let mut c = Command::new(&cc);
-        c.args(&flags).arg("-I").arg(&dir).arg(&source).arg(&runtime);
+        c.args(&flags).arg("-I").arg(&dir).arg(&source).arg(dir.join("eer_rt.o"));
         compile(c.args(["-pthread", "-lm", "-o"]).arg(out))
     })?;
     Ok(binary)
@@ -117,21 +119,26 @@ fn cannot_write(path: &Path, e: std::io::Error) -> String {
     format!("cannot write `{}`: {e}", path.display())
 }
 
-/// Writes a file so that a compiler running at the same time never sees half of it.
 fn write(path: &Path, text: &str) -> Result<(), String> {
-    into_place(path, |out| std::fs::write(out, text).map_err(|e| cannot_write(out, e)))
+    std::fs::write(path, text).map_err(|e| cannot_write(path, e))
 }
 
-/// Lets `make` create a file under a temporary name, and then moves it to `path`.
+/// Lets `make` create a file or directory under a temporary name, and then moves it to `path`.
+/// So a compiler that runs at the same time never sees half of it.
 fn into_place(path: &Path, make: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
     let mut name = path.file_name().unwrap().to_os_string();
     name.push(format!(".{}.tmp", std::process::id()));
     let temp = path.with_file_name(name);
-    let result = make(&temp)
-        .and_then(|()| std::fs::rename(&temp, path).map_err(|e| cannot_write(path, e)));
-    if result.is_err() {
-        let _ = std::fs::remove_file(&temp);
+    let mut result = make(&temp);
+    if result.is_ok() {
+        match std::fs::rename(&temp, path) {
+            Ok(()) => return Ok(()),
+            // Another compiler was faster, and made the same.
+            Err(_) if path.is_dir() => {}
+            Err(e) => result = Err(cannot_write(path, e)),
+        }
     }
+    let _ = if temp.is_dir() { std::fs::remove_dir_all(&temp) } else { std::fs::remove_file(&temp) };
     result
 }
 

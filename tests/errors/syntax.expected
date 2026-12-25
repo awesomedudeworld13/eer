@@ -1,7 +1,7 @@
 error: this string is never closed
-  --> tests/errors/syntax.eer:13:11
+  --> tests/errors/syntax.eer:16:11
    |
-13 |     print("unfinished);
+16 |     print("unfinished);
    |           ^
    = help: use a text block for several lines: """..."""
 
@@ -31,10 +31,10 @@ error: expected `(` after `if`
    |        ^
    = help: the condition goes in parentheses: `if (x > 0)`
 
-error: expected `,` or `)`, found `}`
-  --> tests/errors/syntax.eer:14:1
+error: this `try` has no `catch` or `finally`
+  --> tests/errors/syntax.eer:13:5
    |
-14 | }
-   | ^
+13 |     try {
+   |     ^^^
 
 6 errors

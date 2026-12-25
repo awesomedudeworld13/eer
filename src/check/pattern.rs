@@ -330,7 +330,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Converts a value to a type that it is already known to have.
-    fn known_cast(&mut self, value: Expr, to: Ty) -> Expr {
+    pub(crate) fn known_cast(&mut self, value: Expr, to: Ty) -> Expr {
         let span = value.span;
         if value.ty == to || to.is_error() || self.converts(value.ty, to) || value.ty.is_prim() {
             return self.coerce(value, to);

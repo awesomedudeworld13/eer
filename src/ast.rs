@@ -52,6 +52,14 @@ pub struct Modifiers {
 }
 
 impl Modifiers {
+    /// The text in `@Name("text")`.
+    pub fn text(&self, name: &str) -> Option<&str> {
+        match &self.attr(name)?.args.first()?.kind {
+            ExprKind::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+
     pub fn attr(&self, name: &str) -> Option<&Attr> {
         self.attrs.iter().find(|a| a.name.as_str() == name)
     }

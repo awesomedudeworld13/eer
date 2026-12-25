@@ -7,11 +7,12 @@
 class Object {
     boolean equals(Object other) { return this == other; }
     int hashCode() { return address(); }
-    String toString() { return className() + "@" + Integer.toHexString(hashCode()); }
+    String toString() { return getClass().getName() + "@" + Integer.toHexString(hashCode()); }
 
-    final Class getClass() { return new Class(className()); }
+    final Class getClass() { return new Class(packageName(), className()); }
 
     @Pure final native String className();
+    @Pure final native String packageName();
     /// A number that stays the same as long as the object exists.
     @Pure final native int address();
 }
@@ -121,6 +122,7 @@ final class String implements Comparable<String>, CharSequence {
     }
 
     String repeat(int count) {
+        if (count < 0) throw new IllegalArgumentException("count is negative: " + count);
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < count; i++) out.append(this);
         return out.toString();
@@ -304,16 +306,23 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
 
 /// What `getClass()` returns.
 final class Class {
-    private final String name;
+    private final String place, name;
 
-    Class(String name) { this.name = name; }
+    Class(String place, String name) {
+        this.place = place;
+        this.name = name;
+    }
 
-    String getName() { return name; }
-    String getSimpleName() {
+    private String plain() {
         int end = name.indexOf('<');
-        String plain = end < 0 ? name : name.substring(0, end);
+        return end < 0 ? name : name.substring(0, end);
+    }
+    String getName() { return place + plain().replace('.', '$'); }
+    String getSimpleName() {
+        String plain = plain();
         return plain.substring(plain.lastIndexOf('.') + 1);
     }
+    String getPackageName() { return place.isEmpty() ? "" : place.substring(0, place.length() - 1); }
     boolean operator==(Class other) { return name.equals(other.name); }
     boolean equals(Object other) { return other instanceof Class c && name.equals(c.name); }
     int hashCode() { return name.hashCode(); }
@@ -631,20 +640,20 @@ final class Long extends Number implements Comparable<Long> {
 
     /// Reads a whole number in the given range.
     static long parse(String text, int base, long min, long max) {
+        if (text == null) throw new NumberFormatException("Cannot parse null string");
         int i = 0;
         int n = text.length();
         boolean negative = n > 0 && text.charAt(0) == '-';
         if (n > 0 && (negative || text.charAt(0) == '+')) i = 1;
         long result = 0; // below zero, because the smallest number has no positive counterpart
         long limit = negative ? min : -max;
-        boolean ok = i < n;
-        for (; i < n && ok; i++) {
+        if (i == n) throw NumberFormatException.of(text, base);
+        for (; i < n; i++) {
             int digit = Character.digit(text.charAt(i), base);
             if (digit < 0 || result < limit / base || result * base < limit + digit) {
-                ok = false;
-            } else {
-                result = result * base - digit;
+                throw NumberFormatException.of(text, base);
             }
+            result = result * base - digit;
         }
         return negative ? result : -result;
     }
@@ -808,7 +817,13 @@ final class Double extends Number implements Comparable<Double> {
     static String toString(double value) { return String.valueOf(value); }
     static Double valueOf(double value) { return value; }
     static Double valueOf(String text) { return parseDouble(text); }
-    static double parseDouble(String text) { return Text.parseDouble(text); }
+    static double parseDouble(String text) {
+        Double value = Text.parseDouble(text);
+        if (value != null) return value;
+        if (text.isBlank()) throw new NumberFormatException("empty String");
+        if (text.indexOf('.') != text.lastIndexOf('.')) throw new NumberFormatException("multiple points");
+        throw NumberFormatException.of(text, 10);
+    }
     static boolean isNaN(double value) { return value != value; }
     static boolean isInfinite(double value) { return value == POSITIVE_INFINITY || value == NEGATIVE_INFINITY; }
     static boolean isFinite(double value) { return Math.abs(value) <= MAX_VALUE; }
@@ -916,7 +931,7 @@ final class PrintStream {
     PrintStream(int file) { this.file = file; }
 
     void println() { writeText(file, "", true); }
-    void println(String value) { writeText(file, value, true); }
+    void println(String value) { writeText(file, value == null ? "null" : value, true); }
     void println(Object value) { writeText(file, String.valueOf(value), true); }
     void println(boolean value) { writeText(file, String.valueOf(value), true); }
     void println(char value) { writeText(file, String.valueOf(value), true); }
@@ -927,7 +942,7 @@ final class PrintStream {
     void println(double value) { writeDouble(file, value, true); }
     void println(char[] value) { writeText(file, String.valueOf(value), true); }
 
-    void print(String value) { writeText(file, value, false); }
+    void print(String value) { writeText(file, value == null ? "null" : value, false); }
     void print(Object value) { writeText(file, String.valueOf(value), false); }
     void print(boolean value) { writeText(file, String.valueOf(value), false); }
     void print(char value) { writeText(file, String.valueOf(value), false); }
@@ -955,4 +970,7 @@ final class System {
 
     static int identityHashCode(Object o) { return o == null ? 0 : o.address(); }
     static String lineSeparator() { return "\n"; }
+
+    /// Ends the program at once. 0 means that all went well.
+    static native void exit(int code);
 }

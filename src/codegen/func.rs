@@ -6,12 +6,13 @@
 
 use super::classes::Member;
 use super::live::Dispatch;
+use super::tries::{Leave, OpenTry};
 use super::{is_atom, names, Gen};
 use crate::ast::BinOp;
 use crate::ir::*;
 use crate::source::Span;
 use crate::types::{ClassId, Ty};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
 /// A C expression without side effects.
@@ -29,20 +30,26 @@ impl Val {
 }
 
 pub(crate) struct FnGen<'g, 'a> {
-    g: &'g mut Gen<'a>,
-    func: &'a Func,
+    pub(super) g: &'g mut Gen<'a>,
+    pub(super) func: &'a Func,
     id: FuncId,
-    body: &'a Body,
+    pub(super) body: &'a Body,
     out: String,
     indent: usize,
     temps: u32,
     /// Targets that some `goto` refers to.
-    used_breaks: HashSet<TargetId>,
-    used_continues: HashSet<TargetId>,
+    pub(super) used_breaks: HashSet<TargetId>,
+    pub(super) used_continues: HashSet<TargetId>,
+    /// The `try` statements around this point, from the outside to the inside.
+    pub(super) tries: Vec<OpenTry>,
+    /// How many of them are around each target.
+    pub(super) depths: HashMap<TargetId, usize>,
+    /// Variables that have a copy for `try`.
+    pub(super) copies: BTreeSet<LocalId>,
     last_line: Option<(usize, u32)>,
     /// What has already been checked at this point: values that are not `null`, and classes
     /// whose static fields are ready.
-    checked: HashSet<String>,
+    pub(super) checked: HashSet<String>,
 }
 
 impl<'g, 'a> FnGen<'g, 'a> {
@@ -58,6 +65,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
             temps: 0,
             used_breaks: HashSet::new(),
             used_continues: HashSet::new(),
+            tries: Vec::new(),
+            depths: HashMap::new(),
+            copies: BTreeSet::new(),
             last_line: None,
             checked: HashSet::new(),
         }
@@ -89,6 +99,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
             }
         }
+        self.find_saved();
         self.stmts(&self.body.code);
         self.out
     }
@@ -107,7 +118,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     // ----- output -----
 
-    fn emit(&mut self, line: impl AsRef<str>) {
+    pub(super) fn emit(&mut self, line: impl AsRef<str>) {
         for _ in 0..self.indent {
             self.out.push_str("    ");
         }
@@ -132,7 +143,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     /// Emits code that may not run, so what it checks is not certain afterwards.
-    fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+    pub(super) fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
         let checked = self.checked.clone();
         self.indent += 1;
         let result = f(self);
@@ -178,12 +189,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     // ----- variables -----
 
-    fn local(&self, id: LocalId) -> String {
+    pub(super) fn local(&self, id: LocalId) -> String {
         names::local(self.body.local(id), id)
     }
 
     /// A shared variable is on the heap, and the C variable points there.
-    fn stored_type(&self, id: LocalId) -> String {
+    pub(super) fn stored_type(&self, id: LocalId) -> String {
         let l = self.body.local(id);
         match self.g.is_shared(l) {
             true => format!("struct {}*", self.g.cell(l.ty)),
@@ -193,12 +204,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// The length of an array is kept next to each variable that refers to it. That way loops
     /// can check their indexes without reading memory.
-    fn has_length(&self, id: LocalId) -> bool {
+    pub(super) fn has_length(&self, id: LocalId) -> bool {
         let l = self.body.local(id);
         self.g.program.types.elem(l.ty).is_some() && !self.g.is_shared(l)
     }
 
-    fn length(&self, id: LocalId) -> String {
+    pub(super) fn length(&self, id: LocalId) -> String {
         format!("n{}", &self.local(id)[1..])
     }
 
@@ -230,7 +241,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
             }
             None if !l.hoisted => {
-                self.emit(format!("{ty}{name};"));
+                // A `try` further down may copy it before it has a value.
+                let zero = if self.copies.contains(&id) { " = {0}" } else { "" };
+                self.emit(format!("{ty}{name}{zero};"));
                 if has_length {
                     self.emit(format!("{int}{};", self.length(id)));
                 }
@@ -269,7 +282,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     /// Stops the program if a value is `null`. `action` says what would not work.
-    fn not_null(&mut self, v: Val, e: &Expr, action: &str) -> Val {
+    pub(super) fn not_null(&mut self, v: Val, e: &Expr, action: &str) -> Val {
         let v = self.atom(v, e.ty);
         if self.never_null(e) || (v.stable && self.checked.contains(&v.c)) {
             return v;
@@ -322,13 +335,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     // ----- statements -----
 
-    fn stmts(&mut self, list: &[Stmt]) {
+    pub(super) fn stmts(&mut self, list: &[Stmt]) {
         for s in list {
             self.stmt(s);
         }
     }
 
-    fn block(&mut self, list: &[Stmt]) {
+    pub(super) fn block(&mut self, list: &[Stmt]) {
         self.nested(|g| g.stmts(list));
     }
 
@@ -362,12 +375,21 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.emit("}");
             }
             StmtKind::Loop { target, cond, test_first, step, body, fresh } => {
+                self.depths.insert(*target, self.tries.len());
                 let checked = self.checked.clone();
                 self.loop_stmt(*target, cond.as_ref(), *test_first, step, body, fresh);
                 self.checked = checked;
             }
-            StmtKind::Switch(s) => self.switch(s),
+            StmtKind::Switch(s) => {
+                self.depths.insert(s.target, self.tries.len());
+                self.switch(s);
+            }
+            StmtKind::Throw(e) => self.throw(e),
+            StmtKind::Try(t) => self.try_stmt(t),
             StmtKind::Block(target, body) => {
+                if let Some(t) = target {
+                    self.depths.insert(*t, self.tries.len());
+                }
                 self.emit("{");
                 self.block(body);
                 self.emit("}");
@@ -375,18 +397,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.break_label(*t);
                 }
             }
-            StmtKind::Break(t) => {
-                self.used_breaks.insert(*t);
-                self.emit(format!("goto break_{};", t.0));
-            }
-            StmtKind::Continue(t) => {
-                self.used_continues.insert(*t);
-                self.emit(format!("goto continue_{};", t.0));
-            }
-            StmtKind::Return(None) => self.emit("return;"),
-            StmtKind::Return(Some(e)) => {
-                let v = self.expr(e);
-                self.emit(format!("return {};", v.c));
+            StmtKind::Break(t) => self.leave(Leave::Break(*t), None),
+            StmtKind::Continue(t) => self.leave(Leave::Continue(*t), None),
+            StmtKind::Return(value) => {
+                let value = value.as_ref().map(|e| self.expr(e).c);
+                self.leave(Leave::Return, value);
             }
             StmtKind::Assert { cond, text, message } => {
                 let c = self.expr(cond);
@@ -911,10 +926,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let mut vals = self.list(&exprs);
         let (Callee::Func(f) | Callee::Virtual(f)) = callee;
         let f = &self.g.program.funcs[f.0 as usize];
-        if f.has_this {
-            let name = f.name.rsplit('.').next().unwrap_or(&f.name);
-            let action = format!("cannot call `{name}`");
-            vals[0] = self.not_null(vals[0].clone(), &args[0], &action);
+        // The runtime relies on getting objects.
+        let is_runtime = matches!(f.linkage, Linkage::Runtime(_));
+        for i in 0..args.len() {
+            if (i == 0 && f.has_this) || (is_runtime && self.g.program.types.is_ref(f.params[i])) {
+                let name = f.name.rsplit('.').next().unwrap_or(&f.name);
+                let action = format!("cannot call `{name}`");
+                vals[i] = self.not_null(vals[i].clone(), &args[i], &action);
+            }
         }
         let vals: Vec<String> = vals.into_iter().map(|v| v.c).collect();
         self.call_text(callee, &vals, ret)
@@ -1050,6 +1069,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             if self.has_length(id) {
                 self.emit(format!("{} = eer_len({text});", self.length(id)));
             }
+            self.changed(id);
         }
     }
 
@@ -1129,7 +1149,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 Val { c: self.cast(&r.c, compute, ty), ..r }
             }
         };
-        self.emit(format!("{p} = {};", result.c));
+        self.write(place, &p, &result.c);
         if old {
             before
         } else {
