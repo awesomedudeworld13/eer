@@ -23,6 +23,7 @@ impl Default for Options {
 const RUNTIME: &[(&str, &str)] = &[
     ("eer_rt.c", include_str!("../runtime/eer_rt.c")),
     ("eer_rt.h", include_str!("../runtime/eer_rt.h")),
+    ("fdlibm.c", include_str!("../runtime/fdlibm.c")),
     ("format.c", include_str!("../runtime/format.c")),
     ("internal.h", include_str!("../runtime/internal.h")),
     ("memory.c", include_str!("../runtime/memory.c")),
@@ -30,6 +31,8 @@ const RUNTIME: &[(&str, &str)] = &[
     ("pow10.h", include_str!("../runtime/pow10.h")),
     ("string.c", include_str!("../runtime/string.c")),
     ("throw.c", include_str!("../runtime/throw.c")),
+    ("unicode.c", include_str!("../runtime/unicode.c")),
+    ("unicode_data.h", include_str!("../runtime/unicode_data.h")),
 ];
 
 fn hash(value: impl Hash) -> String {

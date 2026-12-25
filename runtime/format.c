@@ -32,7 +32,6 @@ typedef struct Spec {
 /* The mistakes. Formatter knows them by these numbers. */
 enum { UNKNOWN = 1, INDEX, TWICE, WIDTH, PRECISION, NO_WIDTH, MISMATCH, COMBINATION };
 
-static bool is_digit(u8 c) { return c >= '0' && c <= '9'; }
 static bool is_letter(u8 c) { return (c | 32) >= 'a' && (c | 32) <= 'z'; }
 
 /* A number, or the smallest one if it does not fit. */

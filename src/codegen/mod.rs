@@ -255,12 +255,16 @@ impl<'a> Gen<'a> {
         let n = *self.strings.entry(s.clone()).or_insert(next);
         if n == next {
             let length = s.chars().count();
+            let mut bytes = s.as_bytes().to_vec();
+            if length != s.len() {
+                bytes.resize(s.len() + 16, 0); // EER_MARK_SIZE
+            }
             let _ = writeln!(
                 self.data,
                 "static EerString s{n} = EER_LITERAL({length}, {}, {}, {});",
                 s.len(),
                 names::java_hash(s),
-                names::c_string(s.as_bytes())
+                names::c_string(&bytes)
             );
         }
         format!("(&s{n})")
