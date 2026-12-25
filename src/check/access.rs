@@ -94,6 +94,7 @@ impl<'a> Checker<'a> {
         };
         let class = self.env.class.unwrap();
         let parent = match path {
+            None if self.types.is_struct(this.ty) => ClassId::OBJECT,
             None => match self.supertypes(class).get(1) {
                 Some(parent) => *parent,
                 None => ClassId::OBJECT,
@@ -146,6 +147,9 @@ impl<'a> Checker<'a> {
                     self.no_member(c, name, name_span, &class, true);
                 }
                 Expr::error(span)
+            }
+            Base::Super(object, _) if self.types.is_struct(object.ty) => {
+                self.member(object, name, name_span, span)
             }
             Base::Super(object, parent) => {
                 let ty = self.class(parent).ty;
@@ -209,6 +213,10 @@ impl<'a> Checker<'a> {
                     .note(first, "it is declared here"),
             );
         }
+        let object = match self.class(owner).kind {
+            ClassKind::Struct => self.unbox(object),
+            _ => object,
+        };
         Expr::new(ExprKind::Field(Box::new(object), owner, index), ty, span)
     }
 
@@ -325,7 +333,7 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         };
         let sig = self.signature(m);
-        let callee = self.method_callee(m, Vec::new());
+        let (callee, object) = self.callee_on(object, m, Vec::new());
         let mut values = vec![object];
         for (arg, ty) in args.into_iter().zip(&sig.params) {
             values.push(self.coerce(arg, *ty));
@@ -352,7 +360,9 @@ impl<'a> Checker<'a> {
                 }
                 Some(Named::Field(object, owner, i)) => {
                     self.check_final_field(&object, owner, i, span);
-                    Place::At(self.field_of(object, owner, i, span, span))
+                    let place = self.field_of(object, owner, i, span, span);
+                    self.check_change(&place, span);
+                    Place::At(place)
                 }
                 Some(Named::Global(id)) => self.global_place(id, span),
                 Some(Named::NoObject) => {
@@ -375,6 +385,7 @@ impl<'a> Checker<'a> {
                     ExprKind::Field(object, owner, i) => {
                         let (object, owner, i) = (object.clone(), *owner, *i);
                         self.check_final_field(&object, owner, i, span);
+                        self.check_change(&e, span);
                         Place::At(e)
                     }
                     ExprKind::Global(id) => self.global_place(*id, span),
@@ -436,7 +447,10 @@ impl<'a> Checker<'a> {
             return;
         }
         let (name, first) = (field.name, field.span);
-        let is_this = matches!(object.kind, ExprKind::Local(LocalId(0)));
+        let is_this = match &object.kind {
+            ExprKind::Deref(p) => matches!(p.kind, ExprKind::Local(LocalId(0))),
+            kind => matches!(kind, ExprKind::Local(LocalId(0))),
+        };
         if !is_this || self.cx().constructs != Some(owner) || self.cx().is_lambda {
             self.cannot_change(name.as_str(), span, first);
         }
@@ -494,10 +508,14 @@ impl<'a> Checker<'a> {
             self.error(span, "this gives no value that could be turned into text");
             return Expr::error(span);
         }
-        if ty == Ty::STRING || !self.types.is_ref(ty) || ty == Ty::NULL {
+        let is_struct = self.types.is_struct(self.types.unboxed(ty).unwrap_or(ty));
+        if ty == Ty::STRING || !(self.types.is_ref(ty) || is_struct) || ty == Ty::NULL {
             return e;
         }
         let Some(callee) = self.to_string_callee(ty) else { return Expr::error(span) };
+        if is_struct {
+            return self.struct_text(e, callee);
+        }
         Expr::new(ExprKind::Text(Box::new(e), callee), Ty::STRING, span)
     }
 

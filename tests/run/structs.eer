@@ -1,0 +1,394 @@
+// Structs are values: they are stored in place and copied when they are passed on.
+
+struct Point {
+    double x, y;
+
+    double length() { return Math.sqrt(x * x + y * y); }
+    void move(double dx, double dy) { x += dx; this.y += dy; }
+    Point plus(Point o) { return new Point(x + o.x, y + o.y); }
+    Point moved(double dx) { move(dx, 0); return this; }
+    Point operator+(Point o) { return plus(o); }
+    Point operator-() { return new Point(-x, -y); }
+    static Point origin() { return new Point(); }
+}
+
+struct Line { Point from, to; String name; }
+
+struct Settings {
+    int width = 80, height = 24;
+    String title = "none";
+    final int area = width * height;
+    static int made = 0;
+    { made++; }
+}
+
+struct Range implements Comparable<Range> {
+    final int lo, hi;
+    Range(int lo, int hi) {
+        if (lo > hi) throw new IllegalArgumentException("empty range");
+        this.lo = lo;
+        this.hi = hi;
+    }
+    Range(int hi) { this(0, hi); }
+    int size() { return hi - lo; }
+    public int compareTo(Range o) { return size() - o.size(); }
+}
+
+void basics() {
+    Point p = new Point(3, 4);
+    print(p.length(), p, new Point(y=1, x=2), new Point());
+    Point q = p;
+    q.x = 10;
+    q.move(1, 1);
+    print(p, q, p == q, p == new Point(3, 4), p != q);
+    q = p;
+    print(p == q, p.equals(q), p.hashCode() == q.hashCode());
+    p.moved(5).move(1, 1);
+    print(p, (p + q).length(), -p, p + q + p);
+    p += q;
+    print(p, Point.origin());
+    final Point fixed = new Point(1, 1);
+    fixed.y = 2;
+    print(fixed);
+    Point later;
+    if (p.x > 0) later = p; else later = q;
+    print(later);
+
+    Line line = new Line(p, q, "diagonal");
+    line.from.x = 0;
+    line.from.y += 0.5;
+    line.to = line.from;
+    line.to.move(100, 100);
+    line.to.x++;
+    print(line, p);
+    Line copy = line;
+    copy.name += "!";
+    copy.from = new Point(9, 9);
+    print(copy.name, line.name, copy == line, line == line);
+
+    print(new Settings(), new Settings(100), new Settings(title="x", height=5), Settings.made);
+    Range r = new Range(7);
+    print(r, r.size(), r.compareTo(new Range(3, 5)));
+    try {
+        r = new Range(5, 3);
+    } catch (IllegalArgumentException e) {
+        print(e.getMessage(), r);
+    }
+}
+
+// ----- arrays -----
+
+int calls = 0;
+
+int next(String what) {
+    print("  " + what);
+    return calls++;
+}
+
+void arrays() {
+    Point[] points = new Point[3];
+    points[1].x = 5;
+    points[1].move(1, 2);
+    points[2] = points[1];
+    points[2].y++;
+    for (Point p : points) print(p);
+    for (Point p : points) p.x = 100;
+    print(points[0].x);
+
+    Point[] made = { new Point(1, 2), points[1], new Point() };
+    print(made.length, made[1], made.clone()[0]);
+    Line[][] grid = new Line[2][3];
+    grid[1][2].to.y = 7;
+    grid[1][2].name = "in the grid";
+    print(grid[1][2], grid[0][0]);
+
+    calls = 0;
+    print("order:");
+    points[next("index")].x += next("value") + 10;
+    print(points[0], calls);
+    int i = 0;
+    points[i++].move(i, i += 5);
+    print(points[0], i);
+    try {
+        points[3].x = next("never");
+    } catch (ArrayIndexOutOfBoundsException e) {
+        print(e.getMessage());
+    }
+    // The operand on the left keeps the value that it had.
+    Point a = new Point(1, 1);
+    print(a + (a = new Point(5, 5)), a);
+    print(a == (a = new Point(6, 6)));
+    Point v = a;
+    print(sum(v, (v = new Point(2, 2)), v));
+}
+
+Point sum(Point a, Point b, Point c) { return a + b + c; }
+
+// ----- objects that hold structs -----
+
+interface Shape {
+    double area();
+    void scale(double factor);
+    default void twice() { scale(2); }
+    default String describe() { return "a shape of " + area(); }
+}
+
+struct Circle implements Shape {
+    double r;
+    public double area() { return r * r * 3; }
+    public void scale(double factor) { r *= factor; }
+}
+
+struct Square implements Shape {
+    double side;
+    public double area() { return side * side; }
+    public void scale(double factor) { side *= factor; }
+    public String describe() { return "a square; " + Shape.super.describe(); }
+}
+
+class Blob implements Shape {
+    double size = 1;
+    public double area() { return size; }
+    public void scale(double factor) { size *= factor; }
+}
+
+<T extends Shape> double grow(T shape) {
+    shape.twice();
+    return shape.area();
+}
+
+void objects() {
+    Circle c = new Circle(1);
+    c.twice();
+    print(c, c.describe(), new Square(2).describe());
+    print(grow(c), grow(new Blob()), c);
+
+    // An object has a copy of the struct.
+    Shape s = c;
+    s.twice();
+    print(s, c, s.area(), s.describe());
+    Shape[] shapes = { c, new Square(3), new Blob(), s };
+    for (Shape each : shapes) each.twice();
+    double total = 0;
+    for (Shape each : shapes) total += each.area();
+    print(total, c);
+
+    Object o = new Point(1, 2);
+    print(o, o.equals(new Point(1, 2)), o.equals("Point"), o.hashCode() == new Point(1, 2).hashCode());
+    Point back = (Point) o;
+    back.x = 7;
+    print(back, o, o instanceof Point p && p.y == 2, o instanceof Shape);
+    if (o instanceof Point p) {
+        p.move(1, 1);
+        print(p, o);
+    }
+    String found = switch (s) {
+        case Square q -> "square " + q.side;
+        case Circle k -> "circle " + k.r;
+        default -> "something else";
+    };
+    print(found);
+    try {
+        print((Square) s);
+    } catch (ClassCastException e) {
+        print("not a square");
+    }
+    print(c.getClass().getName(), s.getClass() == c.getClass());
+    print("as text: " + back + String.valueOf(back));
+    Comparable<Range> range = new Range(3);
+    print(range.compareTo(new Range(1)));
+}
+
+// ----- generic code -----
+
+struct Pair<A, B> {
+    A first;
+    B second;
+    Pair<B, A> swapped() { return new Pair<>(second, first); }
+}
+
+class Stack<T> {
+    private T[] items = new T[2];
+    private int size;
+
+    void push(T item) {
+        if (size == items.length) {
+            T[] more = new T[size * 2];
+            for (int i = 0; i < size; i++) more[i] = items[i];
+            items = more;
+        }
+        items[size++] = item;
+    }
+    Nullable<T> pop() { return size == 0 ? null : items[--size]; }
+    T get(int i) { return items[i]; }
+    void set(int i, T item) { items[i] = item; }
+    int indexOf(T item) {
+        for (int i = 0; i < size; i++) if (items[i].equals(item)) return i;
+        return -1;
+    }
+}
+
+<T extends Comparable<T>> T largest(T a, T b) { return a.compareTo(b) > 0 ? a : b; }
+<T> boolean isNull(T value) { return value == null; }
+
+void generics() {
+    Pair<int, String> pair = new Pair<>(1, "one");
+    pair.first++;
+    Pair<String, int> turned = pair.swapped();
+    print(pair, turned, turned.first.length(), pair.swapped().swapped() == pair);
+    Pair<Point, Pair<int, int>> deep = new Pair<>(new Point(1, 2), new Pair<>(3, 4));
+    deep.second.second *= 10;
+    deep.first.move(1, 1);
+    print(deep);
+
+    Stack<Point> stack = new Stack<>();
+    for (int i = 0; i < 5; i++) stack.push(new Point(i, i * i));
+    Point changed = stack.get(2);
+    changed.x = -1;
+    stack.set(2, changed);
+    print(stack.get(2), stack.indexOf(new Point(3, 9)), stack.indexOf(new Point(9, 9)));
+
+    Nullable<Point> top = stack.pop();
+    print(top, top != null, top.x, top.length() > 16);
+    top.x = 1;
+    top.move(1, 0);
+    print(top, top == new Point(2, 16), top == null);
+    Point plain = top;
+    print(plain);
+    while (stack.pop() != null) { }
+    top = stack.pop();
+    print(top, top == null, top == stack.pop(), "text: " + top);
+    try {
+        print(top.x);
+    } catch (NullPointerException e) {
+        print(e.getMessage());
+    }
+    print(largest(new Range(3), new Range(2, 9)), isNull(plain), isNull("text"));
+    Object boxed = stack.pop();
+    print(boxed);
+}
+
+// ----- lambdas and inner classes -----
+
+struct Counter {
+    int count;
+    int add(int n) { count += n; return count; }
+    () -> int reader() { return () -> count; }
+    Shape shape() {
+        return new Shape() {
+            public double area() { return count; }
+            public void scale(double factor) { }
+        };
+    }
+}
+
+void captured() {
+    Point p = new Point(1, 2);
+    () -> double x = () -> p.x;
+    print(x(), p.length());
+    // A variable that changes is shared.
+    Counter c = new Counter();
+    (int) -> int add = n -> c.add(n);
+    add(2);
+    c.count += 10;
+    print(add(3), c, c.count);
+    Runnable reset = () -> { c = new Counter(100); };
+    reset.run();
+    print(c, add(1));
+
+    Counter own = new Counter(5);
+    () -> int read = own.reader();
+    Shape shape = own.shape();
+    own.add(1);
+    print(own.count, read(), shape.area());
+
+    Counter seen = new Counter(1);
+    Shape local = new Shape() {
+        public double area() { return seen.count; }
+        public void scale(double factor) { seen.add((int) factor); }
+    };
+    local.scale(5);
+    local.twice();
+    print(seen, local.area());
+}
+
+// ----- exceptions -----
+
+void risky(int n) {
+    if (n > 2) throw new RuntimeException("too much");
+}
+
+void exceptions(Counter given) {
+    Counter c = new Counter(1);
+    Point p = new Point(1, 1);
+    int plain = 0;
+    try {
+        for (int i = 0; i < 10; i++) {
+            c.add(1);
+            p.x = i;
+            given.count++;
+            plain++;
+            risky(i);
+        }
+    } catch (RuntimeException e) {
+        print(e.getMessage(), c, p, given, plain);
+    } finally {
+        c.add(100);
+    }
+    print(c);
+}
+
+// ----- where structs can be -----
+
+record Named(String name, Point at) { }
+
+enum Direction {
+    LEFT(new Point(-1, 0)), RIGHT(new Point(1, 0));
+    final Point step;
+    Direction(Point step) { this.step = step; }
+}
+
+class Holder {
+    static Point shared = new Point(1, 2);
+    Point at = new Point(5, 6);
+    Line line;
+    byte small = 1;
+    Point get() { return at; }
+}
+
+Point home = new Point(8, 9);
+struct Empty { }
+
+Point choose(boolean first, Point a, Point b) { return first ? a : b; }
+
+void places() {
+    Named n = new Named("n", new Point(1, 1));
+    print(n, n.at().x, n.equals(new Named("n", new Point(1, 1))));
+    Point p = Direction.RIGHT.step;
+    p.move(1, 1);
+    print(Direction.RIGHT.step, p);
+    Holder h = new Holder();
+    h.at.x = 1;
+    h.get().move(100, 100);
+    h.line.name = "line";
+    h.line.from.move(2, 3);
+    print(h.at, h.line, h.small);
+    Holder.shared.x = 20;
+    home.y--;
+    home.move(1, 0);
+    print(Holder.shared, home, choose(true, home, p), choose(false, home, p).x);
+    print((p.x > 0 ? home : p).y, new Empty(), new Empty() == new Empty());
+    Point a = new Point(1, 1), b = a;
+    b.x = a.y = 5;
+    print(a, b);
+}
+
+void main() {
+    basics();
+    arrays();
+    objects();
+    generics();
+    captured();
+    exceptions(new Counter(7));
+    places();
+}

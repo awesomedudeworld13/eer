@@ -1,0 +1,33 @@
+Ant[at=7, name=ant] 17 true Ant[at=3, name=ant]
+1008 8 1009 8
+true false
+false -3 x 0 1.5 null 3 null null null 8
+10 null Vec[x=2, y=2] 6 Vec[x=2, y=2] -4 y
+false true true
+Vec[x=6, y=5] Vec[x=7, y=5] Vec[x=7, y=5] Vec[x=50, y=1]
+8 Vec[x=50, y=0]
+Vec[x=11, y=2] Vec[x=1, y=2]
+false true Vec[x=3, y=2] Vec[x=1, y=2]
+1.5 Vec[x=1, y=2]
+Vec[x=1, y=2] null 1
+Vec[x=78, y=2] Vec[x=1, y=2]
+Vec[x=0, y=-1] Vec[x=3, y=4]
+finally Vec[x=1, y=11]
+finally Vec[x=102, y=12]
+finally Vec[x=3, y=13]
+Vec[x=1, y=1] Vec[x=102, y=2] Vec[x=3, y=13]
+Vec[x=0, y=9]
+Vec[x=4, y=9]
+Vec[x=8, y=9]
+0 1 2
+Vec[x=4, y=3] null Vec[x=4, y=3] true true true
+3 7 Vec[x=7, y=7] Vec[x=7, y=7] 5 Vec[x=5, y=7]
+Vec[x=8, y=8] Vec[x=9, y=8]
+111
+Vec[x=1, y=1]
+Vec[x=3, y=4] Vec[x=4, y=4] Vec[x=3, y=4]
+Vec[x=3, y=4] Vec[x=0, y=4] 13
+null null
+Entry[key=6, value=null] Entry[key=4, value=five]
+6
+Vec[x=1, y=0] 0 true

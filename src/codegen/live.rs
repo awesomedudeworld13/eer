@@ -54,6 +54,11 @@ impl Uses {
                 uses.add(program, e);
             }
         });
+        changed_places(code, &program.funcs, &program.types, &mut |place, _| {
+            if let ExprKind::Global(id) = place.kind {
+                uses.assigned.push(id);
+            }
+        });
         uses
     }
 
@@ -68,13 +73,10 @@ impl Uses {
         match &e.kind {
             ExprKind::Call(callee, _) | ExprKind::Text(_, callee) => self.call(callee),
             ExprKind::Global(id) => self.globals.push(*id),
-            ExprKind::Assign(place, _) | ExprKind::OpAssign { place, .. } => {
-                if let ExprKind::Global(id) = place.kind {
-                    self.assigned.push(id);
-                }
-            }
             ExprKind::New(new) => {
-                self.classes.push(new.class);
+                if !program.types.is_struct(e.ty) {
+                    self.classes.push(new.class);
+                }
                 self.funcs.extend(new.constructor.iter().chain(&new.after));
             }
             ExprKind::Box(_) | ExprKind::StackBox(_) => {

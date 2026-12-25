@@ -6,6 +6,7 @@ mod inits;
 mod live;
 mod names;
 mod tries;
+mod values;
 
 use crate::check::{Class, Program};
 use crate::ir::{self, Const, FuncId, GlobalId, Linkage};
@@ -15,7 +16,7 @@ use func::FnGen;
 use inits::Inits;
 use live::Live;
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -32,8 +33,13 @@ pub(crate) struct Gen<'a> {
     /// Constant data: string literals and the contents of arrays.
     data: String,
     tables: usize,
-    /// The C types of variables that lambdas share with the function around them.
-    cells: RefCell<BTreeSet<String>>,
+    /// The types of variables that lambdas share with the function around them, by the name
+    /// that they have in C.
+    cells: RefCell<BTreeMap<String, Ty>>,
+    /// Types that need a definition in C.
+    values: RefCell<BTreeSet<Ty>>,
+    /// Methods of structs that are called on objects.
+    unboxing: RefCell<BTreeSet<FuncId>>,
 }
 
 /// Generates one C file for the whole program.
@@ -52,7 +58,9 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
         strings: HashMap::new(),
         data: String::new(),
         tables: 0,
-        cells: RefCell::new(BTreeSet::new()),
+        cells: RefCell::default(),
+        values: RefCell::default(),
+        unboxing: RefCell::default(),
     };
 
     let mut code = String::new();
@@ -66,26 +74,34 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
     }
     let start = g.start_function();
     let globals = g.globals();
+    let mut descriptors = String::new();
+    g.descriptors(&mut descriptors);
 
-    let mut out = String::from("#include \"eer_rt.h\"\n\n");
-    g.structs(&mut out);
+    let mut rest = String::new();
     for id in g.live.funcs.clone() {
         if !matches!(program.funcs[id.0 as usize].linkage, Linkage::Runtime(_)) {
-            let _ = writeln!(out, "{};", g.header(id, None));
+            let _ = writeln!(rest, "{};", g.header(id, None));
         }
     }
-    out.push('\n');
-    g.descriptors(&mut out);
+    g.unboxing_methods(&mut rest);
+    rest.push('\n');
+    rest.push_str(&descriptors);
     for &c in &g.singletons {
         let (s, d) = (g.struct_name(c), g.descriptor(g.class(c).ty));
-        let _ = writeln!(out, "static struct {s} L{} = {{&{d}}};", c.0);
+        let _ = writeln!(rest, "static struct {s} L{} = {{&{d}}};", c.0);
     }
-    out.push_str(&g.data);
-    out.push_str(&globals);
-    g.lazy_inits(&mut out);
-    out.push_str(&code);
-    out.push_str(&start);
-    out
+    rest.push_str(&g.data);
+    rest.push_str(&globals);
+    g.lazy_inits(&mut rest);
+    rest.push_str(&code);
+    rest.push_str(&start);
+
+    // Everything else says which types it needs, so these are written last.
+    let mut structs = String::new();
+    g.structs(&mut structs);
+    let mut out = String::from("#include \"eer_rt.h\"\n\n");
+    g.value_types(&mut out);
+    out + &structs + &rest
 }
 
 impl<'a> Gen<'a> {
@@ -150,7 +166,7 @@ impl<'a> Gen<'a> {
             let global = &self.program.globals[id.0 as usize];
             let ty = self.cty(global.ty);
             let name = format!("g{}_{}", id.0, names::sanitize(&global.name));
-            if self.program.types.is_ref(global.ty) {
+            if self.has_refs(global.ty) {
                 let _ = writeln!(refs, "    {ty} {name};");
                 if let Some(c) = &global.value {
                     let _ = write!(values, ".{name} = {}, ", self.constant(c, global.ty));
@@ -174,7 +190,7 @@ impl<'a> Gen<'a> {
 
     pub(crate) fn global_name(&self, id: GlobalId) -> String {
         let global = &self.program.globals[id.0 as usize];
-        let group = if self.program.types.is_ref(global.ty) { "G." } else { "" };
+        let group = if self.has_refs(global.ty) { "G." } else { "" };
         format!("{group}g{}_{}", id.0, names::sanitize(&global.name))
     }
 
@@ -199,7 +215,8 @@ impl<'a> Gen<'a> {
                     let volatile = if *volatile { "volatile " } else { "" };
                     return format!("{volatile}{}*", self.cty(*to));
                 }
-                TyKind::Boxed(p) => return format!("{}n", self.cty(*p)),
+                TyKind::Boxed(p) if p.is_prim() => return format!("{}n", self.cty(*p)),
+                TyKind::Boxed(_) | TyKind::Struct(_) => return self.value_type(t),
                 _ => "void*",
             },
         };
@@ -213,9 +230,8 @@ impl<'a> Gen<'a> {
 
     /// The struct for a shared variable of this type: `Cell_i32`.
     pub(crate) fn cell(&self, ty: Ty) -> String {
-        let cty = self.cty(ty);
-        let name = if cty.contains('*') { "ref".to_string() } else { cty };
-        self.cells.borrow_mut().insert(name.clone());
+        let name = self.elem_name(ty);
+        self.cells.borrow_mut().insert(name.clone(), ty);
         format!("Cell_{name}")
     }
 
@@ -285,7 +301,7 @@ impl<'a> Gen<'a> {
     fn start_function(&mut self) -> String {
         let main = &self.program.funcs[self.program.main.0 as usize];
         let mut out = String::from("\ni32 eer_start(i32 count, char **args) {\n");
-        if self.live.globals.iter().any(|g| self.program.types.is_ref(self.program.globals[g.0 as usize].ty)) {
+        if self.live.globals.iter().any(|g| self.has_refs(self.program.globals[g.0 as usize].ty)) {
             out.push_str("    eer_gc_add_roots(&G, &G + 1);\n");
         }
         for init in &self.inits.at_start {

@@ -99,7 +99,7 @@ pub(crate) struct Function {
 }
 
 /// Name of the hidden field that holds the object around an inner one.
-const OUTER: &str = "outer object";
+pub(crate) const OUTER: &str = "outer object";
 
 /// Which classes have objects and which methods are called on objects whose class is only known
 /// at run time. Each combination needs the version of the method that the class has.
@@ -338,8 +338,13 @@ impl<'a> Checker<'a> {
             }
         }
         self.in_env(self.class_env(c), |s| {
-            if let Some(p) = &ast.parent {
-                parent = s.resolve_parent(p, &ast, false);
+            match &ast.parent {
+                Some(p) if ast.kind == ClassKind::Struct => s.report(
+                    Diagnostic::error(p.span, "a struct cannot extend anything")
+                        .help("it can implement interfaces, and have another struct as a field"),
+                ),
+                Some(p) => parent = s.resolve_parent(p, &ast, false),
+                None => {}
             }
             for i in &ast.interfaces {
                 interfaces.extend(s.resolve_parent(i, &ast, true));
@@ -396,6 +401,13 @@ impl<'a> Checker<'a> {
         let name = self.show(ty);
         let class = match self.types.kind(ty) {
             TyKind::Class(c) => *c,
+            TyKind::Struct(_) => {
+                self.report(
+                    Diagnostic::error(t.span, format!("`{name}` is a struct, so it cannot be extended"))
+                        .help("use a class instead, or have the struct as a field"),
+                );
+                return None;
+            }
             _ => {
                 self.error(t.span, format!("`{name}` cannot be extended"));
                 return None;
@@ -451,7 +463,7 @@ impl<'a> Checker<'a> {
             i += 1;
         }
         // Anything behind an interface is also an object.
-        if !all.contains(&ClassId::OBJECT) && self.class(c).kind != ClassKind::Struct {
+        if !all.contains(&ClassId::OBJECT) {
             all.push(ClassId::OBJECT);
         }
         let all: Rc<[ClassId]> = all.into();
@@ -543,6 +555,9 @@ impl<'a> Checker<'a> {
         let class = &mut self.classes[c.0 as usize];
         class.fields = fields;
         class.methods = methods;
+        if ast.kind == ClassKind::Struct {
+            self.check_size(c);
+        }
         self.class(c)
     }
 
@@ -790,7 +805,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks how the members of a class fit together and with those of its parents.
-    fn check_declaration(&mut self, c: ClassId) {
+    pub(crate) fn check_declaration(&mut self, c: ClassId) {
         if std::mem::replace(&mut self.classes[c.0 as usize].is_checked, true) {
             return;
         }
@@ -815,7 +830,7 @@ impl<'a> Checker<'a> {
             self.check_duplicates(m, &same);
             self.check_override(c, m);
         }
-        if !ast.mods.is_abstract && !matches!(ast.kind, ClassKind::Interface | ClassKind::Struct) {
+        if !ast.mods.is_abstract && ast.kind != ClassKind::Interface {
             self.check_complete(c, &ast);
         }
         self.check_sealed(c);
@@ -993,7 +1008,8 @@ impl<'a> Checker<'a> {
         } else if let Some(parent) = parent {
             code.extend(self.implicit_super(parent, ast.name_span));
         }
-        if !calls_this {
+        let sets_all = ast.mods.attr(synth::EVERY_FIELD).is_some() && !self.has_init_block(c);
+        if !calls_this && !sets_all {
             code.extend(self.field_init_call(c, ast.name_span));
         }
         code.extend(self.stmts(rest));
@@ -1028,8 +1044,15 @@ impl<'a> Checker<'a> {
     fn field_init_call(&mut self, c: ClassId, span: Span) -> Option<Stmt> {
         let f = self.field_init(c)?;
         let this = self.this(span)?;
+        let this = self.as_receiver(this);
         let call = Expr::new(ExprKind::Call(Callee::Func(f), vec![this]), Ty::VOID, span);
         Some(Stmt { kind: ir::StmtKind::Expr(call), span })
+    }
+
+    /// Whether a class has code in braces that runs whenever an object is made.
+    fn has_init_block(&self, c: ClassId) -> bool {
+        let inits = &self.class_template(c).ast.inits;
+        inits.iter().any(|i| matches!(i, Init::Block { is_static: false, .. }))
     }
 
     /// The function that gives fields their initial values, if any have one.
@@ -1044,12 +1067,14 @@ impl<'a> Checker<'a> {
                 Init::Block { is_static, .. } => !is_static,
             });
         let (name, span, is_std) = (t.name.clone(), t.ast.name_span, t.env.file == STD);
+        let this = self.this_type(c);
         let f = needed.then(|| {
             let func = ir::Func {
                 name: format!("{name}.new"),
                 linkage: ir::Linkage::Eer,
-                params: vec![self.class(c).ty],
+                params: vec![this],
                 has_this: true,
+                changes_this: false,
                 c_variadic: false,
                 ret: Ty::VOID,
                 body: None,
@@ -1085,7 +1110,7 @@ impl<'a> Checker<'a> {
         }
         let value = self.in_env(self.class_env(owner), |s| {
             s.enter(Some(Ty::VOID));
-            let this = s.class(owner).ty;
+            let this = s.this_type(owner);
             s.declare_this(this);
             let value = s.expr_to(init, ty);
             s.leave(Vec::new(), Vec::new());
@@ -1100,7 +1125,7 @@ impl<'a> Checker<'a> {
         let body = self.in_env(self.class_env(c), |s| {
             s.enter(Some(Ty::VOID));
             s.cx().constructs = Some(c);
-            let this = s.class(c).ty;
+            let this = s.this_type(c);
             let this = s.declare_this(this);
             let mut code = Vec::new();
             for init in &ast.inits {

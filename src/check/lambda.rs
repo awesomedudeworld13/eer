@@ -237,6 +237,7 @@ impl<'a> Checker<'a> {
                 linkage: ir::Linkage::Eer,
                 params,
                 has_this: false,
+                changes_this: false,
                 c_variadic: false,
                 ret: f.ret,
                 body: Some(body),

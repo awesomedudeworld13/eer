@@ -33,7 +33,7 @@ impl<'a> Checker<'a> {
         }
         match self.types.kind(t).clone() {
             TyKind::Infer(i) => known.get(i as usize).copied().flatten().unwrap_or(t),
-            TyKind::Nullable(t) => {
+            TyKind::Nullable(t) | TyKind::Boxed(t) => {
                 let t = self.subst(t, known);
                 self.types.nullable(t)
             }
@@ -74,15 +74,15 @@ impl<'a> Checker<'a> {
                 }
                 bounds[i as usize] = match old {
                     // Type arguments are classes in Java, so an `int` makes it `Integer`.
-                    Bound::Unknown => Bound::AtLeast(self.types.nullable(actual)),
+                    Bound::Unknown => Bound::AtLeast(self.types.boxed_if_prim(actual)),
                     Bound::AtLeast(old) => {
-                        let actual = self.types.nullable(actual);
+                        let actual = self.types.boxed_if_prim(actual);
                         Bound::AtLeast(self.common_supertype(old, actual).unwrap_or(old))
                     }
                     exact => exact,
                 };
             }
-            TyKind::Nullable(t) => {
+            TyKind::Nullable(t) | TyKind::Boxed(t) => {
                 let actual = self.types.unboxed(actual).unwrap_or(actual);
                 self.unify(t, actual, bounds);
             }
@@ -96,7 +96,7 @@ impl<'a> Checker<'a> {
                     self.unify_exactly(e, actual, bounds);
                 }
             }
-            TyKind::Class(c) => {
+            TyKind::Class(c) | TyKind::Struct(c) => {
                 let template = self.class(c).template;
                 let Some(actual) = self.class_for(actual) else { return };
                 let Some(found) = self.super_instance(actual, template) else {
@@ -135,13 +135,13 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
-            (TyKind::Nullable(p), _) => {
+            (TyKind::Nullable(p) | TyKind::Boxed(p), _) => {
                 let actual = self.types.unboxed(actual).unwrap_or(actual);
                 self.unify_exactly(p, actual, bounds);
             }
             (TyKind::Array(p), TyKind::Array(a)) => self.unify_exactly(p, a, bounds),
             (TyKind::Ptr(p, _), TyKind::Ptr(a, _)) => self.unify_exactly(p, a, bounds),
-            (TyKind::Class(p), TyKind::Class(a)) => {
+            (TyKind::Class(p), TyKind::Class(a)) | (TyKind::Struct(p), TyKind::Struct(a)) => {
                 if self.class(p).template == self.class(a).template {
                     self.unify_args(p, a, bounds);
                 } else if let Some(a) = self.super_instance(a, self.class(p).template) {
@@ -176,16 +176,20 @@ impl<'a> Checker<'a> {
         match self.types.kind(ret).clone() {
             TyKind::Infer(i) => {
                 if late && bounds.get(i as usize) == Some(&Bound::Unknown) {
-                    bounds[i as usize] = Bound::AtLeast(self.types.nullable(want));
+                    bounds[i as usize] = Bound::AtLeast(self.types.boxed_if_prim(want));
                 }
             }
             TyKind::Nullable(t) => self.unify_result(t, want, bounds, late),
+            TyKind::Boxed(t) => {
+                let want = self.types.unboxed(want).unwrap_or(want);
+                self.unify_result(t, want, bounds, late);
+            }
             TyKind::Array(r) => {
                 if let Some(w) = self.types.elem(want) {
                     self.unify_exactly(r, w, bounds);
                 }
             }
-            TyKind::Class(r) => {
+            TyKind::Class(r) | TyKind::Struct(r) => {
                 // `Collection<int> c = new ArrayList<>()`: look at `ArrayList` as a `Collection`.
                 let Some(w) = self.types.class_of(want) else { return };
                 if let Some(r) = self.super_instance(r, self.class(w).template) {
@@ -207,6 +211,10 @@ impl<'a> Checker<'a> {
         if a == Ty::NULL || b == Ty::NULL {
             let other = if a == Ty::NULL { b } else { a };
             return (other != Ty::VOID).then(|| self.types.nullable(other));
+        }
+        let value = |c: &Self, t: Ty| c.types.unboxed(t).unwrap_or(t);
+        if value(self, a) == value(self, b) {
+            return Some(self.types.nullable(value(self, a)));
         }
         let (a, b) = (self.class_for(a)?, self.class_for(b)?);
         let above: Vec<ClassId> = self.supertypes(b).to_vec();

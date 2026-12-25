@@ -286,28 +286,38 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         };
         let callee = match parent {
-            None => self.method_callee(m.id, m.type_args.clone()),
+            None => {
+                let (callee, object) = self.callee_on(object, m.id, m.type_args.clone());
+                return self.finish_call(callee, Some(object), m, span);
+            }
             Some(parent) => {
                 let Some(v) = self.implementation(parent, m.id) else {
                     self.error(at, format!("`{name}` is abstract in the parent, so it has no code to run"));
                     return Expr::error(span);
                 };
-                m.id = v;
-                Callee::Func(self.instance(v, m.type_args.clone()))
+                m.id = match *self.types.kind(object.ty) {
+                    TyKind::Struct(c) => self.version_for(c, v),
+                    _ => v,
+                };
+                Callee::Func(self.instance(m.id, m.type_args.clone()))
             }
         };
+        let owner = self.template(m.id).owner.unwrap();
         let object = self.receiver(object, owner);
         self.finish_call(callee, Some(object), m, span)
     }
 
     /// Turns a value into the `this` of a method.
-    fn receiver(&mut self, object: Expr, owner: ClassId) -> Expr {
+    pub(crate) fn receiver(&mut self, object: Expr, owner: ClassId) -> Expr {
         let span = object.span;
         let to = self.this_type(owner);
         let object = self.unbox(object);
-        if object.ty.is_prim() {
+        if self.types.is_ptr(to) {
+            return self.address_of(object);
+        }
+        if self.types.is_value(object.ty) {
             let Some(wrapper) = self.wrapper(object.ty) else { return Expr::error(span) };
-            let ty = self.class(wrapper).ty;
+            let ty = self.object_type(wrapper);
             if owner != wrapper {
                 self.mark_live(wrapper);
             }
@@ -626,20 +636,17 @@ impl<'a> Checker<'a> {
             return true;
         }
         // An `Integer` counts as an object already.
-        match (self.types.unboxed(from), self.types.class_of(to)) {
-            (Some(p), Some(to)) => self.wrapper(p).is_some_and(|w| self.is_subclass(w, to)),
-            _ => false,
-        }
+        self.types.unboxed(from).is_some_and(|p| self.is_held_by(p, to))
     }
 
     /// Whether a value fits after boxing or unboxing it, as Java does: an `int` can become an
     /// `Integer` or an `Object`, but not a `Long`.
     fn fits_boxed(&mut self, from: Ty, to: Ty) -> bool {
         match self.types.unboxed(from) {
-            Some(prim) => prim.widens_to(to),
+            Some(prim) => prim == to || prim.widens_to(to),
             None => {
-                let boxed = self.types.boxed_if_prim(from);
-                from.is_prim() && self.fits_strictly(boxed, to)
+                let boxed = self.types.nullable(from);
+                self.types.is_value(from) && self.fits_strictly(boxed, to)
             }
         }
     }
@@ -1153,9 +1160,12 @@ impl<'a> Checker<'a> {
                 let f = self.instance(m.id, m.type_args.clone());
                 return Some(self.finish_call(Callee::Func(f), None, m, span));
             }
-            let owner = self.template(m.id).owner.unwrap();
-            let callee = self.method_callee(m.id, m.type_args.clone());
-            let object = self.receiver(operands[0].clone(), owner);
+            let mut object = operands[0].clone();
+            if self.types.is_struct(object.ty) {
+                // An operator works on values, so what follows cannot change the first one.
+                object = Expr { kind: ExprKind::Copy(Box::new(object.clone())), ..object };
+            }
+            let (callee, object) = self.callee_on(object, m.id, m.type_args.clone());
             return Some(self.finish_call(callee, Some(object), m, span));
         }
         None
