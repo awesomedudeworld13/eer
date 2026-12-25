@@ -6,15 +6,15 @@
 /// The class that all others extend.
 class Object {
     boolean equals(Object other) { return this == other; }
-    int hashCode() { return address(); }
+    int hashCode() { return identity(); }
     String toString() { return getClass().getName() + "@" + Integer.toHexString(hashCode()); }
 
-    final Class getClass() { return new Class(packageName(), className()); }
+    final Class getClass() { return new Class<Object>(packageName(), className()); }
 
     @Pure final native String className();
     @Pure final native String packageName();
     /// A number that stays the same as long as the object exists.
-    @Pure final native int address();
+    @Pure final native int identity();
 }
 
 /// Text that never changes. It is stored as UTF-8, but positions count characters.
@@ -198,6 +198,10 @@ final class String implements Comparable<String>, CharSequence {
         return count == 0 || isEmpty() ? "" : count == 1 ? this : times(count);
     }
 
+    /// The codes of the characters.
+    IntStream codePoints() { return Arrays.stream(toCharArray()).mapToInt(c -> (int) c); }
+    Stream<String> lines() { return Arrays.stream(toLines()); }
+
     /// The lines without the characters that end them.
     String[] toLines() {
         String[] lines = new String[8];
@@ -369,6 +373,7 @@ final class String implements Comparable<String>, CharSequence {
 
 /// Something with characters: a `String` or a `StringBuilder`.
 interface CharSequence {
+    default IntStream chars() { return toString().codePoints(); }
     int length();
     char charAt(int index);
     CharSequence subSequence(int from, int to);
@@ -638,8 +643,11 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
 }
 
 /// What `getClass()` returns.
-final class Class {
+/// Describes a class. `Name.class` and `object.getClass()` give one.
+final class Class<T> {
     private final String place, name;
+
+    static <T> Class<T> of(String place, String name) { return new Class<T>(place, name); }
 
     Class(String place, String name) {
         this.place = place;
@@ -655,9 +663,16 @@ final class Class {
         String plain = plain();
         return plain.substring(plain.lastIndexOf('.') + 1);
     }
+    String getCanonicalName() { return place + plain(); }
     String getPackageName() { return place.isEmpty() ? "" : place.substring(0, place.length() - 1); }
-    boolean operator==(Class other) { return name.equals(other.name); }
-    boolean equals(Object other) { return other instanceof Class c && name.equals(c.name); }
+    /// The same for the class of any type.
+    private String id() { return place + name; }
+    <U> boolean operator==(Class<U> other) { return id().equals(other.id()); }
+    boolean equals(Object other) { return other instanceof Class c && id().equals(c.id()); }
+    boolean isInstance(Object value) { return value instanceof T; }
+    T cast(Object value) { return (T) value; }
+    /// The constants of an enum.
+    T[] getEnumConstants() { return T.values(); }
     int hashCode() { return name.hashCode(); }
     String toString() { return "class " + name; }
 }
@@ -673,11 +688,15 @@ final class Array<T> {
         return copy;
     }
 
+    // Elsewhere, an array of characters is a text.
+    private static void put(StringBuilder out, char[] chars) { out.append(chars.toString()); }
+    private static <E> void put(StringBuilder out, E item) { out.append(item); }
+
     String toString() {
         StringBuilder out = new StringBuilder("[");
         for (int i = 0; i < this.length; i++) {
             if (i > 0) out.append(", ");
-            out.append(this[i]);
+            put(out, this[i]);
         }
         return out.append("]").toString();
     }
@@ -699,11 +718,12 @@ abstract class Enum<T> implements Comparable<T> {
     final int compareTo(T other) { return ordinal - ((Enum<T>) other).ordinal; }
 
     /// The constant with some name, for `valueOf`.
-    static <E extends Enum<E>> E find(E[] values, String name, String type) {
+    static <E extends Enum<E>> E find(E[] values, String name, Class<E> type) {
         for (E value : values) {
             if (((Enum<E>) value).name.equals(name)) return value;
         }
-        return null;
+        if (name == null) throw new NullPointerException("Name is null");
+        throw new IllegalArgumentException("No enum constant " + type.getCanonicalName() + "." + name);
     }
 }
 
@@ -1775,7 +1795,7 @@ final class System {
     /// The value of an environment variable, or `null`.
     static native String getenv(String name);
 
-    static int identityHashCode(Object o) { return o == null ? 0 : o.address(); }
+    static int identityHashCode(Object o) { return o == null ? 0 : o.identity(); }
     static String lineSeparator() { return "\n"; }
 
     /// Ends the program at once. 0 means that all went well.

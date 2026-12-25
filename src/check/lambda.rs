@@ -97,15 +97,25 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         }
         let mut types = Vec::new();
+        let mut is_guess = false;
         for (i, p) in lambda.params.iter().enumerate() {
             let param = f.params[i];
             let ty = match &p.ty {
                 Some(t) => self.resolve_value_type(t),
                 None => {
-                    let ty = self.subst(param, &known(bounds));
+                    let mut ty = self.subst(param, &known(bounds));
+                    if let TyKind::Infer(i) = *self.types.kind(ty) {
+                        // `? super T` is a `T`.
+                        let of = fallbacks.get(i as usize).copied().unwrap_or(Ty::OBJECT);
+                        if self.types.is_open(of) {
+                            ty = self.subst(of, &known(bounds));
+                        }
+                    }
                     if !self.types.is_open(ty) {
                         ty
                     } else if let Some(hint) = hint.filter(|_| i == 0) {
+                        // `Map.Entry::getKey` leaves open what is in the entry.
+                        is_guess = self.types.class_of(hint).is_some_and(|c| !self.class(c).args.is_empty());
                         hint
                     } else {
                         match self.close(param, bounds, fallbacks) {
@@ -127,6 +137,7 @@ impl<'a> Checker<'a> {
         let want = self.subst(f.ret, &known(bounds));
         let ret = Some(want).filter(|t| !self.types.is_open(*t));
         let code = self.lambda_code(lambda, &types, ret, span);
+        self.is_guess |= is_guess;
         if ret.is_none() {
             let is_plain = self.function_name(self.class(class).template, &self.class(class).args).is_some();
             if code.ret == Ty::VOID {
@@ -160,6 +171,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn lambda_code(&mut self, lambda: &Lambda, types: &[Ty], ret: Option<Ty>, span: Span) -> Code {
         let unsafe_depth = self.fns.last().map_or(0, |cx| cx.unsafe_depth);
         let has_outer = !self.fns.is_empty();
+        let body_want = self.body_want.take();
         self.enter(ret);
         self.cx().is_lambda = has_outer;
         self.cx().unsafe_depth = unsafe_depth;
@@ -173,7 +185,10 @@ impl<'a> Checker<'a> {
         let (stmts, found) = match &lambda.body {
             LambdaBody::Expr(e) => {
                 let is_void = ret == Some(Ty::VOID);
-                let value = self.expr(e, ret.filter(|_| !is_void));
+                let value = match body_want.filter(|_| ret.is_none()) {
+                    Some(want) => self.expr_wanted(e, Some(want)),
+                    None => self.expr(e, ret.filter(|_| !is_void)),
+                };
                 let found = value.ty;
                 let kind = if is_void || (found == Ty::VOID && ret.is_none()) {
                     StmtKind::Expr(value)
@@ -339,6 +354,18 @@ impl<'a> Checker<'a> {
             let object = self.expr(base, None);
             if object.ty.is_error() {
                 return object;
+            }
+            let mut object = object;
+            let is_new = matches!(object.kind, ExprKind::New(_));
+            if self.types.is_ref(object.ty) && !is_new {
+                // Java finds out now if there is no object.
+                let class = self.special.objects.expect("part of the standard library");
+                let raw = self.class_templates[class.0 as usize].raw;
+                let checks = self.methods_named(raw, Sym::new("requireNonNull"));
+                let check = checks.into_iter().find(|m| self.template(*m).ast.params.len() == 1);
+                let f = self.instance(check.expect("part of the library"), vec![object.ty]);
+                let (ty, span) = (object.ty, object.span);
+                object = Expr::new(ExprKind::Call(ir::Callee::Func(f), vec![object]), ty, span);
             }
             return self.with_hidden(object, |c, object| lambda(c, call(object, args), None));
         }

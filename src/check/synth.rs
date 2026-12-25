@@ -238,7 +238,7 @@ fn enumeration(ast: &ClassDecl, has_constructor: bool) -> ClassDecl {
     let mut source = format!(
         "private static final {name}[] $VALUES = {{ {} }};
          public static {name}[] values() {{ return $VALUES.clone(); }}
-         public static {name} valueOf(String name) {{ return Enum.find($VALUES, name, \"{name}\"); }}
+         public static {name} valueOf(String name) {{ return Enum.find($VALUES, name, {name}.class); }}
         ",
         constants.join(", ")
     );

@@ -148,6 +148,7 @@ const STD: &[(&str, &str)] = &[
     ("std/optional.eer", include_str!("../std/optional.eer")),
     ("std/random.eer", include_str!("../std/random.eer")),
     ("std/regex.eer", include_str!("../std/regex.eer")),
+    ("std/streams.eer", include_str!("../std/streams.eer")),
     ("std/text.eer", include_str!("../std/text.eer")),
 ];
 

@@ -13,6 +13,8 @@ pub(crate) struct Special {
     pub nullable: Option<ClassTemplateId>,
     /// The class of objects that hold a pointer.
     pub pointer: Option<ClassTemplateId>,
+    pub class: Option<ClassTemplateId>,
+    pub objects: Option<ClassTemplateId>,
     pub record: Option<ClassTemplateId>,
     pub enumeration: Option<ClassTemplateId>,
     pub iterable: Option<ClassTemplateId>,
@@ -47,6 +49,8 @@ impl<'a> Checker<'a> {
         self.special.pointer = find(self, "Pointer");
         self.special.nullable = find(self, "Nullable");
         self.special.record = find(self, "Record");
+        self.special.class = find(self, "Class");
+        self.special.objects = find(self, "Objects");
         self.special.enumeration = find(self, "Enum");
         self.special.iterable = find(self, "Iterable");
         self.special.iterator = find(self, "Iterator");
@@ -143,7 +147,7 @@ impl<'a> Checker<'a> {
                 Some(w) if !bound.is_error() => {
                     let n = w.fallbacks.len();
                     w.fallbacks.push(bound);
-                    if self.types.is_open(bound) {
+                    if *is_super || self.types.is_open(bound) {
                         w.relations.push(Relation { param: n, is_super: *is_super, of: bound });
                     }
                     self.types.infer(n)

@@ -38,6 +38,8 @@
     }
     Optional<T> or(Supplier<Optional<T>> instead) { return value != null ? this : Objects.requireNonNull(instead.get()); }
 
+    Stream<T> stream() { return value == null ? Stream.<T>empty() : Stream.<T>of((T) value); }
+
     boolean equals(Object other) { return other instanceof Optional<T> o && Objects.equals(value, o.value); }
     int hashCode() { return Objects.hashCode(value); }
     String toString() { return value == null ? "Optional.empty" : "Optional[" + value + "]"; }
@@ -67,6 +69,7 @@
         if (value != null) action.accept(value);
         else otherwise.run();
     }
+    IntStream stream() { return value == null ? IntStream.empty() : IntStream.of(value); }
     boolean equals(Object other) { return other instanceof OptionalInt o && Objects.equals(value, o.value); }
     int hashCode() { return Objects.hashCode(value); }
     String toString() { return value == null ? "OptionalInt.empty" : "OptionalInt[" + value + "]"; }
@@ -96,6 +99,7 @@
         if (value != null) action.accept(value);
         else otherwise.run();
     }
+    LongStream stream() { return value == null ? LongStream.empty() : LongStream.of(value); }
     boolean equals(Object other) { return other instanceof OptionalLong o && Objects.equals(value, o.value); }
     int hashCode() { return Objects.hashCode(value); }
     String toString() { return value == null ? "OptionalLong.empty" : "OptionalLong[" + value + "]"; }
@@ -125,6 +129,7 @@
         if (value != null) action.accept(value);
         else otherwise.run();
     }
+    DoubleStream stream() { return value == null ? DoubleStream.empty() : DoubleStream.of(value); }
     boolean equals(Object other) { return other instanceof OptionalDouble o && Objects.equals(value, o.value); }
     int hashCode() { return Objects.hashCode(value); }
     String toString() { return value == null ? "OptionalDouble.empty" : "OptionalDouble[" + value + "]"; }
