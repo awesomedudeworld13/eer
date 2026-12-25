@@ -92,6 +92,7 @@ static void text_of(Text *t, const EerPart *p) {
 
 EerString *eer_concat(const EerPart *parts, i32 n) {
     Text few[8];
+    if (n > 8) eer_stack_probe();
     Text *texts = n <= 8 ? few : malloc(sizeof(Text) * (size_t) n);
     i64 size = 0, length = 0;
     for (i32 i = 0; i < n; i++) {
@@ -110,6 +111,7 @@ EerString *eer_concat(const EerPart *parts, i32 n) {
 }
 
 void eer_print(const EerPart *parts, i32 n, const EerString *sep, const EerString *end) {
+    eer_stack_probe(); /* an exception while the output is locked would do harm */
     flockfile(stdout);
     for (i32 i = 0; i < n; i++) {
         if (i > 0) {
@@ -126,6 +128,7 @@ void eer_print(const EerPart *parts, i32 n, const EerString *sep, const EerStrin
 }
 
 static void write_part(i32 file, EerPart part, bool line) {
+    eer_stack_probe();
     FILE *f = file == 2 ? stderr : stdout;
     Text t;
     text_of(&t, &part);

@@ -99,16 +99,12 @@ EER_ELEM(bool, bool)
 EER_ELEM(booln, booln)
 EER_ELEM(void *, ref)
 
-/* Makes an object of `size` bytes. Everything after the type is zero. */
-void *eer_new(const EerType *type, size_t size);
-/* Makes an array; `length` must not be negative. */
-void *eer_new_array(const EerType *type, i64 length);
-/* The same for `new int[length]`, where the length comes from the program. */
+#include "memory.h" /* eer_new and eer_new_array */
+
+/* Makes an array for `new int[length]`, where the length comes from the program. */
 void *eer_make_array(const EerType *type, i32 length);
 /* `new int[a][b]` */
 void *eer_make_arrays(const EerType *const *types, const i32 *lengths, i32 n);
-/* Tells the garbage collector where global variables are. */
-void eer_gc_add_roots(void *start, void *end);
 
 /* ----- strings ----- */
 
@@ -221,6 +217,7 @@ EER_NORETURN void eer_fail_assertion(EerString *message);
 EER_NORETURN void eer_fail_copy(void *from, i32 at, i32 length, void *to, i32 to_at, i32 to_length, i32 count);
 EER_NORETURN void eer_fail_copy_type(void *from, void *to);
 EER_NORETURN void eer_fail_stack(void);
+EER_NORETURN void eer_fail_memory(void);
 void eer_uncaught(void *exception);
 
 /* Where a new exception was made, as an array of return addresses with the type of `like`. */

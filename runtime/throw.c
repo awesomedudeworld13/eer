@@ -117,12 +117,14 @@ void eer_assert_failed(const char *text, const EerString *message) {
 }
 
 void eer_throw_stack_overflow(void) { eer_fail_stack(); }
+void eer_throw_out_of_memory(void) { eer_fail_memory(); }
 
 /* ----- stack traces ----- */
 
 #define MAX_CALLS 1024
 
 void *eer_Trace_calls(void *like) {
+    eer_stack_probe();
     void *calls[MAX_CALLS];
     i32 n = eer_trace_capture(calls, MAX_CALLS, eer_stack_low, eer_stack_high);
     void *array = eer_new_array(EER_TYPE(like), n);
@@ -192,6 +194,7 @@ static void describe_place(TraceText *t, EerPlace place) {
 }
 
 EerString *eer_Trace_describe(void *calls) {
+    eer_stack_probe();
     void *const *all = EER_DATA(calls);
     i32 n = EER_LENGTH(calls), different = 0;
     /* In a recursion, the same few addresses return again and again. */

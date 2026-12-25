@@ -156,6 +156,7 @@ fn java() {
     };
     if std::env::var_os("EER_BLESS").is_some() {
         let names = for_all(&files, |file| (!run(file).0).then(|| name_of(file) + "\n"));
+        assert!(std::env::var_os("EER_TEST").is_none(), "without all programs, the list would lose some");
         std::fs::write(&list, names.concat()).unwrap();
         return;
     }
