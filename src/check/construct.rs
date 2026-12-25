@@ -280,7 +280,7 @@ impl<'a> Checker<'a> {
         Some(Some(m))
     }
 
-    fn make_object(
+    pub(crate) fn make_object(
         &mut self,
         class: ClassId,
         m: Option<Matched>,

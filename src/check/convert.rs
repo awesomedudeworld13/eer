@@ -1,7 +1,7 @@
 //! Conversions between types, and arithmetic on constants.
 
 use super::*;
-use crate::ast::BinOp;
+use crate::ast::{BinOp, FuncKind};
 use crate::ir::{Const, Expr, ExprKind, UnOp};
 
 impl<'a> Checker<'a> {
@@ -19,6 +19,43 @@ impl<'a> Checker<'a> {
 
     /// Whether `e` converts to `to` without a cast.
     pub(crate) fn can_coerce(&mut self, e: &Expr, to: Ty) -> bool {
+        self.fits_as_it_is(e, to) || self.implicit_constructor(e, to).is_some()
+    }
+
+    /// The constructor of the class `to` that takes `e`, if it is marked with `@Implicit`: then
+    /// `Dual d = 1.5;` means `Dual d = new Dual(1.5);`.
+    fn implicit_constructor(&mut self, e: &Expr, to: Ty) -> Option<(TemplateId, Ty)> {
+        if e.ty == Ty::VOID || e.ty == Ty::NULL {
+            return None;
+        }
+        let all = self.implicit_constructors(to);
+        all.into_iter().find(|(_, param)| self.fits_as_it_is(e, *param))
+    }
+
+    /// The constructors marked with `@Implicit`, and what each takes.
+    pub(crate) fn implicit_constructors(&mut self, to: Ty) -> Vec<(TemplateId, Ty)> {
+        let to = self.types.unboxed(to).unwrap_or(to);
+        let Some(c) = self.types.class_of(to) else { return Vec::new() };
+        if self.types.is_open(to) || !self.class_template(c).ast.methods.iter().any(is_implicit) {
+            return Vec::new();
+        }
+        let mut found = self.constructors(c);
+        found.retain(|m| is_implicit(&self.template(*m).ast));
+        found.into_iter().map(|m| (m, self.signature(m).params[0])).collect()
+    }
+
+    /// Calls a constructor marked with `@Implicit`.
+    pub(crate) fn construct_implicitly(&mut self, m: TemplateId, param: Ty, e: Expr, to: Ty) -> Expr {
+        let span = e.span;
+        let class = self.types.class_of(self.types.unboxed(to).unwrap_or(to)).unwrap();
+        let mut values = vec![None; self.signature(m).params.len()];
+        values[0] = Some(self.coerce(e, param));
+        let m = super::call::Matched { id: m, type_args: Vec::new(), values, ret: Ty::VOID, before: Vec::new() };
+        let object = self.make_object(class, Some(m), None, span).unwrap_or_else(|| Expr::error(span));
+        self.coerce(object, to)
+    }
+
+    fn fits_as_it_is(&mut self, e: &Expr, to: Ty) -> bool {
         let from = e.ty;
         if from == to || from.is_error() || to.is_error() {
             return true;
@@ -62,8 +99,11 @@ impl<'a> Checker<'a> {
     /// Converts `e` to `to` if that needs no cast, or gives `e` back.
     pub(crate) fn try_coerce(&mut self, e: Expr, to: Ty) -> Result<Expr, Expr> {
         let (from, span) = (e.ty, e.span);
-        if !self.can_coerce(&e, to) {
-            return Err(e);
+        if !self.fits_as_it_is(&e, to) {
+            return match self.implicit_constructor(&e, to) {
+                Some((m, param)) => Ok(self.construct_implicitly(m, param, e, to)),
+                None => Err(e),
+            };
         }
         if from == to || from.is_error() || to.is_error() || from == Ty::NULL {
             return Ok(Expr { ty: to, ..e });
@@ -270,6 +310,13 @@ impl<'a> Checker<'a> {
         }
         Expr::new(ExprKind::Unary(op, Box::new(e)), ty, span)
     }
+}
+
+fn is_implicit(f: &std::rc::Rc<ast::FuncDecl>) -> bool {
+    f.kind == FuncKind::Constructor
+        && f.mods.attr("Implicit").is_some()
+        && !f.params.is_empty()
+        && f.params[1..].iter().all(|p| p.default.is_some())
 }
 
 /// A constant converts to a smaller type if its value fits: `byte b = 10;`. As in Java, this

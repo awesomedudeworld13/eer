@@ -23,6 +23,11 @@ impl<'a> Checker<'a> {
         if self.is_arrow_of_c(lambda, span) {
             return Expr::error(span);
         }
+        if let Some(want) = want {
+            if self.implicit_function(want, lambda.params.len()).is_some() {
+                return self.lambda_for(lambda, want, &mut [], &[], None, span);
+            }
+        }
         let is_function = match want {
             Some(want) if want.is_error() => return Expr::error(span),
             Some(want) => self.types.class_of(want).is_some_and(|c| self.function_of(c).is_some()),
@@ -61,6 +66,14 @@ impl<'a> Checker<'a> {
         self.finish_lambda(ty, types, code, span)
     }
 
+    /// The constructor marked with `@Implicit` that takes a function with `count` parameters.
+    pub(crate) fn implicit_function(&mut self, ty: Ty, count: usize) -> Option<(TemplateId, Ty)> {
+        self.implicit_constructors(ty).into_iter().find(|(_, param)| {
+            let f = self.types.class_of(*param).and_then(|c| self.function_of(c));
+            f.is_some_and(|f| f.params.len() == count)
+        })
+    }
+
     fn unknown_param(&mut self, p: &Param) -> Ty {
         self.report(
             Diagnostic::error(p.span, format!("the type of `{}` is not known here", p.name))
@@ -81,6 +94,10 @@ impl<'a> Checker<'a> {
         hint: Option<Ty>,
         span: Span,
     ) -> Expr {
+        if let Some((m, param)) = self.implicit_function(target, lambda.params.len()) {
+            let e = self.lambda_for(lambda, param, bounds, fallbacks, hint, span);
+            return if e.ty.is_error() { e } else { self.construct_implicitly(m, param, e, target) };
+        }
         let class = self.types.class_of(target);
         let Some((class, f)) = class.and_then(|c| Some((c, self.function_of(c)?))) else {
             let want = self.close(target, bounds, fallbacks);
@@ -315,6 +332,12 @@ impl<'a> Checker<'a> {
         fallbacks: &[Ty],
         span: Span,
     ) -> Expr {
+        let implicit = self.implicit_constructors(target);
+        let mut functions = implicit.iter().filter(|(_, p)| self.types.class_of(*p).is_some());
+        if let Some(&(m, param)) = functions.next() {
+            let e = self.method_ref_for(r, param, bounds, fallbacks, span);
+            return if e.ty.is_error() { e } else { self.construct_implicitly(m, param, e, target) };
+        }
         let Some(f) = self.types.class_of(target).and_then(|c| self.function_of(c)) else {
             let want = self.close(target, bounds, fallbacks);
             if want != target {
