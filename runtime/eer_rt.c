@@ -64,8 +64,9 @@ typedef struct Program {
     i32 code;
 } Program;
 
-static void run_program(void *p) {
+static __attribute__((noinline)) void run_program(void *p) {
     Program *program = p;
+    eer_gc_register_thread(__builtin_frame_address(0));
     program->code = eer_start(program->count, program->args);
 }
 
@@ -73,6 +74,7 @@ int main(int count, char **args) {
     static char buffer[1 << 16];
     /* On a terminal every line shows at once; otherwise text is written in larger pieces. */
     setvbuf(stdout, buffer, isatty(1) ? _IOLBF : _IOFBF, sizeof buffer);
+    eer_gc_init();
     Program program = {count, args};
     if (!eer_run_on_stack(run_program, &program, MAIN_STACK)) run_program(&program);
     fflush(stdout);

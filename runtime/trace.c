@@ -310,6 +310,11 @@ static DwarfNames open_names(const DwarfUnit *u, DwarfBytes b, const u8 *old_for
     return list;
 }
 
+static const char *without_directory(const char *file) {
+    const char *slash = strrchr(file, '/');
+    return slash ? slash + 1 : file;
+}
+
 static EerPlace find_place(const DwarfUnit *u, u64 file, u32 line) {
     static const u8 old_directory[] = {DW_LNCT_path, DW_FORM_string};
     static const u8 old_file[] = {
@@ -321,12 +326,15 @@ static EerPlace find_place(const DwarfUnit *u, u64 file, u32 line) {
     DwarfNames files = open_names(u, end.rest, old_file, sizeof old_file);
     DwarfName name = name_at(u, files, file);
     EerPlace place = {name.text, (i32) line};
-    /* The main file of a unit may be written with its directory. */
-    if (name.text && strrchr(name.text, '/')) place.file = strrchr(name.text, '/') + 1;
-    while (name.text && next_name(u, &files, &other)) {
-        if (other.directory != name.directory && other.text && strcmp(other.text, name.text) == 0) {
-            place.directory = name_at(u, directories, name.directory).text;
-        }
+    if (!name.text) return place;
+    /* The name may contain a part of the directory. */
+    place.file = without_directory(name.text);
+    while (next_name(u, &files, &other)) {
+        if (!other.text || strcmp(without_directory(other.text), place.file) != 0) continue;
+        if (other.directory == name.directory && strcmp(other.text, name.text) == 0) continue;
+        place.file = name.text;
+        place.directory = name.directory ? name_at(u, directories, name.directory).text : NULL;
+        break;
     }
     return place;
 }

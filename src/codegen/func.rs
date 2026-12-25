@@ -422,6 +422,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let checked = self.checked.clone();
                 self.loop_stmt(*target, cond.as_ref(), *test_first, step, body, fresh);
                 self.checked = checked;
+                self.keep_arrays(s);
             }
             StmtKind::Switch(s) => {
                 self.depths.insert(s.target, self.tries.len());
@@ -517,6 +518,32 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         self.emit("}");
         self.break_label(target);
+    }
+
+    /// The C compiler may turn `a[i - k]` in a loop into a pointer that starts outside of the
+    /// array. The collector would not recognise it, so the array has to be in use until the end.
+    fn keep_arrays(&mut self, whole: &Stmt) {
+        let (mut used, mut inside) = (BTreeSet::new(), HashSet::new());
+        walk(std::slice::from_ref(whole), &mut |n| match n {
+            Node::Expr(Expr { kind: ExprKind::Index(a, _), .. }) => {
+                if let ExprKind::Local(id) = a.kind {
+                    used.insert(id);
+                }
+            }
+            Node::Stmt(Stmt { kind: StmtKind::Let(id, _), .. })
+            | Node::Expr(Expr { kind: ExprKind::Bind(id, _), .. }) => {
+                inside.insert(*id);
+            }
+            Node::Stmt(Stmt { kind: StmtKind::Try(t), .. }) => {
+                inside.insert(t.exception);
+            }
+            _ => {}
+        });
+        for id in used {
+            if !inside.contains(&id) {
+                self.emit(format!("EER_KEEP_ALIVE({});", self.local(id)));
+            }
+        }
     }
 
     fn switch(&mut self, s: &Switch) {

@@ -1003,4 +1003,7 @@ final class System {
 
     /// Ends the program at once. 0 means that all went well.
     static native void exit(int code);
+
+    /// Frees the memory of objects that nothing refers to any more. This also happens by itself.
+    @Symbol("eer_gc_collect") static native void gc();
 }

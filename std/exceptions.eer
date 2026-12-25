@@ -313,6 +313,9 @@ final class Failure {
     @Export("eer_fail_stack")
     static void stack() { throw new StackOverflowError(); }
 
+    @Export("eer_fail_memory")
+    static void memory() { throw new OutOfMemoryError("no memory is left"); }
+
     /// Nobody caught this exception, so the program ends.
     @Export("eer_uncaught")
     static void uncaught(Throwable exception) { exception.printStackTrace(); }
