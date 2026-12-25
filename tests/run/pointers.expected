@@ -1,0 +1,45 @@
+2 1
+10 20 30 40 39
+7 30 2
+true true false true
+20 14 60 78
+14 78 3
+60 14 2 true
+Index 4 out of bounds for length 4
+21 78 14
+100 2
+15.0 Point[x=15.0, y=2.0] Point[x=15.0, y=2.0] true
+Point[x=3.5, y=12.0] 12.5
+Point[x=9.0, y=99.0]
+Point[x=99.0, y=9.0] Point[x=0.0, y=99.0] true true
+6 3 Node[value=3, next=null]
+50 3 true false
+true
+8 Point[x=10.0, y=50.0] item! 5 6
+33 8
+false true true
+8 true
+null true true text: null
+44 null true
+3 2 3 1
+3 2 1
+3f800000
+3.1415927
+4 1 255 255
+-256 true
+true 4 -256
+-256 65535
+fe200000 -1
+63 0 64 3.0517578125E-5 2.0
+21
+10 20 20
+21 21
+2 Point[x=3.0, y=4.0] 3 3
+5 6
+2 128 128 129 5
+66 5 66
+true true true true
+0x10000000 0x10000008 0x2000
+77
+true
+20 1 -1 -1

@@ -67,6 +67,9 @@ typedef struct EerArray {
 #define EER_LENGTH(array) ((i32) ((const EerArray *) (array))->length)
 EER_INLINE i32 eer_len(const void *array) { return EER_LIKELY(array != NULL) ? EER_LENGTH(array) : 0; }
 
+/* Memory that may be used as another type at the same time. */
+#define EER_ANY __attribute__((may_alias))
+
 /* An element sits in a struct of its own, which tells the C compiler that it is no field. */
 #define EER_ELEM(T, name) struct E_##name { T v; };
 #define EER_AT(name, array, i) (((struct E_##name *) EER_DATA(array))[(size_t) (u32) (i)].v)

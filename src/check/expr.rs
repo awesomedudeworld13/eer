@@ -220,7 +220,13 @@ impl<'a> Checker<'a> {
         if let (AstUnOp::Neg, Ast::Int { value, suffix, decimal: true }) = (op, &operand.kind) {
             return self.int_literal(*value, *suffix, true, true, want, span);
         }
+        if op == AstUnOp::AddrOf {
+            return self.pointer_to(operand, span);
+        }
         let value = self.expr(operand, want.filter(|w| w.is_numeric()));
+        if op == AstUnOp::Deref && !value.ty.is_error() {
+            return self.pointee_of(value, span);
+        }
         if self.types.class_of(value.ty).is_some() && value.ty != Ty::STRING {
             if let Some(result) = self.unary_operator(op, value.clone(), span) {
                 return result;
@@ -246,10 +252,6 @@ impl<'a> Checker<'a> {
             AstUnOp::BitNot if ty.is_integral() => {
                 let value = self.cast_number(value, ty);
                 return self.make_unary(UnOp::BitNot, value, span);
-            }
-            AstUnOp::Deref | AstUnOp::AddrOf => {
-                self.error(span, "pointers are not supported yet");
-                return Expr::error(span);
             }
             _ => {}
         }
@@ -294,6 +296,9 @@ impl<'a> Checker<'a> {
         }
         if op == BinOp::Add && (l.ty == Ty::STRING || r.ty == Ty::STRING) {
             return self.concat(l, r, span);
+        }
+        if let Some(result) = self.pointer_binary(op, &l, &r, span) {
+            return result;
         }
         let is_equality = matches!(op, BinOp::Eq | BinOp::Ne);
         let is_nullable = |c: &Self, t: Ty| c.types.unboxed(t).is_some_and(|t| c.types.is_struct(t));
@@ -531,7 +536,10 @@ impl<'a> Checker<'a> {
             }
         }
         let to = self.resolve_type(ty);
-        let value = self.expr(operand, Some(to));
+        // The digits of an address are taken as they are: `(Uart*) 0xFE20_0000`.
+        let is_number = matches!(strip_parens(operand).kind, Ast::Int { .. });
+        let want = if is_number && self.types.is_ptr(to) { Ty::ULONG } else { to };
+        let value = self.expr(operand, Some(want));
         if value.ty.is_error() || to.is_error() {
             return Expr::error(span);
         }
@@ -555,6 +563,9 @@ impl<'a> Checker<'a> {
             Ok(v) => return v,
             Err(v) => v,
         };
+        if let Some(result) = self.pointer_cast(&value, to, span) {
+            return result;
+        }
         let is_prim = source.is_prim() || from == Ty::VOID;
         let class = self.class_for(to);
         if let (Some(a), Some(b), false) = (self.class_for(from), class, is_prim) {
@@ -661,7 +672,7 @@ impl<'a> Checker<'a> {
             Place::Error => return Expr::error(span),
         };
         let prim = self.types.unboxed(ty).unwrap_or(ty);
-        if !prim.is_numeric() {
+        if !prim.is_numeric() && !self.types.is_ptr(ty) {
             let t = self.show(ty);
             let sign = if inc { "++" } else { "--" };
             self.error(span, format!("`{sign}` does not work on `{t}`"));
@@ -669,7 +680,7 @@ impl<'a> Checker<'a> {
         }
         let op = if inc { BinOp::Add } else { BinOp::Sub };
         let one = Expr::constant(Const::Int(1), Ty::INT, span);
-        let one = self.cast_number(one, prim.promoted());
+        let one = self.cast_number(one, if prim.is_numeric() { prim.promoted() } else { Ty::LONG });
         self.update(op, place, ty, one, !prefix, span)
     }
 
@@ -764,9 +775,9 @@ fn constant_text(e: &Expr) -> Option<String> {
         Const::Str(s) => Some(s.to_string()),
         Const::Bool(b) => Some(b.to_string()),
         Const::Int(v) if e.ty == Ty::CHAR => char::from_u32(*v as u32).map(|c| c.to_string()),
-        Const::Int(v) => Some(v.to_string()),
+        Const::Int(v) if e.ty.is_prim() => Some(v.to_string()),
         Const::Null => Some("null".into()),
         // Numbers with a fraction are left to the runtime, which knows how to print them.
-        Const::Float(_) => None,
+        Const::Float(_) | Const::Int(_) => None,
     }
 }

@@ -18,7 +18,7 @@ impl<'a> Checker<'a> {
 
     /// Whether an object of the type `object` can hold a value of the type `value`.
     pub(crate) fn is_held_by(&mut self, value: Ty, object: Ty) -> bool {
-        let holder = if self.types.is_value(value) { self.wrapper(value) } else { None };
+        let holder = if self.types.needs_holder(value) { self.wrapper(value) } else { None };
         match (holder, self.types.class_of(object)) {
             (Some(holder), Some(class)) => self.types.is_ref(object) && self.is_subclass(holder, class),
             _ => false,

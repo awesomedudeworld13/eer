@@ -181,8 +181,12 @@ impl<'a> Checker<'a> {
         if self.types.elem(value.ty).is_some() && name.as_str() == "length" {
             return Expr::new(ExprKind::ArrayLength(Box::new(value)), Ty::INT, span);
         }
+        let value = self.through_pointer(value, name);
+        if value.ty.is_error() {
+            return value;
+        }
         let shown = self.show(value.ty);
-        let Some(c) = self.class_for(value.ty) else {
+        let Some(c) = self.class_for(value.ty).filter(|_| !self.types.is_ptr(value.ty)) else {
             self.error(name_span, format!("`{shown}` has no fields"));
             return Expr::error(span);
         };
@@ -297,6 +301,10 @@ impl<'a> Checker<'a> {
             let e = ExprKind::Index(Box::new(object), Box::new(index));
             return Place::At(Expr::new(e, elem, span));
         }
+        if self.types.is_ptr(object.ty) {
+            let index = self.expr(index, None);
+            return self.place_or_error(index, |c, index| c.pointer_element(object, index, span));
+        }
         let shown = self.show(object.ty);
         let name = Sym::new("operator[]");
         let getter = match self.class_for(object.ty) {
@@ -404,6 +412,10 @@ impl<'a> Checker<'a> {
                 }
             }
             Ast::Index(base, index) => self.index_place(base, index, span),
+            Ast::Unary(ast::UnOp::Deref, pointer) => {
+                let pointer = self.expr(pointer, None);
+                self.place_or_error(pointer, |c, pointer| c.pointee_of(pointer, span))
+            }
             _ => {
                 let e = self.expr(target, None);
                 if !e.ty.is_error() {
@@ -412,6 +424,15 @@ impl<'a> Checker<'a> {
                 Place::Error
             }
         }
+    }
+
+    /// The place that `f` finds with the help of a value, unless one of the two has a mistake.
+    fn place_or_error(&mut self, value: Expr, f: impl FnOnce(&mut Self, Expr) -> Expr) -> Place {
+        if value.ty.is_error() {
+            return Place::Error;
+        }
+        let place = f(self, value);
+        if place.ty.is_error() { Place::Error } else { Place::At(place) }
     }
 
     /// Finds out whether something is a class, without reporting mistakes.
@@ -507,6 +528,9 @@ impl<'a> Checker<'a> {
         if ty == Ty::VOID {
             self.error(span, "this gives no value that could be turned into text");
             return Expr::error(span);
+        }
+        if self.types.is_ptr(ty) {
+            return self.pointer_text(e);
         }
         let is_struct = self.types.is_struct(self.types.unboxed(ty).unwrap_or(ty));
         if ty == Ty::STRING || !(self.types.is_ref(ty) || is_struct) || ty == Ty::NULL {

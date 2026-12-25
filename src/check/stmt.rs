@@ -47,6 +47,7 @@ impl<'a> Checker<'a> {
 
     fn stmt(&mut self, s: &ast::Stmt, label: Option<Sym>, out: &mut Vec<Stmt>) {
         let span = s.span;
+        self.cx().reported_unsafe = false;
         let kind = match &s.kind {
             Ast::Empty => return,
             Ast::Expr(e) => StmtKind::Expr(self.effect(e)),

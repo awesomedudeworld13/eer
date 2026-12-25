@@ -190,6 +190,7 @@ impl<'a> Checker<'a> {
     /// `object.name(args)`
     fn call_on(&mut self, object: Expr, call: Call) -> Expr {
         let Call { name, at, args, want, span, .. } = call;
+        let object = self.through_pointer(object, name);
         let shown = self.show(object.ty);
         let Some(c) = self.class_for(object.ty) else {
             self.check_anyway(args);
@@ -276,6 +277,7 @@ impl<'a> Checker<'a> {
                 );
             }
         }
+        self.check_unsafe_call(&ast, at);
         if is_static || owner.is_none() {
             let f = self.instance(m.id, m.type_args.clone());
             return self.finish_call(Callee::Func(f), None, m, span);
@@ -315,7 +317,7 @@ impl<'a> Checker<'a> {
         if self.types.is_ptr(to) {
             return self.address_of(object);
         }
-        if self.types.is_value(object.ty) {
+        if self.types.needs_holder(object.ty) {
             let Some(wrapper) = self.wrapper(object.ty) else { return Expr::error(span) };
             let ty = self.object_type(wrapper);
             if owner != wrapper {

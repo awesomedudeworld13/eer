@@ -624,6 +624,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// Emits the statements an expression needs and returns its value.
     pub fn expr(&mut self, e: &Expr) -> Val {
+        let types = &self.g.program.types;
+        if e.whole(types).is_some() && e.is_place(types) && self.is_volatile(e) {
+            // Only this part of the whole is read, and only once.
+            let place = self.place(e, "read");
+            return self.store(&place, e.ty);
+        }
         match &e.kind {
             ExprKind::Const(c) => Val::stable(self.g.constant(c, e.ty)),
             ExprKind::Local(id) => {
@@ -739,6 +745,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let v = self.atom(v, a.ty);
                 let class = self.g.program.types.class_of(a.ty).expect("a wrapper class");
                 let value = self.g.held(&v.c, class);
+                if self.g.program.types.is_ptr(e.ty) {
+                    return Val { c: format!("({} ? {value} : NULL)", v.c), stable: v.stable };
+                }
                 let c = format!("({0} ? ({1}) {{{value}, true}} : ({1}) {{0}})", v.c, self.g.cty(e.ty));
                 self.store(&c, e.ty)
             }
@@ -769,22 +778,27 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Field(object, class, i) => {
                 let v = self.expr(object);
-                let field = &self.g.class(*class).fields[*i as usize];
+                let name = self.g.class(*class).fields[*i as usize].name;
                 let member = Member::Field(*class, *i);
                 let (c, stable) = if self.g.program.types.is_struct(object.ty) {
                     (self.g.part(&v.c, member), v.stable)
                 } else {
-                    let v = self.not_null(v, object, &format!("cannot read `{}`", field.name));
+                    let v = self.not_null(v, object, &format!("cannot read `{name}`"));
                     (self.g.member(&v.c, member), false)
                 };
-                if field.is_volatile {
+                if self.is_volatile(e) {
                     return self.store(&c, e.ty);
                 }
                 Val { c, stable }
             }
             ExprKind::Deref(p) => {
+                let ty = p.ty;
                 let p = self.expr(p);
-                Val { c: format!("(*{})", p.c), stable: false }
+                let c = self.g.pointee(&p.c, ty);
+                match self.is_volatile(e) {
+                    true => self.store(&c, e.ty),
+                    false => Val { c, stable: false },
+                }
             }
             ExprKind::AddrOf(place) => self.address(place),
             ExprKind::Copy(value) => {
@@ -1066,10 +1080,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         let v = self.atom(v, a.ty);
         let t = self.store("NULL", to);
-        self.emit(format!("if ({}.present) {{", v.c));
+        let (exists, value) = match self.g.program.types.is_ptr(a.ty) {
+            true => (v.c.clone(), v.c),
+            false => (format!("{}.present", v.c), format!("{}.value", v.c)),
+        };
+        self.emit(format!("if ({exists}) {{"));
         self.nested(|g| {
             g.emit(format!("{} = {object};", t.c));
-            g.emit(format!("{} = {}.value;", g.g.held(&t.c, class), v.c));
+            g.emit(format!("{} = {value};", g.g.held(&t.c, class)));
         });
         self.emit("}");
         t
@@ -1128,18 +1146,20 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     /// Works out where a value is stored. What is returned can be read and written many times.
-    fn place(&mut self, e: &Expr) -> String {
+    /// `purpose` is for the message if there is no object there.
+    fn place(&mut self, e: &Expr, purpose: &str) -> String {
         match &e.kind {
             ExprKind::Field(object, class, i) if self.g.program.types.is_struct(object.ty) => {
-                let object = self.place(object);
+                let object = self.place(object, purpose);
                 self.g.part(&object, Member::Field(*class, *i))
             }
             ExprKind::Deref(p) => {
                 let v = self.expr(p);
-                format!("(*{})", self.keep(v, p.ty).c)
+                let v = self.keep(v, p.ty);
+                self.g.pointee(&v.c, p.ty)
             }
             ExprKind::Unwrap(a) => {
-                let place = self.place(a);
+                let place = self.place(a, purpose);
                 self.unwrap(&place, a, e.ty)
             }
             ExprKind::Local(id) => self.variable(*id),
@@ -1150,7 +1170,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Field(object, class, i) => {
                 let v = self.expr(object);
                 let name = self.g.class(*class).fields[*i as usize].name;
-                let v = self.not_null(v, object, &format!("cannot change `{name}`"));
+                let v = self.not_null(v, object, &format!("cannot {purpose} `{name}`"));
                 let v = self.keep(v, object.ty);
                 self.g.member(&v.c, Member::Field(*class, *i))
             }
@@ -1170,7 +1190,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.expr(p);
         }
         if e.is_place(&self.g.program.types) {
-            let place = self.place(e);
+            let place = self.place(e, "use");
             return Val::stable(format!("(&{place})"));
         }
         let v = self.expr(e);
@@ -1204,10 +1224,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 (self.element(place.ty, &av.c, &iv.c), v)
             }
             _ => {
-                let p = self.place(place);
+                let p = self.place(place, "change");
                 (p, self.expr(value))
             }
         };
+        let v = if self.is_volatile(place) { self.keep(v, place.ty) } else { v };
         self.write(place, &p, &v.c);
         if v.stable && is_atom(&v.c) {
             return v;
@@ -1215,9 +1236,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
         Val { c: p, stable: false }
     }
 
+    /// Whether each access to a place has to happen exactly as it is written.
+    fn is_volatile(&self, place: &Expr) -> bool {
+        crate::check::is_volatile(place, &self.g.program.classes, &self.g.program.types)
+    }
+
     fn op_assign(&mut self, op: BinOp, place: &Expr, value: &Expr, compute: Ty, old: bool) -> Val {
         let ty = place.ty;
-        let p = self.place(place);
+        let p = self.place(place, "change");
         let before = Val { c: p.clone(), stable: false };
         let (statements, v) = self.capture(|g| g.expr(value));
         // The old value is read before the right side runs: `x += x++`.
@@ -1240,9 +1266,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 Val { c: self.cast(&r.c, compute, ty), ..r }
             }
         };
+        let result = if self.is_volatile(place) { self.store(&result.c, ty) } else { Val { stable: false, ..result } };
         self.write(place, &p, &result.c);
         if old {
             before
+        } else if result.stable {
+            result
         } else {
             Val { c: p, stable: false }
         }

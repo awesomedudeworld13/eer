@@ -1,0 +1,117 @@
+error: `run` is not `unsafe` in the parent, so it cannot be here
+  --> tests/errors/unsafe.eer:13:17
+   |
+13 |     unsafe void run() { }
+   |                 ^^^
+note: it overrides this one
+ --> tests/errors/unsafe.eer:9:10
+  |
+9 |     void run() { }
+  |          ^^^
+
+error: using what a pointer points at is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:18:11
+   |
+18 |     print(*p);
+   |           ^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: using what a pointer points at is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:19:5
+   |
+19 |     *p = 1;
+   |     ^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: calculating with pointers is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:20:5
+   |
+20 |     p[2] = 3;
+   |     ^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: using what a pointer points at is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:21:5
+   |
+21 |     q.x = 1;
+   |     ^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: using what a pointer points at is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:22:11
+   |
+22 |     print(q.length());
+   |           ^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: taking an address is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:23:17
+   |
+23 |     int* mine = &n;
+   |                 ^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: calculating with pointers is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:24:5
+   |
+24 |     p++;
+   |     ^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: calculating with pointers is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:25:9
+   |
+25 |     p = p + 1;
+   |         ^^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: calculating with pointers is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:26:21
+   |
+26 |     long distance = p - r;
+   |                     ^^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: this cast is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:27:20
+   |
+27 |     long address = (long) p;
+   |                    ^^^^^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: this cast is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:28:18
+   |
+28 |     int* again = (int*) address;
+   |                  ^^^^^^^^^^^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: calling `poke` is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:29:5
+   |
+29 |     poke(p);
+   |     ^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: calling `Safe` is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:30:5
+   |
+30 |     new Safe(p);
+   |     ^^^^^^^^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: calling `poke` is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:31:24
+   |
+31 |     (int*) -> void f = Main::poke;
+   |                        ^^^^^^^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+error: calling `poke` is only allowed in `unsafe` code
+  --> tests/errors/unsafe.eer:32:28
+   |
+32 |     Runnable later = () -> poke(p);
+   |                            ^^^^
+   = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
+
+16 errors

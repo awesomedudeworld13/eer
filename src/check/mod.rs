@@ -21,6 +21,8 @@ mod stmt;
 mod structs;
 mod switch;
 mod synth;
+mod unsafe_code;
+pub(crate) use unsafe_code::is_volatile;
 
 pub use class::{Class, Field};
 
@@ -184,6 +186,8 @@ pub(crate) struct FnCtx {
     pub assigned: Vec<LocalId>,
     pub targets: Vec<Target>,
     pub unsafe_depth: usize,
+    /// This statement was already reported for not being in `unsafe` code.
+    pub reported_unsafe: bool,
     /// A lambda also sees the variables of the function below it on the stack.
     pub is_lambda: bool,
     /// The class that is being constructed: its `final` fields get their values here.
@@ -745,6 +749,7 @@ impl<'a> Checker<'a> {
             assigned: Vec::new(),
             targets: Vec::new(),
             unsafe_depth: 0,
+            reported_unsafe: false,
             is_lambda: false,
             constructs: None,
             before_super: false,
