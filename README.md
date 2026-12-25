@@ -1,9 +1,10 @@
 # Eer
 
-Eer is a Java-like programming language that compiles to native code. If you know Java, you already know most of it. It adds three things:
+Eer is a Java-like programming language that compiles to native code. If you know Java, you already know most of it. It adds four things:
 
 - **Hardware access.** Inside an `unsafe` block you get raw pointers, inline assembly and direct calls into C, as in C and C++.
-- **Built-in AI.** `RandomForest`, `GradientBoost`, `XGBoost` and friends are part of the language, as easy to use as in Python, and you extend them by subclassing.
+- **Built-in AI.** `RandomForest`, `GradientBoost`, `XGBoost` and friends are part of the language, as easy to use as in Python. You extend them by subclassing.
+- **Better lambdas.** Functions have their own types, lambdas can do more than in Java, and every part of model training accepts one.
 - **`print()`.** It takes any number of values, as in Python.
 
 > **Status: design.** Nothing runs yet. The code below is the target, and the [roadmap](#roadmap) shows what works today.
@@ -51,6 +52,30 @@ void main() {
 }
 ```
 
+Lambdas go further than Java's. A function type is written like the lambda itself, and you call it directly:
+
+```java
+(double, double) -> double loss = (y, p) -> (y - p) * (y - p);
+print(loss(3.0, 2.5));
+
+int calls = 0;
+(int) -> int fact = n -> {
+    calls++;                                // may change captured variables
+    return n <= 1 ? 1 : n * fact(n - 1);    // may call itself
+};
+```
+
+They give you precise control over training. Eer works out the exact gradients of your loss itself:
+
+```java
+var model = new XGBoost(
+    rounds=500,
+    learningRate=round -> 0.1 * Math.pow(0.995, round),
+    loss=(y, p) -> Math.log(Math.cosh(p - y)),
+    weight=row -> row.get("age") > 60 ? 2.0 : 1.0,
+    onRound=(round, error) -> print(round, error));
+```
+
 Hardware access goes in an `unsafe` block:
 
 ```java
@@ -74,6 +99,8 @@ void send(char c) {
 |---|---|---|
 | Compiles to | Bytecode for a virtual machine | Native code |
 | Generics | `List<Integer>` stores objects | `List<int>` stores plain integers |
+| Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
+| Captured variables | Must never change | Can change |
 | `==` on strings | Compares references | Compares the text |
 | Function parameters | By position | Also by name and with defaults, so models are easy to configure |
 | Operators | Fixed | A class can define its own, so matrices support `a * b + c` |
@@ -102,6 +129,6 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [ ] 2. Compiler core: hello world, variables, loops, functions
 - [ ] 3. Classes: inheritance, interfaces, generics, garbage collection
 - [ ] 4. Hardware access: structs, pointers, assembly, C calls
-- [ ] 5. Standard library: collections, strings, math, files
+- [ ] 5. Lambdas and the standard library: collections, strings, math, files
 - [ ] 6. Machine learning: matrices, trees, `RandomForest`, `GradientBoost`, `XGBoost`
 - [ ] 7. Speed: benchmarks against Java, C++ and Python
