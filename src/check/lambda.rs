@@ -20,6 +20,9 @@ struct Code {
 
 impl<'a> Checker<'a> {
     pub(crate) fn lambda(&mut self, lambda: &Lambda, want: Option<Ty>, span: Span) -> Expr {
+        if self.is_arrow_of_c(lambda, span) {
+            return Expr::error(span);
+        }
         let is_function = match want {
             Some(want) if want.is_error() => return Expr::error(span),
             Some(want) => self.types.class_of(want).is_some_and(|c| self.function_of(c).is_some()),

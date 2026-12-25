@@ -11,6 +11,8 @@ pub(crate) struct Special {
     /// `Array<T>` has the methods of `T[]`.
     pub array: Option<ClassTemplateId>,
     pub nullable: Option<ClassTemplateId>,
+    /// The class of objects that hold a pointer.
+    pub pointer: Option<ClassTemplateId>,
     pub record: Option<ClassTemplateId>,
     pub enumeration: Option<ClassTemplateId>,
     pub iterable: Option<ClassTemplateId>,
@@ -42,6 +44,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn find_special_classes(&mut self) {
         let find = |c: &Self, name: &str| c.files[STD].classes.get(&Sym::new(name)).copied();
         self.special.array = find(self, "Array");
+        self.special.pointer = find(self, "Pointer");
         self.special.nullable = find(self, "Nullable");
         self.special.record = find(self, "Record");
         self.special.enumeration = find(self, "Enum");
@@ -251,18 +254,18 @@ impl<'a> Checker<'a> {
                 Some(self.instantiate(array, None, vec![e]))
             }
             TyKind::Boxed(p) => self.wrapper(p),
-            _ if ty.is_prim() => self.wrapper(ty),
-            _ => None,
+            _ => self.wrapper(ty),
         }
     }
 
-    /// The class of the object that holds a primitive value, such as `Integer` for `int`. The
-    /// objects that hold a struct belong to the struct itself.
-    pub(crate) fn wrapper(&self, prim: Ty) -> Option<ClassId> {
-        if let TyKind::Struct(c) = self.types.kind(prim) {
-            return Some(*c);
-        }
-        let id = self.special.wrappers.get(&prim)?;
+    /// The class of the object that holds a value that is no object, such as `Integer` for
+    /// `int`. The objects that hold a struct belong to the struct itself.
+    pub(crate) fn wrapper(&self, value: Ty) -> Option<ClassId> {
+        let id = match self.types.kind(value) {
+            TyKind::Struct(c) => return Some(*c),
+            TyKind::Ptr(..) => self.special.pointer?,
+            _ => *self.special.wrappers.get(&value)?,
+        };
         Some(self.class_templates[id.0 as usize].raw)
     }
 

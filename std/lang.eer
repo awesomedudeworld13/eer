@@ -553,6 +553,21 @@ final class Short extends Number implements Comparable<Short> {
     static Short valueOf(short value) { return value; }
 }
 
+/** What a pointer becomes where an object is needed, as in `Object o = &x;`. */
+final class Pointer {
+    private final void* address;
+    private Pointer(void* address) { this.address = address; }
+
+    boolean equals(Object other) { return other instanceof Pointer p && p.address == address; }
+    int hashCode() { return hashCode(address); }
+    String toString() { return toString(address); }
+
+    static int hashCode(void* address) { unsafe { return Long.hashCode((long) address); } }
+    static String toString(void* address) {
+        unsafe { return address == null ? "null" : "0x" + Long.toHexString((long) address); }
+    }
+}
+
 final class Integer extends Number implements Comparable<Integer> {
     private final int value;
     private Integer(int value) { this.value = value; }

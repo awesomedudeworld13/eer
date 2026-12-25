@@ -1,0 +1,40 @@
+struct Point { double x, y; double length() { return x + y; } }
+class Item { int id; Point at; }
+
+Point make() { return new Point(1, 2); }
+
+unsafe void uses(int* p, void* v, float* f, volatile int* device) {
+    final int LIMIT = 10;
+    int n = 1;
+    print(*v);
+    print(v + 1);
+    print(*n);
+    print(&LIMIT);
+    print(&make());
+    print(&make().x);
+    print(p == f);
+    print(p + f);
+    print(p * 2);
+    p.length();
+    p.x = 1;
+    p[1.5] = 2;
+    p += p;
+    print(p->x);
+    int small = (int) p;
+    boolean b = (boolean) p;
+    int* big = (int*) (0xFE20_0000 + 4);
+}
+
+unsafe void conversions(int* p, void* v, volatile int* device) {
+    Item item = new Item();
+    float* g = p;
+    int* h = device;
+    int* i = 5;
+    int* j = &item;
+    int* k = v;
+    int* l = &item.at.x;
+    if (p) print("yes");
+    String s = (String) p;
+}
+
+void main() { }

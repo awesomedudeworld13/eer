@@ -30,6 +30,7 @@ pub(crate) fn passing_constructor(class: &ClassDecl, parent: &FuncDecl) -> Rc<Fu
     let mut made = Rc::into_inner(made).unwrap();
     made.params = parent.params.clone();
     made.mods.vis = parent.mods.vis;
+    made.mods.is_unsafe = parent.mods.is_unsafe;
     Rc::new(made)
 }
 

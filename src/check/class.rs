@@ -956,6 +956,8 @@ impl<'a> Checker<'a> {
             Some(format!("`{}` is `final` in the parent, so it cannot be overridden", ast.name))
         } else if first.mods.is_static != ast.mods.is_static {
             Some(format!("one `{}` is `static` and the other is not", ast.name))
+        } else if ast.mods.is_unsafe && !first.mods.is_unsafe {
+            Some(format!("`{}` is not `unsafe` in the parent, so it cannot be here", ast.name))
         } else if ret != sig.ret && !self.is_narrower(sig.ret, ret) {
             let (new, old) = (self.show(sig.ret), self.show(ret));
             Some(format!("this returns `{new}`, but the method it overrides returns `{old}`"))
@@ -1134,7 +1136,7 @@ impl<'a> Checker<'a> {
                         let Some(init) = &f.init else { continue };
                         let Some((owner, i)) = s.find_field(c, f.name) else { continue };
                         let ty = s.class(owner).fields[i as usize].ty;
-                        let value = s.expr_to(init, ty);
+                        let value = s.first_value(f, init, ty);
                         let Some(this) = s.this(f.name_span) else { continue };
                         let place = Expr::new(ExprKind::Field(Box::new(this), owner, i), ty, f.name_span);
                         let set = ExprKind::Assign(Box::new(place), Box::new(value));

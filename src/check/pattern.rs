@@ -348,6 +348,10 @@ impl<'a> Checker<'a> {
             let boxed = self.coerce(object, boxed);
             return self.coerce(boxed, to);
         }
+        if let (true, Some(holder)) = (self.types.is_ptr(to), self.wrapper(to)) {
+            let object = Expr::new(ExprKind::Upcast(Box::new(value)), self.class(holder).ty, span);
+            return self.held_pointer(object, to);
+        }
         Expr::new(ExprKind::Upcast(Box::new(value)), to, span)
     }
 

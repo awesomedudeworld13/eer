@@ -42,7 +42,8 @@ impl<'a> Checker<'a> {
             let is_wrapper = self.types.class_of(from).is_some_and(|c| self.wrapped(c) == Some(prim));
             return is_wrapper || from == Ty::NULL;
         }
-        if self.types.is_value(from) || from_prim.is_some() {
+        let is_held_pointer = self.types.is_ptr(from) && !self.types.is_ptr(to);
+        if self.types.is_value(from) || from_prim.is_some() || is_held_pointer {
             let wrapper = self.wrapper(from_prim.unwrap_or(from));
             return match (wrapper, self.types.class_of(to)) {
                 (Some(wrapper), Some(target)) => self.is_subclass(wrapper, target),
@@ -81,7 +82,8 @@ impl<'a> Checker<'a> {
             let value = self.cast_number(e, prim);
             return Ok(Expr::new(ExprKind::Wrap(Box::new(value)), to, span));
         }
-        if self.types.is_value(from) || self.types.unboxed(from).is_some() {
+        let is_held_pointer = self.types.is_ptr(from) && !self.types.is_ptr(to);
+        if self.types.is_value(from) || self.types.unboxed(from).is_some() || is_held_pointer {
             // An object that holds the value, for a type like `Object` or `Comparable`.
             let wrapper = self.wrapper(self.types.unboxed(from).unwrap_or(from)).unwrap();
             self.mark_live(wrapper);
@@ -107,6 +109,11 @@ impl<'a> Checker<'a> {
         }
         if from == Ty::NULL {
             return self.types.is_nullable(to);
+        }
+        if let (TyKind::Ptr(a, from_volatile), TyKind::Ptr(b, to_volatile)) =
+            (self.types.kind(from), self.types.kind(to))
+        {
+            return (a == b || *b == Ty::VOID) && (*to_volatile || !from_volatile);
         }
         if !self.types.is_ref(from) || !self.types.is_ref(to) {
             return false;
@@ -170,6 +177,10 @@ impl<'a> Checker<'a> {
             d = d.help(format!("to read a number from text, write `{parse}`"));
         } else if to == Ty::BOOL && from.is_numeric() {
             d = d.help("compare it with a number: `value != 0`");
+        } else if to == Ty::BOOL && self.types.is_ptr(from) {
+            d = d.help("compare it with `null`: `pointer != null`");
+        } else if self.types.is_ptr(to) && (self.types.is_ptr(from) || from.is_integral()) {
+            d = d.help(format!("in `unsafe` code, `({t}) value` treats it as one"));
         } else if from == Ty::BOOL && to_prim.is_numeric() {
             d = d.help("write `value ? 1 : 0`");
         } else if from == Ty::NULL {

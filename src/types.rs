@@ -386,6 +386,11 @@ impl Types {
         t.is_prim() || self.is_struct(t)
     }
 
+    /// True for values that need an object to hold them where an object is expected.
+    pub fn needs_holder(&self, t: Ty) -> bool {
+        self.is_value(t) || self.is_ptr(t)
+    }
+
     /// True for types whose values are references to objects.
     pub fn is_ref(&self, t: Ty) -> bool {
         matches!(self.kind(t), TyKind::Null | TyKind::Class(_) | TyKind::Array(_))

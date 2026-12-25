@@ -38,6 +38,8 @@ impl FnGen<'_, '_> {
         walk(&self.body.code, &mut |n| {
             if let Node::Stmt(Stmt { kind: StmtKind::Try(t), .. }) = n {
                 all.extend(self.changed_in(t));
+                // Any code may change these.
+                all.extend(self.addressed.iter().filter(|id| !self.g.is_shared(self.body.local(**id))));
             }
         });
         (self.pinned, self.copies) = all.into_iter().partition(|id| self.needs_memory(*id));

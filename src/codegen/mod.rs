@@ -40,6 +40,8 @@ pub(crate) struct Gen<'a> {
     values: RefCell<BTreeSet<Ty>>,
     /// Methods of structs that are called on objects.
     unboxing: RefCell<BTreeSet<FuncId>>,
+    /// The types of what pointers point at, if memory is used as several types.
+    aliases: RefCell<BTreeMap<String, Ty>>,
 }
 
 /// Generates one C file for the whole program.
@@ -61,6 +63,7 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
         cells: RefCell::default(),
         values: RefCell::default(),
         unboxing: RefCell::default(),
+        aliases: RefCell::default(),
     };
 
     let mut code = String::new();
@@ -212,8 +215,7 @@ impl<'a> Gen<'a> {
             Ty::STRING => "EerString*",
             _ => match self.program.types.kind(t) {
                 TyKind::Ptr(to, volatile) => {
-                    let volatile = if *volatile { "volatile " } else { "" };
-                    return format!("{volatile}{}*", self.cty(*to));
+                    return format!("{}{}*", self.cty(*to), if *volatile { " volatile" } else { "" });
                 }
                 TyKind::Boxed(p) if p.is_prim() => return format!("{}n", self.cty(*p)),
                 TyKind::Boxed(_) | TyKind::Struct(_) => return self.value_type(t),
@@ -243,8 +245,11 @@ impl<'a> Gen<'a> {
 
     /// The name for elements of arrays, which the runtime uses in the names of its macros.
     pub(crate) fn elem_name(&self, ty: Ty) -> String {
-        let cty = self.cty(ty);
-        if cty.contains('*') { "ref".into() } else { cty }
+        match self.program.types.is_ptr(ty) {
+            true => self.value_type(ty),
+            false if self.program.types.is_ref(ty) => "ref".into(),
+            false => self.cty(ty),
+        }
     }
 
     // ----- constants -----
@@ -260,6 +265,7 @@ impl<'a> Gen<'a> {
             Const::Float(v) => names::float(*v, ty == Ty::FLOAT),
             Const::Int(v) => match ty {
                 Ty::DOUBLE | Ty::FLOAT => names::float(*v as f64, ty == Ty::FLOAT),
+                _ if self.program.types.is_ptr(ty) => format!("(({}) {:#x})", self.cty(ty), *v as u64),
                 _ => names::int(*v, ty),
             },
         }

@@ -622,8 +622,13 @@ impl Parser {
                 params.push(Param { name: Sym::new(""), span, ty: None, default: None, variadic: true });
                 break;
             }
-            self.modifiers()?;
-            let ty = self.ty()?;
+            let is_volatile = self.modifiers()?.is_volatile;
+            let mut ty = self.ty()?;
+            if is_volatile && !make_pointee_volatile(&mut ty) {
+                let d = Diagnostic::error(ty.span, "a parameter cannot be `volatile`")
+                    .help("a pointer can point at something `volatile`: `volatile int* p`");
+                return self.fail(d);
+            }
             let variadic = self.eat(P::Ellipsis);
             if !matches!(self.tok(), Tok::Ident(_)) && matches!(self.tok(), Tok::P(P::Comma | P::RParen)) {
                 // `f(x)` where a type was expected: most likely the type is missing.
@@ -1063,8 +1068,13 @@ impl Parser {
             ExprKind::Assign { .. } | ExprKind::IncDec { .. } | ExprKind::Call { .. } | ExprKind::New { .. }
         ) {
             let mut d = Diagnostic::error(e.span, "this value is not used");
-            if let ExprKind::Binary(BinOp::Eq, ..) = e.kind {
-                d = d.help("`==` compares; use `=` to assign");
+            match &e.kind {
+                ExprKind::Binary(BinOp::Eq, ..) => d = d.help("`==` compares; use `=` to assign"),
+                ExprKind::Lambda(l) if matches!(&l.params[..], [p] if p.ty.is_none()) => {
+                    let name = l.params[0].name;
+                    d = d.help(format!("this is a lambda; what a pointer points at is `{name}.field`"));
+                }
+                _ => {}
             }
             self.report(d);
         }
@@ -1193,7 +1203,8 @@ impl Parser {
         if let Some(p) = self.prim() {
             // `int` can only start a declaration, or something like `int[]::new`.
             let next = self.tok_at(1);
-            return p != Prim::Void && !matches!(next, Tok::P(P::ColonColon | P::Dot | P::LParen));
+            let is_type = p != Prim::Void || *next == Tok::P(P::Star);
+            return is_type && !matches!(next, Tok::P(P::ColonColon | P::Dot | P::LParen));
         }
         self.looks_like(|p| {
             p.ty()?;

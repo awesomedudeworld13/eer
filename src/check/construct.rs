@@ -270,6 +270,7 @@ impl<'a> Checker<'a> {
         }
         let m = self.match_call(constructors, &name, &[], args, None, None, span)?;
         let ast = self.template(m.id).ast.clone();
+        self.check_unsafe_call(&ast, span);
         if !self.may_use(class, ast.mods.vis) {
             self.report(
                 Diagnostic::error(span, format!("this constructor of `{name}` is private"))
