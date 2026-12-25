@@ -15,6 +15,8 @@ pub(crate) struct Special {
     pub enumeration: Option<ClassTemplateId>,
     pub iterable: Option<ClassTemplateId>,
     pub iterator: Option<ClassTemplateId>,
+    pub throwable: Option<ClassTemplateId>,
+    pub closeable: Option<ClassTemplateId>,
     /// `(A, B) -> R` is short for the interface `Fn2<A, B, R>`. This lists them by the number
     /// of their parameters.
     pub functions: HashMap<usize, ClassTemplateId>,
@@ -45,6 +47,8 @@ impl<'a> Checker<'a> {
         self.special.enumeration = find(self, "Enum");
         self.special.iterable = find(self, "Iterable");
         self.special.iterator = find(self, "Iterator");
+        self.special.throwable = find(self, "Throwable");
+        self.special.closeable = find(self, "AutoCloseable");
         for n in 0..10 {
             if let Some(id) = find(self, &format!("Fn{n}")) {
                 self.special.functions.insert(n, id);

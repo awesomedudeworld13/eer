@@ -44,6 +44,7 @@ enum {
 /* Every object starts with a pointer to one of these. */
 typedef struct EerType {
     const char *name;
+    const char *package; /* what Java writes before the name: "java.lang." */
     u32 size;        /* bytes of the fixed part, with the pointer to the type */
     u32 elem_size;   /* arrays: bytes per element */
     u8 kind;
@@ -163,34 +164,82 @@ void eer_flush(i32 file);
 
 /* ----- failures ----- */
 
-EER_NORETURN void eer_throw_div_zero(void);
+/* A `try` that is running. The registers say where to go on if something is thrown. */
+#if defined(__x86_64__) && !defined(_WIN32)
+typedef void *EerRegisters[8];
+#elif defined(__aarch64__)
+typedef void *EerRegisters[21];
+#else
+#include <setjmp.h>
+typedef jmp_buf EerRegisters;
+#define eer_save_registers(registers) setjmp(registers)
+#define eer_restore_registers(registers) longjmp(registers, 1)
+#endif
+
+typedef struct EerTry {
+    EerRegisters registers;
+    struct EerTry *next; /* the one around it */
+    void *exception;
+} EerTry;
+
+extern _Thread_local EerTry *eer_tries;
+
+EER_INLINE void eer_begin_try(EerTry *t) {
+    t->next = eer_tries;
+    eer_tries = t;
+}
+EER_INLINE void eer_end_try(const EerTry *t) { eer_tries = t->next; }
+
+#ifndef eer_save_registers
+/* Returns 0 at first, and 1 when something was thrown. */
+int eer_save_registers(EerRegisters registers) __attribute__((returns_twice));
+EER_NORETURN void eer_restore_registers(EerRegisters registers);
+#endif
+
+EER_NORETURN void eer_throw(void *exception);
+/* `message` says what does not work, and why. */
 EER_NORETURN void eer_throw_null(const char *message);
-/* `array` may also be `null`; `what` is its text in the source. */
+/* An array that is `null` ends up here too; `what` is how the program calls it. */
 EER_NORETURN void eer_throw_index(const void *array, i32 index, const char *what);
 EER_NORETURN void eer_throw_cast(const void *object, const char *to);
 EER_NORETURN void eer_assert_failed(const char *text, const EerString *message);
+
+/* These are written in Eer, see the class `Failure`. */
+EER_NORETURN void eer_fail_division(void);
+EER_NORETURN void eer_fail_null(EerString *message);
+EER_NORETURN void eer_fail_index(i32 index, i32 length);
+EER_NORETURN void eer_fail_position(i32 index, i32 length);
+EER_NORETURN void eer_fail_range(i32 from, i32 to, i32 length);
+EER_NORETURN void eer_fail_cast(EerString *from, EerString *to);
+EER_NORETURN void eer_fail_size(i32 length);
+EER_NORETURN void eer_fail_assertion(EerString *message);
+EER_NORETURN void eer_fail_copy(void *from, i32 at, i32 length, void *to, i32 to_at, i32 to_length, i32 count);
+EER_NORETURN void eer_fail_copy_type(void *from, void *to);
+void eer_uncaught(void *exception);
+
+EER_NORETURN void eer_System_exit(i32 code);
 
 /* ----- arithmetic that C leaves undefined ----- */
 
 #define EER_SIGNED_DIV(bits)                                                    \
     EER_INLINE i##bits eer_div_i##bits(i##bits a, i##bits b) {                  \
-        if (EER_UNLIKELY(b == 0)) eer_throw_div_zero();                         \
+        if (EER_UNLIKELY(b == 0)) eer_fail_division();                         \
         /* The smallest number divided by -1 does not fit; it wraps around. */  \
         if (EER_UNLIKELY(b == -1)) return (i##bits) -(u##bits) a;               \
         return a / b;                                                           \
     }                                                                           \
     EER_INLINE i##bits eer_rem_i##bits(i##bits a, i##bits b) {                  \
-        if (EER_UNLIKELY(b == 0)) eer_throw_div_zero();                         \
+        if (EER_UNLIKELY(b == 0)) eer_fail_division();                         \
         if (EER_UNLIKELY(b == -1)) return 0;                                    \
         return a % b;                                                           \
     }
 #define EER_UNSIGNED_DIV(bits)                                                  \
     EER_INLINE u##bits eer_div_u##bits(u##bits a, u##bits b) {                  \
-        if (EER_UNLIKELY(b == 0)) eer_throw_div_zero();                         \
+        if (EER_UNLIKELY(b == 0)) eer_fail_division();                         \
         return a / b;                                                           \
     }                                                                           \
     EER_INLINE u##bits eer_rem_u##bits(u##bits a, u##bits b) {                  \
-        if (EER_UNLIKELY(b == 0)) eer_throw_div_zero();                         \
+        if (EER_UNLIKELY(b == 0)) eer_fail_division();                         \
         return a % b;                                                           \
     }
 EER_SIGNED_DIV(32)
@@ -222,6 +271,7 @@ EER_INLINE u64 eer_f64_to_u64(f64 x) {
 /* ----- functions of the standard library that are written in C ----- */
 
 EerString *eer_Object_className(const void *o);
+EerString *eer_Object_packageName(const void *o);
 EER_INLINE i32 eer_Object_address(const void *o) {
     u64 a = (u64) (uintptr_t) o >> 3;
     return (i32) ((a * 0x9E3779B97F4A7C15ull) >> 33);
@@ -267,7 +317,7 @@ EER_INLINE f32 eer_f32_of_bits(i32 v) { return ((union { i32 i; f32 f; }) {v}).f
 EER_INLINE i64 eer_f64_bits(f64 v) { return ((union { f64 f; i64 i; }) {v}).i; }
 EER_INLINE f64 eer_f64_of_bits(i64 v) { return ((union { i64 i; f64 f; }) {v}).f; }
 
-void eer_Array_copy(const void *from, i32 at, void *to, i32 to_at, i32 count);
+void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count);
 
 /* The arguments of the program, for `main(String[] args)`. */
 void *eer_program_args(const EerType *type, i32 count, char **args);

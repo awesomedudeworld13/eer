@@ -1,0 +1,49 @@
+cleaning up
+cleaning up again
+3 -1 3 2
+ArithmeticException: / by zero
+ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3
+NegativeArraySizeException: -4
+StringIndexOutOfBoundsException: Index 7 out of bounds for length 3
+StringIndexOutOfBoundsException: Range [2, 1) out of bounds for length 3
+NullPointerException: cannot call `length` because `nothing` is null
+NullPointerException: cannot call `compareTo` because `nothing` is null
+NullPointerException: cannot use `noNumber` as a number because it is null
+ClassCastException: a String is not an Integer
+NumberFormatException: For input string: "12a"
+NumberFormatException: For input string: "1.5x"
+ArrayIndexOutOfBoundsException: arraycopy: last source index 4 out of bounds for int[3]
+NullPointerException: cannot throw an exception because `null` is null
+error: java.lang.AssertionError: too short
+not enough 7
+no answer VeryOffline true
+null UnsupportedOperationException false
+nothing happens
+in between
+outer because of inner
+BankError: the same
+open front
+open back
+between front and back
+close back
+close front
+open stuck
+fine so far
+close stuck
+caught: cannot close stuck
+after closing
+open stuck
+close stuck
+the first problem 1 cannot close stuck
+open good
+close good
+a door needs a name
+nothing to close
+open mine
+mine
+close mine
+chosen
+77
+12 -1
+BankError: deep | java.lang.Throwable: BankError: deep
+BankError null java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 4

@@ -73,6 +73,9 @@ impl<'a> Checker<'a> {
         }
         if let Some(prim) = self.types.unboxed(to) {
             if !from.is_prim() {
+                if let Some(c) = self.types.class_of(from) {
+                    self.members(c);
+                }
                 return Ok(Expr::new(ExprKind::Unbox(Box::new(e)), to, span));
             }
             let value = self.cast_number(e, prim);

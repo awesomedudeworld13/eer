@@ -174,14 +174,14 @@ static u32 decode(const u8 *p) {
 }
 
 u32 eer_string_char_at(const EerString *s, i32 i) {
-    if ((u32) i >= (u32) eer_string_length(s)) eer_throw_string_index(i, eer_string_length(s));
+    if ((u32) i >= (u32) eer_string_length(s)) eer_fail_position(i, eer_string_length(s));
     return decode(s->data + byte_at(s, i));
 }
 
 EerString *eer_String_slice(const EerString *s, i32 from, i32 to) {
     i32 length = eer_string_length(s);
     if (from < 0 || to > length || from > to) {
-        eer_throw_string_index(from < 0 || from > to ? from : to, length);
+        eer_fail_range(from, to, length);
     }
     if (from == 0 && to == length) return (EerString *) s;
     i32 start = byte_at(s, from), end = start;

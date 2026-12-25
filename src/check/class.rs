@@ -54,6 +54,8 @@ pub struct Class {
     pub lambda: Option<FuncId>,
     /// The name of its struct in the runtime, for classes that the runtime uses itself.
     pub c_struct: Option<String>,
+    /// What Java's `getName` puts before the name: `java.lang.`.
+    pub package: String,
     pub span: Span,
     pub(crate) methods: Vec<TemplateId>,
     has_header: Progress,
@@ -225,10 +227,12 @@ impl<'a> Checker<'a> {
             };
             self.types.class(kind, open)
         };
-        let c_struct = ast.mods.attr("Layout").and_then(|a| match &a.args.first()?.kind {
-            ast::ExprKind::Str(s) => Some(s.to_string()),
-            _ => None,
-        });
+        let c_struct = ast.mods.text("Layout").map(String::from);
+        let default = if self.class_templates[id.0 as usize].env.file == STD { "java.lang" } else { "" };
+        let package = match ast.mods.text("Package").unwrap_or(default) {
+            "" => String::new(),
+            name => format!("{name}."),
+        };
         self.classes.push(Class {
             template: id,
             args,
@@ -242,6 +246,7 @@ impl<'a> Checker<'a> {
             captures,
             lambda: None,
             c_struct,
+            package,
             span: ast.name_span,
             methods: Vec::new(),
             has_header: Progress::Todo,
@@ -279,6 +284,7 @@ impl<'a> Checker<'a> {
             captures,
             lambda: Some(func),
             c_struct: None,
+            package: String::new(),
             span,
             methods: Vec::new(),
             has_header: Progress::Done,
@@ -515,6 +521,13 @@ impl<'a> Checker<'a> {
         }
         let mut methods = Vec::new();
         for (i, m) in ast.methods.iter().enumerate() {
+            if m.mods.attr("Implied").is_some() && !is_static_part {
+                let theirs = self.parents_constructors(c, &ast);
+                if !theirs.is_empty() {
+                    methods.extend(theirs);
+                    continue;
+                }
+            }
             if m.mods.is_static {
                 let known = self.class_template(c).static_methods.get(&i).copied();
                 methods.push(known.unwrap_or_else(|| {
@@ -531,6 +544,29 @@ impl<'a> Checker<'a> {
         class.fields = fields;
         class.methods = methods;
         self.class(c)
+    }
+
+    /// A class that has no constructors gets those of its parent, with the same parameters.
+    fn parents_constructors(&mut self, c: ClassId, ast: &ast::ClassDecl) -> Vec<TemplateId> {
+        self.header(c);
+        let Some(parent) = self.class(c).parent.filter(|p| *p != ClassId::OBJECT) else {
+            return Vec::new();
+        };
+        let env = self.class_env(c);
+        let mut made = Vec::new();
+        for m in self.constructors(parent) {
+            let theirs = self.template(m).ast.clone();
+            if theirs.mods.vis == Visibility::Private {
+                continue;
+            }
+            let sig = self.signature(m);
+            let open = sig.fallbacks.len().min(self.class(c).args.len());
+            let sig = Sig { fallbacks: vec![Ty::OBJECT; open], declared: open, ..(*sig).clone() };
+            let id = self.add_template(synth::passing_constructor(ast, &theirs), env.clone(), Some(c), false);
+            self.templates[id.0 as usize].sig = Some(Rc::new(sig));
+            made.push(id);
+        }
+        made
     }
 
     /// Finds an instance field, looking through the parents. Returns the class that has it.

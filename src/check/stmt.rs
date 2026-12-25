@@ -30,7 +30,7 @@ impl<'a> Checker<'a> {
         out
     }
 
-    fn block(&mut self, b: &ast::Block) -> Vec<Stmt> {
+    pub(crate) fn block(&mut self, b: &ast::Block) -> Vec<Stmt> {
         self.scoped(|c| c.stmts(&b.stmts))
     }
 
@@ -180,7 +180,9 @@ impl<'a> Checker<'a> {
             Ast::Switch(s) => StmtKind::Block(None, self.switch_stmt(s)),
             Ast::Yield(e) => return self.give(e, out),
             Ast::Class(decl) => return self.local_class(decl),
-            _ => {
+            Ast::Throw(e) => self.throw(e),
+            Ast::Try(t) => self.try_stmt(t, span),
+            Ast::Synchronized(..) | Ast::Asm(_) => {
                 self.error(span, "this statement is not supported yet");
                 return;
             }
@@ -206,7 +208,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn declarator(&mut self, v: &Declarator, is_final: bool, out: &mut Vec<Stmt>) {
+    pub(crate) fn declarator(&mut self, v: &Declarator, is_final: bool, out: &mut Vec<Stmt>) {
         let Some(ty) = &v.ty else {
             // `var x = value;`
             let init = match &v.init {
@@ -345,24 +347,35 @@ impl<'a> Checker<'a> {
 
     /// Calls a method without parameters.
     pub(crate) fn call_plain(&mut self, object: Expr, name: &str) -> Expr {
+        self.call_known(object, name, Vec::new())
+    }
+
+    /// Calls a method for a part of the language that relies on it. The arguments have to have
+    /// the right types.
+    pub(crate) fn call_known(&mut self, object: Expr, name: &str, args: Vec<Expr>) -> Expr {
         let span = object.span;
         let Some(c) = self.class_for(object.ty) else { return Expr::error(span) };
         let found = self.methods_named(c, Sym::new(name));
-        let Some(m) = found.into_iter().find(|m| self.template(*m).ast.params.is_empty()) else {
+        let Some(m) = found.into_iter().find(|m| self.template(*m).ast.params.len() == args.len()) else {
             return Expr::error(span);
         };
         let (ret, owner) = (self.signature(m).ret, self.template(m).owner.unwrap());
         let callee = self.method_callee(m, Vec::new());
         let ty = self.this_type(owner);
-        let object = self.upcast(object, ty);
-        Expr::new(ExprKind::Call(callee, vec![object]), ret, span)
+        let mut all = vec![self.upcast(object, ty)];
+        all.extend(args);
+        Expr::new(ExprKind::Call(callee, all), ret, span)
     }
 
     // ----- jumps and loops -----
 
-    pub(crate) fn push_target(&mut self, label: Option<Sym>, is_loop: bool) -> TargetId {
-        let id = TargetId(self.next_target);
+    pub(crate) fn new_target(&mut self) -> TargetId {
         self.next_target += 1;
+        TargetId(self.next_target - 1)
+    }
+
+    pub(crate) fn push_target(&mut self, label: Option<Sym>, is_loop: bool) -> TargetId {
+        let id = self.new_target();
         self.cx().targets.push(Target { id, label, is_loop, breaks: None, continues: None, result: None });
         id
     }

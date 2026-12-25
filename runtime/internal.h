@@ -7,8 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-EER_NORETURN void eer_throw_string_index(i32 index, i32 length);
-
 /* number.c: these write text without a zero at the end and return its length. */
 #define EER_NUMBER_MAX 32
 i32 eer_format_i64(char *out, i64 v);

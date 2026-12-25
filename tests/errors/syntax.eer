@@ -10,5 +10,8 @@ void main() {
     if x > 3 {
         print(x);
     }
+    try {
+        print(x);
+    }
     print("unfinished);
 }
