@@ -273,6 +273,7 @@ pub struct Checker<'a> {
     failed: Option<ClassId>,
     misused: resolve::Misused,
     shared_elems: HashSet<Ty>,
+    libraries: BTreeSet<String>,
 }
 
 /// The checked program, ready for code generation.
@@ -290,6 +291,8 @@ pub struct Program {
     pub shared_elems: HashSet<Ty>,
     /// Functions that the runtime calls.
     pub exported: Vec<FuncId>,
+    /// Libraries that `@Link` names.
+    pub libraries: BTreeSet<String>,
     /// The class with the methods of each type of array.
     pub array_classes: HashMap<Ty, ClassId>,
 }
@@ -339,6 +342,7 @@ pub fn check(
         failed: None,
         misused: resolve::Misused::default(),
         shared_elems: HashSet::new(),
+        libraries: BTreeSet::new(),
     };
     for (file, module) in &modules {
         c.declare(*file, module);
@@ -369,6 +373,7 @@ pub fn check(
             versions: c.dispatch.versions,
             shared_elems: c.shared_elems,
             exported,
+            libraries: c.libraries,
             array_classes,
         }),
         _ => None,
@@ -667,6 +672,14 @@ impl<'a> Checker<'a> {
             let default = || format!("eer_{}", name.replace('.', "_"));
             ir::Linkage::Runtime(symbol("Symbol").unwrap_or_else(default))
         } else {
+            if let Some(library) = symbol("Link") {
+                let is_name = |c: char| c.is_ascii_alphanumeric() || "_+.".contains(c);
+                if library.is_empty() || !library.chars().all(is_name) {
+                    self.error(ast.name_span, format!("`{library}` is not the name of a library"));
+                } else {
+                    self.libraries.insert(library);
+                }
+            }
             ir::Linkage::C(symbol("Symbol").unwrap_or_else(|| ast.name.to_string()))
         };
         let in_interface = owner.is_some_and(|c| self.class(c).kind == ClassKind::Interface);

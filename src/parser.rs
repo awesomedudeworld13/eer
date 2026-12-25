@@ -1497,11 +1497,12 @@ impl Parser {
         self.expect(P::LParen)?;
         let mut asm =
             Asm { template: String::new(), outputs: Vec::new(), inputs: Vec::new(), clobbers: Vec::new() };
+        let has_code = matches!(self.tok(), Tok::Str(_));
         while let Tok::Str(s) = self.tok().clone() {
             self.bump();
             asm.template.push_str(&s);
         }
-        if asm.template.is_empty() {
+        if !has_code {
             let d = Diagnostic::error(self.span(), "expected a string with the assembly code");
             return self.fail(d);
         }

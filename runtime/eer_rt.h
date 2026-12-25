@@ -390,6 +390,8 @@ void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count);
 /* The arguments of the program, for `main(String[] args)`. */
 void *eer_program_args(const EerType *type, i32 count, char **args);
 
+#include "hardware.h"
+
 /* The compiled program. */
 i32 eer_start(i32 count, char **args);
 

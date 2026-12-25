@@ -87,8 +87,21 @@ impl<'a> Gen<'a> {
             _ => {}
         }
         let name = self.value_type(ty);
+        let layout = match *self.program.types.kind(ty) {
+            TyKind::Struct(c) => {
+                let (class, mut text) = (self.class(c), String::new());
+                if class.is_packed {
+                    text.push_str(" __attribute__((packed))");
+                }
+                if class.align > 1 {
+                    let _ = write!(text, " __attribute__((aligned({})))", class.align);
+                }
+                text
+            }
+            _ => String::new(),
+        };
         let any = if self.live.reinterprets { "EER_ANY " } else { "" };
-        let _ = writeln!(out, "struct {any}{name} {{\n{parts}}};\nEER_ELEM({name}, {name})");
+        let _ = writeln!(out, "struct {any}{name} {{\n{parts}}}{layout};\nEER_ELEM({name}, {name})");
     }
 
     /// `*pointer`. When the program treats memory as something else than it is, C must not
@@ -123,9 +136,13 @@ impl<'a> Gen<'a> {
             Ty::INT | Ty::UINT | Ty::CHAR | Ty::FLOAT => 4,
             _ => match self.program.types.kind(ty) {
                 TyKind::Struct(c) => {
-                    let (mut size, mut align) = (0, 1);
+                    let class = self.class(*c);
+                    let (mut size, mut align) = (0, class.align);
                     for m in self.members(*c) {
-                        let part = self.layout(self.member_type(m).1);
+                        let mut part = self.layout(self.member_type(m).1);
+                        if class.is_packed {
+                            part.1 = 1;
+                        }
                         size = align_up(size, part.1) + part.0;
                         align = align.max(part.1);
                     }
