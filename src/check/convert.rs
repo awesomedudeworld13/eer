@@ -220,14 +220,17 @@ impl<'a> Checker<'a> {
     /// `(type) e`, where the type is more specific than that of `e`: checked when it runs.
     pub(crate) fn downcast(&mut self, e: Expr, to: Ty) -> Expr {
         let span = e.span;
-        let class = match self.types.unboxed(to) {
-            Some(prim) => self.wrapper(prim),
-            None => self.class_for(to),
-        };
-        let Some(class) = class else { return Expr::error(span) };
+        let Some(class) = self.class_for(to) else { return Expr::error(span) };
         let ty = self.class(class).ty;
         let object = Expr::new(ExprKind::Downcast(Box::new(e)), ty, span);
-        self.coerce(object, to)
+        let value = self.types.unboxed(to).unwrap_or(to);
+        if !value.is_prim() {
+            return self.coerce(object, to);
+        }
+        // The object holds the value; it can still be `null`.
+        let boxed = self.types.boxed(value);
+        let boxed = self.coerce(object, boxed);
+        self.coerce(boxed, to)
     }
 
     pub(crate) fn make_binary(&mut self, op: BinOp, l: Expr, r: Expr, ty: Ty, span: Span) -> Expr {
