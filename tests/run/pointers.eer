@@ -1,0 +1,274 @@
+// Pointers work as in C, inside `unsafe` code. There is no `->`: `p.x` works on a pointer too.
+
+struct Point {
+    double x, y;
+    void move(double by) { x += by; }
+    double length() { return Math.sqrt(x * x + y * y); }
+    unsafe Point* self() { return &this; }
+}
+
+struct Node {
+    int value;
+    Node* next;
+}
+
+class Item {
+    int id = 1;
+    Point at = new Point(1, 2);
+    String name = "item";
+    static int made = 5;
+    unsafe int* idAddress() { return &id; }
+}
+
+unsafe void swap(int* a, int* b) {
+    int t = *a;
+    *a = *b;
+    *b = t;
+}
+
+unsafe void basics() {
+    int a = 1, b = 2;
+    swap(&a, &b);
+    print(a, b);
+    int[] numbers = { 10, 20, 30, 40 };
+    int* p = &numbers[0];
+    print(*p, p[1], *(p + 2), p[3]--, p[3]);
+    p++;
+    *p += 5;
+    *p++ = 7;
+    print(numbers[1], *p, p - &numbers[0]);
+    p -= 2;
+    print(p == &numbers[0], p < &numbers[1], p >= &numbers[1], p != null);
+    for (int* q = p; q < p + 4; q++) *q *= 2;
+    print(numbers[0], numbers[1], numbers[2], numbers[3]);
+    print(*(1 + p), p[numbers.length - 1], (p + 3) - p);
+    long n = 2;
+    byte small = 1;
+    print(p[n], p[small], *&a, &*p == p);
+    try {
+        int* outside = &numbers[4];
+    } catch (ArrayIndexOutOfBoundsException e) {
+        print(e.getMessage());
+    }
+    // Two pointers in one expression, one after the other.
+    int* from = &numbers[0], to = &numbers[2];
+    *to++ = *from++ + 1;
+    print(numbers[2], *to, *from);
+    int i = 0;
+    p[i++] = i++ * 100;
+    print(numbers[0], i);
+}
+
+unsafe void structs() {
+    Point pt = new Point(1, 2);
+    Point* p = &pt;
+    p.x = 10;
+    p.move(5);
+    print(p.x, pt, *p, p.self() == p);
+    double* x = &p.x;
+    *x = 3.5;
+    x[1] = 12;
+    print(pt, p.length());
+    Point** pp = &p;
+    (*pp).y = 99;
+    (**pp).move(1);
+    pp[0].x *= 2;
+    print(pt);
+    Point other = *p;
+    other.x = 0;
+    *p = new Point(p.y, p.x);
+    print(pt, other, *p == pt, *p != other);
+
+    Node third = new Node(3, null), second = new Node(2, &third), first = new Node(1, &second);
+    int sum = 0;
+    for (Node* n = &first; n != null; n = n.next) sum += n.value;
+    print(sum, first.next.next.value, third);
+    first.next.next.value = 50;
+    first.next.value++;
+    print(third.value, second.value, first == new Node(1, &second), first.equals(second));
+    print(first.hashCode() == new Node(1, &second).hashCode());
+}
+
+unsafe void objects() {
+    Item item = new Item();
+    *item.idAddress() = 7;
+    int* id = &item.id;
+    *id += 1;
+    double* y = &item.at.y;
+    *y = 50;
+    Point* at = &item.at;
+    at.move(9);
+    String* name = &item.name;
+    *name += "!";
+    int* made = &Item.made;
+    ++*made;
+    print(item.id, item.at, item.name, (*name).length(), Item.made);
+
+    Item[] items = { item, null };
+    Item* q = &items[1];
+    *q = new Item();
+    (*q).id = 33;
+    print(items[1].id, q[-1].id);
+    Object o = p(item);
+    print(o == null, o.equals(p(item)), o.toString().startsWith("0x"));
+    int* back = (int*) o;
+    print(*back, back == id);
+    int* none = null;
+    Object nothing = none;
+    print(none, nothing == null, (int*) nothing == null, "text: " + none);
+    int*[] many = new int*[3];
+    many[1] = id;
+    *many[1] = 44;
+    print(item.id, many[0], many[1] == id);
+    int[] numbers = { 1, 2, 3 };
+    many[2] = &numbers[0];
+    many[2]++;
+    print(*(many[2] + 1), *many[2]++, many[2][0], *(many[2] - 2));
+    int* walking = &numbers[0];
+    Runnable step = () -> { walking++; };
+    step.run();
+    step.run();
+    print(*walking, walking[-1], *(walking - 2));
+}
+
+unsafe int* p(Item item) { return &item.id; }
+
+unsafe void casts() {
+    float f = 1.0f;
+    print(Integer.toHexString(*(int*) &f));
+    *(int*) &f = 0x40490fdb;
+    print(f);
+    int[] numbers = { 0x01020304, -1 };
+    ubyte* bytes = (ubyte*) &numbers[0];
+    print(bytes[0], bytes[3], bytes[4], bytes[5]);
+    bytes[4] = 0;
+    print(numbers[1], *(long*) bytes == numbers[0] + ((long) numbers[1] << 32));
+    void* v = &numbers[1];
+    print(v == &numbers[1], (long) v - (long) bytes, *(int*) v);
+    ulong address = (ulong) v;
+    print(*(short*) address, *(ushort*) (address + 2));
+    long high = (long) (byte*) 0xFE20_0000, all = (long) (void*) -1;
+    print(Long.toHexString(high), all);
+
+    // The bytes of a struct in a buffer that has nothing to do with it.
+    ubyte[] buffer = new ubyte[32];
+    Point* p = (Point*) &buffer[8];
+    *p = new Point(1, 2);
+    p.x += 0.5;
+    buffer[14] = 0;
+    print(buffer[15], buffer[14], buffer[23], p.x, p.y);
+}
+
+class Changer {
+    unsafe static int set(int* p, int value) { *p = value; return value; }
+}
+
+unsafe void variables() {
+    // What an expression has already read does not change.
+    int x = 1;
+    print(x + Changer.set(&x, 10) + x);
+    print(x, Changer.set(&x, 20), x);
+    // Shared with a lambda.
+    int shared = 1;
+    int* p = &shared;
+    Runnable r = () -> { shared++; *p *= 10; };
+    r.run();
+    *p += 1;
+    print(shared, *p);
+    // Changed in a `try`.
+    int inside = 1;
+    Point pt = new Point();
+    int[] array = { 1, 2 };
+    int[]* pa = &array;
+    try {
+        Changer.set(&inside, 2);
+        pt.move(3);
+        double* y = &pt.y;
+        *y = 4;
+        *pa = new int[] { 1, 2, 3 };
+        if (inside == 2) throw new RuntimeException("stop");
+    } catch (RuntimeException e) {
+        print(inside, pt, array.length, array[2]);
+    }
+    int** pp = &p;
+    **pp = 5;
+    *pp = &x;
+    **pp = 6;
+    print(shared, x);
+}
+
+// A device whose registers are in memory. Each access has to happen as it is written.
+struct Uart {
+    volatile uint data;
+    volatile uint status;
+    uint[] none;
+}
+
+unsafe void devices() {
+    uint[] memory = new uint[8];
+    volatile uint* registers = &memory[0];
+    registers[0] = 1;
+    registers[0] = 2;
+    registers[1] |= 0x80;
+    uint seen = registers[0];
+    registers++;
+    print(seen, *registers, (*registers)++, *registers, *registers = 5);
+    Uart* uart = (Uart*) &memory[0];
+    uart.data = 'A';
+    while ((uart.status & 1) == 0) uart.status++;
+    volatile Uart* same = uart;
+    same.data++;
+    print(uart.data, uart.status, memory[0]);
+}
+
+static class Config {
+    static unsafe final Uart* UART = (Uart*) 0x1000_0000;
+    static unsafe final uint* NEXT = (uint*) (0x1000_0000L + 4 * 2);
+    unsafe final void* end = (void*) 0x2000;
+}
+
+void outside(int* p, Point* q) {
+    // Without `unsafe`, pointers can still be passed on and compared.
+    int* same = p;
+    void* any = q;
+    print(same == p, any != null, q == any, p.equals(same));
+    unsafe { *same = 77; }
+    print(Config.UART, Config.NEXT, new Config().end);
+}
+
+class Table<T> {
+    T[] items = new T[4];
+    int size;
+    void add(T item) { items[size++] = item; }
+    int indexOf(T item) {
+        for (int i = 0; i < size; i++) if (Objects.equals(items[i], item)) return i;
+        return -1;
+    }
+    Nullable<T> last() { return size == 0 ? null : items[size - 1]; }
+}
+
+unsafe void generic() {
+    int a = 1, b = 2, c = 3;
+    Table<int*> table = new Table<>();
+    print(table.last() == null);
+    table.add(&a);
+    table.add(&b);
+    *table.last() = 20;
+    print(b, table.indexOf(&b), table.indexOf(&c), table.indexOf(null));
+}
+
+void main() {
+    unsafe {
+        basics();
+        structs();
+        objects();
+        casts();
+        variables();
+        devices();
+        int n = 1;
+        Point p = new Point();
+        outside(&n, &p);
+        print(n);
+        generic();
+    }
+}

@@ -71,7 +71,8 @@ pub enum TyKind {
     /// A value stored in place.
     Struct(ClassId),
     Array(Ty),
-    /// `Integer` and friends: a primitive value or `null`, stored in place.
+    /// `Integer` and friends, and `Nullable<Point>` for a struct: a value or `null`, stored in
+    /// place.
     Boxed(Ty),
     /// `Nullable<T>`, which is `Integer` if `T` is `int` and `T` itself if that is a class.
     /// Only used while `T` is still being worked out.
@@ -278,9 +279,11 @@ impl Types {
         }
         let open = match &kind {
             TyKind::Infer(i) => i + 1,
-            TyKind::Array(t) | TyKind::Ptr(t, _) | TyKind::Fixed(t, _) | TyKind::Nullable(t) => {
-                self.open[t.0 as usize]
-            }
+            TyKind::Array(t)
+            | TyKind::Ptr(t, _)
+            | TyKind::Fixed(t, _)
+            | TyKind::Boxed(t)
+            | TyKind::Nullable(t) => self.open[t.0 as usize],
             _ => 0,
         };
         self.add(kind, open)
@@ -326,9 +329,15 @@ impl Types {
         self.intern(TyKind::Infer(n as u32))
     }
 
-    /// The nullable type for a primitive one: `Integer` for `int`.
-    pub fn boxed(&mut self, prim: Ty) -> Ty {
-        self.intern(TyKind::Boxed(prim))
+    /// The nullable type for a primitive one or a struct: `Integer` for `int`.
+    pub fn boxed(&mut self, value: Ty) -> Ty {
+        self.intern(TyKind::Boxed(value))
+    }
+
+    /// References to the objects of a class. For a struct, these are the ones that hold a copy
+    /// of it where an object is needed.
+    pub fn object(&mut self, class: ClassId, open: u32) -> Ty {
+        self.class(TyKind::Class(class), open)
     }
 
     pub fn boxed_if_prim(&mut self, t: Ty) -> Ty {
@@ -341,7 +350,7 @@ impl Types {
 
     /// The type that holds every value of `t` and `null`.
     pub fn nullable(&mut self, t: Ty) -> Ty {
-        if t.is_prim() {
+        if self.is_value(t) {
             self.boxed(t)
         } else if matches!(self.kind(t), TyKind::Infer(_)) {
             self.intern(TyKind::Nullable(t))
@@ -350,7 +359,7 @@ impl Types {
         }
     }
 
-    /// The primitive inside `Integer` and friends.
+    /// The primitive type or struct inside `Integer` and friends.
     pub fn unboxed(&self, t: Ty) -> Option<Ty> {
         match self.kind(t) {
             TyKind::Boxed(p) => Some(*p),
@@ -370,6 +379,21 @@ impl Types {
             TyKind::Class(c) | TyKind::Struct(c) => Some(*c),
             _ => None,
         }
+    }
+
+    pub fn is_struct(&self, t: Ty) -> bool {
+        matches!(self.kind(t), TyKind::Struct(_))
+    }
+
+    /// True for types whose values are never `null` and only become objects when they have to:
+    /// primitive types and structs.
+    pub fn is_value(&self, t: Ty) -> bool {
+        t.is_prim() || self.is_struct(t)
+    }
+
+    /// True for values that need an object to hold them where an object is expected.
+    pub fn needs_holder(&self, t: Ty) -> bool {
+        self.is_value(t) || self.is_ptr(t)
     }
 
     /// True for types whose values are references to objects.

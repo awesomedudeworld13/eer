@@ -1,0 +1,49 @@
+// Structs in many places. The expected file lists where the garbage collector looks for
+// references in each type of object: none may be missing, and nothing else may be listed. A
+// `variable` is one that a lambda shares with the code around it.
+
+struct Name { int id; String text; }
+struct Line { double x; Name from, to; Object any; }
+struct Plain { int a, b; }
+struct Maybe { Nullable<Name> name; Nullable<Plain> plain; Integer number; int[] list; }
+struct Four { Line a, b, c, d; }
+struct Many { Four a, b, c, d, e, f; }
+
+class Holder { byte small; Line line; Plain plain; Maybe maybe; String last; }
+class Special extends Holder { Name more; long number; }
+class Box<T> { T value; }
+
+struct Counter {
+    int count;
+    String unit;
+    () -> String reader() { return () -> count + unit; }
+}
+
+Line shared = new Line();
+Plain numbers = new Plain(1, 2);
+
+void main() {
+    Holder h = new Special();
+    Line[] lines = new Line[2];
+    Plain[] plains = new Plain[2];
+    Line[][] nested = new Line[2][2];
+    Nullable<Name>[] names = new Nullable<Name>[2];
+    Four[] fours = new Four[1];
+    Many[] many = new Many[1];
+    Object[] all = { lines[0], plains[0], fours[0], many[0] };
+    Line cell = lines[1];
+    Runnable change = () -> { cell.x++; print(cell); };
+    change.run();
+    Plain other = plains[1];
+    Runnable plain = () -> { other.a++; print(other); };
+    plain.run();
+    Maybe m = new Maybe();
+    () -> void show = () -> print(m, h.last);
+    show();
+    Box<Line> line = new Box<>();
+    Box<Plain> none = new Box<>();
+    shared.x = 2;
+    numbers.a++;
+    print(all.length, line.value, none.value, nested.length, names[0], shared, numbers);
+    print(new Counter(3, "m").reader()());
+}

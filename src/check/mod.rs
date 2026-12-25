@@ -19,8 +19,11 @@ mod pattern;
 mod resolve;
 mod statics;
 mod stmt;
+mod structs;
 mod switch;
 mod synth;
+mod unsafe_code;
+pub(crate) use unsafe_code::is_volatile;
 
 pub use class::{Class, Field};
 
@@ -202,6 +205,8 @@ pub(crate) struct FnCtx {
     pub assigned: Vec<LocalId>,
     pub targets: Vec<Target>,
     pub unsafe_depth: usize,
+    /// This statement was already reported for not being in `unsafe` code.
+    pub reported_unsafe: bool,
     /// A lambda also sees the variables of the function below it on the stack.
     pub is_lambda: bool,
     /// The class that is being constructed: its `final` fields get their values here.
@@ -258,6 +263,8 @@ pub struct Checker<'a> {
     wildcards: Option<Header>,
     next_target: u32,
     dispatch: class::Dispatch,
+    /// The versions of default methods that structs have.
+    default_methods: HashMap<(ClassId, TemplateId), TemplateId>,
     special: resolve::Special,
     bound_checks: Vec<resolve::BoundCheck>,
     /// Whether the type of the last value was partly guessed, for lack of a type it should have.
@@ -325,6 +332,7 @@ pub fn check(
         wildcards: None,
         next_target: 0,
         dispatch: class::Dispatch::default(),
+        default_methods: HashMap::new(),
         special: resolve::Special::default(),
         bound_checks: Vec::new(),
         is_guess: false,
@@ -339,6 +347,7 @@ pub fn check(
     let exported = c.check_all();
     let main = c.find_main();
     c.drain_queue();
+    c.find_changes();
     for d in std::mem::take(&mut c.late_diags) {
         c.report(d);
     }
@@ -681,6 +690,7 @@ impl<'a> Checker<'a> {
                 linkage,
                 params,
                 has_this: owner.is_some() && !is_static,
+                changes_this: false,
                 c_variadic: sig.variadic && ast.mods.is_native,
                 ret,
                 body: None,
@@ -803,6 +813,7 @@ impl<'a> Checker<'a> {
             assigned: Vec::new(),
             targets: Vec::new(),
             unsafe_depth: 0,
+            reported_unsafe: false,
             is_lambda: false,
             constructs: None,
             before_super: false,
@@ -838,6 +849,7 @@ impl<'a> Checker<'a> {
         }
         match self.types.kind(t) {
             TyKind::Class(c) | TyKind::Struct(c) => self.class(*c).name.clone(),
+            TyKind::Boxed(s) if self.types.is_struct(*s) => format!("Nullable<{}>", self.show(*s)),
             TyKind::Boxed(p) => wrapper_name(*p).to_string(),
             TyKind::Nullable(t) => self.show(*t),
             TyKind::Array(e) => match self.show(*e) {

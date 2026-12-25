@@ -1,0 +1,10 @@
+Linked: CONSERVATIVE
+Holder: CONSERVATIVE
+Without: OBJECT
+    text
+() -> int: OBJECT
+    0_p
+Runnable: OBJECT
+    0_p
+Linked[]: CONSERVATIVE
+int[]: ARRAY

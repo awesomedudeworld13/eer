@@ -1,6 +1,7 @@
 //! How classes look in C: their structs, the descriptions that the collector and `instanceof`
 //! read, and the tables of their methods.
 
+use super::values::align_up;
 use super::{names, Gen};
 use crate::ir::FuncId;
 use crate::types::{ClassId, Ty, TyKind};
@@ -20,7 +21,7 @@ impl<'a> Gen<'a> {
         format!("C{}_{}", c.0, names::sanitize(short_name(&self.class(c).name)))
     }
 
-    fn member_name(&self, m: Member) -> String {
+    pub(super) fn member_name(&self, m: Member) -> String {
         match m {
             Member::Field(c, i) => {
                 let name = self.class(c).fields[i as usize].name;
@@ -33,7 +34,7 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn member_type(&self, m: Member) -> (String, Ty) {
+    pub(super) fn member_type(&self, m: Member) -> (String, Ty) {
         match m {
             Member::Field(c, i) => {
                 let f = &self.class(c).fields[i as usize];
@@ -58,13 +59,17 @@ impl<'a> Gen<'a> {
     }
 
     /// The members of an object in the order in which they are stored: those of the parents
-    /// first, so that the same code works on objects of every subclass.
-    fn members(&self, c: ClassId) -> Vec<Member> {
+    /// first, so that the same code works on objects of every subclass. Those of a struct stay
+    /// in the order of the source.
+    pub(super) fn members(&self, c: ClassId) -> Vec<Member> {
         let class = self.class(c);
+        if self.program.types.is_struct(class.ty) {
+            return (0..class.fields.len()).map(|i| Member::Field(c, i as u32)).collect();
+        }
         let mut all = class.parent.map_or(Vec::new(), |p| self.members(p));
         let mut offset = 8;
         for m in &all {
-            let (size, align) = self.size(self.member_type(*m).1);
+            let (size, align) = self.layout(self.member_type(*m).1);
             offset = align_up(offset, align) + size;
         }
         let fields = (0..class.fields.len()).map(|i| Member::Field(c, i as u32));
@@ -72,7 +77,7 @@ impl<'a> Gen<'a> {
         let mut own: Vec<(Member, u32, u32)> = fields
             .chain(captures)
             .map(|m| {
-                let (size, align) = self.size(self.member_type(m).1);
+                let (size, align) = self.layout(self.member_type(m).1);
                 (m, size, align)
             })
             .collect();
@@ -87,23 +92,6 @@ impl<'a> Gen<'a> {
             all.push(m);
         }
         all
-    }
-
-    /// Size and alignment of a value in memory.
-    fn size(&self, ty: Ty) -> (u32, u32) {
-        let size = match ty {
-            Ty::BOOL | Ty::BYTE | Ty::UBYTE => 1,
-            Ty::SHORT | Ty::USHORT => 2,
-            Ty::INT | Ty::UINT | Ty::CHAR | Ty::FLOAT => 4,
-            _ => match self.program.types.kind(ty) {
-                TyKind::Boxed(p) => {
-                    let (size, align) = self.size(*p);
-                    return (2 * size, align);
-                }
-                _ => 8,
-            },
-        };
-        (size, size)
     }
 
     /// Classes with a struct: those with objects, and their parents.
@@ -124,7 +112,11 @@ impl<'a> Gen<'a> {
         for (i, class) in self.program.classes.iter().enumerate() {
             let c = ClassId(i as u32);
             let is_open = self.program.types.is_open(class.ty);
-            if !class.fields.is_empty() && !is_open && class.c_struct.is_none() && !all.contains(&c) {
+            let is_struct = self.program.types.is_struct(class.ty);
+            if class.fields.is_empty() || is_open || is_struct || class.c_struct.is_some() {
+                continue;
+            }
+            if !all.contains(&c) {
                 all.push(c);
             }
         }
@@ -134,14 +126,18 @@ impl<'a> Gen<'a> {
 
     pub(super) fn structs(&self, out: &mut String) {
         for c in self.classes_with_structs() {
-            let _ = writeln!(out, "struct {} {{\n    const EerType *type;", self.struct_name(c));
+            let _ = writeln!(out, "{} {{\n    const EerType *type;", self.object_type(c));
+            if self.program.types.is_struct(self.class(c).ty) {
+                let _ = writeln!(out, "    {} v;\n}};", self.cty(self.class(c).ty));
+                continue;
+            }
             for m in self.members(c) {
                 let _ = writeln!(out, "    {} {};", self.member_type(m).0, self.member_name(m));
             }
             out.push_str("};\n");
         }
-        for name in self.cells.borrow().iter() {
-            let cty = if name == "ref" { "void*" } else { name };
+        for (name, ty) in self.cells.borrow().iter() {
+            let cty = if name == "ref" { "void*".into() } else { self.cty(*ty) };
             let _ = writeln!(out, "struct Cell_{name} {{ const EerType *type; {cty} v; }};");
         }
     }
@@ -172,49 +168,51 @@ impl<'a> Gen<'a> {
                 );
                 continue;
             }
-            let s = self.struct_name(c);
-            let refs: Vec<String> = self
-                .members(c)
-                .into_iter()
-                .filter(|m| self.program.types.is_ref(self.member_type(*m).1))
-                .map(|m| format!("offsetof(struct {s}, {})", self.member_name(m)))
-                .collect();
-            let parts = self.class_parts(c);
-            let refs = match refs.len() {
-                0 => String::new(),
-                n => format!(", .ref_count = {n}, .refs = (const u32[]) {{{}}}", refs.join(", ")),
+            let s = self.object_type(c);
+            let members: Vec<(String, Ty)> = match self.program.types.is_struct(class.ty) {
+                true => vec![("v".into(), class.ty)],
+                false => {
+                    let members = self.members(c).into_iter();
+                    members.map(|m| (self.member_name(m), self.member_type(m).1)).collect()
+                }
             };
+            let refs = self.refs("OBJECT", &s, &members);
+            let parts = self.class_parts(c);
             let shown = names::c_string(class.name.as_bytes());
             let package = names::c_string(class.package.as_bytes());
             let _ = writeln!(
                 out,
-                "static const EerType {name} = {{.name = {shown}, .package = {package}, .size = sizeof(struct {s}), \
-                 .kind = EER_KIND_OBJECT{refs}{parts}}};"
+                "static const EerType {name} = {{.name = {shown}, .package = {package}, .size = sizeof({s}), \
+                 {refs}{parts}}};"
             );
         }
         for &ty in &self.live.arrays {
             let elem = self.program.types.elem(ty).unwrap();
-            let kind = if self.program.types.is_ref(elem) { "REF_ARRAY" } else { "ARRAY" };
+            let kind = if self.program.types.is_ref(elem) {
+                ".kind = EER_KIND_REF_ARRAY".into()
+            } else if self.has_refs(elem) {
+                self.refs("STRUCT_ARRAY", &format!("struct E_{}", self.elem_name(elem)), &[("v".into(), elem)])
+            } else {
+                ".kind = EER_KIND_ARRAY".to_string()
+            };
             let class = self.program.array_classes.get(&ty);
             let parts = class.map_or(String::new(), |c| self.class_parts(*c));
             let shown = names::c_string(self.type_name(ty).as_bytes());
             let _ = writeln!(
                 out,
                 "static const EerType A{} = {{.name = {shown}, .package = \"\", .size = sizeof(EerArray), \
-                 .elem_size = sizeof({}), .kind = EER_KIND_{kind}{parts}}};",
+                 .elem_size = sizeof({}), {kind}{parts}}};",
                 ty.0,
                 self.cty(elem)
             );
         }
-        for name in self.cells.borrow().iter() {
-            let refs = match name.as_str() {
-                "ref" => ", .ref_count = 1, .refs = (const u32[]) {8}",
-                _ => "",
-            };
+        let cells: Vec<(String, Ty)> = self.cells.borrow().iter().map(|(n, t)| (n.clone(), *t)).collect();
+        for (name, ty) in cells {
+            let refs = self.refs("OBJECT", &format!("struct Cell_{name}"), &[("v".into(), ty)]);
             let _ = writeln!(
                 out,
                 "static const EerType T_Cell_{name} = {{.name = \"variable\", \
-                 .size = sizeof(struct Cell_{name}), .kind = EER_KIND_OBJECT{refs}}};"
+                 .size = sizeof(struct Cell_{name}), {refs}}};"
             );
         }
         out.push('\n');
@@ -235,7 +233,7 @@ impl<'a> Gen<'a> {
         }
         if let Some(table) = self.live.tables.get(&c) {
             let entry = |f: &Option<FuncId>| match f {
-                Some(f) => format!("(void (*)(void)) {}", self.func_name(*f)),
+                Some(f) => format!("(void (*)(void)) {}", self.table_entry(*f)),
                 None => "NULL".into(),
             };
             let table: Vec<String> = table.iter().map(entry).collect();
@@ -263,14 +261,11 @@ impl<'a> Gen<'a> {
         }
         match self.program.types.kind(ty) {
             TyKind::Class(c) | TyKind::Struct(c) => self.class(*c).name.clone(),
-            TyKind::Boxed(p) => crate::check::wrapper_name(*p).into(),
+            TyKind::Boxed(p) if p.is_prim() => crate::check::wrapper_name(*p).into(),
+            TyKind::Boxed(s) => format!("Nullable<{}>", self.type_name(*s)),
             _ => ty.prim_name().unwrap_or("?").into(),
         }
     }
-}
-
-fn align_up(offset: u32, align: u32) -> u32 {
-    offset.div_ceil(align) * align
 }
 
 /// The name without type arguments, which would only make the C code harder to read.
