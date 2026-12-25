@@ -1,0 +1,14 @@
+def greet(name):
+    print("hi")
+
+int broken( {
+}
+
+void main() {
+    int x = 5
+    int y = ;
+    if x > 3 {
+        print(x);
+    }
+    print("unfinished);
+}

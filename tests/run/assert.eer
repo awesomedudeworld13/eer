@@ -1,0 +1,8 @@
+int main() {
+    int x = 2;
+    assert x > 1;
+    assert x == 2 : "fine";
+    if (x == 3) return 1;
+    assert x * x == 5 : "x is " + x;
+    return 0;
+}

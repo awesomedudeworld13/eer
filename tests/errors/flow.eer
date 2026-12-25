@@ -1,0 +1,48 @@
+int missing(int x) {
+    if (x > 0) return 1;
+}
+
+int endless() {
+    while (true) { }
+}
+
+int fine(int x) {
+    if (x > 0) return 1;
+    else return 2;
+}
+
+int dead(int x) {
+    return x;
+    print("never");
+}
+
+void nothing() {
+    return 5;
+}
+
+void main() {
+    int a;
+    print(a);
+    int b;
+    if (fine(1) == 1) b = 1;
+    print(b);
+    int c;
+    if (fine(1) == 1) c = 1; else c = 2;
+    print(c);
+    int d;
+    for (int i = 0; i < 3; i++) d = i;
+    print(d);
+    final int e = 1;
+    e = 2;
+    e++;
+    int f = f + 1;
+    break;
+    continue;
+    while (true) {
+        break missing;
+    }
+    while (true) {
+        continue;
+        print("never");
+    }
+}

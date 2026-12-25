@@ -1,4 +1,4 @@
 /target
-*.o
-*.out
 /build
+*.o
+a.out

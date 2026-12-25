@@ -1,0 +1,9 @@
+0 1 2 3 4 10/0 8/1 6/2 4/3 
+collatz: 111
+do: 35
+1,2,4,5,7, skipped 3
+found 13 * 17
+in the block
+i: 5
+tries: 5
+sum: 1418084250
