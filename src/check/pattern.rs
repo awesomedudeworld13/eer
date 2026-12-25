@@ -220,7 +220,7 @@ impl<'a> Checker<'a> {
                 return (to, self.class_for(to));
             }
         };
-        let any = |a: &TypeExpr| matches!(a.kind, TypeExprKind::Wildcard(None));
+        let any = |a: &TypeExpr| matches!(a.kind, TypeExprKind::Wildcard(None, _));
         let found = self.find_type(path);
         let Some(TypeName::Class(id, outer)) = found.filter(|_| written.iter().all(any)) else {
             let to = self.resolve_type(t);

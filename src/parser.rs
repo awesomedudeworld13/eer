@@ -426,7 +426,13 @@ impl Parser {
                 mods.is_volatile = false;
             }
         }
-        if self.at_name("operator") && matches!(self.tok_at(1), Tok::P(_)) {
+        // A method may have this name, too; only `operator()(...)` starts like one.
+        let is_operator = match (self.tok_at(1), self.tok_at(2), self.tok_at(3)) {
+            (Tok::P(P::LParen), a, b) => *a == Tok::P(P::RParen) && *b == Tok::P(P::LParen),
+            (Tok::P(_), ..) => true,
+            _ => false,
+        };
+        if is_operator && self.at_name("operator") {
             let (name, name_span) = self.operator_name()?;
             return self.func(FuncKind::Operator, mods, type_params, ty, name, name_span);
         }
@@ -935,13 +941,10 @@ impl Parser {
         if !self.eat(P::Question) {
             return self.ty();
         }
-        let bound = if self.eat_kw(Kw::Extends) || self.eat_kw(Kw::Super) {
-            Some(Box::new(self.ty()?))
-        } else {
-            None
-        };
+        let is_super = self.eat_kw(Kw::Super);
+        let bound = if is_super || self.eat_kw(Kw::Extends) { Some(Box::new(self.ty()?)) } else { None };
         let span = start.to(self.prev_span());
-        Ok(TypeExpr { kind: TypeExprKind::Wildcard(bound), span })
+        Ok(TypeExpr { kind: TypeExprKind::Wildcard(bound, is_super), span })
     }
 
     fn type_suffix(&mut self, mut ty: TypeExpr) -> PResult<TypeExpr> {
@@ -1817,6 +1820,17 @@ impl Parser {
                         span,
                     );
                 }
+                Tok::P(P::LBracket) if *self.tok_at(1) == Tok::P(P::RBracket) && expr_as_type(&e).is_some() => {
+                    // `String[]::new`
+                    let mut ty = expr_as_type(&e).unwrap();
+                    while self.at(P::LBracket) && *self.tok_at(1) == Tok::P(P::RBracket) {
+                        self.bump();
+                        let span = start.to(self.bump().span);
+                        ty = TypeExpr { kind: TypeExprKind::Array(Box::new(ty)), span };
+                    }
+                    self.expect(P::ColonColon)?;
+                    e = self.method_ref(Some(ty), None, start)?;
+                }
                 Tok::P(P::LBracket) => {
                     self.bump();
                     let index = self.expr()?;
@@ -1839,24 +1853,31 @@ impl Parser {
                 }
                 Tok::P(P::ColonColon) => {
                     self.bump();
-                    let name = self.method_ref_name()?;
                     let ty = expr_as_type(&e);
-                    let span = start.to(self.prev_span());
-                    e = self.make(
-                        ExprKind::MethodRef(Box::new(MethodRef { ty, base: Some(e), name })),
-                        span,
-                    );
+                    e = self.method_ref(ty, Some(e), start)?;
                 }
                 _ => return Ok(e),
             }
         }
     }
 
-    fn method_ref_name(&mut self) -> PResult<Sym> {
-        if self.eat_kw(Kw::New) {
-            return Ok(Sym::new("new"));
+    /// Parses what follows `::`.
+    fn method_ref(&mut self, ty: Option<TypeExpr>, base: Option<Expr>, start: Span) -> PResult<Expr> {
+        let mut type_args = Vec::new();
+        if self.eat(P::Lt) {
+            type_args.push(self.ty()?);
+            while self.eat(P::Comma) {
+                type_args.push(self.ty()?);
+            }
+            self.expect(P::Gt)?;
         }
-        Ok(self.expect_name("a method name")?.0)
+        let name = match self.eat_kw(Kw::New) {
+            true => Sym::new("new"),
+            false => self.expect_name("a method name")?.0,
+        };
+        let span = start.to(self.prev_span());
+        let method = MethodRef { ty, base, type_args, name };
+        Ok(self.make(ExprKind::MethodRef(Box::new(method)), span))
     }
 
     fn args(&mut self) -> PResult<Vec<Arg>> {
@@ -1959,9 +1980,7 @@ impl Parser {
         self.attempt(|p| {
             let ty = p.ty()?;
             p.expect(P::ColonColon)?;
-            let name = p.method_ref_name()?;
-            let span = start.to(p.prev_span());
-            Ok(p.make(ExprKind::MethodRef(Box::new(MethodRef { ty: Some(ty), base: None, name })), span))
+            p.method_ref(Some(ty), None, start)
         })
     }
 

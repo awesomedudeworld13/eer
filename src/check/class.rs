@@ -219,8 +219,8 @@ impl<'a> Checker<'a> {
         let ty = if self.special.array == Some(id) && !args.is_empty() {
             self.types.array(args[0])
         } else {
-            let open = args.iter().any(|a| self.types.is_open(*a))
-                || outer.is_some_and(|o| self.types.is_open(self.class(o).ty));
+            let inside = args.iter().copied().chain(outer.map(|o| self.class(o).ty));
+            let open = inside.map(|t| self.types.open_count(t)).max().unwrap_or(0) as u32;
             let kind = match ast.kind {
                 ClassKind::Struct => TyKind::Struct(class),
                 _ => TyKind::Class(class),
@@ -270,7 +270,7 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> ClassId {
         let class = ClassId(self.classes.len() as u32);
-        let ty = self.types.class(TyKind::Class(class), false);
+        let ty = self.types.class(TyKind::Class(class), 0);
         self.classes.push(Class {
             template: self.class(ClassId::OBJECT).template,
             args: Vec::new(),
@@ -559,9 +559,20 @@ impl<'a> Checker<'a> {
             if theirs.mods.vis == Visibility::Private {
                 continue;
             }
-            let sig = self.signature(m);
-            let open = sig.fallbacks.len().min(self.class(c).args.len());
-            let sig = Sig { fallbacks: vec![Ty::OBJECT; open], declared: open, ..(*sig).clone() };
+            // The types that `?` stands for are numbered after the type parameters of the class.
+            let mut sig = (*self.signature(m)).clone();
+            let (first, open) = (sig.declared, self.open_args(c));
+            let moved = |i: usize| if i < first { i } else { i - first + open };
+            let map: Vec<Option<Ty>> =
+                (0..sig.fallbacks.len()).map(|i| Some(self.types.infer(moved(i)))).collect();
+            sig.params = sig.params.iter().map(|p| self.subst(*p, &map)).collect();
+            let wild: Vec<Ty> = sig.fallbacks[first..].iter().map(|f| self.subst(*f, &map)).collect();
+            sig.fallbacks = vec![Ty::OBJECT; open];
+            sig.fallbacks.extend(wild);
+            for r in &mut sig.relations {
+                *r = Relation { param: moved(r.param), of: self.subst(r.of, &map), ..*r };
+            }
+            sig.declared = open;
             let id = self.add_template(synth::passing_constructor(ast, &theirs), env.clone(), Some(c), false);
             self.templates[id.0 as usize].sig = Some(Rc::new(sig));
             made.push(id);
@@ -738,12 +749,32 @@ impl<'a> Checker<'a> {
         Callee::Virtual(f)
     }
 
+    /// How many classes are live and how many methods are called so far.
+    pub(crate) fn dispatch_size(&self) -> (usize, usize) {
+        (self.dispatch.live.len(), self.dispatch.called.len())
+    }
+
+    /// Forgets what code that was only tried out needed.
+    pub(crate) fn shrink_dispatch(&mut self, (live, called): (usize, usize)) {
+        if self.dispatch_size() == (live, called) {
+            return;
+        }
+        for c in self.dispatch.live.split_off(live) {
+            self.classes[c.0 as usize].is_live = false;
+        }
+        for (f, ..) in self.dispatch.called.split_off(called) {
+            self.dispatch.seen.remove(&f);
+        }
+        let (classes, seen) = (&self.classes, &self.dispatch.seen);
+        self.dispatch.versions.retain(|(c, f), _| classes[c.0 as usize].is_live && seen.contains(f));
+    }
+
     /// Notes that the program creates objects of a class.
     pub(crate) fn mark_live(&mut self, c: ClassId) {
         if std::mem::replace(&mut self.classes[c.0 as usize].is_live, true) {
             return;
         }
-        self.check_declaration(c);
+        self.lasting(|s| s.check_declaration(c));
         self.dispatch.live.push(c);
         for i in 0..self.dispatch.called.len() {
             self.add_version(c, i);

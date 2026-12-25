@@ -2,8 +2,9 @@
 
 use super::access::Base;
 use super::infer::{known, Bound};
+use super::overload::Hint;
 use super::*;
-use crate::ast::{Arg, BinOp, ExprKind as Ast, FuncKind, LambdaBody, StmtKind as AstStmt, TypeExpr};
+use crate::ast::{Arg, BinOp, ExprKind as Ast, FuncKind, StmtKind as AstStmt, TypeExpr};
 use crate::ast::UnOp as AstUnOp;
 use crate::diag::closest;
 use crate::ir::{Callee, Expr, ExprKind, Stmt, UnOp};
@@ -157,6 +158,7 @@ impl<'a> Checker<'a> {
         match self.base(base) {
             Base::Error => {
                 self.check_anyway(args);
+                self.failed = None;
                 Expr::error(span)
             }
             Base::Class(c) => {
@@ -182,6 +184,15 @@ impl<'a> Checker<'a> {
                     return Expr::error(span);
                 }
                 self.call_method(&found, Some(object), Some(parent), call)
+            }
+            Base::Program => {
+                let found = self.find_functions(name);
+                if !found.is_empty() {
+                    return self.call_method(&found, None, None, call);
+                }
+                self.check_anyway(args);
+                self.unknown_name(name, at, "function");
+                Expr::error(span)
             }
             Base::Value(object) => self.call_on(object, call),
         }
@@ -405,6 +416,26 @@ impl<'a> Checker<'a> {
         ret: Option<Ty>,
         span: Span,
     ) -> Option<Matched> {
+        let matched = self.find_match(found, name, explicit, args, want, ret, span);
+        if matched.is_none() {
+            // Even so, this may say which class the result would have.
+            let ret = ret.unwrap_or_else(|| self.signature(found[0]).ret);
+            self.failed = self.types.class_of(ret);
+        }
+        matched
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn find_match(
+        &mut self,
+        found: &[TemplateId],
+        name: &str,
+        explicit: &[Ty],
+        args: &[Arg],
+        want: Option<Ty>,
+        ret: Option<Ty>,
+        span: Span,
+    ) -> Option<Matched> {
         let mut list = Vec::new();
         let mut problem = None;
         for &id in found {
@@ -446,13 +477,17 @@ impl<'a> Checker<'a> {
         // Lambdas and the like wait until the function is known, because that decides the
         // types of their parameters.
         let mut values: Vec<Option<Expr>> = Vec::new();
+        let mut hints = vec![Hint::None; args.len()];
         for (a, arg) in args.iter().enumerate() {
             if is_deferred(&arg.value) {
                 values.push(None);
                 continue;
             }
             let want = self.expected(&list, a);
-            values.push(Some(self.expr(&arg.value, want)));
+            values.push(match want.is_none() && is_flexible(&arg.value) {
+                true => self.try_argument(&arg.value, &mut hints[a]),
+                false => Some(self.expr(&arg.value, want)),
+            });
         }
         let mut is_wrong = false;
         for v in values.iter().flatten() {
@@ -466,8 +501,22 @@ impl<'a> Checker<'a> {
             return None;
         }
         if list.len() > 1 {
-            let best = self.pick(&list, args, &values);
+            for (a, arg) in args.iter().enumerate().filter(|(_, arg)| is_deferred(&arg.value)) {
+                let types: Vec<Ty> = list
+                    .iter()
+                    .filter_map(|c| self.pairs(c).into_iter().find(|(i, _)| *i == a).map(|(_, ty)| ty))
+                    .collect();
+                hints[a] = self.function_hint(&types, &arg.value);
+            }
+            let best = self.pick(&list, args, &values, &hints);
             if best.len() != 1 {
+                let is_mistake = |h: &Hint| matches!(h, Hint::Waiting { is_mistake: true, .. });
+                if hints.iter().any(is_mistake) {
+                    for (arg, _) in args.iter().zip(&hints).filter(|(_, h)| is_mistake(h)) {
+                        self.expr(&arg.value, None);
+                    }
+                    return None;
+                }
                 let types: Vec<String> = values
                     .iter()
                     .map(|v| v.as_ref().map_or("a function".into(), |v| self.show(v.ty)))
@@ -544,7 +593,13 @@ impl<'a> Checker<'a> {
     }
 
     /// The candidates that fit best. More than one is left if the call is ambiguous.
-    fn pick(&mut self, list: &[Candidate], args: &[Arg], values: &[Option<Expr>]) -> Vec<Candidate> {
+    fn pick(
+        &mut self,
+        list: &[Candidate],
+        args: &[Arg],
+        values: &[Option<Expr>],
+        hints: &[Hint],
+    ) -> Vec<Candidate> {
         let mut best = Vec::new();
         // Java looks for a function in the first three ways. The others are for what only Eer
         // allows, such as a `byte` for a `Long`.
@@ -556,7 +611,7 @@ impl<'a> Checker<'a> {
             (Rule::Any, true),
         ] {
             for c in list {
-                best.extend(self.fits(c, args, values, rule, expand));
+                best.extend(self.fits(c, args, values, hints, rule, expand));
             }
             if !best.is_empty() {
                 break;
@@ -566,7 +621,7 @@ impl<'a> Checker<'a> {
         let all = best.clone();
         best.retain(|b| {
             !all.iter().any(|a| {
-                a.id != b.id && self.more_specific(a, b, args) && !self.more_specific(b, a, args)
+                a.id != b.id && self.more_specific(a, b, args, hints) && !self.more_specific(b, a, args, hints)
             })
         });
         best
@@ -577,6 +632,7 @@ impl<'a> Checker<'a> {
         c: &Candidate,
         args: &[Arg],
         values: &[Option<Expr>],
+        hints: &[Hint],
         rule: Rule,
         expand: bool,
     ) -> Option<Candidate> {
@@ -597,12 +653,13 @@ impl<'a> Checker<'a> {
                 self.unify(*ty, v.ty, &mut bounds);
             }
         }
+        self.relate(&c.sig.relations, &mut bounds);
         let known = known(&bounds);
         for (a, ty) in pairs {
             let ty = self.subst(ty, &known);
             let is_open = self.types.is_open(ty);
             let is_ok = match &values[a] {
-                None => self.may_accept(ty, &args[a].value),
+                None => self.may_accept(ty, &args[a].value, &hints[a]),
                 Some(v) if is_open => {
                     v.ty == Ty::NULL || matches!(self.types.kind(ty), TyKind::Infer(_) | TyKind::Nullable(_))
                 }
@@ -645,21 +702,13 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a lambda or something like it could be passed for a parameter.
-    fn may_accept(&mut self, ty: Ty, e: &ast::Expr) -> bool {
+    fn may_accept(&mut self, ty: Ty, e: &ast::Expr, hint: &Hint) -> bool {
         let e = strip_parens(e);
         if matches!(self.types.kind(ty), TyKind::Infer(_)) {
             return true;
         }
         match &e.kind {
-            Ast::Lambda(l) => {
-                let Some(f) = self.types.class_of(ty).and_then(|c| self.function_of(c)) else { return false };
-                let gives_value = match &l.body {
-                    LambdaBody::Expr(e) => Some(true).filter(|_| !is_statement(e)),
-                    LambdaBody::Block(b) => Some(returns_value(&b.stmts)),
-                };
-                f.params.len() == l.params.len() && gives_value.is_none_or(|v| v != (f.ret == Ty::VOID))
-            }
-            Ast::MethodRef(_) => self.types.class_of(ty).is_some_and(|c| self.function_of(c).is_some()),
+            Ast::Lambda(_) | Ast::MethodRef(_) => self.function_fits(ty, e, hint),
             Ast::New { ty: t, .. } => {
                 let path = match &t.kind {
                     ast::TypeExprKind::Named { path, .. } | ast::TypeExprKind::Diamond { path } => path,
@@ -670,12 +719,18 @@ impl<'a> Checker<'a> {
                 let raw = self.class_templates[id.0 as usize].raw;
                 c == ClassId::OBJECT || self.super_instance(raw, self.class(c).template).is_some()
             }
-            _ => true,
+            _ => match hint {
+                Hint::Waiting { class: Some(from), .. } => {
+                    let Some(c) = self.types.class_of(ty) else { return false };
+                    c == ClassId::OBJECT || self.super_instance(*from, self.class(c).template).is_some()
+                }
+                _ => true,
+            },
         }
     }
 
     /// True if every argument that `a` accepts would also suit `b`.
-    fn more_specific(&mut self, a: &Candidate, b: &Candidate, args: &[Arg]) -> bool {
+    fn more_specific(&mut self, a: &Candidate, b: &Candidate, args: &[Arg], hints: &[Hint]) -> bool {
         let mut same = true;
         for (i, arg) in args.iter().enumerate() {
             let (x, y) = (a.types[i], b.types[i]);
@@ -692,17 +747,8 @@ impl<'a> Checker<'a> {
                     continue;
                 }
             }
-            // Between two kinds of functions, the one that uses the result says more.
-            let f = |c: &mut Self, t: Ty| c.types.class_of(t).and_then(|t| c.function_of(t));
-            match (f(self, x), f(self, y)) {
-                (Some(f), Some(g)) if is_deferred(&arg.value) => {
-                    let prefers = g.ret == Ty::VOID && f.ret != Ty::VOID
-                        || f.ret.is_prim() && !g.ret.is_prim() && g.ret != Ty::VOID;
-                    if !prefers {
-                        return false;
-                    }
-                }
-                _ => return false,
+            if !is_deferred(&arg.value) || !self.prefers_function(x, y, &hints[i]) {
+                return false;
             }
         }
         if !same {
@@ -747,6 +793,7 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> Option<Matched> {
         let ret = ret.unwrap_or(c.sig.ret);
+        let is_guess = std::mem::take(&mut self.is_guess);
         // Is a single argument for `int... values` the array itself?
         if let Some(Source::Rest(rest)) = c.map.last() {
             if let [a] = rest[..] {
@@ -775,18 +822,24 @@ impl<'a> Checker<'a> {
                 self.unify(*ty, v.ty, &mut c.bounds);
             }
         }
+        self.relate(&c.sig.relations, &mut c.bounds);
         for (a, ty) in &pairs {
             if values[*a].is_none() {
-                let value = self.deferred(&args[*a].value, *ty, &mut c.bounds, &c.sig.fallbacks);
+                let value = self.deferred(&args[*a].value, *ty, &mut c.bounds, &c.sig);
                 if value.ty.is_error() {
                     return None;
                 }
+                self.relate(&c.sig.relations, &mut c.bounds);
                 values[*a] = Some(value);
             }
         }
         if let Some(want) = want {
             self.unify_result(ret, want, &mut c.bounds, true);
         }
+        let result = self.subst(ret, &known(&c.bounds));
+        self.is_guess = is_guess
+            || self.types.is_open(result)
+            || self.is_guess && self.types.is_open(ret);
         let type_args: Vec<Ty> = (0..c.bounds.len())
             .map(|i| {
                 let ty = self.types.infer(i);
@@ -866,18 +919,35 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks a lambda or something like it, now that the function is known.
-    fn deferred(&mut self, e: &ast::Expr, ty: Ty, bounds: &mut [Bound], fallbacks: &[Ty]) -> Expr {
+    fn deferred(&mut self, e: &ast::Expr, ty: Ty, bounds: &mut [Bound], sig: &Sig) -> Expr {
         match &strip_parens(e).kind {
-            Ast::Lambda(l) => self.lambda_for(l, ty, bounds, fallbacks, None, e.span),
-            Ast::MethodRef(r) => self.method_ref_for(r, ty, bounds, fallbacks, e.span),
-            _ => {
-                let want = self.subst(ty, &known(bounds));
-                let want = if self.types.is_open(want) { self.close(ty, bounds, fallbacks) } else { want };
-                let value = self.expr(e, Some(want));
+            Ast::Lambda(l) => self.lambda_for(l, ty, bounds, &sig.fallbacks, None, e.span),
+            Ast::MethodRef(r) => self.method_ref_for(r, ty, bounds, &sig.fallbacks, e.span),
+            kind => {
+                let want = match kind {
+                    Ast::Call { .. } | Ast::New { .. } => self.outline(ty, bounds, sig),
+                    _ => self.close(ty, bounds, &sig.fallbacks),
+                };
+                let value = self.expr(e, Some(want).filter(|w| !w.is_error()));
                 self.unify(ty, value.ty, bounds);
                 value
             }
         }
+    }
+
+    /// The type that an argument should have, with `Ty::ERROR` for what is not known yet.
+    fn outline(&mut self, ty: Ty, bounds: &[Bound], sig: &Sig) -> Ty {
+        let mut all = known(bounds);
+        for (i, known) in all.iter_mut().enumerate().filter(|(_, known)| known.is_none()) {
+            // A `? super T` is as good as `T`.
+            let of = if i < sig.declared { Ty::OBJECT } else { sig.fallbacks[i] };
+            *known = Some(if of == Ty::OBJECT { Ty::ERROR } else { of });
+        }
+        let mut ty = ty;
+        for _ in 0..4 {
+            ty = self.subst(ty, &all);
+        }
+        if self.types.is_open(ty) { Ty::ERROR } else { ty }
     }
 
     /// Fills in the default values of parameters that got no argument.
@@ -1146,7 +1216,7 @@ impl<'a> Checker<'a> {
                     list.push(self.candidate(id, map, &[], args.len()));
                 }
             }
-            let mut best = self.pick(&list, &args, &values);
+            let mut best = self.pick(&list, &args, &values, &[]);
             let Some(best) = best.pop().filter(|_| best.is_empty()) else { continue };
             let m = self.complete(best, &args, values, None, None, span)?;
             if !is_method {
@@ -1190,6 +1260,15 @@ pub(crate) fn is_deferred(e: &ast::Expr) -> bool {
     }
 }
 
+/// True for expressions whose type can depend on what they are used for.
+fn is_flexible(e: &ast::Expr) -> bool {
+    match &strip_parens(e).kind {
+        Ast::Call { .. } | Ast::Switch(_) => true,
+        Ast::Ternary(_, a, b) => is_flexible(a) || is_flexible(b),
+        _ => false,
+    }
+}
+
 /// True for expressions that can also stand alone, so that a lambda does not need a result.
 pub(crate) fn is_statement(e: &ast::Expr) -> bool {
     matches!(
@@ -1199,7 +1278,7 @@ pub(crate) fn is_statement(e: &ast::Expr) -> bool {
 }
 
 /// Whether some `return` in the body of a lambda has a value.
-fn returns_value(stmts: &[ast::Stmt]) -> bool {
+pub(crate) fn returns_value(stmts: &[ast::Stmt]) -> bool {
     let block = |b: &ast::Block| returns_value(&b.stmts);
     let one = |s: &ast::Stmt| returns_value(std::slice::from_ref(s));
     stmts.iter().any(|s| match &s.kind {

@@ -127,12 +127,11 @@ error: `int[]` has no method `size`
    |        ^^^^
    = help: the length of an array is a field: `array.length`
 
-error: there is no `this` here
-  --> tests/errors/objects.eer:40:5
+error: there is no variable called `x`
+  --> tests/errors/objects.eer:40:10
    |
 40 |     this.x = 1;
-   |     ^^^^
-   = help: this code is `static`, or outside of any class
+   |          ^
 
 error: `x` belongs to an object, not to the class
   --> tests/errors/objects.eer:41:11

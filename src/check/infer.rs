@@ -6,6 +6,8 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Bound {
     Unknown,
+    /// Something is needed that takes this type, so the type or a more specific one will do.
+    AtMost(Ty),
     /// Something of this type was passed, but a more general type would do as well.
     AtLeast(Ty),
     /// It appears inside another type, as in `List<int>`, so it can be nothing else.
@@ -16,7 +18,7 @@ impl Bound {
     pub fn ty(self) -> Option<Ty> {
         match self {
             Bound::Unknown => None,
-            Bound::AtLeast(t) | Bound::Exactly(t) => Some(t),
+            Bound::AtMost(t) | Bound::AtLeast(t) | Bound::Exactly(t) => Some(t),
         }
     }
 }
@@ -74,7 +76,7 @@ impl<'a> Checker<'a> {
                 }
                 bounds[i as usize] = match old {
                     // Type arguments are classes in Java, so an `int` makes it `Integer`.
-                    Bound::Unknown => Bound::AtLeast(self.types.nullable(actual)),
+                    Bound::Unknown | Bound::AtMost(_) => Bound::AtLeast(self.types.nullable(actual)),
                     Bound::AtLeast(old) => {
                         let actual = self.types.nullable(actual);
                         Bound::AtLeast(self.common_supertype(old, actual).unwrap_or(old))
@@ -149,6 +151,29 @@ impl<'a> Checker<'a> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Uses what is known about some type parameters for others that they are tied to, as in
+    /// `Predicate<? super T>`.
+    pub(crate) fn relate(&mut self, relations: &[Relation], bounds: &mut [Bound]) {
+        // One can lead to the next.
+        for _ in 0..relations.len().min(3) {
+            for r in relations {
+                let Some(ty) = bounds.get(r.param).and_then(|b| b.ty()) else { continue };
+                if !r.is_super {
+                    self.unify(r.of, ty, bounds);
+                    continue;
+                }
+                let TyKind::Infer(i) = *self.types.kind(r.of) else { continue };
+                match bounds[i as usize] {
+                    Bound::Unknown => bounds[i as usize] = Bound::AtMost(ty),
+                    Bound::AtMost(old) if old != ty && self.converts(ty, old) => {
+                        bounds[i as usize] = Bound::AtMost(ty);
+                    }
+                    _ => {}
+                }
+            }
         }
     }
 

@@ -37,7 +37,6 @@
 06_interfaces_generics/generic_methods.java
 06_interfaces_generics/interfaces.java
 06_interfaces_generics/iterators.java
-06_interfaces_generics/linked_list.java
 06_interfaces_generics/stack_and_queue.java
 06_interfaces_generics/wildcards.java
 07_enums_records_switch/arrow_switch.java
@@ -66,7 +65,6 @@
 09_lambdas/lambda_scoping.java
 09_lambdas/lambdas_in_collections.java
 09_lambdas/method_references.java
-09_lambdas/own_functional_interfaces.java
 09_lambdas/parser_combinators.java
 09_lambdas/primitive_functional.java
 09_lambdas/training_network.java

@@ -11,11 +11,11 @@ use crate::ast::{Arg, ExprKind as Ast, Lambda, LambdaBody, MethodRef, Param, Typ
 use crate::ir::{Expr, ExprKind, New, Stmt, StmtKind};
 
 /// The code of a lambda while its result type is still open.
-struct Code {
+pub(crate) struct Code {
     params: Vec<LocalId>,
     stmts: Vec<Stmt>,
     /// The type of what it returns.
-    ret: Ty,
+    pub ret: Ty,
 }
 
 impl<'a> Checker<'a> {
@@ -154,7 +154,7 @@ impl<'a> Checker<'a> {
 
     /// Checks the body of a lambda. The function stays open until `finish_lambda`, because the
     /// type of its result may only be known then.
-    fn lambda_code(&mut self, lambda: &Lambda, types: &[Ty], ret: Option<Ty>, span: Span) -> Code {
+    pub(crate) fn lambda_code(&mut self, lambda: &Lambda, types: &[Ty], ret: Option<Ty>, span: Span) -> Code {
         let unsafe_depth = self.fns.last().map_or(0, |cx| cx.unsafe_depth);
         let has_outer = !self.fns.is_empty();
         self.enter(ret);
@@ -183,7 +183,9 @@ impl<'a> Checker<'a> {
                 (vec![Stmt { kind, span: e.span }], found)
             }
             LambdaBody::Block(b) => {
+                let is_guess = self.is_guess;
                 let stmts = self.stmts(&b.stmts);
+                self.is_guess = is_guess;
                 let returns = std::mem::take(&mut self.cx().returns);
                 // A lambda that only throws fits any type of result, like `null` does.
                 let nothing = if self.cx().flow.live { Ty::VOID } else { Ty::NULL };
@@ -305,7 +307,8 @@ impl<'a> Checker<'a> {
         let args: Vec<Arg> = (0..count).map(arg).collect();
         let call = |base: ast::Expr, args: Vec<Arg>| {
             let callee = Ast::Field { base: Box::new(base), name: r.name, name_span: span };
-            node(Ast::Call { callee: Box::new(node(callee, span)), type_args: Vec::new(), args }, span)
+            let type_args = r.type_args.clone();
+            node(Ast::Call { callee: Box::new(node(callee, span)), type_args, args }, span)
         };
         let params = names.iter().map(|&name| Param { name, span, ty: None, default: None, variadic: false });
         let mut lambda = |c: &mut Self, body: ast::Expr, hint: Option<Ty>| {
@@ -396,7 +399,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether the text before `::` names a type and not a variable.
-    fn is_type_name(&mut self, e: &ast::Expr) -> bool {
+    pub(crate) fn is_type_name(&mut self, e: &ast::Expr) -> bool {
         let mut path = Vec::new();
         let mut e = e;
         loop {
@@ -448,7 +451,7 @@ impl<'a> Checker<'a> {
         let class = self.types.class_of(e.ty).unwrap();
         let from = self.function_of(class).unwrap();
         let name = self.template(from.method).ast.name;
-        let method = MethodRef { ty: None, base: None, name };
+        let method = MethodRef { ty: None, base: None, type_args: Vec::new(), name };
         self.with_hidden(e, |c, object| {
             let method = MethodRef { base: Some(object), ..method };
             c.method_ref_for(&method, to, &mut [], &[], span)

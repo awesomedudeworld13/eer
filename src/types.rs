@@ -239,7 +239,8 @@ pub struct Types {
     kinds: Vec<TyKind>,
     map: HashMap<TyKind, Ty>,
     /// Types that mention a type argument which is still being worked out.
-    open: Vec<bool>,
+    /// How many type parameters each type leaves open: one more than the highest it mentions.
+    open: Vec<u32>,
 }
 
 impl Types {
@@ -276,16 +277,16 @@ impl Types {
             return t;
         }
         let open = match &kind {
-            TyKind::Infer(_) => true,
+            TyKind::Infer(i) => i + 1,
             TyKind::Array(t) | TyKind::Ptr(t, _) | TyKind::Fixed(t, _) | TyKind::Nullable(t) => {
-                self.is_open(*t)
+                self.open[t.0 as usize]
             }
-            _ => false,
+            _ => 0,
         };
         self.add(kind, open)
     }
 
-    fn add(&mut self, kind: TyKind, open: bool) -> Ty {
+    fn add(&mut self, kind: TyKind, open: u32) -> Ty {
         let t = Ty(self.kinds.len() as u32);
         self.kinds.push(kind.clone());
         self.map.insert(kind, t);
@@ -293,8 +294,8 @@ impl Types {
         t
     }
 
-    /// The type of a class. `open` says whether its type arguments mention unknown ones.
-    pub fn class(&mut self, kind: TyKind, open: bool) -> Ty {
+    /// The type of a class. `open` is the most that one of its type arguments leaves open.
+    pub fn class(&mut self, kind: TyKind, open: u32) -> Ty {
         match self.map.get(&kind) {
             Some(&t) => t,
             None => self.add(kind, open),
@@ -302,7 +303,11 @@ impl Types {
     }
 
     pub fn is_open(&self, t: Ty) -> bool {
-        self.open[t.0 as usize]
+        self.open[t.0 as usize] > 0
+    }
+
+    pub fn open_count(&self, t: Ty) -> usize {
+        self.open[t.0 as usize] as usize
     }
 
     pub fn kind(&self, t: Ty) -> &TyKind {
