@@ -140,9 +140,14 @@ const STD: &[(&str, &str)] = &[
     ("std/exceptions.eer", include_str!("../std/exceptions.eer")),
     ("std/functions.eer", include_str!("../std/functions.eer")),
     ("std/collections.eer", include_str!("../std/collections.eer")),
+    ("std/trees.eer", include_str!("../std/trees.eer")),
     ("std/arrays.eer", include_str!("../std/arrays.eer")),
     ("std/format.eer", include_str!("../std/format.eer")),
     ("std/hardware.eer", include_str!("../std/hardware.eer")),
+    ("std/more_collections.eer", include_str!("../std/more_collections.eer")),
+    ("std/optional.eer", include_str!("../std/optional.eer")),
+    ("std/random.eer", include_str!("../std/random.eer")),
+    ("std/regex.eer", include_str!("../std/regex.eer")),
     ("std/text.eer", include_str!("../std/text.eer")),
 ];
 

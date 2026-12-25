@@ -385,6 +385,9 @@ f64 eer_StrictMath_log(f64 x);
 EER_INLINE f64 eer_Math_log10(f64 x) { return (f64) __builtin_log10l(x); }
 EER_INLINE i64 eer_Math_multiplyHigh(i64 a, i64 b) { return (i64) (((__int128) a * b) >> 64); }
 
+i64 eer_System_currentTimeMillis(void);
+i64 eer_System_nanoTime(void);
+EerString *eer_System_getenv(EerString *name);
 void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count);
 
 /* The arguments of the program, for `main(String[] args)`. */

@@ -1,6 +1,7 @@
 /* Memory outside of the collector's reach, and facts about the processor. */
 
 #include "internal.h"
+#include <time.h>
 #include <unistd.h>
 
 /* ----- class Memory ----- */
@@ -36,4 +37,23 @@ i32 eer_Cpu_pageSize(void) { return (i32) sysconf(_SC_PAGESIZE); }
 i32 eer_Cpu_count(void) {
     i64 count = sysconf(_SC_NPROCESSORS_ONLN);
     return count > 0 ? (i32) count : 1;
+}
+
+/* ----- class System ----- */
+
+i64 eer_System_currentTimeMillis(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    return t.tv_sec * 1000ll + t.tv_nsec / 1000000;
+}
+
+i64 eer_System_nanoTime(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000000000ll + t.tv_nsec;
+}
+
+EerString *eer_System_getenv(EerString *name) {
+    const char *value = getenv((const char *) name->data);
+    return value ? eer_string_checked(value, (i32) strlen(value)) : NULL;
 }
