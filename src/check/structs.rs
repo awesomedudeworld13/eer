@@ -25,8 +25,46 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Checks `@Packed` and `@Align(n)`.
+    fn check_attributes(&mut self, c: ClassId) {
+        let ast = self.class_template(c).ast.clone();
+        if let Some(attr) = ast.mods.attr("Packed") {
+            for i in 0..self.class(c).fields.len() {
+                let field = &self.class(c).fields[i];
+                let (ty, span) = (field.ty, field.span);
+                if self.has_references(ty) {
+                    self.report(
+                        Diagnostic::error(span, "a packed struct cannot refer to objects")
+                            .label("the garbage collector would not find this")
+                            .help(format!("remove `@{}`, or use a pointer", attr.name)),
+                    );
+                }
+            }
+        }
+        if let Some(attr) = ast.mods.attr("Align") {
+            match attr.args.first().map(|a| &a.kind) {
+                Some(ast::ExprKind::Int { value, .. }) if [1, 2, 4, 8, 16].contains(value) => {
+                    self.classes[c.0 as usize].align = *value as u32;
+                }
+                _ => self.error(attr.span, "the alignment has to be 1, 2, 4, 8 or 16: `@Align(16)`"),
+            }
+        }
+    }
+
+    fn has_references(&mut self, ty: Ty) -> bool {
+        match *self.types.kind(ty) {
+            TyKind::Struct(c) => {
+                self.members(c);
+                (0..self.class(c).fields.len()).any(|i| self.has_references(self.class(c).fields[i].ty))
+            }
+            TyKind::Boxed(of) => self.has_references(of),
+            _ => self.types.is_ref(ty),
+        }
+    }
+
     /// A struct is stored inside whatever has it as a field, so it cannot be in itself.
     pub(crate) fn check_size(&mut self, c: ClassId) {
+        self.check_attributes(c);
         for i in 0..self.class(c).fields.len() {
             let field = &self.class(c).fields[i];
             let (ty, span) = (field.ty, field.span);

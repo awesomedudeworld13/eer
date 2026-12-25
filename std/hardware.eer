@@ -1,0 +1,58 @@
+// What `unsafe` code needs besides pointers: memory of its own, atomic operations and the processor.
+
+/// Memory that the garbage collector does not touch. It stays until `free` is called, and the
+/// collector does not see references in it.
+@Package("eer") final class Memory {
+    /// Memory full of zeros.
+    static unsafe native void* allocate(long bytes);
+    /// Makes memory larger or smaller. It may move, so use only the new address.
+    static unsafe native void* resize(void* memory, long bytes);
+    static unsafe native void free(void* memory);
+    /// The areas may overlap.
+    static unsafe native void copy(void* to, void* from, long bytes);
+    static unsafe native void fill(void* memory, int value, long bytes);
+    /// Below 0, 0 or above 0, like `compareTo`.
+    static unsafe native int compare(void* a, void* b, long bytes);
+
+    /// The text that starts here in memory and ends with a zero byte, as in C.
+    static unsafe native String text(byte* chars);
+    /// A copy of a text as C needs it. Has to be freed.
+    static unsafe native byte* chars(String text);
+}
+
+/// Changes that no other thread can see half done. All but `load`, `store` and `compareAndSet`
+/// return the value from before.
+@Package("eer") final class Atomic {
+    @Symbol("eer_atomic_load_int") static unsafe native int load(int* p);
+    @Symbol("eer_atomic_load_long") static unsafe native long load(long* p);
+    @Symbol("eer_atomic_store_int") static unsafe native void store(int* p, int value);
+    @Symbol("eer_atomic_store_long") static unsafe native void store(long* p, long value);
+    @Symbol("eer_atomic_swap_int") static unsafe native int swap(int* p, int value);
+    @Symbol("eer_atomic_swap_long") static unsafe native long swap(long* p, long value);
+    @Symbol("eer_atomic_add_int") static unsafe native int add(int* p, int value);
+    @Symbol("eer_atomic_add_long") static unsafe native long add(long* p, long value);
+    @Symbol("eer_atomic_and_int") static unsafe native int and(int* p, int bits);
+    @Symbol("eer_atomic_and_long") static unsafe native long and(long* p, long bits);
+    @Symbol("eer_atomic_or_int") static unsafe native int or(int* p, int bits);
+    @Symbol("eer_atomic_or_long") static unsafe native long or(long* p, long bits);
+    @Symbol("eer_atomic_xor_int") static unsafe native int xor(int* p, int bits);
+    @Symbol("eer_atomic_xor_long") static unsafe native long xor(long* p, long bits);
+    /// Stores `value` if the old value is `expected`, and tells whether it was.
+    @Symbol("eer_atomic_cas_int") static unsafe native boolean compareAndSet(int* p, int expected, int value);
+    @Symbol("eer_atomic_cas_long") static unsafe native boolean compareAndSet(long* p, long expected, long value);
+}
+
+/// The processor.
+@Package("eer") final class Cpu {
+    /// A counter that runs at a constant speed, for measuring very short times.
+    static native long cycles();
+    /// Tells the processor that this loop only waits for something.
+    static native void pause();
+    /// All reads and writes before this happen before all those after it.
+    static native void fence();
+    /// Gets memory into the cache that will be needed soon.
+    static unsafe native void prefetch(void* memory);
+    static native int pageSize();
+    /// How many threads can run at the same time.
+    static native int count();
+}

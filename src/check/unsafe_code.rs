@@ -3,7 +3,7 @@
 use super::class::Class;
 use super::*;
 use crate::ast::{BinOp, Expr as Ast, ExprKind as AstKind, FieldDecl, FuncDecl};
-use crate::ir::{Const, Expr, ExprKind};
+use crate::ir::{Const, Expr, ExprKind, Stmt, StmtKind};
 use crate::parser::strip_parens;
 use crate::types::Types;
 
@@ -38,6 +38,69 @@ impl<'a> Checker<'a> {
         let value = self.expr_to(init, ty);
         self.cx().unsafe_depth -= depth;
         value
+    }
+
+    // ----- assembly -----
+
+    /// `asm("code" : "=r"(output) : "r"(input) : "memory");`
+    pub(crate) fn asm(&mut self, asm: &ast::Asm, span: Span) -> Vec<Stmt> {
+        self.need_unsafe("`asm`", span);
+        self.scoped(|c| c.asm_parts(asm, span))
+    }
+
+    fn asm_parts(&mut self, asm: &ast::Asm, span: Span) -> Vec<Stmt> {
+        let (mut code, mut outputs, mut after) = (Vec::new(), Vec::new(), Vec::new());
+        for (i, (how, target)) in asm.outputs.iter().enumerate() {
+            let reads = how.starts_with('+');
+            if !reads && !how.starts_with('=') {
+                self.report(
+                    Diagnostic::error(target.span, "assembly code does not say that it writes this")
+                        .help(format!("start with `=` for an output, or `+` if it is read, too: `\"={how}\"`")),
+                );
+                continue;
+            }
+            let local = match &strip_parens(target).kind {
+                AstKind::Name(name) => self.find_local(*name),
+                _ => None,
+            };
+            let (ty, start) = match local {
+                Some(id) if !reads => (self.cx().locals[id.0 as usize].ty, None),
+                _ => {
+                    let value = self.expr(target, None);
+                    (value.ty, reads.then_some(value))
+                }
+            };
+            self.check_asm_type(ty, target.span);
+            let name = Sym::new(&format!("output {i}"));
+            let temp = self.new_local(name, ty, true, target.span);
+            let cx = self.cx();
+            cx.locals[temp.0 as usize].mutated = true;
+            cx.scopes.last_mut().unwrap().push((name, temp));
+            code.push(Stmt { kind: StmtKind::Let(temp, start), span });
+            outputs.push((how.clone(), temp));
+            after.push((target, Ast { kind: AstKind::Name(name), ..target.clone() }));
+        }
+        let mut inputs = Vec::new();
+        for (how, value) in &asm.inputs {
+            let value = self.expr(value, None);
+            self.check_asm_type(value.ty, value.span);
+            inputs.push((how.clone(), value));
+        }
+        let (template, clobbers) = (asm.template.clone(), asm.clobbers.clone());
+        let asm = ir::Asm { template, outputs, inputs, clobbers };
+        code.push(Stmt { kind: StmtKind::Asm(Box::new(asm)), span });
+        for (target, value) in after {
+            let set = self.assign(target, &value, target.span);
+            code.push(Stmt { kind: StmtKind::Expr(set), span });
+        }
+        code
+    }
+
+    fn check_asm_type(&mut self, ty: Ty, span: Span) {
+        if !ty.is_error() && !ty.is_prim() && !self.types.is_ptr(ty) {
+            let shown = self.show(ty);
+            self.error(span, format!("assembly code works on numbers and pointers, and this is of type `{shown}`"));
+        }
     }
 
     // ----- access through pointers -----

@@ -183,7 +183,8 @@ impl<'a> Checker<'a> {
             Ast::Class(decl) => return self.local_class(decl),
             Ast::Throw(e) => self.throw(e),
             Ast::Try(t) => self.try_stmt(t, span),
-            Ast::Synchronized(..) | Ast::Asm(_) => {
+            Ast::Asm(asm) => StmtKind::Block(None, self.asm(asm, span)),
+            Ast::Synchronized(..) => {
                 self.error(span, "this statement is not supported yet");
                 return;
             }

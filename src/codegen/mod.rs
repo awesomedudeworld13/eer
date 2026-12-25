@@ -109,7 +109,11 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
     // Everything else says which types it needs, so these are written last.
     let mut structs = String::new();
     g.structs(&mut structs);
-    let mut out = String::from("#include \"eer_rt.h\"\n\n");
+    let mut out = String::new();
+    for library in &program.libraries {
+        let _ = writeln!(out, "// library: {library}");
+    }
+    out.push_str("#include \"eer_rt.h\"\n\n");
     g.value_types(&mut out);
     out + &structs + &rest
 }

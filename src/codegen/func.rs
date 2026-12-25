@@ -464,6 +464,31 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let value = value.as_ref().map(|e| self.expr(e).c);
                 self.leave(Leave::Return, value);
             }
+            StmtKind::Asm(asm) => {
+                let inputs: Vec<String> = asm
+                    .inputs
+                    .iter()
+                    .map(|(how, e)| {
+                        let v = self.expr(e);
+                        let v = if how.contains('m') { self.store(&v.c, e.ty) } else { v };
+                        format!("{}({})", names::c_string(how.as_bytes()), v.c)
+                    })
+                    .collect();
+                let outputs: Vec<String> = asm
+                    .outputs
+                    .iter()
+                    .map(|(how, id)| format!("{}({})", names::c_string(how.as_bytes()), self.local(*id)))
+                    .collect();
+                let clobbers: Vec<String> =
+                    asm.clobbers.iter().map(|c| names::c_string(c.as_bytes())).collect();
+                self.emit(format!(
+                    "__asm__ volatile ({} : {} : {} : {});",
+                    names::c_string(asm.template.as_bytes()),
+                    outputs.join(", "),
+                    inputs.join(", "),
+                    clobbers.join(", ")
+                ));
+            }
             StmtKind::Assert { cond, text, message } => {
                 let c = self.expr(cond);
                 self.emit(format!("if (EER_UNLIKELY(!({}))) {{", c.c));
@@ -717,6 +742,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         match &e.kind {
             ExprKind::Const(c) => Val::stable(self.g.constant(c, e.ty)),
+            ExprKind::Size(ty) => Val::stable(format!("(i64) sizeof({})", self.g.cty(*ty))),
             ExprKind::Local(id) => {
                 let l = self.body.local(*id);
                 let stable = !l.mutated && !self.g.is_shared(l);

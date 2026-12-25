@@ -99,6 +99,17 @@ pub enum StmtKind {
     Return(Option<Expr>),
     /// Prints a message with the source position and stops, unless the condition holds.
     Assert { cond: Expr, text: Rc<str>, message: Option<Expr> },
+    Asm(Box<Asm>),
+}
+
+/// Assembly code. It can only change local variables; other statements copy those to where the
+/// results belong.
+#[derive(Debug, Clone)]
+pub struct Asm {
+    pub template: String,
+    pub outputs: Vec<(Rc<str>, LocalId)>,
+    pub inputs: Vec<(Rc<str>, Expr)>,
+    pub clobbers: Vec<Rc<str>>,
 }
 
 /// Runs `body`. If that throws something, `exception` holds it and `handler` runs. `finally`
@@ -220,6 +231,8 @@ pub enum ExprKind {
     Print(Vec<Expr>, Option<Box<Expr>>, Option<Box<Expr>>),
     /// Runs statements and then produces a value.
     Block(Vec<Stmt>, Box<Expr>),
+    /// The number of bytes that a value of the type takes up.
+    Size(Ty),
 }
 
 #[derive(Debug, Clone)]
@@ -395,6 +408,7 @@ pub fn walk<'a>(stmts: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
             StmtKind::Assert { cond, message, .. } => {
                 message.iter().chain([cond]).for_each(|e| walk_expr(e, f));
             }
+            StmtKind::Asm(asm) => asm.inputs.iter().for_each(|(_, e)| walk_expr(e, f)),
         }
     }
 }
@@ -402,7 +416,7 @@ pub fn walk<'a>(stmts: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
 fn walk_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
     f(Node::Expr(e));
     match &e.kind {
-        ExprKind::Const(_) | ExprKind::Local(_) | ExprKind::Global(_) => {}
+        ExprKind::Const(_) | ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Size(_) => {}
         ExprKind::Unary(_, a)
         | ExprKind::Cast(a)
         | ExprKind::Upcast(a)
@@ -502,6 +516,7 @@ pub fn change_stmts(stmts: &mut [Stmt], f: &mut dyn FnMut(&mut StmtKind)) {
             | StmtKind::Break(_)
             | StmtKind::Continue(_)
             | StmtKind::Return(_)
+            | StmtKind::Asm(_)
             | StmtKind::Assert { .. } => {}
         }
     }

@@ -124,6 +124,10 @@ impl<'a> Checker<'a> {
             Ast::Lambda(lambda) => self.lambda(lambda, want, span),
             Ast::MethodRef(r) => self.method_ref(r, want, span),
             Ast::Switch(s) => self.switch_expr(s, Goal::About(want), span),
+            Ast::Sizeof(ty) => {
+                let ty = self.resolve_value_type(ty);
+                Expr::new(ExprKind::Size(ty), Ty::LONG, span)
+            }
             _ => {
                 self.error(span, "this is not supported yet");
                 Expr::error(span)
@@ -623,7 +627,7 @@ impl<'a> Checker<'a> {
 
     // ----- assignment -----
 
-    fn assign(&mut self, target: &ast::Expr, value: &ast::Expr, span: Span) -> Expr {
+    pub(crate) fn assign(&mut self, target: &ast::Expr, value: &ast::Expr, span: Span) -> Expr {
         // The value is worked out before a variable counts as assigned: `x = x + 1`.
         let want = match &strip_parens(target).kind {
             Ast::Name(name) => self.find_local(*name).map(|id| self.cx().locals[id.0 as usize].ty),

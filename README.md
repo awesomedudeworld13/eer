@@ -7,7 +7,7 @@ Eer is a Java-like programming language that compiles to native code. If you kno
 - **Better lambdas.** Functions have their own types, lambdas can do more than in Java, and every part of model training accepts one.
 - **`print()`.** It takes any number of values, as in Python.
 
-> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions with stack traces, lists, maps, sets, queues and garbage collection work today. The rest of the standard library comes next. The code below shows the goal, and the [roadmap](#roadmap) shows how far along it is.
+> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions with stack traces, lists, maps, sets, queues, garbage collection and hardware access work today. The rest of the standard library comes next. The code below shows the goal, and the [roadmap](#roadmap) shows how far along it is.
 
 ## Try it
 
@@ -104,6 +104,20 @@ void send(char c) {
 }
 ```
 
+`unsafe` code can also contain assembly, call C functions, and manage memory by itself:
+
+```java
+@Link("m") native double cbrt(double x);        // a C function
+
+unsafe {
+    int* squares = (int*) Memory.allocate(10 * sizeof(int));
+    for (int i = 0; i < 10; i++) squares[i] = i * i;
+    Atomic.add(&squares[3], 1);
+    Memory.free(squares);
+    asm("cpuid" : "=a"(id) : "a"(0) : "ebx", "ecx", "edx");
+}
+```
+
 ## Where it differs from Java
 
 | | Java | Eer |
@@ -143,8 +157,8 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 
 - [x] 1. Design
 - [x] 2. Compiler core: hello world, variables, loops, functions
-- [ ] 3. Classes: inheritance, interfaces, generics, garbage collection
-- [ ] 4. Hardware access: structs, pointers, assembly, C calls
+- [x] 3. Classes: inheritance, interfaces, generics, garbage collection
+- [x] 4. Hardware access: structs, pointers, assembly, C calls
 - [ ] 5. Lambdas and the standard library: collections, strings, math, files
 - [ ] 6. Machine learning: matrices, trees, `RandomForest`, `GradientBoost`, `XGBoost`
 - [ ] 7. Speed: benchmarks against Java, C++ and Python

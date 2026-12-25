@@ -25,6 +25,8 @@ const RUNTIME: &[(&str, &str)] = &[
     ("eer_rt.h", include_str!("../runtime/eer_rt.h")),
     ("fdlibm.c", include_str!("../runtime/fdlibm.c")),
     ("format.c", include_str!("../runtime/format.c")),
+    ("hardware.c", include_str!("../runtime/hardware.c")),
+    ("hardware.h", include_str!("../runtime/hardware.h")),
     ("internal.h", include_str!("../runtime/internal.h")),
     ("memory.c", include_str!("../runtime/memory.c")),
     ("memory.h", include_str!("../runtime/memory.h")),
@@ -79,6 +81,8 @@ pub fn binary(code: &str, options: &Options) -> Result<PathBuf, String> {
     into_place(&binary, |out| {
         let mut c = Command::new(&cc);
         c.args(&flags).arg("-I").arg(&dir).arg(&source).arg(dir.join("eer_rt.o"));
+        // The code starts with the libraries that it needs.
+        c.args(code.lines().map_while(|l| l.strip_prefix("// library: ")).map(|l| format!("-l{l}")));
         compile(c.args(["-pthread", "-lm", "-o"]).arg(out))
     })?;
     Ok(binary)

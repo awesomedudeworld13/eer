@@ -54,6 +54,10 @@ pub struct Class {
     pub lambda: Option<FuncId>,
     /// The name of its struct in the runtime, for classes that the runtime uses itself.
     pub c_struct: Option<String>,
+    /// For structs: `@Packed` leaves no gaps between the fields, and `@Align(16)` makes all
+    /// addresses a multiple of a number.
+    pub is_packed: bool,
+    pub align: u32,
     /// What Java's `getName` puts before the name: `java.lang.`.
     pub package: String,
     pub span: Span,
@@ -252,6 +256,8 @@ impl<'a> Checker<'a> {
             captures,
             lambda: None,
             c_struct,
+            is_packed: ast.kind == ClassKind::Struct && ast.mods.attr("Packed").is_some(),
+            align: 1,
             package,
             span: ast.name_span,
             methods: Vec::new(),
@@ -290,6 +296,8 @@ impl<'a> Checker<'a> {
             captures,
             lambda: Some(func),
             c_struct: None,
+            is_packed: false,
+            align: 1,
             package: String::new(),
             span,
             methods: Vec::new(),
