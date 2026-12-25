@@ -263,6 +263,28 @@ final class Order {
         return Math.max(Math.max(needed, 10), (int) Math.min(half, Integer.MAX_VALUE - 8));
     }
 
+    /// The elements as the start of a chain of functions.
+    static <T> Stream<T> stream(T[] a) { return stream(a, 0, a.length); }
+    static <T> Stream<T> stream(T[] a, int from, int to) {
+        checkRange(a.length, from, to);
+        return new Stream<T>(new ArraySource<T>(a, from, to));
+    }
+    static IntStream stream(int[] a) { return stream(a, 0, a.length); }
+    static IntStream stream(int[] a, int from, int to) {
+        checkRange(a.length, from, to);
+        return new IntStream(new ArraySource<int>(a, from, to));
+    }
+    static LongStream stream(long[] a) { return stream(a, 0, a.length); }
+    static LongStream stream(long[] a, int from, int to) {
+        checkRange(a.length, from, to);
+        return new LongStream(new ArraySource<long>(a, from, to));
+    }
+    static DoubleStream stream(double[] a) { return stream(a, 0, a.length); }
+    static DoubleStream stream(double[] a, int from, int to) {
+        checkRange(a.length, from, to);
+        return new DoubleStream(new ArraySource<double>(a, from, to));
+    }
+
     static <T> boolean equals(T[] a, T[] b) {
         if (a == b) return true;
         if (a == null || b == null || a.length != b.length) return false;
@@ -290,8 +312,8 @@ final class Order {
         }
         return a.length - b.length;
     }
-    static <T> String toString(T[] a) { return String.valueOf(a); }
-    static <T> String deepToString(T[] a) { return String.valueOf(a); }
+    static <T> String toString(T[] a) { return a == null ? "null" : a.toString(); }
+    static <T> String deepToString(T[] a) { return toString(a); }
     static <T> boolean deepEquals(T[] a, T[] b) {
         if (a == b) return true;
         if (a == null || b == null || a.length != b.length) return false;

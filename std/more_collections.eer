@@ -33,7 +33,9 @@
         items[at] = item;
         return old;
     }
-    private void checkIndex(int index) { if (index < 0 || index >= size) checkGap(index < 0 ? index : index + 1, size); }
+    private void checkIndex(int index) {
+        if (index < 0 || index >= size) throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + size);
+    }
 
     boolean add(T item) {
         addLast(item);
@@ -406,4 +408,42 @@
 @Package("java.util") interface Enumeration<T> {
     boolean hasMoreElements();
     T nextElement();
+}
+
+// ----- enums as keys -----
+
+/// A map with the constants of an enum as keys, in their order.
+@Package("java.util") class EnumMap<K extends Enum<K>, V> extends TreeMap<K, V> {
+    EnumMap(Class<K> type) { super(); }
+    EnumMap(Map<K, ? extends V> others) { super(others); }
+    EnumMap<K, V> clone() { return new EnumMap<K, V>(this); }
+}
+
+/// A set of constants of an enum, in their order.
+@Package("java.util") class EnumSet<E extends Enum<E>> extends TreeSet<E> {
+    private EnumSet() { super(); }
+
+    static <E extends Enum<E>> EnumSet<E> noneOf(Class<E> type) { return new EnumSet<E>(); }
+    static <E extends Enum<E>> EnumSet<E> allOf(Class<E> type) { return of(type.getEnumConstants()); }
+    static <E extends Enum<E>> EnumSet<E> of(E... items) {
+        EnumSet<E> set = new EnumSet<>();
+        for (E item : items) set.add(item);
+        return set;
+    }
+    static <E extends Enum<E>> EnumSet<E> copyOf(Collection<E> items) {
+        EnumSet<E> set = new EnumSet<>();
+        set.addAll(items);
+        return set;
+    }
+    static <E extends Enum<E>> EnumSet<E> range(E from, E to) {
+        EnumSet<E> set = new EnumSet<>();
+        for (E item : E.values()) if (item.compareTo(from) >= 0 && item.compareTo(to) <= 0) set.add(item);
+        return set;
+    }
+    static <E extends Enum<E>> EnumSet<E> complementOf(EnumSet<E> others) {
+        EnumSet<E> set = new EnumSet<>();
+        for (E item : E.values()) if (!others.contains(item)) set.add(item);
+        return set;
+    }
+    EnumSet<E> clone() { return copyOf(this); }
 }

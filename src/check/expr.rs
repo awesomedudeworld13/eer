@@ -463,12 +463,18 @@ impl<'a> Checker<'a> {
         let before = self.cx().flow.clone();
         let a = self.scoped(|s| {
             s.bind(&bindings.if_true);
-            s.expr(a, want)
+            s.expr_like(a, want, |s| {
+                let ty = s.quietly(|s| {
+                    s.bind(&bindings.if_false);
+                    s.expr(b, None).ty
+                });
+                ty.filter(|_| !s.is_guess)
+            })
         });
         let after_then = std::mem::replace(&mut self.cx().flow, before);
         let b = self.scoped(|s| {
             s.bind(&bindings.if_false);
-            s.expr(b, want)
+            s.expr_like(b, want, |_| Some(a.ty))
         });
         let after_else = std::mem::take(&mut self.cx().flow);
         self.cx().flow = after_then.join(after_else);

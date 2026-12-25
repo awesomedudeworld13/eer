@@ -121,6 +121,19 @@ impl<'a> Checker<'a> {
         Base::Super(this, parent)
     }
 
+    /// `Name.class`
+    fn class_literal(&mut self, c: ClassId, span: Span) -> Expr {
+        let class = self.class(c);
+        let (ty, package, name) = (class.ty, class.package.clone(), class.name.clone());
+        let holder = self.special.class.expect("part of the standard library");
+        let raw = self.class_templates[holder.0 as usize].raw;
+        let of = self.methods_named(raw, Sym::new("of"))[0];
+        let f = self.instance(of, vec![ty]);
+        let ret = self.funcs[f.0 as usize].ret;
+        let text = |s: String| Expr::constant(crate::ir::Const::Str(s.into()), Ty::STRING, span);
+        Expr::new(ExprKind::Call(Callee::Func(f), vec![text(package), text(name)]), ret, span)
+    }
+
     // ----- fields -----
 
     /// `base.name`
@@ -132,8 +145,14 @@ impl<'a> Checker<'a> {
                 return Expr::error(span);
             }
             "class" => {
-                self.error(span, "classes are not objects in Eer, so `.class` is not supported");
-                return Expr::error(span);
+                return match self.base(base) {
+                    Base::Class(c) => self.class_literal(c, span),
+                    Base::Error => Expr::error(span),
+                    _ => {
+                        self.error(span, "`.class` belongs behind the name of a class");
+                        Expr::error(span)
+                    }
+                };
             }
             _ => {}
         }

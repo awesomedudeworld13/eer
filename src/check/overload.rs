@@ -29,7 +29,7 @@ pub(crate) enum Hint {
 }
 
 /// The state before something that may have to be undone.
-struct Before {
+pub(crate) struct Before {
     diags: Vec<Diagnostic>,
     seen: HashSet<(Span, String)>,
     bound_checks: usize,
@@ -44,7 +44,7 @@ struct Before {
 impl<'a> Checker<'a> {
     // ----- trying things out -----
 
-    fn before(&mut self) -> Before {
+    pub(crate) fn before(&mut self) -> Before {
         self.trials += 1;
         Before {
             diags: std::mem::take(&mut self.diags),
@@ -59,7 +59,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn undo(&mut self, before: Before) {
+    pub(crate) fn undo(&mut self, before: Before) {
         self.trials -= 1;
         self.diags = before.diags;
         self.seen = before.seen;
@@ -78,7 +78,7 @@ impl<'a> Checker<'a> {
         self.is_guess = before.is_guess;
     }
 
-    fn keep(&mut self, before: Before) {
+    pub(crate) fn keep(&mut self, before: Before) {
         self.trials -= 1;
         let new = std::mem::replace(&mut self.diags, before.diags);
         self.seen = before.seen;
@@ -89,7 +89,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Finds something out and undoes what that did. Gives nothing if there was a mistake.
-    fn quietly<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> Option<T> {
+    pub(crate) fn quietly<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> Option<T> {
         let before = self.before();
         let result = f(self);
         let is_fine = self.diags.is_empty();
@@ -113,6 +113,43 @@ impl<'a> Checker<'a> {
         }
         self.keep(before);
         Some(value)
+    }
+
+    /// Checks an expression. If its type arguments are only guesses, as those of `List.of()`
+    /// are, and something else of the type `other` has to go with it, it takes them from there.
+    pub(crate) fn expr_like(
+        &mut self,
+        e: &ast::Expr,
+        want: Option<Ty>,
+        other: impl FnOnce(&mut Self) -> Option<Ty>,
+    ) -> ir::Expr {
+        if want.is_some() || !super::call::is_flexible(e) {
+            return self.expr(e, want);
+        }
+        let before = self.before();
+        let value = self.expr(e, None);
+        let class = self.types.class_of(value.ty);
+        if !class.is_some_and(|c| self.is_guess && !self.class(c).args.is_empty()) {
+            self.keep(before);
+            return value;
+        }
+        self.undo(before);
+        let other = self.scoped(|c| other(c)).filter(|t| self.types.class_of(*t).is_some());
+        self.expr_wanted(e, other)
+    }
+
+    /// Checks an expression that should have the type `want`, but may also have another one.
+    pub(crate) fn expr_wanted(&mut self, e: &ast::Expr, want: Option<Ty>) -> ir::Expr {
+        if let Some(want) = want {
+            let before = self.before();
+            let value = self.expr(e, Some(want));
+            if self.diags.is_empty() && self.can_coerce(&value, want) {
+                self.keep(before);
+                return value;
+            }
+            self.undo(before);
+        }
+        self.expr(e, None)
     }
 
     // ----- lambdas and method references -----

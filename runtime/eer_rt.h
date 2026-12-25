@@ -285,7 +285,7 @@ EER_INLINE u64 eer_f64_to_u64(f64 x) {
 
 EerString *eer_Object_className(const void *o);
 EerString *eer_Object_packageName(const void *o);
-EER_INLINE i32 eer_Object_address(const void *o) {
+EER_INLINE i32 eer_Object_identity(const void *o) {
     u64 a = (u64) (uintptr_t) o >> 3;
     return (i32) ((a * 0x9E3779B97F4A7C15ull) >> 33);
 }

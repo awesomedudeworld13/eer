@@ -600,6 +600,9 @@ impl<'a> Checker<'a> {
     fn candidate(&mut self, id: TemplateId, map: Vec<Source>, explicit: &[Ty], args: usize) -> Candidate {
         let sig = self.signature(id);
         let mut bounds = vec![Bound::Unknown; sig.fallbacks.len()];
+        for r in sig.relations.iter().filter(|r| r.is_super && !self.types.is_open(r.of)) {
+            bounds[r.param] = Bound::AtMost(r.of);
+        }
         for (b, ty) in bounds.iter_mut().zip(explicit) {
             *b = Bound::Exactly(*ty);
         }
@@ -900,9 +903,23 @@ impl<'a> Checker<'a> {
             }
         }
         self.relate(&c.sig.relations, &mut c.bounds);
-        for (a, ty) in &pairs {
+        // `TreeMap::new` says nothing about the type arguments, so it comes last.
+        let (loose, mut open): (Vec<_>, Vec<_>) = pairs.iter().partition(|(a, ty)| {
+            // Unless the surroundings of the call tell what they are.
+            let gives = self.types.class_of(*ty).and_then(|c| self.function_of(c)).map(|f| f.ret);
+            self.is_loose(&args[*a].value) && !(want.is_some() && gives == Some(ret))
+        });
+        open.extend(loose);
+        for (a, ty) in &open {
             if values[*a].is_none() {
-                let value = self.deferred(&args[*a].value, *ty, &mut c.bounds, &c.sig);
+                let e = &args[*a].value;
+                let value = match self.deferred_wanted(e, *ty, ret, want, &c) {
+                    Some(value) => {
+                        self.unify(*ty, value.ty, &mut c.bounds);
+                        value
+                    }
+                    None => self.deferred(e, *ty, want.map(|w| (ret, w)), &mut c.bounds, &c.sig),
+                };
                 if value.ty.is_error() {
                     return None;
                 }
@@ -995,8 +1012,78 @@ impl<'a> Checker<'a> {
         e
     }
 
-    /// Checks a lambda or something like it, now that the function is known.
-    fn deferred(&mut self, e: &ast::Expr, ty: Ty, bounds: &mut [Bound], sig: &Sig) -> Expr {
+    /// Whether an argument creates an object whose type arguments have to come from elsewhere.
+    fn is_loose(&mut self, e: &ast::Expr) -> bool {
+        let is_diamond = |e: &ast::Expr| match &strip_parens(e).kind {
+            Ast::New { ty, .. } => matches!(ty.kind, ast::TypeExprKind::Diamond { .. }),
+            _ => false,
+        };
+        match &strip_parens(e).kind {
+            Ast::Lambda(l) => matches!(&l.body, ast::LambdaBody::Expr(e) if is_diamond(e)),
+            Ast::MethodRef(r) if r.name.as_str() == "new" => match r.ty.as_ref().map(|t| &t.kind) {
+                Some(ast::TypeExprKind::Named { path, args }) => {
+                    let of = self.find_type(path).filter(|_| args.is_empty());
+                    let Some(TypeName::Class(id, _)) = of else { return false };
+                    !self.class_templates[id.0 as usize].ast.type_params.is_empty()
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Checks a call such as `toList()` in `List<int> xs = values.collect(toList())`, where what
+    /// is expected of the outer call says something about the inner one. Gives nothing if that
+    /// does not lead anywhere.
+    fn deferred_wanted(&mut self, e: &ast::Expr, ty: Ty, ret: Ty, want: Option<Ty>, c: &Candidate) -> Option<Expr> {
+        let want = want.filter(|w| *w != Ty::OBJECT && self.types.is_nullable(*w))?;
+        let TyKind::Infer(i) = *self.types.kind(ret) else { return None };
+        if c.bounds[i as usize] != Bound::Unknown || !matches!(strip_parens(e).kind, Ast::Call { .. }) {
+            return None;
+        }
+        let mut bounds = c.bounds.clone();
+        bounds[i as usize] = Bound::Exactly(want);
+        let to = self.outline(ty, &bounds, &c.sig);
+        let before = self.before();
+        let value = self.expr(e, Some(to));
+        if self.diags.is_empty() && !value.ty.is_error() {
+            self.unify(ty, value.ty, &mut bounds);
+            // It has to be what was asked for, except for the types that nobody knows.
+            let mut found = vec![Bound::Unknown; bounds.len()];
+            self.unify(ty, value.ty, &mut found);
+            if found[i as usize].ty() == Some(want) {
+                self.keep(before);
+                return Some(value);
+            }
+        }
+        self.undo(before);
+        None
+    }
+
+    /// Checks a lambda or something like it, now that the function is known. `result` is the
+    /// type of what the function gives, and what is expected of that.
+    fn deferred(&mut self, e: &ast::Expr, ty: Ty, result: Option<(Ty, Ty)>, bounds: &mut [Bound], sig: &Sig) -> Expr {
+        if self.is_loose(e) {
+            let ret = self.types.class_of(ty).and_then(|c| self.function_of(c)).map(|f| f.ret);
+            if let Some(ret) = ret {
+                let is_unknown = |i: u32| matches!(bounds[i as usize], Bound::Unknown | Bound::AtMost(_));
+                // `C extends Collection<T>` says enough about a `C` to create one.
+                let mut like = self.subst(ret, &known(bounds));
+                // Something else may still ask for another type.
+                self.is_guess |= self.types.is_open(like);
+                if let TyKind::Infer(i) = *self.types.kind(like) {
+                    let above = sig.relations.iter().find(|r| r.param == i as usize && !r.is_super);
+                    like = self.subst(above.map_or(like, |r| r.of), &known(bounds));
+                }
+                let mut want = self.close(like, bounds, &sig.fallbacks);
+                if let (TyKind::Infer(_), Some((r, w))) = (self.types.kind(ret), result) {
+                    if r == ret && matches!(*self.types.kind(ret), TyKind::Infer(i) if is_unknown(i)) {
+                        want = w;
+                    }
+                }
+                self.body_want = Some(want).filter(|w| self.types.class_of(*w).is_some());
+            }
+        }
         if matches!(strip_parens(e).kind, Ast::Lambda(_) | Ast::MethodRef(_)) {
             self.settle_result(ty, bounds, sig);
         }
@@ -1355,7 +1442,7 @@ pub(crate) fn is_deferred(e: &ast::Expr) -> bool {
 }
 
 /// True for expressions whose type can depend on what they are used for.
-fn is_flexible(e: &ast::Expr) -> bool {
+pub(crate) fn is_flexible(e: &ast::Expr) -> bool {
     match &strip_parens(e).kind {
         Ast::Call { .. } | Ast::Switch(_) => true,
         Ast::Ternary(_, a, b) => is_flexible(a) || is_flexible(b),

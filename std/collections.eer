@@ -52,6 +52,10 @@
     default boolean retainAll(Collection<T> items) { return removeIf(item -> !items.contains(item)); }
     default void clear() { removeIf(item -> true); }
 
+    /// The items as the start of a chain of functions.
+    default Stream<T> stream() { return new Stream<T>(new CollectionSource<T>(this)); }
+    default Stream<T> parallelStream() { return stream(); }
+
     default Object[] toArray() {
         Object[] array = new Object[size()];
         int i = 0;
@@ -1207,6 +1211,7 @@
         int at = position(key, hash);
         Nullable<V> old = at < 0 ? null : (Nullable<V>) values[at];
         if (old == null) store(key, hash, at, value);
+        else if (byAccess) renew(at);
         return old;
     }
     Nullable<V> remove(K key) {
