@@ -348,7 +348,8 @@ pub enum ExprKind {
     Assign { target: Box<Expr>, op: Option<BinOp>, value: Box<Expr> },
     IncDec { target: Box<Expr>, inc: bool, prefix: bool },
     Call { callee: Box<Expr>, type_args: Vec<TypeExpr>, args: Vec<Arg> },
-    Index(Box<Expr>, Box<Expr>),
+    /// `list[i]`, or `matrix[row, col]`.
+    Index(Box<Expr>, Vec<Expr>),
     Field { base: Box<Expr>, name: Sym, name_span: Span },
     Cast(TypeExpr, Box<Expr>),
     InstanceOf(Box<Expr>, Pattern),

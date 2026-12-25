@@ -4,6 +4,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Debug, Hash)]
 pub struct Options {
@@ -79,14 +80,54 @@ pub fn binary(code: &str, options: &Options) -> Result<PathBuf, String> {
     }
     let source = binary.with_extension("c");
     into_place(&source, |out| write(out, code))?;
-    into_place(&binary, |out| {
+    // The code starts with the number of its parts, if there are several.
+    let parts = code.lines().next().and_then(|l| l.strip_prefix("// parts: ")?.parse().ok());
+    let objects: Vec<PathBuf> =
+        (0..parts.unwrap_or(0)).map(|p: usize| binary.with_extension(format!("{p}.o"))).collect();
+    let compile_part = |part: usize| {
+        into_place(&objects[part], |out| {
+            let mut c = Command::new(&cc);
+            c.args(&flags).arg("-I").arg(&dir).arg(format!("-DEER_PART={part}"));
+            compile(c.arg("-c").arg(&source).arg("-o").arg(out))
+        })
+    };
+    in_parallel(objects.len(), compile_part)?;
+    let linked = into_place(&binary, |out| {
         let mut c = Command::new(&cc);
-        c.args(&flags).arg("-I").arg(&dir).arg(&source).arg(dir.join("eer_rt.o"));
+        c.args(&flags).arg("-I").arg(&dir).arg(dir.join("eer_rt.o"));
+        match objects.is_empty() {
+            true => c.arg(&source),
+            false => c.args(&objects),
+        };
         // The code starts with the libraries that it needs.
-        c.args(code.lines().map_while(|l| l.strip_prefix("// library: ")).map(|l| format!("-l{l}")));
+        let comments = code.lines().take_while(|l| l.starts_with("// "));
+        c.args(comments.filter_map(|l| l.strip_prefix("// library: ")).map(|l| format!("-l{l}")));
         compile(c.args(["-pthread", "-lm", "-o"]).arg(out))
-    })?;
-    Ok(binary)
+    });
+    for object in &objects {
+        let _ = std::fs::remove_file(object);
+    }
+    linked.map(|()| binary)
+}
+
+/// Does `count` jobs, as many at the same time as the computer has processors.
+fn in_parallel(count: usize, job: impl Fn(usize) -> Result<(), String> + Sync) -> Result<(), String> {
+    let next = AtomicUsize::new(0);
+    let work = || {
+        let mut result = Ok(());
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= count {
+                return result;
+            }
+            result = result.and(job(i));
+        }
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(count);
+    std::thread::scope(|s| {
+        let threads: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
+        threads.into_iter().map(|t| t.join().expect("a job does not panic")).collect()
+    })
 }
 
 fn flags(options: &Options) -> Vec<String> {

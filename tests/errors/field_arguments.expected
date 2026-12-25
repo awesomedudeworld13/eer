@@ -1,0 +1,50 @@
+error: `A` has no parameter or field `sise`
+  --> tests/errors/field_arguments.eer:10:11
+   |
+10 |     new A(sise = 1);
+   |           ^^^^
+   = help: did you mean `size`?
+
+error: cannot use `String` as `int`
+  --> tests/errors/field_arguments.eer:11:18
+   |
+11 |     new A(size = "x");
+   |                  ^^^ expected `int`, found `String`
+   = help: to read a number from text, write `Integer.parseInt(text)`
+
+error: `hidden` is private in `A`
+  --> tests/errors/field_arguments.eer:12:11
+   |
+12 |     new A(hidden = 2);
+   |           ^^^^^^
+note: it is declared here
+ --> tests/errors/field_arguments.eer:4:17
+  |
+4 |     private int hidden;
+  |                 ^^^^^^
+
+error: `fixed` is `final`, so its value cannot change
+  --> tests/errors/field_arguments.eer:13:11
+   |
+13 |     new A(fixed = 3);
+   |           ^^^^^
+note: it is declared here
+ --> tests/errors/field_arguments.eer:5:15
+  |
+5 |     final int fixed = 1;
+  |               ^^^^^
+
+error: `Matrix` has no elements for an index of `int`
+  --> tests/errors/field_arguments.eer:15:11
+   |
+15 |     print(m[0]);
+   |           ^^^^
+
+error: arrays take one index at a time
+  --> tests/errors/field_arguments.eer:17:19
+   |
+17 |     print(grid[0, 1]);
+   |                   ^
+   = help: write `a[i][j]`
+
+6 errors

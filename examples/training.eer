@@ -1,0 +1,51 @@
+// Trains a few models on the same data, and one of them in full detail.
+
+/// Points of two classes. Those of class 1 lie in a ring.
+Dataset ring(int rows) {
+    var rng = new Rng(7);
+    var x = new Matrix(rows, 2);
+    var y = new double[rows];
+    for (int i = 0; i < rows; i++) {
+        x[i, 0] = rng.nextGaussian();
+        x[i, 1] = rng.nextGaussian();
+        double radius = Math.hypot(x[i, 0], x[i, 1]) + 0.1 * rng.nextGaussian();
+        y[i] = radius > 0.8 && radius < 1.6 ? 1 : 0;
+    }
+    return new Dataset(x, y, classes = 2);
+}
+
+/// A rule of our own: leaves are held back more than usual.
+class CautiousBoost extends XGBoost {
+    double leafOutput(double g, double h) { return -g / (h + lambda + 10); }
+}
+
+void main() {
+    var data = ring(2000).split(0.8);
+
+    List<Model> models = List.of(
+        new LogisticRegression(),
+        new RandomForest(trees = 50),
+        new GradientBoost(),
+        new XGBoost(maxDepth = 4),
+        new CautiousBoost(maxDepth = 4),
+        new NeuralNet(hidden = {16, 16}, epochs = 60, learningRate = 0.01));
+    for (var model : models) {
+        model.fit(data.train);
+        System.out.printf("%-20s %.3f%n", model.getClass().getSimpleName(), model.score(data.test));
+    }
+
+    // Every part of the training can be a lambda. The gradients of the loss come by themselves.
+    var precise = new XGBoost(
+        rounds = 60,
+        maxDepth = 4,
+        validation = data.test,
+        learningRate = round -> 0.3 * Math.pow(0.98, round),
+        loss = (y, p) -> Math.log(1 + Math.exp(p)) - y * p,
+        weight = row -> Math.abs(row[0]) < 2 ? 1.0 : 0.5,
+        onRound = (round, train, valid) -> {
+            if (round % 20 == 0) print("round", round, "train", Math.round(train * 1000) / 1000.0);
+        },
+        stopWhen = (round, train, valid) -> valid < 0.1);
+    precise.fit(data.train);
+    print("with lambdas:", precise.score(data.test));
+}

@@ -1,0 +1,90 @@
+/** Compares the gradients of a small network with small differences of its loss. */
+class NetTest {
+    static int checks;
+    static double worst;
+
+    public static void main(String[] args) {
+        String[] names = {"relu", "tanh", "sigmoid"};
+        for (int i = 0; i < names.length; i++) {
+            check(new Activation(names[i]), new SquaredLoss(), 0);
+            check(new Activation(names[i]), new HuberLoss(0.9), 0);
+            check(new Activation(names[i]), new LogisticLoss(), 2);
+            check(new Activation(names[i]), new SoftmaxLoss(4), 4);
+            check(new Activation(names[i]), new PoissonLoss(), 9);
+        }
+        (Dual) -> Dual swish = x -> x / (1 + Math.exp(-x));
+        check(new Activation(swish), new SquaredLoss(), 0);
+        check(new Activation(swish), new FormulaLoss((y, p) -> Math.log(Math.cosh(p - y)), false), 0);
+        System.out.println(checks + " weights checked, the largest difference is " + worst);
+    }
+
+    /** Two layers; the loss is the one of all rows plus the penalty l2 / 2 * w * w. */
+    static void check(Activation activation, Loss loss, int classes) {
+        int rows = 7, inputs = 5, hidden = 6;
+        double l2 = 0.3;
+        Rng rng = new Rng(classes);
+        double[] x = new double[rows * inputs];
+        double[] y = new double[rows];
+        for (int i = 0; i < x.length; i++) x[i] = rng.nextGaussian();
+        for (int r = 0; r < rows; r++) y[r] = classes == 0 ? 3 * rng.nextGaussian() : rng.nextInt(classes);
+        Layer[] layers = {new Layer(inputs, hidden, activation, rows, rng),
+            new Layer(hidden, loss.outputs(), null, rows, rng)};
+        double[][] raw = raw(layers, x, rows);
+        loss.prepare(y, raw, ones(rows));
+        if (loss instanceof HuberLoss) ((HuberLoss) loss).delta *= 1.01;      // or its corner is at a row
+        double[][] gradient = new double[raw.length][rows];
+        loss.derivatives(y, raw, gradient, new double[raw.length][rows]);
+        double[] errors = new double[rows * raw.length];
+        for (int r = 0; r < rows; r++) {
+            for (int k = 0; k < raw.length; k++) errors[r * raw.length + k] = gradient[k][r];
+        }
+        layers[1].findGradient(errors, rows, l2);
+        layers[0].findGradient(layers[1].passBack(errors, rows), rows, l2);
+        for (int i = 0; i < 2; i++) {
+            for (int w = 0; w < layers[i].weights.length; w++) {
+                double kept = layers[i].weights[w], step = 1e-5;
+                layers[i].weights[w] = kept + step;
+                double above = total(layers, x, y, loss, l2);
+                layers[i].weights[w] = kept - step;
+                double below = total(layers, x, y, loss, l2);
+                layers[i].weights[w] = kept;
+                expect(layers[i].gradient[w], (above - below) / (2 * step));
+            }
+        }
+    }
+
+    static double[][] raw(Layer[] layers, double[] x, int rows) {
+        double[] values = layers[1].forward(layers[0].forward(x, rows), rows);
+        int outputs = values.length / rows;
+        double[][] raw = new double[outputs][rows];
+        for (int r = 0; r < rows; r++) {
+            for (int k = 0; k < outputs; k++) raw[k][r] = values[r * outputs + k];
+        }
+        return raw;
+    }
+
+    static double total(Layer[] layers, double[] x, double[] y, Loss loss, double l2) {
+        double[][] raw = raw(layers, x, y.length);
+        double sum = 0;
+        if (loss instanceof SoftmaxLoss) sum = loss.error(y, raw, ones(y.length)) * y.length;
+        else for (int r = 0; r < y.length; r++) sum += ((RowLoss) loss).value(y[r], raw[0][r]);
+        for (int i = 0; i < layers.length; i++) {
+            int factors = layers[i].inputs * layers[i].outputs;
+            for (int w = 0; w < factors; w++) sum += l2 / 2 * layers[i].weights[w] * layers[i].weights[w];
+        }
+        return sum;
+    }
+
+    static double[] ones(int count) {
+        double[] ones = new double[count];
+        Arrays.fill(ones, 1);
+        return ones;
+    }
+
+    static void expect(double got, double wanted) {
+        checks++;
+        double error = Math.abs(got - wanted) / Math.max(1, Math.abs(wanted));
+        worst = Math.max(worst, error);
+        if (!(error < 1e-7)) throw new AssertionError("the gradient is " + got + " instead of " + wanted);
+    }
+}

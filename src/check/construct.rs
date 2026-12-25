@@ -1,9 +1,10 @@
 //! Creating objects: `new`, anonymous and local classes, and the calls between constructors.
 
-use super::call::Matched;
+use super::call::{node, Matched};
 use super::class::CapturedVar;
 use super::*;
-use crate::ast::{Arg, ClassDecl, TypeExpr, TypeExprKind};
+use crate::ast::{Arg, ClassDecl, ExprKind as Ast, TypeExpr, TypeExprKind};
+use crate::diag::closest;
 use crate::ir::{Callee, Expr, ExprKind, New, Stmt, StmtKind};
 
 /// `new String(...)` calls the static method with this name, because the size of a string is
@@ -42,6 +43,16 @@ impl<'a> Checker<'a> {
             Some(o) => self.types.class_of(o.ty).and_then(|c| self.nested_type(c, path[0])),
             None => self.find_type(path),
         };
+        if let Some(TypeName::Class(id, _)) = found {
+            let (own, fields) = self.split_field_args(id, args);
+            if own.len() < args.len() {
+                let object = self.new_object(t, &own, body, outer, want, span);
+                if object.ty.is_error() {
+                    return object;
+                }
+                return self.set_fields(object, fields);
+            }
+        }
         if let Some(TypeName::Class(id, around)) = found {
             let template = &self.class_templates[id.0 as usize];
             if is_open && !template.ast.type_params.is_empty() {
@@ -97,6 +108,69 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         }
         self.construct(class, args, outer, span).unwrap_or_else(|| Expr::error(span))
+    }
+
+    /// Separates the arguments that no constructor has a parameter for, but that are named like a
+    /// field: `new XGBoost(rounds = 200)` creates an object and then sets its field `rounds`.
+    fn split_field_args(&mut self, id: ClassTemplateId, args: &[Arg]) -> (Vec<Arg>, Vec<Arg>) {
+        if args.iter().all(|a| a.name.is_none()) {
+            return (args.to_vec(), Vec::new());
+        }
+        let raw = self.class_templates[id.0 as usize].raw;
+        let mut params: Vec<Sym> = Vec::new();
+        for m in self.constructors(raw) {
+            params.extend(self.template(m).ast.params.iter().map(|p| p.name));
+        }
+        // The fields of a generic class are only known as they are written.
+        let ast = self.class_templates[id.0 as usize].ast.clone();
+        let mut fields: Vec<(Sym, ast::Visibility)> = ast.fields.iter().map(|f| (f.name, f.mods.vis)).collect();
+        let mut next = Some(raw);
+        while let Some(c) = next {
+            self.header(c);
+            fields.extend(self.members(c).fields.iter().map(|f| (f.name, f.vis)));
+            next = self.class(c).parent;
+        }
+        let (mut own, mut set) = (Vec::new(), Vec::new());
+        for arg in args {
+            let Some((name, span)) = arg.name.filter(|(name, _)| !params.contains(name)) else {
+                own.push(arg.clone());
+                continue;
+            };
+            if fields.iter().any(|(f, _)| *f == name) {
+                set.push(arg.clone());
+                continue;
+            }
+            let open = fields.iter().filter(|(_, vis)| *vis != ast::Visibility::Private);
+            let known = open.map(|(f, _)| f.as_str()).chain(params.iter().map(|p| p.as_str()));
+            match closest(name.as_str(), known) {
+                Some(n) => {
+                    let message = format!("`{}` has no parameter or field `{name}`", ast.name);
+                    self.report(Diagnostic::error(span, message).help(format!("did you mean `{n}`?")));
+                    self.expr(&arg.value, None);
+                }
+                None => own.push(arg.clone()),
+            }
+        }
+        (own, set)
+    }
+
+    fn set_fields(&mut self, object: Expr, fields: Vec<Arg>) -> Expr {
+        self.with_hidden(object, |c, object| {
+            let mut stmts = Vec::new();
+            for field in fields {
+                let (name, name_span) = field.name.expect("it has a name");
+                let span = field.value.span;
+                let target = node(Ast::Field { base: Box::new(object.clone()), name, name_span }, name_span);
+                let set = Ast::Assign { target: Box::new(target), op: None, value: Box::new(field.value) };
+                let set = c.expr(&node(set, span), None);
+                if set.ty.is_error() {
+                    return set;
+                }
+                stmts.push(Stmt { kind: StmtKind::Expr(set), span });
+            }
+            let object = c.expr(&object, None);
+            super::call::after(stmts, object)
+        })
     }
 
     /// Reports classes that have no objects of their own.

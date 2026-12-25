@@ -1,0 +1,28 @@
+// Matrices with operators, and indexing with several values.
+
+class Grid {
+    private int[] cells = new int[100];
+    int operator[](int x, int y) { return cells[10 * y + x]; }
+    void operator[]=(int x, int y, int value) { cells[10 * y + x] = value; }
+    String operator[](String name) { return "cell " + name; }
+}
+
+int calls = 0;
+int next() { return ++calls; }
+
+void main() {
+    var a = Matrix.of(new double[][] {{1, 2}, {3, 4}});
+    var b = Matrix.identity(2);
+    print((a * b).equals(a), a + b, a - 1, 2 * a / 4);
+    print(a * new double[] {1, 1});
+    print(a.inverse() * a);
+    print(a.map(x -> x * x), a.transpose());
+    a[0, 1] += 10;
+    a[1, 0]++;
+    print(a[0, 1], a[1, 0], -a);
+
+    var grid = new Grid();
+    grid[3, 4] = 7;
+    grid[next(), next()] += 5;
+    print(grid[3, 4], grid[1, 2], calls, grid["x"]);
+}

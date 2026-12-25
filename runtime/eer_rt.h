@@ -22,6 +22,8 @@ typedef double f64;
 #define EER_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #define EER_INLINE static inline __attribute__((always_inline, unused))
 #define EER_COLD __attribute__((cold, noinline))
+/* For what several parts of a large program use. */
+#define EER_HIDDEN __attribute__((visibility("hidden")))
 /* Equal calls stay apart, because each has a line of its own. gcc has flags for this. */
 #if defined(__has_attribute) && __has_attribute(nomerge)
 #define EER_NORETURN __attribute__((cold, noinline, noreturn, nomerge))
