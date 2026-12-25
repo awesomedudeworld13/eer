@@ -1,0 +1,72 @@
+0.0 -> long 0, int 0, short 0, char 0, byte 0, float 0.0
+-0.0 -> long 0, int 0, short 0, char 0, byte 0, float -0.0
+3.99 -> long 3, int 3, short 3, char 3, byte 3, float 3.99
+-3.99 -> long -3, int -3, short -3, char 65533, byte -3, float -3.99
+65.7 -> long 65, int 65, short 65, char 65, byte 65, float 65.7
+-1.0 -> long -1, int -1, short -1, char 65535, byte -1, float -1.0
+300.7 -> long 300, int 300, short 300, char 300, byte 44, float 300.7
+-129.5 -> long -129, int -129, short -129, char 65407, byte 127, float -129.5
+70000.5 -> long 70000, int 70000, short 4464, char 4464, byte 112, float 70000.5
+2147483647.5 -> long 2147483647, int 2147483647, short -1, char 65535, byte -1, float 2.1474836E9
+2147483648 -> long 2147483648, int 2147483647, short -1, char 65535, byte -1, float 2.1474836E9
+-2147483649 -> long -2147483649, int -2147483648, short 0, char 0, byte 0, float -2.1474836E9
+1e10 -> long 10000000000, int 2147483647, short -1, char 65535, byte -1, float 1.0E10
+-1e10 -> long -10000000000, int -2147483648, short 0, char 0, byte 0, float -1.0E10
+1e30 -> long 9223372036854775807, int 2147483647, short -1, char 65535, byte -1, float 1.0E30
+-1e30 -> long -9223372036854775808, int -2147483648, short 0, char 0, byte 0, float -1.0E30
+1e300 -> long 9223372036854775807, int 2147483647, short -1, char 65535, byte -1, float Infinity
+NaN -> long 0, int 0, short 0, char 0, byte 0, float NaN
+Infinity -> long 9223372036854775807, int 2147483647, short -1, char 65535, byte -1, float Infinity
+-Infinity -> long -9223372036854775808, int -2147483648, short 0, char 0, byte 0, float -Infinity
+MIN_VALUE -> long 0, int 0, short 0, char 0, byte 0, float 0.0
+0.1 -> long 0, int 0, short 0, char 0, byte 0, float 0.1
+0.1f -> long 0, int 0, short 0, char 0, byte 0, double 0.10000000149011612
+-7.9f -> long -7, int -7, short -7, char 65529, byte -7, double -7.900000095367432
+1e10f -> long 10000000000, int 2147483647, short -1, char 65535, byte -1, double 1.0E10
+-1e20f -> long -9223372036854775808, int -2147483648, short 0, char 0, byte 0, double -1.0000000200408773E20
+16777217f -> long 16777216, int 16777216, short 0, char 0, byte 0, double 1.6777216E7
+NaNf -> long 0, int 0, short 0, char 0, byte 0, double NaN
+Infinityf -> long 9223372036854775807, int 2147483647, short -1, char 65535, byte -1, double Infinity
+0L -> int 0, short 0, char 0, byte 0, float 0.0, double 0.0
+-1L -> int -1, short -1, char 65535, byte -1, float -1.0, double -1.0
+4294967296L -> int 0, short 0, char 0, byte 0, float 4.2949673E9, double 4.294967296E9
+4294967295L -> int -1, short -1, char 65535, byte -1, float 4.2949673E9, double 4.294967295E9
+1234567890123456789L -> int 2112454933, short -32491, char 33045, byte 21, float 1.234568E18, double 1.2345678901234568E18
+9223372036854775807L -> int -1, short -1, char 65535, byte -1, float 9.223372E18, double 9.223372036854776E18
+-9223372036854775808L -> int 0, short 0, char 0, byte 0, float -9.223372E18, double -9.223372036854776E18
+9007199254740993L -> int 1, short 1, char 1, byte 1, float 9.007199E15, double 9.007199254740992E15
+0 -> short 0, char 0, byte 0, long 0, float 0.0, double 0.0
+-1 -> short -1, char 65535, byte -1, long -1, float -1.0, double -1.0
+128 -> short 128, char 128, byte -128, long 128, float 128.0, double 128.0
+-129 -> short -129, char 65407, byte 127, long -129, float -129.0, double -129.0
+32768 -> short -32768, char 32768, byte 0, long 32768, float 32768.0, double 32768.0
+65536 -> short 0, char 0, byte 0, long 65536, float 65536.0, double 65536.0
+16777217 -> short 1, char 1, byte 1, long 16777217, float 1.6777216E7, double 1.6777217E7
+2147483647 -> short -1, char 65535, byte -1, long 2147483647, float 2.1474836E9, double 2.147483647E9
+-2147483648 -> short 0, char 0, byte 0, long -2147483648, float -2.1474836E9, double -2.147483648E9
+-1s -> char 65535, byte -1, int -1, long -1, float -1.0
+32767s -> char 32767, byte -1, int 32767, long 32767, float 32767.0
+200s -> char 200, byte -56, int 200, long 200, float 200.0
+-1b -> char 65535, short -1, int -1, unsigned 255, double -1.0
+-56b -> char 65480, short -56, int -56, unsigned 200, double -56.0
+-128b -> char 65408, short -128, int -128, unsigned 128, double -128.0
+65c -> short 65, byte 65, int 65, long 65, float 65.0
+65535c -> short -1, byte -1, int 65535, long 65535, float 65535.0
+(int) 3.7 + 0.5 = 3.5
+(int) (3.7 + 0.5) = 4
+(byte) 128 + 1 = -127
+(char) 97 + 1 = 98
+(char) (97 + 1) = b
+(int) -2.5 = -2
+(int) 'x' = 120
+(short) (byte) 200 = -56
+(byte) (char) -1 = -1
+(long) (int) 5000000000L = 705032704
+(int) (float) max = 2147483647
+(int) (double) max = 2147483647
+(int) (float) 123456789 = 123456792
+(long) (double) Long.MAX_VALUE = 9223372036854775807
+float f = 123456789 -> 1.2345679E8
+double d = 9007199254740993L -> 9.007199254740992E15
+long l = 'z' -> 122, 122
+120 A 97 98

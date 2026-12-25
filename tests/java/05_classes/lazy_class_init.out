@@ -1,0 +1,39 @@
+start
+declared true 3 false
+10 constant
+now the array
+[Constants]
+2
+before the method
+[ByMethod]
+call
+call
+before the object
+[ByObject]
+object
+object
+inherited field
+[Parent]
+5
+own field
+[Child]
+6
+one class needs another
+[Second]
+[First] 11
+11
+holder
+[Holder]
+42
+42
+enum
+still nothing
+level
+level
+[Level]
+HIGH
+the arguments come first
+argument x
+[Taker]
+take
+end

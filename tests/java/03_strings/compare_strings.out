@@ -1,0 +1,27 @@
+[apple] [banana] -1 1 -1 false false
+[apple] [apple] 0 0 0 true true
+[apple] [Apple] 32 -32 0 false true
+[a] [c] -2 2 -2 false false
+[abc] [abcdef] -3 3 -3 false false
+[abc] [ab] 1 -1 1 false false
+[] [abc] -3 3 -3 false false
+[] [] 0 0 0 true true
+[Z] [a] -7 7 25 false false
+[a] [B] 31 -31 -1 false false
+[10] [9] -8 8 -8 false false
+[a b] [a_b] -63 63 -63 false false
+[hello] [help] -4 4 -4 false false
+true true true false
+true true false
+false true false true true
+hash 69609650 99162322 true
+first Banana aab
+[, 10, 9, Cherry, Fig, _x, apple, apples, banana, fig, pear]
+[, 10, 9, _x, apple, apples, banana, Cherry, Fig, fig, pear]
+[, 10, 9, _x, apple, apples, banana, Cherry, Fig, fig, pear]
+[, 9, _x, 10, fig, Fig, pear, apple, banana, apples, Cherry]
+[pear, fig, banana, apples, apple, _x, Fig, Cherry, 9, 10, ]
+Al Al Bo Cy Dan
+true false
+smaller than b: 8
+prefix order: true true

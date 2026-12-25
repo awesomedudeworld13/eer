@@ -1,0 +1,112 @@
+error: a `String` cannot be thrown
+ --> tests/errors/exceptions.eer:4:11
+  |
+4 |     throw "text";
+  |           ^^^^^^
+  = help: throw an exception, for example `new RuntimeException(message)`
+
+error: a `Plain` cannot be thrown
+ --> tests/errors/exceptions.eer:5:11
+  |
+5 |     throw new Plain();
+  |           ^^^^^^^^^^^
+  = help: throw an exception, for example `new RuntimeException(message)`
+
+error: this can never run
+  --> tests/errors/exceptions.eer:11:9
+   |
+11 |         print("after throw");
+   |         ^^^^^^^^^^^^^^^^^^^^^
+   = help: the code before it always leaves this block
+
+error: this can never run
+  --> tests/errors/exceptions.eer:17:5
+   |
+17 |     print("never");
+   |     ^^^^^^^^^^^^^^^
+   = help: the code before it always leaves this block
+
+error: `noResult` can end without returning a value
+  --> tests/errors/exceptions.eer:26:1
+   |
+26 | }
+   | ^
+   = help: every path must return a value of type `int`
+
+error: no `IllegalArgumentException` can get here
+  --> tests/errors/exceptions.eer:32:14
+   |
+32 |     } catch (IllegalArgumentException e) {
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^
+note: this already catches every `RuntimeException`
+  --> tests/errors/exceptions.eer:31:14
+   |
+31 |     } catch (RuntimeException e) {
+   |              ^^^^^^^^^^^^^^^^
+
+error: `String` is not an exception
+  --> tests/errors/exceptions.eer:33:14
+   |
+33 |     } catch (String s) {
+   |              ^^^^^^
+   = help: only classes that extend `Throwable` can be caught
+
+error: no `IllegalStateException` can get here
+  --> tests/errors/exceptions.eer:34:26
+   |
+34 |     } catch (Exception | IllegalStateException e) {
+   |                          ^^^^^^^^^^^^^^^^^^^^^
+note: this already catches every `RuntimeException`
+  --> tests/errors/exceptions.eer:31:14
+   |
+31 |     } catch (RuntimeException e) {
+   |              ^^^^^^^^^^^^^^^^
+
+error: there is no type `Missing`
+  --> tests/errors/exceptions.eer:35:14
+   |
+35 |     } catch (Missing e) {
+   |              ^^^^^^^
+
+error: `a` might not have a value yet
+  --> tests/errors/exceptions.eer:49:17
+   |
+49 |     print(b, c, a);
+   |                 ^
+
+error: `once` is `final`, so its value cannot change
+  --> tests/errors/exceptions.eer:55:9
+   |
+55 |         once = 2;
+   |         ^^^^
+note: it is declared here
+  --> tests/errors/exceptions.eer:51:15
+   |
+51 |     final int once;
+   |               ^^^^
+
+error: there is no variable called `inside`
+  --> tests/errors/exceptions.eer:60:15
+   |
+60 |         print(inside);
+   |               ^^^^^^
+
+error: a `Plain` cannot be closed
+  --> tests/errors/exceptions.eer:65:16
+   |
+65 |     try (Plain p = new Plain()) {
+   |                ^
+   = help: in the parentheses after `try`, use classes that implement `AutoCloseable`
+
+error: `a` is `final`, so its value cannot change
+  --> tests/errors/exceptions.eer:68:9
+   |
+68 |         a = null;
+   |         ^
+note: it is declared here
+  --> tests/errors/exceptions.eer:67:24
+   |
+67 |     try (AutoCloseable a = null) {
+   |                        ^
+
+14 errors

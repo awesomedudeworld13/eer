@@ -1,0 +1,22 @@
+0 5 6 9 0
+100
+[] [a] [a,b,c]
+x/y p+null
+0:
+7: 1 two 3.0 4 null true 5
+2: a b
+1: null
+no array
+true
+true
+4.0 1.5 3.0
+[0, 0, 0] 5
+two ints, two longs, two ints, varargs 1, varargs 3, varargs 0
+two boxed
+object 1, ints 2, ints 0, object text
+chars 2, ints 1, ints 2, doubles 2
+0 3 7 3
+2 [a, b] 3 [1, 2, 3] 0 []
+3 9 plum
+one-two||
+a-2-3.0 3

@@ -1,0 +1,216 @@
+// Variables that change inside `try` have the right value afterwards, whether the C compiler
+// keeps them in memory or in registers.
+
+int fail(int i) {
+    if (i % 3 == 0) throw new IllegalStateException("" + i);
+    return i;
+}
+
+long sums(int n) {
+    long good = 0, bad = 0;
+    int i = 0;
+    double part = 0.5;
+    int[] seen = new int[1];
+    String last = "none";
+    while (i < n) {
+        try {
+            i++;
+            part += 0.25;
+            seen = new int[i];
+            last = "at " + i;
+            good += fail(i);
+        } catch (IllegalStateException e) {
+            bad += Integer.parseInt(e.getMessage()) + seen.length;
+        }
+    }
+    print(part, last, seen.length);
+    return good * 1000 + bad;
+}
+
+int nested() {
+    int steps = 0;
+    try {
+        steps++;
+        try {
+            steps += 10;
+            fail(3);
+            steps += 1000000;
+        } finally {
+            steps += 100;
+            try {
+                fail(6);
+            } catch (RuntimeException e) {
+                steps += 1000;
+            }
+        }
+    } catch (RuntimeException e) {
+        steps += 10000;
+        for (int k = 0; k < 3; k++) {
+            try {
+                if (k == 1) continue;
+                fail(k);
+                steps += 1;
+            } catch (RuntimeException f) {
+                steps += 100000;
+            } finally {
+                steps += 2;
+            }
+        }
+    }
+    return steps;
+}
+
+// All the ways out of three blocks.
+int leaving(int how) {
+    int n = 0;
+    outer:
+    while (true) {
+        try {
+            for (;;) {
+                try {
+                    try {
+                        n += 1;
+                        if (how == 0) break outer;
+                        if (how == 1) return n;
+                        if (how == 2) break;
+                        if (how == 3) {
+                            how = 0;
+                            continue outer;
+                        }
+                        fail(9);
+                    } finally {
+                        n += 10;
+                    }
+                } finally {
+                    n += 100;
+                }
+            }
+            n += 5;
+            how = 0;
+        } finally {
+            n += 1000;
+        }
+    }
+    return n;
+}
+
+int changedMind() {
+    while (true) {
+        try {
+            return 1;
+        } finally {
+            inner:
+            while (true) {
+                try {
+                    return 2;
+                } finally {
+                    break inner;
+                }
+            }
+        }
+    }
+}
+
+int deep(int n) { return n == 0 ? fail(0) : deep(n - 1) + 1; }
+
+Integer maybe(boolean fails) {
+    Integer x = null;
+    try {
+        x = 5;
+        if (fails) fail(0);
+        x = 6;
+    } catch (RuntimeException e) {
+    }
+    return x;
+}
+
+// The compiler knows which variables have a value after each block.
+int definite(int k) {
+    int x;
+    try {
+        x = fail(k);
+    } catch (IllegalStateException e) {
+        x = -1;
+    }
+    final int y;
+    try {
+        y = fail(k + 1);
+    } catch (IllegalStateException e) {
+        return x;
+    }
+    int z;
+    try {
+        fail(k);
+    } catch (IllegalStateException e) {
+    } finally {
+        z = 7;
+    }
+    return x + y + z;
+}
+
+struct Point {
+    double x, y;
+}
+
+double points() {
+    Point p = new Point();
+    p.x = 1;
+    try {
+        p.x = 2;
+        p = new Point();
+        p.y = 4;
+        fail(3);
+    } catch (IllegalStateException e) {
+        p.x += 8;
+    }
+    return p.x * 10 + p.y;
+}
+
+void main() {
+    print(sums(10));
+    print(nested());
+    for (int how = 0; how < 4; how++) print(leaving(how));
+    try {
+        leaving(4);
+    } catch (IllegalStateException e) {
+        print("left with", e.getMessage());
+    }
+    print(changedMind());
+    try {
+        deep(1000);
+    } catch (IllegalStateException e) {
+        print("from far below:", e);
+    }
+    print(maybe(true), maybe(false));
+    print(definite(1), definite(2), definite(3), definite(4));
+    print(points());
+
+    int total = 0;
+    for (int i = 0; i < 200000; i++) {
+        try {
+            total += fail(i & 7);
+        } catch (IllegalStateException e) {
+            total -= 1;
+        }
+    }
+    print(total);
+
+    // A lambda changes a variable from outside.
+    int[] log = new int[4];
+    int hits = 0;
+    (int) -> void act = i -> {
+        hits++;
+        log[i] = hits;
+        fail(i);
+    };
+    for (int i = 0; i < 6; i++) {
+        try {
+            act(i);
+        } catch (IllegalStateException e) {
+            hits += 10;
+        } catch (IndexOutOfBoundsException e) {
+            hits += 100;
+        }
+    }
+    print(hits, log);
+}

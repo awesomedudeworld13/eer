@@ -1,0 +1,26 @@
+java.lang.ArithmeticException: / by zero
+java.lang.ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3
+java.lang.StringIndexOutOfBoundsException: Index 7 out of bounds for length 3
+java.lang.NumberFormatException: For input string: "x"
+java.lang.IndexOutOfBoundsException: Index 0 out of bounds for length 0
+java.lang.NegativeArraySizeException: -1
+java.util.NoSuchElementException
+java.util.EmptyStackException
+java.lang.UnsupportedOperationException
+java.lang.IllegalArgumentException: No enum constant ExceptionText.Color.PINK
+java.lang.IllegalArgumentException: given message
+java.lang.IllegalStateException
+java.lang.RuntimeException
+java.lang.RuntimeException: 
+Custom: own
+Custom
+Shouting: QUIET
+joined: Custom: text!
+java.lang.Exception: checked java.lang.Error: error java.lang.Throwable: both
+java.lang.IllegalStateException: inside
+java.lang.RuntimeException: java.lang.IllegalStateException: inside
+java.lang.IllegalStateException: inside
+with both
+null
+18 true
+Localized<x>

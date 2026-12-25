@@ -1,0 +1,34 @@
+[1, -2, 3]
+[]
+null
+[1099511627776][1, 2][-1]
+[a,  , 1][true, false]
+[1.0, 0.1, 1.0E10, NaN, -0.0][0.1]
+[a, , null, b, c]
+[1, x, 2.5, c, null, true]
+[[1, 2], [], [3]]
+[null, [4]]
+[[[0, 0], [0, 0]], [[0, 0], [0, 0]]]
+[[a, null], [b]]
+[[x], [y, z]]
+[flat]
+equals true false false true
+different false false false true
+strings true false
+doubles true false
+nested false true
+hashCode 30817 1 0 4066 2979
+compare -1 1 0, mismatch 2 -1
+fill [7, 0, 0, 7, 7]
+------
+[true, true, true]
+[same, same]
+[[-1, -1, -1], [-1, -1, -1]]
+[1.0, 1.0]
+setAll [0, 1, 4, 9, 16, 25]
+[z, y, b] [z, y, b] 3
+sorted through the view [b, y, z]
+cannot add
+[3, 1, 2] true 2 3
+[one] 0
+4 3 3

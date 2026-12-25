@@ -5,6 +5,7 @@ use crate::check::{self, Program};
 use crate::diag::{self, Diagnostic, Severity};
 use crate::source::SourceMap;
 use crate::{ast, codegen, lexer, parser};
+use std::collections::HashSet;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -79,8 +80,7 @@ impl Command {
     }
 
     pub fn run(self) -> ExitCode {
-        let mut sources = SourceMap::default();
-        let (program, diags) = match compile(&self.file, &mut sources) {
+        let (sources, program, diags) = match compile(&self.file) {
             Ok(result) => result,
             Err(message) => return fail(&message),
         };
@@ -134,31 +134,75 @@ fn report(sources: &SourceMap, diags: &[Diagnostic]) -> bool {
     errors == 0
 }
 
-/// Reads and checks a program.
-fn compile(
-    file: &Path,
-    sources: &mut SourceMap,
-) -> Result<(Option<Program>, Vec<Diagnostic>), String> {
-    let mut diags = Vec::new();
-    let module = load(file, sources, &mut diags)?;
-    if !diags.is_empty() {
-        return Ok((None, diags));
-    }
-    Ok(check::check(sources, vec![module]))
+/// The standard library, which is part of the compiler.
+const STD: &[(&str, &str)] = &[
+    ("std/lang.eer", include_str!("../std/lang.eer")),
+    ("std/exceptions.eer", include_str!("../std/exceptions.eer")),
+];
+
+/// The files of a program, in the order in which they have to be checked.
+#[derive(Default)]
+struct Files {
+    sources: SourceMap,
+    modules: Vec<(u32, ast::Module)>,
+    diags: Vec<Diagnostic>,
+    seen: HashSet<PathBuf>,
 }
 
-fn load(
-    file: &Path,
-    sources: &mut SourceMap,
-    diags: &mut Vec<Diagnostic>,
-) -> Result<(u32, ast::Module), String> {
-    let bytes = std::fs::read(file).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
-    let text = String::from_utf8(bytes)
-        .map_err(|_| format!("`{}` is not UTF-8 text", file.display()))?;
-    let id = sources.add(file.display().to_string(), text, false);
-    let (tokens, errors) = lexer::lex(&sources.file(id).text, id);
-    diags.extend(errors);
-    let (module, errors) = parser::parse(tokens);
-    diags.extend(errors);
-    Ok((id, module))
+/// Reads and checks a program and the files that it imports.
+fn compile(file: &Path) -> Result<(SourceMap, Option<Program>, Vec<Diagnostic>), String> {
+    let mut files = Files::default();
+    for (name, text) in STD {
+        let (id, module) = files.parse(name.to_string(), text.to_string(), true);
+        files.modules.push((id, module));
+    }
+    files.load(file)?;
+    let Files { sources, modules, mut diags, .. } = files;
+    let mut program = None;
+    if diags.is_empty() {
+        (program, diags) = check::check(&sources, modules);
+    }
+    Ok((sources, program, diags))
+}
+
+impl Files {
+    fn parse(&mut self, name: String, text: String, is_std: bool) -> (u32, ast::Module) {
+        let id = self.sources.add(name, text, is_std);
+        let (tokens, errors) = lexer::lex(&self.sources.file(id).text, id);
+        self.diags.extend(errors);
+        let (module, errors) = parser::parse(tokens);
+        self.diags.extend(errors);
+        (id, module)
+    }
+
+    /// Loads a file after the ones that it imports.
+    fn load(&mut self, file: &Path) -> Result<(), String> {
+        if !self.seen.insert(file.canonicalize().unwrap_or_else(|_| file.to_path_buf())) {
+            return Ok(());
+        }
+        let bytes = std::fs::read(file).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| format!("`{}` is not UTF-8 text", file.display()))?;
+        let (id, module) = self.parse(file.display().to_string(), text, false);
+        let dir = file.parent().unwrap_or(Path::new(""));
+        for import in &module.imports {
+            let names: Vec<&str> = import.path.iter().map(|s| s.as_str()).collect();
+            // `import java.util.*;` is harmless: the standard library is always there.
+            if matches!(names[0], "java" | "javax" | "eer") {
+                continue;
+            }
+            let path = dir.join(names.join("/")).with_extension("eer");
+            if path.is_file() {
+                self.load(&path)?;
+                continue;
+            }
+            let msg = format!("there is no file `{}`", path.display());
+            self.diags.push(
+                Diagnostic::error(import.span, msg)
+                    .help("`import a.b;` loads `a/b.eer` next to this file"),
+            );
+        }
+        self.modules.push((id, module));
+        Ok(())
+    }
 }

@@ -1,0 +1,15 @@
+even true false, odd true false
+1/0 1/0 2/1 2/2 3/2 3/3 4/4 5/4 5/5 6/6 6/6 7/7 
+ping 5, pong 4 at depth 2
+ping 3, pong 2 at depth 4
+ping 1, pong 0 at depth 6
+depth back to 0
+brackets true false false true
+1+2*3 = 7
+(1+2)*3 = 9
+2*(3+4)*5-6 = 64
+((7)) = 7
+100-20-3 = 77
+steps 111
+Ab-Cd-Ef-G
+sin(0.5) = 0.47942554, cos(0.5) = 0.87758256

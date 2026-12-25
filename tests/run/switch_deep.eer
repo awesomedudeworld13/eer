@@ -1,0 +1,141 @@
+// Harder cases of `switch`.
+sealed interface Expr<T> {}
+record Num<T>(T value) implements Expr<T> {}
+record Add<T>(Expr<T> left, Expr<T> right) implements Expr<T> {}
+record Neg<T>(Expr<T> of) implements Expr<T> {}
+
+int eval(Expr<Integer> e) {
+    return switch (e) {
+        case Num<Integer>(Integer v) -> v;
+        case Add<Integer>(Num<Integer>(var a), Num<Integer>(var b)) -> a + b;
+        case Add<Integer>(var l, var r) -> eval(l) + eval(r);
+        case Neg<Integer> n -> -eval(n.of());
+    };
+}
+
+<T> String show(Expr<T> e) {
+    return switch (e) {
+        case Num<T> n -> "" + n.value();
+        case Add<T>(var l, var r) -> "(" + show(l) + " + " + show(r) + ")";
+        case Neg<T>(var x) -> "-" + show(x);
+    };
+}
+
+int calls = 0;
+int next() { calls++; return calls; }
+
+String hash(String s) {
+    switch (s) {
+        case "Aa": return "first";
+        case "BB": return "second";
+        case "C#": return "third";
+        case "one": case "two": return "number";
+        case "x": s = "changed";
+        case "y": return s;
+        case "": return "empty";
+    }
+    return "none";
+}
+
+enum Level { LOW, MID, HIGH }
+
+int score(Level a, boolean b) {
+    int total = 0;
+    switch (a) {
+        case LOW:
+            int bonus = 1;
+            total += bonus;
+        case MID:
+            bonus = 5;
+            total += bonus;
+            if (b) break;
+        case HIGH:
+            bonus = 100;
+            total += bonus;
+    }
+    return total;
+}
+
+String truth(boolean a) {
+    return switch (a) { case true -> "yes"; case false -> "no"; };
+}
+
+record Flags(boolean a, boolean b) {}
+
+int flags(Flags f) {
+    return switch (f) {
+        case Flags(boolean a, boolean b) when a && b -> 3;
+        case Flags(var a, var b) -> a ? 2 : b ? 1 : 0;
+    };
+}
+
+void main() {
+    var tree = new Add<Integer>(new Num<Integer>(3), new Neg<Integer>(new Add<Integer>(new Num<Integer>(1), new Num<Integer>(5))));
+    print(eval(tree), show(tree));
+    print(hash("Aa"), hash("BB"), hash("C#"), hash("two"), hash("x"), hash("y"), hash(""), hash("zz"));
+    for (Level a : Level.values()) print(a, score(a, true), score(a, false));
+    print(truth(true), truth(1 > 2));
+    print(flags(new Flags(true, true)), flags(new Flags(true, false)), flags(new Flags(false, true)), flags(new Flags(false, false)));
+
+    // The subject runs once.
+    switch (next()) { case 5 -> print("five"); case 1 -> print("one", calls); default -> print("other"); }
+
+    // Loops and switches in each other.
+    outer:
+    for (int i = 0; i < 5; i++) {
+        switch (i) {
+            case 0, 1: continue;
+            case 3: break outer;
+        }
+        print("i", i);
+        int k = switch (i) {
+            case 2 -> {
+                int sum = 0;
+                for (int j = 0; j < 100; j++) {
+                    if (j % 2 == 0) continue;
+                    if (j > 10) break;
+                    sum += j;
+                    switch (j) { case 9: yield sum * 1000; default: sum += 0; }
+                }
+                yield sum;
+            }
+            default -> -1;
+        };
+        print("k", k);
+    }
+
+    // Values of other types.
+    long big = 1L << 40;
+    byte small = -3;
+    char c = 'é';
+    Integer boxed = 7;
+    print(switch (big) { case 1099511627776L -> "2^40"; default -> "?"; });
+    print(switch (small) { case -3 -> "minus three"; default -> "?"; });
+    print(switch (c) { case 'e' -> "e"; case 'é' -> "e with accent"; default -> "?"; });
+    print(switch (boxed) { case 7 -> "seven"; default -> "?"; });
+    print(switch (0.5) { case 0.25 -> "quarter"; case 0.5 -> "half"; default -> "?"; });
+
+    // Lambdas made in the cases.
+    for (int i = 0; i < 3; i++) {
+        (int) -> int f = switch (i) {
+            case 0 -> x -> x + 1;
+            case 1 -> x -> x * x;
+            default -> { int by = i * 10; yield x -> x * by; }
+        };
+        print(f(7));
+    }
+
+    // A switch in a condition, an argument and another switch.
+    if (switch (big % 7) { case 2 -> true; default -> false; } || calls == 1) print("in a condition");
+    print(1 + switch (calls) { case 1 -> switch (c) { case 'é' -> 10; default -> 20; }; default -> 30; });
+    String text = calls > 0 && switch (calls) { case 1 -> true; default -> false; } ? "right" : "wrong";
+    print(text);
+    Object o = switch (calls) { case 1 -> 5; case 2 -> "five"; default -> 5.0; };
+    print(o instanceof Integer, o);
+    double d = switch (calls) { case 1 -> 5; case 2 -> 5L; default -> 5.5f; };
+    print(d);
+    switch (calls) {}
+    switch (calls) { default: }
+    switch (calls) { case 1: }
+    print("end");
+}

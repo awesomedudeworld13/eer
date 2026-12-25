@@ -1,0 +1,13 @@
+[[1], [1, 1], [1, 2, 1], [1, 3, 3, 1], [1, 4, 6, 4, 1], [1, 5, 10, 10, 5, 1]]
+[[1, 4], [2, 5], [3, 6]] true
+{Oslo={ski=7, tea=2}, Rome={ice=9, tea=6}} 6
+Oslo 9 Rome 15 
+tea:3 ski:1 ice:1 [Sale[city=Oslo, item=ski, amount=7]]
+{ann=[bob, eve], bob=[ann, cid], cid=[bob, dan], dan=[cid], eve=[ann], fay=[gus], gus=[fay]}
+[[ann, bob, cid, dan, eve], [fay, gus]]
+[[a, x], [b], [c]] [[a, x], [b]] [[a], [b]]
+[[1], [1], [1]]
+[1, 6] [8, 10] [15, 18] 
+a[1, 5, 3] b[0, 0, 1] n[2, 4, 2] 
+{1={1=[a, e]}, 2={0=[bb, ff], 1=[cc]}, 3={0=[ddd], 1=[aaa]}} ff
+[[2, 3], [1]] 3

@@ -1,0 +1,60 @@
+error: a `switch` cannot mix `case x:` and `case x ->`
+ --> tests/errors/switch_values.eer:9:9
+  |
+9 |         case 1 -> { print("no value"); }
+  |         ^^^^^^
+
+error: this case can end without giving a value
+ --> tests/errors/switch_values.eer:9:9
+  |
+9 |         case 1 -> { print("no value"); }
+  |         ^^^^^^
+  = help: end it with `yield value;`
+
+error: `return` cannot leave a `switch` that gives a value
+  --> tests/errors/switch_values.eer:10:21
+   |
+10 |         case 2 -> { return; }
+   |                     ^^^^^^^
+   = help: write `yield value;` to end the case
+
+error: cannot use `String` as `int`
+  --> tests/errors/switch_values.eer:12:20
+   |
+12 |         default -> "text";
+   |                    ^^^^^^ expected `int`, found `String`
+   = help: to read a number from text, write `Integer.parseInt(text)`
+
+error: `yield` only works in a `switch` that gives a value
+  --> tests/errors/switch_values.eer:14:11
+   |
+14 |     yield 5;
+   |           ^
+   = help: use `return` to give a value back from a function
+
+error: `Pair` has 2 components, but this pattern has 1
+  --> tests/errors/switch_values.eer:16:22
+   |
+16 |     if (p instanceof Pair(var a)) print(a);
+   |                      ^^^^^^^^^^^
+
+error: a `Pair` can never be a `Circle`
+  --> tests/errors/switch_values.eer:17:22
+   |
+17 |     if (p instanceof Circle c) print(c);
+   |                      ^^^^^^
+
+error: the constants of `Color` are its only objects
+  --> tests/errors/switch_values.eer:18:19
+   |
+18 |     Color c = new Color();
+   |                   ^^^^^
+
+error: `break` cannot leave a `switch` that gives a value
+  --> tests/errors/switch_values.eer:20:42
+   |
+20 |         int z = switch (i) { case 0 -> { break; } default -> 1; };
+   |                                          ^^^^^^
+   = help: write `yield value;` to end the case
+
+9 errors

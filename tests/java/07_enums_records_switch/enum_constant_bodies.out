@@ -1,0 +1,12 @@
+PLUS + 9.0 priority 1 at 0
+MINUS - 3.0 priority 1 at 1
+TIMES * 18.0 priority 2 at 2
+POWER ^ used 0 times 216.0 priority 3 at 3
+20 511 ^ used 2 times null
+42.0 true
+true true -2
+ALL 50 true, EVEN 25 false, PRIME 15 false, NONE 0 false, 
+true false EVEN
+DOG says WOOF!, CAT says meow, FISH says ..., 
+SOLID LIQUID GAS 
+line line dot raised 

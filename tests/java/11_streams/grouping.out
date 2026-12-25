@@ -1,0 +1,22 @@
+3 3 Dan null
+names {dev=[Ann, Cid, Fay], hr=[Dan], ops=[Bob, Eve]}
+counts {dev=3, hr=1, ops=2}
+sums {dev=245, hr=50, ops=140}
+averages {dev=34.666666666666664, hr=60.0, ops=39.0}
+decades {20=Cid, 30=Ann+Eve, 40=Bob+Fay, 60=Dan}
+sizes {dev=3, hr=1, ops=2}
+dev:Ann hr:Dan ops:Eve 
+two levels {SMALL={dev=1, hr=1, ops=1}, LARGE={dev=2, ops=1}}
+filtered {a=[], i=[Cid], n=[Ann], o=[], v=[Eve]}
+{false=[1, 2, 4, 5], true=[3, 6]} [3, 6]
+{false=6, true=0}
+80 6 {Ann=90, Bob=60, Cid=70, Dan=50, Eve=80, Fay=85}
+{1=ad, 2=bbcc} {yy=2, x=2, zzz=3}
+the same key twice
+{NAIL=24, NUT=10}
+[bolt, nut, nail]
+[nail12, nut5, bolt0]
+28 60 242 6 40.333333333333336
+6 72.5 435 28
+435/6
+{1=[brown, cat, dog, end, fox, jumps, lazy, over, quick], 2=[and], 4=[the]}

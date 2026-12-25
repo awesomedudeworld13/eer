@@ -1,88 +1,96 @@
 //! Turns the checked program into C, which clang or gcc then optimises and assembles.
 
+mod classes;
 mod func;
+mod inits;
+mod live;
 mod names;
+mod tries;
 
-use crate::check::Program;
-use crate::ir::{self, Const, FuncId, GlobalId, Linkage, Uses};
+use crate::check::{Class, Program};
+use crate::ir::{self, Const, FuncId, GlobalId, Linkage};
 use crate::source::{SourceMap, Span};
-use crate::types::{Ty, TyKind};
+use crate::types::{ClassId, Ty, TyKind};
 use func::FnGen;
-use std::collections::{HashMap, HashSet};
+use inits::Inits;
+use live::Live;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write;
 use std::rc::Rc;
 
 pub(crate) struct Gen<'a> {
     pub program: &'a Program,
     pub sources: &'a SourceMap,
+    pub live: Live,
+    pub inits: Inits,
+    /// The class of each lambda, by its function.
+    pub lambda_classes: HashMap<FuncId, ClassId>,
+    /// Objects of lambdas that hold no variables.
+    singletons: BTreeSet<ClassId>,
     strings: HashMap<Rc<str>, usize>,
-    /// Constant data: string literals.
+    /// Constant data: string literals and the contents of arrays.
     data: String,
+    tables: usize,
+    /// The C types of variables that lambdas share with the function around them.
+    cells: RefCell<BTreeSet<String>>,
 }
 
 /// Generates one C file for the whole program.
 pub fn generate(program: &Program, sources: &SourceMap) -> String {
-    let mut g = Gen { program, sources, strings: HashMap::new(), data: String::new() };
-    let live = g.reachable();
+    let classes = program.classes.iter().enumerate();
+    let lambda_classes =
+        classes.filter_map(|(i, c)| Some((c.lambda?, ClassId(i as u32)))).collect();
+    let live = Live::find(program);
+    let mut g = Gen {
+        inits: Inits::new(program, &live),
+        program,
+        sources,
+        live,
+        lambda_classes,
+        singletons: BTreeSet::new(),
+        strings: HashMap::new(),
+        data: String::new(),
+        tables: 0,
+        cells: RefCell::new(BTreeSet::new()),
+    };
+
     let mut code = String::new();
-    for &id in &live {
+    for id in g.live.funcs.clone() {
         let f = &program.funcs[id.0 as usize];
         if let Some(body) = &f.body {
             let header = g.header(id, Some(body));
-            let text = FnGen::new(&mut g, &body.locals).function(body, f.ret);
+            let text = FnGen::new(&mut g, id, body).function();
             let _ = write!(code, "\n{header} {{\n{text}}}\n");
         }
     }
     let start = g.start_function();
+    let globals = g.globals();
 
     let mut out = String::from("#include \"eer_rt.h\"\n\n");
-    for (i, global) in program.globals.iter().enumerate() {
-        let id = GlobalId(i as u32);
-        let ty = g.cty(global.ty);
-        let _ = write!(out, "static {ty} {}", g.global_name(id));
-        // Constants are there before the program starts; everything else is set by `eer_start`.
-        if let Some(c) = global.init.as_ref().and_then(|e| e.as_const()) {
-            if !matches!(c, Const::Str(_)) {
-                let _ = write!(out, " = {}", g.constant(c, global.ty));
-            }
-        }
-        out.push_str(";\n");
-    }
-    for &id in &live {
+    g.structs(&mut out);
+    for id in g.live.funcs.clone() {
         if !matches!(program.funcs[id.0 as usize].linkage, Linkage::Runtime(_)) {
-            let header = g.header(id, None);
-            let _ = writeln!(out, "{header};");
+            let _ = writeln!(out, "{};", g.header(id, None));
         }
     }
     out.push('\n');
+    g.descriptors(&mut out);
+    for &c in &g.singletons {
+        let (s, d) = (g.struct_name(c), g.descriptor(g.class(c).ty));
+        let _ = writeln!(out, "static struct {s} L{} = {{&{d}}};", c.0);
+    }
     out.push_str(&g.data);
+    out.push_str(&globals);
+    g.lazy_inits(&mut out);
     out.push_str(&code);
     out.push_str(&start);
     out
 }
 
 impl<'a> Gen<'a> {
-    // ----- which functions are used -----
-
-    fn reachable(&self) -> Vec<FuncId> {
-        let mut seen = HashSet::new();
-        let mut todo = vec![self.program.main];
-        for g in &self.program.globals {
-            if let Some(init) = &g.init {
-                todo.extend(Uses::of_expr(init).funcs);
-            }
-        }
-        while let Some(f) = todo.pop() {
-            if !seen.insert(f) {
-                continue;
-            }
-            if let Some(body) = &self.program.funcs[f.0 as usize].body {
-                todo.extend(Uses::of_stmts(&body.code).funcs);
-            }
-        }
-        let mut live: Vec<FuncId> = seen.into_iter().collect();
-        live.sort();
-        live
+    pub(crate) fn class(&self, c: ClassId) -> &'a Class {
+        &self.program.classes[c.0 as usize]
     }
 
     // ----- declarations -----
@@ -96,7 +104,10 @@ impl<'a> Gen<'a> {
             let mut p = self.cty(*ty);
             if let Some(body) = body {
                 let local = body.params[i];
-                let _ = write!(p, " {}", names::local(&body.locals[local.0 as usize], local));
+                let l = &body.locals[local.0 as usize];
+                // A shared variable is somewhere else; the parameter only brings its first value.
+                let first = if self.is_shared(l) { "p" } else { "v" };
+                let _ = write!(p, " {first}{}", &names::local(l, local)[1..]);
             }
             params.push(p);
         }
@@ -109,9 +120,10 @@ impl<'a> Gen<'a> {
         let params = params.join(", ");
         match &f.linkage {
             Linkage::Eer => {
-                let inline = if f.inline { "static inline " } else { "static " };
-                format!("{inline}{ret} {name}({params})")
+                let inline = if f.inline { "EER_INLINE" } else { "static" };
+                format!("{inline} {ret} {name}({params})")
             }
+            Linkage::Exported(_) => format!("{ret} {name}({params})"),
             Linkage::Runtime(_) => String::new(),
             // The label ties our name to the real symbol, so it cannot clash with a header.
             Linkage::C(symbol) => {
@@ -123,13 +135,47 @@ impl<'a> Gen<'a> {
     pub(crate) fn func_name(&self, id: FuncId) -> String {
         let f = &self.program.funcs[id.0 as usize];
         match &f.linkage {
-            Linkage::Runtime(name) => name.clone(),
+            Linkage::Runtime(name) | Linkage::Exported(name) => name.clone(),
             _ => format!("f{}_{}", id.0, names::sanitize(&f.name)),
         }
     }
 
+    /// Global variables. The ones with references are kept together, because the collector has
+    /// to look at them.
+    fn globals(&mut self) -> String {
+        let mut out = String::new();
+        let mut refs = String::new();
+        let mut values = String::new();
+        for id in self.live.globals.clone() {
+            let global = &self.program.globals[id.0 as usize];
+            let ty = self.cty(global.ty);
+            let name = format!("g{}_{}", id.0, names::sanitize(&global.name));
+            if self.program.types.is_ref(global.ty) {
+                let _ = writeln!(refs, "    {ty} {name};");
+                if let Some(c) = &global.value {
+                    let _ = write!(values, ".{name} = {}, ", self.constant(c, global.ty));
+                }
+                continue;
+            }
+            let _ = write!(out, "static {ty} {name}");
+            // Constants are there before the program starts.
+            if let Some(c) = &global.value {
+                let _ = write!(out, " = {}", self.constant(c, global.ty));
+            }
+            out.push_str(";\n");
+        }
+        if !refs.is_empty() {
+            let values = values.trim_end_matches(", ");
+            let values = if values.is_empty() { String::new() } else { format!(" = {{{values}}}") };
+            let _ = write!(out, "static struct {{\n{refs}}} G{values};\n");
+        }
+        out
+    }
+
     pub(crate) fn global_name(&self, id: GlobalId) -> String {
-        format!("g{}_{}", id.0, names::sanitize(&self.program.globals[id.0 as usize].name))
+        let global = &self.program.globals[id.0 as usize];
+        let group = if self.program.types.is_ref(global.ty) { "G." } else { "" };
+        format!("{group}g{}_{}", id.0, names::sanitize(&global.name))
     }
 
     /// The C type that holds a value of type `t`.
@@ -153,10 +199,36 @@ impl<'a> Gen<'a> {
                     let volatile = if *volatile { "volatile " } else { "" };
                     return format!("{volatile}{}*", self.cty(*to));
                 }
+                TyKind::Boxed(p) => return format!("{}n", self.cty(*p)),
                 _ => "void*",
             },
         };
         name.into()
+    }
+
+    /// True for a variable that lives on the heap, because lambdas change it or see it change.
+    pub(crate) fn is_shared(&self, l: &ir::Local) -> bool {
+        l.cell.is_some_and(|c| self.program.cells[c.0 as usize].mutated)
+    }
+
+    /// The struct for a shared variable of this type: `Cell_i32`.
+    pub(crate) fn cell(&self, ty: Ty) -> String {
+        let cty = self.cty(ty);
+        let name = if cty.contains('*') { "ref".to_string() } else { cty };
+        self.cells.borrow_mut().insert(name.clone());
+        format!("Cell_{name}")
+    }
+
+    /// The only object of a lambda that holds nothing.
+    pub(crate) fn singleton(&mut self, c: ClassId) -> String {
+        self.singletons.insert(c);
+        format!("((void*) &L{})", c.0)
+    }
+
+    /// The name for elements of arrays, which the runtime uses in the names of its macros.
+    pub(crate) fn elem_name(&self, ty: Ty) -> String {
+        let cty = self.cty(ty);
+        if cty.contains('*') { "ref".into() } else { cty }
     }
 
     // ----- constants -----
@@ -164,7 +236,10 @@ impl<'a> Gen<'a> {
     pub(crate) fn constant(&mut self, c: &Const, ty: Ty) -> String {
         match c {
             Const::Bool(b) => b.to_string(),
-            Const::Null => "NULL".into(),
+            Const::Null => match self.program.types.unboxed(ty) {
+                Some(_) => format!("(({}) {{0}})", self.cty(ty)),
+                None => "NULL".into(),
+            },
             Const::Str(s) => self.literal(s),
             Const::Float(v) => names::float(*v, ty == Ty::FLOAT),
             Const::Int(v) => match ty {
@@ -191,81 +266,71 @@ impl<'a> Gen<'a> {
         format!("(&s{n})")
     }
 
+    /// Constant numbers that fill a new array.
+    pub(crate) fn table(&mut self, elem: Ty, values: &[String]) -> String {
+        self.tables += 1;
+        let name = format!("k{}", self.tables);
+        let _ = write!(self.data, "static const {} {name}[] = {{", self.cty(elem));
+        for (i, v) in values.iter().enumerate() {
+            let space = if i % 16 == 0 { "\n    " } else { " " };
+            let _ = write!(self.data, "{space}{v},");
+        }
+        self.data.push_str("\n};\n");
+        name
+    }
+
     // ----- start of the program -----
 
     /// `eer_start` sets the global variables and calls `main`.
     fn start_function(&mut self) -> String {
-        let program = self.program;
-        let mut out = String::from("\ni32 eer_start(void) {\n");
-        for id in init_order(program) {
-            let global = &program.globals[id.0 as usize];
-            let Some(init) = &global.init else { continue };
-            if init.as_const().is_some_and(|c| !matches!(c, Const::Str(_))) {
-                continue;
-            }
-            let name = self.global_name(id);
-            let text = FnGen::new(self, &global.init_locals).initializer(&name, init);
-            let _ = write!(out, "    {{\n{text}    }}\n");
+        let main = &self.program.funcs[self.program.main.0 as usize];
+        let mut out = String::from("\ni32 eer_start(i32 count, char **args) {\n");
+        if self.live.globals.iter().any(|g| self.program.types.is_ref(self.program.globals[g.0 as usize].ty)) {
+            out.push_str("    eer_gc_add_roots(&G, &G + 1);\n");
         }
-        let main = self.func_name(program.main);
-        if program.funcs[program.main.0 as usize].ret == Ty::INT {
-            let _ = writeln!(out, "    return {main}();");
+        for init in &self.inits.at_start {
+            let f = self.program.inits[init.0 as usize].func;
+            let _ = writeln!(out, "    {}();", self.func_name(f));
+        }
+        if let Some(init) = main.class_init.filter(|i| self.inits.lazy.contains(i)) {
+            let _ = writeln!(out, "    init_{}();", init.0);
+        }
+        let name = self.func_name(self.program.main);
+        let args = match main.params.first() {
+            Some(ty) => format!("eer_program_args(&{}, count, args)", self.descriptor(*ty)),
+            None => String::new(),
+        };
+        if main.ret == Ty::INT {
+            let _ = writeln!(out, "    return {name}({args});");
         } else {
-            let _ = writeln!(out, "    {main}();\n    return 0;");
+            let _ = writeln!(out, "    {name}({args});\n    return 0;");
         }
         out.push_str("}\n");
         out
+    }
+
+    /// Classes whose static fields are set on first use, because that has visible effects.
+    fn lazy_inits(&self, out: &mut String) {
+        for id in &self.inits.lazy {
+            let init = &self.program.inits[id.0 as usize];
+            let _ = writeln!(out, "static bool ready_{};", id.0);
+            let _ = writeln!(out, "static EER_COLD void init_{}(void) {{", id.0);
+            let _ = writeln!(out, "    if (ready_{0}) return;\n    ready_{0} = true;", id.0);
+            if let Some(parent) = init.parent.filter(|p| self.inits.lazy.contains(p)) {
+                let _ = writeln!(out, "    init_{}();", parent.0);
+            }
+            let _ = writeln!(out, "    {}();\n}}", self.func_name(init.func));
+        }
     }
 
     /// A `#line` directive, so that debuggers and stack traces show the Eer source.
     pub(crate) fn position(&self, span: Span) -> (usize, &'a str) {
         (self.sources.line_of(span), &self.sources.file(span.file).name)
     }
-}
 
-/// Sorts global variables so that each is set before the ones whose values use it, whether they
-/// use it directly or through functions they call.
-fn init_order(program: &Program) -> Vec<GlobalId> {
-    struct Walk<'p> {
-        program: &'p Program,
-        done: HashSet<GlobalId>,
-        funcs: HashSet<FuncId>,
-        order: Vec<GlobalId>,
-    }
-    impl Walk<'_> {
-        fn global(&mut self, id: GlobalId) {
-            if !self.done.insert(id) {
-                return;
-            }
-            if let Some(init) = &self.program.globals[id.0 as usize].init {
-                self.uses(Uses::of_expr(init));
-            }
-            self.order.push(id);
-        }
-        fn uses(&mut self, uses: Uses) {
-            for g in uses.globals {
-                self.global(g);
-            }
-            for f in uses.funcs {
-                if self.funcs.insert(f) {
-                    if let Some(body) = &self.program.funcs[f.0 as usize].body {
-                        self.uses(Uses::of_stmts(&body.code));
-                    }
-                }
-            }
-        }
-    }
-    let mut w =
-        Walk { program, done: HashSet::new(), funcs: HashSet::new(), order: Vec::new() };
-    for i in 0..program.globals.len() {
-        w.funcs.clear();
-        w.global(GlobalId(i as u32));
-    }
-    w.order
 }
 
 /// True if using the value twice costs nothing and needs no parentheses.
 pub(crate) fn is_atom(c: &str) -> bool {
     c.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
 }
-

@@ -1,0 +1,41 @@
+c = a
+c + 1 = 98
+(char) (c + 1) = b
+98
+a
+195
+c
+ab
+195ab
+after c++: b
+after c += 2: d
+after c -= 1: c
+after c *= 1.1: l 108
+c++ gives l, then m
+++c gives n
+'\0' - 1 = 65535
+and back = 0
+-'a' = -97, +'a' = 97, ~'a' = -98
+'7' - '0' = 7
+(char) ('0' + 7) = 7
+'Z' - 'A' = 25
+'a' - 'A' = 32
+'a' < 'b' = true, 'a' == 97 = true, 'Z' > 'a' = false
+'a' * 2 = 194, 'a' / 2.0 = 48.5
+'a' + 0L = 97, 'a' + 0.5f = 97.5
+abcdefghijklmnopqrstuvwxyz
+z u p k f a 
+65 66 67 68 69 
+e3 h2 o4 r2 t2 u2 
+Khoor, Zruog
+Hello, World
+x
+120
+n
+120.0
+Jbva
+4 letters, last a
+Jbva!
+sum 172
+65 65 65.0
+ABC

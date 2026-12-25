@@ -1,0 +1,15 @@
+[1, 2, 4, 5, 7, 8, 10]
+[4, 5, 7, 8, 10] 4
+remove before next
+next at the end
+[1, 2, 3] [1, 3]
+[one, one and a half, THREE, FOUR] 3
+4 5 14 3 [<one>, <one and a half>, THREE, FOUR] 0
+<one and a half> <one and a half> THREE true
+{nut=2, bolt=5, nail=5, screw=1}
+{nut=-2, screw=-1}
+{screw=-1} 1
+[4, 5] [2, 4] [1, 3]
+100 [0, 1, 2]
+aa ab ac ba bb bc ca cb cc 
+pairs 10

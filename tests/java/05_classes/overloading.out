@@ -1,0 +1,25 @@
+wide: short short int int long double double Object Object Object
+gaps: long long long long float Integer
+boxed: Integer Object Object int... int... Object
+parent: Number Number CharSequence Object Object CharSequence
+text: String String Object Object Object
+static type: Object String
+character: char int char int String int
+pair: int double, double int, long long, int double, double int
+floats: float float float double double float
+array: int[] char[] Object Object Object
+pet: Animal Dog Dog Animal Dog Dog
+two: Animal Dog, Animal Animal, Animal Dog
+size: 123 text 4
+instance 8 abab 194
+generic: String generic generic generic
+a
+97
+ab
+object
+1
+1.0
+y
+c99x1.0null
+c1ok2.0
+1 1 1.0 1.0 2 97.0

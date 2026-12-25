@@ -1,0 +1,18 @@
+2 true false
+2 2 false
+changed 100
+not swapped 100 2
+swapped 2 100
+larger grew 2 101
+chained 5 true
+null true true 0
+no object to write to
+chain 10 20 30, count 3
+circular false
+circular true
+after seven steps 20
+Anna Anna true
+text text!
+-5 -5 true
+the object lives on -5
+total 44999850000, kept 250000 200000 150000 100000 50000 0

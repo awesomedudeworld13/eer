@@ -1,0 +1,113 @@
+enum Color {
+    RED, GREEN, BLUE;
+    Color next() { return values()[(ordinal() + 1) % values().length]; }
+}
+
+enum Planet {
+    MERCURY(3.303e23, 2.4397e6), EARTH(5.976e24, 6.37814e6);
+    private final double mass, radius;
+    Planet(double mass, double radius) { this.mass = mass; this.radius = radius; }
+    double gravity() { return 6.67300E-11 * mass / (radius * radius); }
+}
+
+enum Op {
+    PLUS("+") { double apply(double a, double b) { return a + b; } },
+    TIMES("*") { double apply(double a, double b) { return a * b; } };
+    final String symbol;
+    Op(String symbol) { this.symbol = symbol; }
+    abstract double apply(double a, double b);
+}
+
+sealed interface Shape permits Circle, Square, Pair {}
+record Circle(double radius) implements Shape {}
+record Square(double side) implements Shape {}
+record Pair(Shape first, Shape second) implements Shape {}
+
+double area(Shape s) {
+    return switch (s) {
+        case Circle c -> 3 * c.radius() * c.radius();
+        case Square(double side) -> side * side;
+        case Pair(Circle a, Circle b) when a.equals(b) -> 2 * area(a);
+        case Pair(var a, var b) -> area(a) + area(b);
+    };
+}
+
+String name(Color c) {
+    switch (c) {
+        case RED: return "red";
+        case GREEN: return "green";
+        default: return "other";
+    }
+}
+
+int days(String month) {
+    return switch (month) {
+        case "feb" -> 28;
+        case "apr", "jun", "sep", "nov" -> 30;
+        default -> {
+            if (month.isEmpty()) yield 0;
+            yield 31;
+        }
+    };
+}
+
+String kind(Object o) {
+    return switch (o) {
+        case null -> "nothing";
+        case Integer i when i > 10 -> "big " + i;
+        case Integer i -> "int " + i;
+        case String s -> "text of " + s.length();
+        case int[] xs -> "array of " + xs.length;
+        case Color c -> "color " + c;
+        default -> "something";
+    };
+}
+
+record Point(int x, int y) {
+    Point {
+        if (x < 0) x = 0;
+    }
+    Point() { this(1, 1); }
+    static Point origin() { return new Point(0, 0); }
+    double length() { return Math.sqrt(x * x + y * y); }
+}
+
+void main() {
+    for (Color c : Color.values()) print(c, c.ordinal(), c.next(), name(c));
+    print(Color.valueOf("BLUE") == Color.BLUE, Color.RED.compareTo(Color.BLUE));
+    for (Planet p : Planet.values()) print(p, p.gravity());
+    for (Op op : Op.values()) print(3, op.symbol, 4, "=", op.apply(3, 4));
+
+    print(area(new Circle(2)), area(new Square(3)), area(new Pair(new Circle(1), new Square(2))), area(new Pair(new Circle(1), new Circle(1))));
+    print(days("feb"), days("jun"), days("jan"), days(""));
+    print(kind(null), kind(5), kind(50), kind("abc"), kind(new int[3]), kind(Color.RED), kind(1.5), sep = " | ");
+
+    Point p = new Point(-3, 4);
+    print(p, p.x(), p.length(), p.equals(new Point(0, 4)), p.hashCode(), new Point(), Point.origin());
+
+    int n = 0;
+    for (int i = 0; i < 10; i++) {
+        switch (i % 4) {
+            case 0:
+                n += 1;
+            case 1:
+                n += 10;
+                break;
+            case 2:
+                continue;
+            default:
+                int extra = 100;
+                n += extra;
+        }
+    }
+    print(n);
+    char grade = 'B';
+    switch (grade) {
+        case 'A' -> print("great");
+        case 'B', 'C' -> print("fine");
+        default -> print("hmm");
+    }
+    var x = switch (n % 3) { case 0 -> 1; case 1 -> 2.5; default -> 'c'; };
+    print(x);
+    if (new Pair(new Circle(1), new Square(2)) instanceof Pair(Circle(var r), Square q)) print(r, q);
+}

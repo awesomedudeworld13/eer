@@ -1,0 +1,11 @@
+a and rest bc, no match, hello and rest  world, no match
+123, 12 and rest ab, [x, x, x] and rest y
+abc, #42, [a, #1, b, #22]
+{depth=1, height=5, width=20}
+1+2*3 = 7
+(1+2)*3 = 9
+20-5-5 = 10
+100/5/2 = 10
+2*(3+4*(5-1)) = 38
+((7)) = 7
+1+2) = 3 and rest )

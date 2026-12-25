@@ -1,0 +1,22 @@
+0 0.0 0 false null true
+5set0null
+Point(int, int) 0 0
+Point()
+Point(int, int) 7 7
+Point(int)
+Point(int, int) 7 7
+Point(Point)
+(0, 0)(7, 7)(7, 7) made 3, same false
+size 3, width 20
+4..9 length 5
+293.15 26.850000000000023
+Base()
+Base() then Silent
+Base(loud 6) 11
+TABLE OF 4 120 0
+x1 y2 Point(int, int) 1 20
+(1, 20)
+Point(int, int) 1 2
+used directly 6
+Point(int, int) 3 3
+Point(int)

@@ -1,0 +1,39 @@
+'a' letter letterOrDigit alphabetic lower
+'z' letter letterOrDigit alphabetic lower
+'A' letter letterOrDigit alphabetic upper
+'Z' letter letterOrDigit alphabetic upper
+'0' digit letterOrDigit
+'9' digit letterOrDigit
+' ' whitespace space
+'_' none
+'$' none
+'-' none
+'~' none
+'@' none
+'[' none
+'`' none
+'{' none
+'/' none
+':' none
+tab whitespace control
+newline whitespace control
+nul control
+delete control
+10 52 62 26 26 10 33 in ASCII
+Q q 7 q
+67
+C
+getNumericValue 7 10 35 -1
+digit 7 15 15 -1 -1 35
+forDigit 7 b 0
+xyz
+ab
+l k l true 109
+equals true false false
+compare -3 3 0 11
+hashCode 97 108
+limits 0 65535 36 16 2
+true false true false false
+hELLO wORLD 123
+strong true
+sum of digits 14

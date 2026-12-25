@@ -1,0 +1,6 @@
+start
+`finally` still runs
+--- stderr
+ConfigError: cannot load settings
+Caused by: NumberFormatException: For input string: "settings"
+--- exit code 1

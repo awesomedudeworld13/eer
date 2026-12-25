@@ -1,0 +1,14 @@
+0 6 102
+glass hammer repair hello cube 2.0
+glass 500, hammer 40, whole4 8, 
+named glass; costs 5; fragile;
+named hammer; costs 20;
+named repair; costs 60;
+named cube 1.5; area 13.5; volume 3.375;
+named whole7; costs 14; comparable;
+nothing known
+named hello;
+comparable;
+2 true true 20 20
+-1 0
+a hammer is not fragile

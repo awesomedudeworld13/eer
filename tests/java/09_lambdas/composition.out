@@ -1,0 +1,23 @@
+11: twice5 inc10
+12: inc5 twice6
+10: inc1 twice2 inc4 twice5
+<14> 4
+43 2.25
+false: yes no
+false: no
+true: yes
+true: no yes
+false: no yes no
+false: yes no
+true: yes
+false/true/false/false false/false/false/true true/true/false/false false/true/true/false 
+true false true
+[0, 1, 2] [0]
+once stop
+square=81
+14: twice3 inc6 twice7
+[TO_BE!]
+42
+20 1001
+5 5
+[] 41: twice20 inc40

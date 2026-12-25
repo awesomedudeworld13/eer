@@ -1,0 +1,368 @@
+//! What a name in the code of a function refers to: a local variable, a field, a method or
+//! something declared outside of any class.
+
+use super::*;
+use crate::ast::Visibility;
+use crate::diag::closest;
+use crate::ir::{Expr, ExprKind};
+
+/// What a plain name stands for.
+pub(crate) enum Named {
+    Local(LocalId),
+    /// A field of `this`, or of the object around it.
+    Field(Expr, ClassId, u32),
+    Global(GlobalId),
+    /// A field, but there is no object here that has it.
+    NoObject,
+}
+
+/// The methods that a plain name in a call stands for.
+pub(crate) struct Methods {
+    pub found: Vec<TemplateId>,
+    /// The object they are called on. Static methods do not need one.
+    pub object: Option<Expr>,
+}
+
+impl<'a> Checker<'a> {
+    // ----- local variables -----
+
+    pub(crate) fn declare_this(&mut self, ty: Ty) -> LocalId {
+        let name = Sym::new("this");
+        let id = self.new_local(name, ty, true, Span::default());
+        self.cx().scopes[0].push((name, id));
+        id
+    }
+
+    pub(crate) fn declare_local(&mut self, name: Sym, ty: Ty, is_final: bool, span: Span) -> LocalId {
+        // A lambda cannot reuse the name of a variable around it, as in Java.
+        let mut depth = self.fns.len() - 1;
+        loop {
+            let cx = &self.fns[depth];
+            if let Some(first) = find_in(cx, name) {
+                let first = cx.info[first.0 as usize].span;
+                self.already_declared(name, span, first);
+                break;
+            }
+            if !cx.is_lambda {
+                break;
+            }
+            depth -= 1;
+        }
+        let id = self.new_local(name, ty, is_final, span);
+        self.cx().scopes.last_mut().unwrap().push((name, id));
+        id
+    }
+
+    /// Creates a variable that no name refers to.
+    pub(crate) fn new_local(&mut self, name: Sym, ty: Ty, is_final: bool, span: Span) -> LocalId {
+        let cx = self.cx();
+        let loop_depth = cx.targets.iter().filter(|t| t.is_loop).count();
+        let (cell, mutated, in_try, hoisted) = (None, false, false, false);
+        cx.locals.push(ir::Local { name, ty, cell, mutated, in_try, hoisted });
+        cx.info.push(LocalInfo { is_final, loop_depth, span, is_early: false, constant: None });
+        LocalId(cx.locals.len() as u32 - 1)
+    }
+
+    /// Runs `f` in a scope of its own.
+    pub(crate) fn scoped<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let names = self.env.names.clone();
+        self.cx().scopes.push(Vec::new());
+        let result = f(self);
+        self.cx().scopes.pop();
+        self.env.names = names;
+        result
+    }
+
+    /// Finds a local variable of this function, or of the functions around a lambda.
+    pub(crate) fn find_local(&mut self, name: Sym) -> Option<LocalId> {
+        self.find_local_at(self.fns.len().checked_sub(1)?, name)
+    }
+
+    fn find_local_at(&mut self, depth: usize, name: Sym) -> Option<LocalId> {
+        let cx = &self.fns[depth];
+        if let Some(id) = find_in(cx, name) {
+            return Some(id);
+        }
+        if !cx.is_lambda {
+            return None;
+        }
+        let outer = self.find_local_at(depth - 1, name)?;
+        Some(self.capture(depth, outer))
+    }
+
+    /// Makes a variable of the function below visible in the lambda at `depth`.
+    fn capture(&mut self, depth: usize, outer: LocalId) -> LocalId {
+        let cell = self.cell_of(depth - 1, outer);
+        let cx = &self.fns[depth - 1];
+        let local = &cx.locals[outer.0 as usize];
+        let (name, ty) = (local.name, local.ty);
+        let is_unset = cx.flow.live && cx.flow.unset.contains(&outer);
+        let is_early = (is_unset && cx.initializing != Some(outer)) || cx.info[outer.0 as usize].is_early;
+        if is_unset {
+            // It gets its value after the lambda is made, so they have to share it.
+            self.cells[cell.0 as usize].mutated = true;
+        }
+        let id = self.add_capture(depth, cell, name, ty);
+        self.fns[depth].info[id.0 as usize].is_early |= is_early;
+        id
+    }
+
+    fn add_capture(&mut self, depth: usize, cell: CellId, name: Sym, ty: Ty) -> LocalId {
+        let cx = &mut self.fns[depth];
+        if let Some((_, id)) = cx.captures.iter().find(|(c, _)| *c == cell) {
+            return *id;
+        }
+        let id = LocalId(cx.locals.len() as u32);
+        let (mutated, in_try, hoisted) = (false, false, false);
+        cx.locals.push(ir::Local { name, ty, cell: Some(cell), mutated, in_try, hoisted });
+        let is_final = name.as_str() == "this";
+        let span = Span::default();
+        cx.info.push(LocalInfo { is_final, loop_depth: 0, span, is_early: false, constant: None });
+        cx.captures.push((cell, id));
+        id
+    }
+
+    /// The value of a `final` variable that is known already. It needs no capture.
+    pub(crate) fn local_constant(&self, name: Sym) -> Option<(ir::Const, Ty)> {
+        let mut depth = self.fns.len().checked_sub(1)?;
+        loop {
+            let cx = &self.fns[depth];
+            if let Some(id) = find_in(cx, name) {
+                let value = cx.info[id.0 as usize].constant.clone()?;
+                return Some((value, cx.locals[id.0 as usize].ty));
+            }
+            if !cx.is_lambda {
+                return None;
+            }
+            depth -= 1;
+        }
+    }
+
+    /// The identity that a variable has in all functions that use it.
+    pub(crate) fn cell_of(&mut self, depth: usize, id: LocalId) -> CellId {
+        let local = &mut self.fns[depth].locals[id.0 as usize];
+        if let Some(cell) = local.cell {
+            return cell;
+        }
+        let cell = CellId(self.cells.len() as u32);
+        local.cell = Some(cell);
+        self.cells.push(ir::Cell { mutated: local.mutated });
+        cell
+    }
+
+    /// A variable that the local class around this code took from the function around it.
+    fn class_variable(&mut self, class: ClassId, name: Sym) -> Option<LocalId> {
+        let var = self.class(class).captures.iter().find(|v| v.name == name)?.clone();
+        let depth = self.fns.len().checked_sub(1)?;
+        let id = self.variable_at(depth, var.cell)?;
+        self.fns[depth].info[id.0 as usize].constant = var.constant;
+        Some(id)
+    }
+
+    /// Finds a variable by its identity, wherever this function can get at it.
+    pub(crate) fn variable(&mut self, cell: CellId) -> Option<LocalId> {
+        self.variable_at(self.fns.len().checked_sub(1)?, cell)
+    }
+
+    fn variable_at(&mut self, depth: usize, cell: CellId) -> Option<LocalId> {
+        let cx = &self.fns[depth];
+        if let Some(i) = cx.locals.iter().position(|l| l.cell == Some(cell)) {
+            return Some(LocalId(i as u32));
+        }
+        if cx.is_lambda {
+            let outer = self.variable_at(depth - 1, cell)?;
+            return Some(self.capture(depth, outer));
+        }
+        // A static method has no object that could hold the variable.
+        find_in(cx, Sym::new("this"))?;
+        let class = self.env.class?;
+        let var = self.class(class).captures.iter().find(|v| v.cell == cell)?.clone();
+        Some(self.add_capture(depth, cell, var.name, var.ty))
+    }
+
+    // ----- fields and other variables -----
+
+    /// The object that this code belongs to.
+    pub(crate) fn this(&mut self, span: Span) -> Option<Expr> {
+        let id = self.find_local(Sym::new("this"))?;
+        let ty = self.cx().locals[id.0 as usize].ty;
+        Some(Expr::new(ExprKind::Local(id), ty, span))
+    }
+
+    /// The object of the given class that this code belongs to, which may be one around `this`.
+    pub(crate) fn enclosing(&mut self, class: ClassId, span: Span) -> Option<Expr> {
+        let object = self.this(span)?;
+        self.outward(object, self.env.class?, class, span)
+    }
+
+    /// Goes from an object of the class `level` to the object of `class` around it.
+    pub(crate) fn outward(
+        &mut self,
+        mut object: Expr,
+        mut level: ClassId,
+        class: ClassId,
+        span: Span,
+    ) -> Option<Expr> {
+        while !self.is_subclass(level, class) {
+            let field = self.outer_field(level)?;
+            let outer = self.class(level).outer?;
+            let ty = self.class(outer).ty;
+            object = Expr::new(ExprKind::Field(Box::new(object), level, field), ty, span);
+            level = outer;
+        }
+        Some(object)
+    }
+
+    /// True in the arguments of `super(...)`, where `this` cannot be used yet.
+    fn is_before_super(&self) -> bool {
+        self.fns.iter().rev().take_while(|cx| cx.is_lambda || cx.before_super).any(|cx| cx.before_super)
+    }
+
+    pub(crate) fn find_name(&mut self, name: Sym, span: Span) -> Option<Named> {
+        if let Some(id) = self.find_local(name) {
+            return Some(Named::Local(id));
+        }
+        let mut level = self.env.class;
+        while let Some(c) = level {
+            if let Some((owner, i)) = self.find_field(c, name) {
+                if self.is_before_super() && level == self.env.class {
+                    return Some(Named::NoObject);
+                }
+                return Some(match self.enclosing(c, span) {
+                    Some(object) => Named::Field(object, owner, i),
+                    None => Named::NoObject,
+                });
+            }
+            if let Some(global) = self.find_static(c, name) {
+                return Some(Named::Global(global));
+            }
+            if let Some(id) = self.class_variable(c, name) {
+                return Some(Named::Local(id));
+            }
+            level = self.class(c).outer;
+        }
+        self.find_global(name).map(Named::Global)
+    }
+
+    /// Finds what a call of a plain name can refer to: methods of the classes around the code,
+    /// from the inside out, and then functions.
+    pub(crate) fn find_callable(&mut self, name: Sym, span: Span) -> Methods {
+        let mut level = self.env.class;
+        while let Some(c) = level {
+            let found = self.methods_named(c, name);
+            if !found.is_empty() {
+                let object = if self.is_before_super() && level == self.env.class {
+                    None
+                } else {
+                    self.enclosing(c, span)
+                };
+                return Methods { found, object };
+            }
+            level = self.class(c).outer;
+        }
+        Methods { found: self.find_functions(name), object: None }
+    }
+
+    /// Finds a variable that is declared outside any function and class.
+    pub(crate) fn find_global(&self, name: Sym) -> Option<GlobalId> {
+        self.search_order().find_map(|f| self.files[f].globals.get(&name).copied())
+    }
+
+    /// All functions called `name` in the nearest file that declares one.
+    pub(crate) fn find_functions(&self, name: Sym) -> Vec<TemplateId> {
+        self.search_order().find_map(|f| self.files[f].funcs.get(&name).cloned()).unwrap_or_default()
+    }
+
+    /// A file sees its own declarations first and the standard library's last. The standard
+    /// library sees nothing but itself.
+    pub(crate) fn search_order(&self) -> impl Iterator<Item = usize> + '_ {
+        let own = self.env.file;
+        let others = 1..if own == STD { 1 } else { self.files.len() };
+        let std = if own == STD { None } else { Some(STD) };
+        std::iter::once(own).chain(others.filter(move |&f| f != own)).chain(std)
+    }
+
+    // ----- access -----
+
+    /// Whether this code may use a member with the given visibility. Everything inside one
+    /// outermost class shares its private members.
+    pub(crate) fn may_use(&self, owner: ClassId, vis: Visibility) -> bool {
+        if vis != Visibility::Private {
+            return true;
+        }
+        let Some(own) = self.env.class else { return false };
+        self.outermost(own) == self.outermost(owner)
+    }
+
+    fn outermost(&self, mut c: ClassId) -> ClassTemplateId {
+        while let Some(outer) = self.class(c).outer {
+            c = outer;
+        }
+        self.class(c).template
+    }
+
+    // ----- mistakes -----
+
+    pub(crate) fn no_object(&mut self, name: Sym, span: Span) {
+        let d = if self.is_before_super() {
+            Diagnostic::error(span, format!("`{name}` cannot be used before the object is ready"))
+                .help("the arguments of `super(...)` and `this(...)` come first")
+        } else {
+            Diagnostic::error(span, format!("`{name}` belongs to an object, but there is none here"))
+                .help(format!("this code is `static`; call it on an object: `object.{name}`"))
+        };
+        self.report(d);
+    }
+
+    pub(crate) fn unknown_name(&mut self, name: Sym, span: Span, what: &str) {
+        let mut d = Diagnostic::error(span, format!("there is no {what} called `{name}`"));
+        let instead = match name.as_str() {
+            "None" | "nil" | "nullptr" | "NULL" | "undefined" => Some("null"),
+            "True" => Some("true"),
+            "False" => Some("false"),
+            "self" => Some("this"),
+            "println" | "echo" | "puts" | "cout" | "printf" => Some("print"),
+            _ => None,
+        };
+        let is_function = what == "function";
+        let mut candidates: Vec<&str> = Vec::new();
+        if is_function {
+            candidates.push("print");
+        } else {
+            for cx in &self.fns {
+                candidates.extend(cx.scopes.iter().flatten().map(|(s, _)| s.as_str()));
+            }
+        }
+        let mut level = self.env.class;
+        while let Some(c) = level {
+            for s in self.supertypes(c).iter().copied() {
+                if is_function {
+                    let methods = self.members(s).methods.clone();
+                    candidates.extend(methods.iter().map(|m| self.template(*m).ast.name.as_str()));
+                } else {
+                    candidates.extend(self.members(s).fields.iter().map(|f| f.name.as_str()));
+                    candidates.extend(self.class_template(s).statics.keys().map(|s| s.as_str()));
+                }
+            }
+            level = self.class(c).outer;
+        }
+        for f in &self.files {
+            if is_function {
+                candidates.extend(f.funcs.keys().map(|s| s.as_str()));
+            } else {
+                candidates.extend(f.globals.keys().map(|s| s.as_str()));
+                candidates.extend(f.classes.keys().map(|s| s.as_str()));
+            }
+        }
+        if let Some(n) = instead.or_else(|| closest(name.as_str(), candidates.into_iter())) {
+            d = d.help(format!("did you mean `{n}`?"));
+        } else if what == "variable" && !self.find_functions(name).is_empty() {
+            d = d.help(format!("`{name}` is a function; call it with `{name}(...)`"));
+        }
+        self.report(d);
+    }
+}
+
+fn find_in(cx: &FnCtx, name: Sym) -> Option<LocalId> {
+    cx.scopes.iter().rev().flat_map(|s| s.iter().rev()).find(|(n, _)| *n == name).map(|(_, id)| *id)
+}

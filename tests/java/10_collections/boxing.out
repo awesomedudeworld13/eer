@@ -1,0 +1,22 @@
+1 [5, 7, 2, 1, 9]
+true [5, 7, 2, 9]
+true [5, 7, 2] false
+5 true [7]
+a char is used as a position too: Index 98 out of bounds for length 3
+true [a, c]
+true false [2, 3]
+one null {2=two}
+[11, 6, 3] 20 11000000000 1.5 1.5
+8 9 -8 2 2 true i
+true true 1 1000 true false
+4.0 121 x 13 2 5.0 -24
+9 box 8 nothing box 12
+31 null true null
+no number for zoe
+comparing with an int unboxes
+a ?: with an int and an Integer unboxes
+two Integers stay boxed: null
+[4, 4, 5]
+36
+[1, 1048576, 1099511627776, 20] true 3
+15 true true true true

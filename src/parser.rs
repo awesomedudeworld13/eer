@@ -6,6 +6,7 @@ use crate::diag::Diagnostic;
 use crate::lexer::{Kw, Tok, Token, P};
 use crate::source::{Span, Sym};
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 /// An error that has already been added to the diagnostics.
@@ -40,6 +41,20 @@ pub fn parse(tokens: Vec<Token>) -> (Module, Vec<Diagnostic>) {
     let mut p = Parser { toks: tokens, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false };
     let module = p.module();
     (module, p.diags)
+}
+
+/// Parses members that the compiler adds to a class itself, such as the `equals` of a record.
+/// Messages about them point to `span`.
+pub fn parse_members(source: &str, class: Sym, kind: ClassKind, span: Span) -> ClassDecl {
+    let (mut tokens, _) = crate::lexer::lex(&format!("{{ {source} }}"), span.file);
+    tokens.iter_mut().for_each(|t| t.span = span);
+    let mut p = Parser { toks: tokens, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false };
+    let mut decl = ClassDecl::empty(class, span);
+    // Only a class body with constants is parsed differently.
+    decl.kind = if kind == ClassKind::Enum { ClassKind::Class } else { kind };
+    let result = p.class_body(&mut decl);
+    debug_assert!(result.is_ok() && p.diags.is_empty(), "{source}\n{:?}", p.diags);
+    decl
 }
 
 /// What one declaration in a file or class body turned out to be.
@@ -296,6 +311,11 @@ impl Parser {
                 Tok::Kw(Kw::Default) => m.is_default = true,
                 Tok::Kw(Kw::Volatile) => m.is_volatile = true,
                 Tok::Kw(Kw::Transient | Kw::Synchronized) => {}
+                Tok::Ident(s) if s.as_str() == "sealed" && self.is_modifier(1) => m.is_sealed = true,
+                Tok::Ident(s) if s.as_str() == "non" && self.is_non_sealed() => {
+                    self.bump();
+                    self.bump();
+                }
                 Tok::Kw(Kw::Unsafe) if *self.tok_at(1) != Tok::P(P::LBrace) => m.is_unsafe = true,
                 Tok::Kw(Kw::Const) => {
                     let d = Diagnostic::error(self.span(), "`const` is not used in Eer")
@@ -323,6 +343,21 @@ impl Parser {
             }
             self.bump();
         }
+    }
+
+    /// Whether a word like `sealed`, which can also be a name, is followed by a declaration.
+    fn is_modifier(&self, next: usize) -> bool {
+        match self.tok_at(next) {
+            Tok::Kw(_) => true,
+            Tok::Ident(s) => matches!(s.as_str(), "record" | "sealed"),
+            _ => false,
+        }
+    }
+
+    fn is_non_sealed(&self) -> bool {
+        *self.tok_at(1) == Tok::P(P::Minus)
+            && matches!(self.tok_at(2), Tok::Ident(s) if s.as_str() == "sealed")
+            && self.is_modifier(3)
     }
 
     /// Parses one declaration. `class` is the name of the class it is in, if any.
@@ -653,6 +688,7 @@ impl Parser {
         let components = if kind == ClassKind::Record { self.params(false)? } else { Vec::new() };
         let mut parent = None;
         let mut interfaces = Vec::new();
+        let mut permits = Vec::new();
         loop {
             if self.eat_kw(Kw::Extends) {
                 if kind == ClassKind::Interface {
@@ -673,6 +709,12 @@ impl Parser {
                 while self.eat(P::Comma) {
                     interfaces.push(self.ty()?);
                 }
+            } else if self.at_name("permits") {
+                self.bump();
+                permits.push(self.ty()?);
+                while self.eat(P::Comma) {
+                    permits.push(self.ty()?);
+                }
             } else if self.eat(P::Colon) {
                 let d = Diagnostic::error(self.prev_span(), "expected `extends` or `implements`")
                     .help("for example `class Dog extends Animal`");
@@ -688,6 +730,7 @@ impl Parser {
             type_params,
             parent,
             interfaces,
+            permits,
             fields: Vec::new(),
             methods: Vec::new(),
             inits: Vec::new(),
@@ -695,6 +738,7 @@ impl Parser {
             constants: Vec::new(),
             components,
             mods,
+            names: Vec::new(),
         };
         self.class_body(&mut decl)?;
         // C and C++ end a class with `};`.
@@ -703,6 +747,20 @@ impl Parser {
     }
 
     fn class_body(&mut self, decl: &mut ClassDecl) -> PResult<()> {
+        let start = self.pos;
+        let result = self.class_members(decl);
+        let mut seen = HashSet::new();
+        for t in &self.toks[start..self.pos] {
+            if let Tok::Ident(name) = t.tok {
+                if seen.insert(name) {
+                    decl.names.push(name);
+                }
+            }
+        }
+        result
+    }
+
+    fn class_members(&mut self, decl: &mut ClassDecl) -> PResult<()> {
         let open = self.expect(P::LBrace)?;
         if decl.kind == ClassKind::Enum {
             self.enum_constants(decl)?;
@@ -765,21 +823,7 @@ impl Parser {
 
     /// The `{ ... }` after `new Type(...)` or an enum constant.
     fn anonymous_body(&mut self, name: Sym, name_span: Span) -> PResult<Rc<ClassDecl>> {
-        let mut decl = ClassDecl {
-            kind: ClassKind::Class,
-            name,
-            name_span,
-            type_params: Vec::new(),
-            parent: None,
-            interfaces: Vec::new(),
-            fields: Vec::new(),
-            methods: Vec::new(),
-            inits: Vec::new(),
-            nested: Vec::new(),
-            constants: Vec::new(),
-            components: Vec::new(),
-            mods: Modifiers::default(),
-        };
+        let mut decl = ClassDecl::empty(name, name_span);
         self.class_body(&mut decl)?;
         Ok(Rc::new(decl))
     }
@@ -994,6 +1038,14 @@ impl Parser {
                     "asm" if *self.tok_at(1) == Tok::P(P::LParen) => return self.asm(),
                     "record" if self.at_class_start() => {
                         return Ok(StmtKind::Class(self.class(Modifiers::default())?));
+                    }
+                    "sealed" if self.is_modifier(1) => {
+                        let mods = self.modifiers()?;
+                        return Ok(StmtKind::Class(self.class(mods)?));
+                    }
+                    "non" if self.is_non_sealed() => {
+                        let mods = self.modifiers()?;
+                        return Ok(StmtKind::Class(self.class(mods)?));
                     }
                     _ => {}
                 }
@@ -1281,8 +1333,15 @@ impl Parser {
         let mut resources = Vec::new();
         if self.eat(P::LParen) {
             while !self.at(P::RParen) {
-                let mut decl = self.local_var()?;
-                resources.append(&mut decl.vars);
+                if self.at_local_var() {
+                    let mut decl = self.local_var()?;
+                    resources.append(&mut decl.vars);
+                } else {
+                    // `try (reader)` closes something that exists already.
+                    let value = self.expr()?;
+                    let (name, span) = (Sym::new(&format!("resource {}", resources.len())), value.span);
+                    resources.push(Declarator { name, ty: None, init: Some(value), span });
+                }
                 if !self.eat(P::Semi) {
                     break;
                 }
@@ -1729,7 +1788,24 @@ impl Parser {
                         e = self.make(ExprKind::Call { callee, type_args, args }, span);
                         continue;
                     }
-                    let (name, name_span) = self.expect_name("a member name")?;
+                    // `outer.new Inner()`
+                    if self.at_kw(Kw::New) {
+                        let new = self.new_expr()?;
+                        let span = start.to(new.span);
+                        e = self.make(ExprKind::InnerNew(Box::new(e), Box::new(new)), span);
+                        continue;
+                    }
+                    // `Outer.this`, `Shape.super.area()` and `String.class`
+                    let word = match self.tok() {
+                        Tok::Kw(Kw::This) => Some("this"),
+                        Tok::Kw(Kw::Super) => Some("super"),
+                        Tok::Kw(Kw::Class) => Some("class"),
+                        _ => None,
+                    };
+                    let (name, name_span) = match word {
+                        Some(word) => (Sym::new(word), self.bump().span),
+                        None => self.expect_name("a member name")?,
+                    };
                     let span = start.to(name_span);
                     e = self.make(ExprKind::Field { base: Box::new(e), name, name_span }, span);
                 }
