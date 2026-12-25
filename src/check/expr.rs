@@ -533,6 +533,11 @@ impl<'a> Checker<'a> {
                 return Some(want);
             }
         }
+        for (from, to) in [(a, b.ty), (b, a.ty)] {
+            if !self.implicit_constructors(to).is_empty() && self.can_coerce(from, to) {
+                return Some(to);
+            }
+        }
         let (a, b) = (self.types.boxed_if_prim(a.ty), self.types.boxed_if_prim(b.ty));
         self.common_supertype(a, b)
     }

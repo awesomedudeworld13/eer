@@ -1737,6 +1737,101 @@ class Math {
         return abs(a);
     }
 
+    // ----- numbers that know their derivatives: see `Dual` -----
+
+    static Dual exp(Dual x) {
+        double v = Math.exp(x.value);
+        return x.through(v, v, v);
+    }
+    static Dual expm1(Dual x) {
+        double v = Math.expm1(x.value);
+        return x.through(v, v + 1, v + 1);
+    }
+    static Dual log(Dual x) {
+        double v = Math.log(x.value);
+        return x.through(v, 1 / x.value, -1 / (x.value * x.value));
+    }
+    static Dual log1p(Dual x) {
+        double v = Math.log1p(x.value);
+        return x.through(v, 1 / (1 + x.value), -1 / ((1 + x.value) * (1 + x.value)));
+    }
+    static Dual log10(Dual x) {
+        double v = Math.log10(x.value);
+        return x.through(v, 1 / (x.value * 2.302585092994046), -1 / (x.value * x.value * 2.302585092994046));
+    }
+    static Dual sqrt(Dual x) {
+        double v = Math.sqrt(x.value);
+        return x.through(v, 0.5 / v, -0.25 / (v * x.value));
+    }
+    static Dual cbrt(Dual x) {
+        double v = Math.cbrt(x.value);
+        return x.through(v, 1 / (3 * v * v), -2 / (9 * v * v * x.value));
+    }
+    static Dual sin(Dual x) {
+        double v = Math.sin(x.value);
+        return x.through(v, Math.cos(x.value), -v);
+    }
+    static Dual cos(Dual x) {
+        double v = Math.cos(x.value);
+        return x.through(v, -Math.sin(x.value), -v);
+    }
+    static Dual tan(Dual x) {
+        double v = Math.tan(x.value);
+        return x.through(v, 1 + v * v, 2 * v * (1 + v * v));
+    }
+    static Dual asin(Dual x) {
+        double v = Math.asin(x.value);
+        return x.through(v, 1 / Math.sqrt(1 - x.value * x.value), x.value / Math.pow(1 - x.value * x.value, 1.5));
+    }
+    static Dual acos(Dual x) {
+        double v = Math.acos(x.value);
+        return x.through(v, -1 / Math.sqrt(1 - x.value * x.value), -x.value / Math.pow(1 - x.value * x.value, 1.5));
+    }
+    static Dual atan(Dual x) {
+        double v = Math.atan(x.value);
+        return x.through(v, 1 / (1 + x.value * x.value), -2 * x.value / Math.pow(1 + x.value * x.value, 2));
+    }
+    static Dual sinh(Dual x) {
+        double v = Math.sinh(x.value);
+        return x.through(v, Math.cosh(x.value), v);
+    }
+    static Dual cosh(Dual x) {
+        double v = Math.cosh(x.value);
+        return x.through(v, Math.sinh(x.value), v);
+    }
+    static Dual tanh(Dual x) {
+        double v = Math.tanh(x.value);
+        return x.through(v, 1 - v * v, -2 * v * (1 - v * v));
+    }
+    static Dual abs(Dual x) {
+        double v = Math.abs(x.value);
+        return x.through(v, x.value < 0 ? -1 : 1, 0);
+    }
+    static Dual signum(Dual x) {
+        double v = Math.signum(x.value);
+        return x.through(v, 0, 0);
+    }
+    static Dual floor(Dual x) {
+        double v = Math.floor(x.value);
+        return x.through(v, 0, 0);
+    }
+    static Dual ceil(Dual x) {
+        double v = Math.ceil(x.value);
+        return x.through(v, 0, 0);
+    }
+    static Dual pow(Dual x, double y) {
+        double v = Math.pow(x.value, y);
+        return x.through(v, y == 0 ? 0 : y * Math.pow(x.value, y - 1), y == 0 || y == 1 ? 0 : y * (y - 1) * Math.pow(x.value, y - 2));
+    }
+    static Dual pow(double x, Dual y) {
+        double v = Math.pow(x, y.value), log = Math.log(x);
+        return y.through(v, v * log, v * log * log);
+    }
+    static Dual pow(Dual x, Dual y) { return y.slope == 0 && y.bend == 0 ? pow(x, y.value) : exp(y * log(x)); }
+    static Dual max(Dual a, Dual b) { return a.value >= b.value ? a : b; }
+    static Dual min(Dual a, Dual b) { return a.value <= b.value ? a : b; }
+    static Dual hypot(Dual a, Dual b) { return sqrt(a * a + b * b); }
+
     static long multiplyFull(int a, int b) { return (long) a * b; }
     /// The upper 64 of the 128 bits of a product.
     @Pure static native long multiplyHigh(long a, long b);

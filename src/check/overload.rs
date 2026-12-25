@@ -208,6 +208,11 @@ impl<'a> Checker<'a> {
 
     /// Whether a lambda or method reference could be passed for a parameter of type `ty`.
     pub(crate) fn function_fits(&mut self, ty: Ty, e: &ast::Expr, hint: &Hint) -> bool {
+        let implicit = self.implicit_constructors(ty);
+        if !implicit.is_empty() {
+            let mut fitting = implicit.into_iter().map(|(_, param)| param);
+            return fitting.any(|param| self.function_fits(param, e, hint));
+        }
         let Some(f) = self.types.class_of(ty).and_then(|c| self.function_of(c)) else { return false };
         let Ast::Lambda(l) = &strip_parens(e).kind else {
             let Hint::Method(methods) = hint else { return true };
