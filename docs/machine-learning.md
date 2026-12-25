@@ -170,6 +170,31 @@ var best = search.fit(data);
 print(search.best, search.bestScore, best);
 ```
 
+## Use all processors
+
+Forests, boosters, neural networks and matrix products share their work among all processors. The results do not depend on how many there are. Your lambdas for the loss, the learning rate or what happens after a round still run on one thread, one after another. Only a `RandomForest` calls `gain` and `leafValue` from several threads, so these should do nothing but compute.
+
+Searches train one model after another, unless you ask for more:
+
+```java
+print(CrossValidation.scores(data, 5, () -> new XGBoost(maxDepth = 3), parallel = true));
+
+var many = new GridSearch(p -> new RandomForest(trees = 20, maxDepth = p.getInt("maxDepth")), parallel = true);
+many.add("maxDepth", 2, 4, 6);
+print(many.fit(data).score(data));
+```
+
+`Parallel` does the same for your own code:
+
+```java
+double[] squares = new double[1000];
+Parallel.run(squares.length, i -> { squares[i] = i * i; });
+print(Parallel.sum(1000, i -> squares[i]));
+print(Parallel.map(4, i -> "part " + i));
+
+Parallel.threads = 2;                              // for all of the above; 0 means all processors
+```
+
 ## Derivatives anywhere
 
 `Dual` numbers carry their first and second derivative along, and work with operators and the functions of `Math`:

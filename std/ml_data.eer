@@ -212,10 +212,19 @@
     /// out += a * b, where a is n x k and b is k x m. Rows of b are added to rows of out, four at a
     /// time, so all memory is read in order. Blocks of b stay in the cache while a row block is done.
     static void multiply(double[] a, double[] b, double[] out, int n, int k, int m) {
+        Parallel.run(n, rowsAtOnce(k, m), (first, last) -> multiply(a, b, out, first, last, k, m));
+    }
+
+    /// How many rows of a product are enough work for a thread, if each one is k times m multiplications.
+    private static int rowsAtOnce(int k, int m) {
+        return (int) Math.max(4, 250_000 / Math.max(1, (long) k * m));
+    }
+
+    private static void multiply(double[] a, double[] b, double[] out, int first, int last, int k, int m) {
         int block = 64;
         for (int from = 0; from < k; from += block) {
             int to = Math.min(from + block, k);
-            for (int i = 0; i < n; i++) {
+            for (int i = first; i < last; i++) {
                 int j = from;
                 for (; j + 3 < to; j += 4) {
                     int at = i * k + j;
@@ -228,16 +237,20 @@
 
     /// out += transpose(a) * b, where a is n x k and b is n x m. Works on four rows at a time.
     static void multiplyTransposed(double[] a, double[] b, double[] out, int n, int k, int m) {
+        Parallel.run(k, rowsAtOnce(n, m), (first, last) -> multiplyTransposed(a, b, out, n, first, last, k, m));
+    }
+
+    private static void multiplyTransposed(double[] a, double[] b, double[] out, int n, int first, int last, int k, int m) {
         int r = 0;
         for (; r + 3 < n; r += 4) {
-            for (int i = 0; i < k; i++) {
+            for (int i = first; i < last; i++) {
                 double a0 = a[r * k + i], a1 = a[(r + 1) * k + i];
                 double a2 = a[(r + 2) * k + i], a3 = a[(r + 3) * k + i];
                 addFourRows(a0, a1, a2, a3, b, r * m, out, i * m, m);
             }
         }
         for (; r < n; r++) {
-            for (int i = 0; i < k; i++) addRow(a[r * k + i], b, r * m, out, i * m, m);
+            for (int i = first; i < last; i++) addRow(a[r * k + i], b, r * m, out, i * m, m);
         }
     }
 

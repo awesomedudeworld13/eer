@@ -65,6 +65,7 @@ static Bucket buckets[BUCKETS];
 static Peer main_peer = {.index = 1};
 static Peer *peers[MAX_PEERS] = {[1] = &main_peer};
 static u32 peer_count = 2;
+static bool has_threads; /* whether the program has ever started one */
 static _Thread_local Peer *peer = &main_peer;
 static _Thread_local void *current_thread;
 static _Atomic u32 peers_lock;
@@ -217,19 +218,29 @@ static i32 enter_slowly(Bucket *b, Monitor *m, u32 count, i64 until, bool can_in
     }
 }
 
+/* Replaces the number in a bucket, if it is still `from`. */
+static bool replace_word(Bucket *b, u64 from, u64 to) {
+    /* As long as the program has started no thread, this need not be atomic. That is much faster. */
+    if (!has_threads) {
+        atomic_store_explicit(&b->word, to, memory_order_relaxed);
+        return true;
+    }
+    return atomic_compare_exchange_strong(&b->word, &from, to);
+}
+
 /* Tries to do with the number in the bucket. */
 static bool enter_quickly(Bucket *b, u64 own, bool can_wait) {
     /* Most locks are free again very soon. */
     for (i32 tries = 0; tries < (can_wait ? 30 : 1); tries++) {
         u64 word = atomic_load_explicit(&b->word, memory_order_relaxed);
         if (word == 0) {
-            if (atomic_compare_exchange_strong(&b->word, &word, own)) {
+            if (replace_word(b, word, own)) {
                 peer->held++;
                 return true;
             }
         } else if (is_own(word, own)) {
             if ((word & COUNT_MASK) == COUNT_MASK) return false;
-            return atomic_compare_exchange_strong(&b->word, &word, word + COUNT_ONE);
+            return replace_word(b, word, word + COUNT_ONE);
         }
         if (word == HAS_MONITORS) return false;
         for (i32 i = 0; can_wait && i < 1 << (tries < 16 ? tries / 2 : 8); i++) eer_Cpu_pause();
@@ -272,7 +283,7 @@ bool eer_monitor_exit(const void *key) {
     u64 own = own_word(key), word = atomic_load_explicit(&b->word, memory_order_relaxed);
     if (is_own(word, own)) {
         bool is_last = word == own;
-        if (atomic_compare_exchange_strong(&b->word, &word, is_last ? 0 : word - COUNT_ONE)) {
+        if (replace_word(b, word, is_last ? 0 : word - COUNT_ONE)) {
             peer->held -= is_last;
             return true;
         }
@@ -493,6 +504,7 @@ i64 eer_Thread_begin(void *thread, bool is_daemon, i64 stack) {
     Handover h = {.thread = thread, .peer = new_peer(), .is_daemon = is_daemon};
     if (!h.peer) return 0;
     atomic_store(&h.peer->object, thread);
+    has_threads = true;
     if (!is_daemon) atomic_fetch_add(&running, 1);
     size_t size = stack > (i64) MAX_STACK ? MAX_STACK : stack > (i64) THREAD_STACK ? (size_t) stack : THREAD_STACK;
     EerThreadHandle handle;

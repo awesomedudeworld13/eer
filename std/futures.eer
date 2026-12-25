@@ -325,6 +325,7 @@
 
     /// Calls `action` with ranges of up to `size` numbers. That is better if a single one is little work.
     static void run(int count, int size, (int, int) -> void action) {
+        if (count <= 0) return;
         if (size <= 0) throw new IllegalArgumentException("the size of a range must be above 0: " + size);
         int helpers = (int) Math.min((long) threadCount(), ((long) count + size - 1) / size) - 1;
         if (helpers <= 0) {
@@ -368,7 +369,7 @@
     private final int count, size;
     private final (int, int) -> void action;
     private final AtomicLong next = new AtomicLong();
-    private int working;
+    private volatile int working;
     private boolean isClosed;
     private Throwable error;
 
@@ -405,6 +406,7 @@
     }
     void finish() {
         work();
+        for (int i = 0; i < 1000 && working > 0; i++) Cpu.pause();
         synchronized (this) {
             isClosed = true;
             while (working > 0) Locks.await(this, this, -1, false);

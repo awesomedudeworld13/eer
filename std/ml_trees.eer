@@ -28,9 +28,11 @@
         offset = new int[features];
         low = new double[features][];
         high = new double[features][];
+        Parallel.run(features, rows < 10_000 ? features : 1, (from, to) -> {
+            for (int f = from; f < to; f++) binFeature(x, f);
+        });
         int next = 0;
-        for (int f = 0; f < features; f++) {       // the features do not depend on each other
-            binFeature(x, f);
+        for (int f = 0; f < features; f++) {
             offset[f] = next;
             next += size(f);
         }
@@ -229,9 +231,9 @@
     /// Adds the gathered rows, which are rows[begin] to rows[end - 1], to the bins of one feature.
     abstract void addFeature(Bins bins, int feature, int[] rows, int begin, int end, double[] histogram);
 
-    /// Adds the gathered rows to the bins of all given features.
-    void addFeatures(Bins bins, int[] features, int[] rows, int begin, int end, double[] histogram) {
-        for (int i = 0; i < features.length; i++) addFeature(bins, features[i], rows, begin, end, histogram);
+    /// Adds the gathered rows to the bins of features[first] to features[last - 1].
+    void addFeatures(Bins bins, int[] features, int first, int last, int[] rows, int begin, int end, double[] histogram) {
+        for (int i = first; i < last; i++) addFeature(bins, features[i], rows, begin, end, histogram);
     }
 
     /// Rounds the values a little, so that any of them can be added up in any order without further
@@ -321,14 +323,14 @@
     }
 
     /// Takes four features at once, which saves most of the work of fetching the row.
-    void addFeatures(Bins bins, int[] features, int[] rows, int begin, int end, double[] histogram) {
-        int i = 0;
+    void addFeatures(Bins bins, int[] features, int first, int last, int[] rows, int begin, int end, double[] histogram) {
+        int i = first;
         if (!counting) {
-            for (; i + 3 < features.length; i += 4) {
+            for (; i + 3 < last; i += 4) {
                 addFour(bins, features, i, rows, begin, end, histogram);
             }
         }
-        for (; i < features.length; i++) addFeature(bins, features[i], rows, begin, end, histogram);
+        for (; i < last; i++) addFeature(bins, features[i], rows, begin, end, histogram);
     }
 
     /// The innermost loop of training: nearly all time is spent here.
@@ -602,7 +604,7 @@
 /// builder each; the bins and the model are only read.
 @Package("eer.ml") class TreeBuilder {
     private final TreeModel model;
-    private final Bins bins;
+    final Bins bins;
     private final int[] rows;                        // the rows of the tree, grouped by node
     private final int[] spare;                       // room to reorder them
     private int[] begin = new int[16];               // the range of rows of every node
@@ -801,7 +803,11 @@
             Arrays.fill(histogram, 0);
         }
         stats.gather(rows, node.begin, node.end);
-        stats.addFeatures(bins, features, rows, node.begin, node.end, histogram);
+        // Threads share the features, so each number is added up by one of them, in the same order.
+        boolean isLarge = (long) node.size() * features.length > 40_000;
+        Parallel.run(features.length, isLarge ? 4 : features.length, (from, to) -> {
+            stats.addFeatures(bins, features, from, to, rows, node.begin, node.end, histogram);
+        });
         return histogram;
     }
 
@@ -1008,7 +1014,8 @@
     // ----- the rules of a tree -----
 
     /// How much better two leaves are than one. The split with the largest gain is taken; the first
-    /// one if there are several. This has to be a pure function.
+    /// one if there are several. This has to be a pure function, also because a forest calls it from
+    /// several threads.
     double splitGain(double gl, double hl, double gr, double hr) {
         if (gain != null) return gain(gl, hl, gr, hr);
         return Math.max(0, leafScore(gl, hl) + leafScore(gr, hr) - leafScore(gl + gr, hl + hr));
@@ -1228,7 +1235,7 @@
     double[] predictValues(Matrix x) {
         checkFeatures(x);
         double[] sums = new double[x.rows];
-        for (int t = 0; t < grown.length; t++) addTree(grown[t], x, sums);
+        addTrees(x, sums);
         for (int r = 0; r < sums.length; r++) sums[r] /= grown.length;
         return sums;
     }
@@ -1237,12 +1244,16 @@
         checkFeatures(x);
         if (classes == 2) return withComplement(predictValues(x));
         Matrix sums = new Matrix(x.rows, classes);
-        for (int t = 0; t < grown.length; t++) addTree(grown[t], x, sums.data);
+        addTrees(x, sums.data);
         return sums.scale(1.0 / grown.length);
     }
 
-    private static void addTree(Tree tree, Matrix x, double[] sums) {
-        for (int r = 0; r < x.rows; r++) addLeaf(tree, x, r, sums);
+    private void addTrees(Matrix x, double[] sums) {
+        Parallel.run(x.rows, 512, (from, to) -> {        // these rows stay in the cache for all trees
+            for (Tree tree : grown) {
+                for (int r = from; r < to; r++) addLeaf(tree, x, r, sums);
+            }
+        });
     }
 
     /// Adds what one tree predicts for one row.
@@ -1293,13 +1304,20 @@
 
     double oobScore = Double.NaN;    // the score of every row with the trees that did not see it
 
+    /// The trees grow on all processors at once. Each one has random numbers of its own, so they are
+    /// the same for any number of threads.
     void fit(Matrix x, double[] y, int classes) {
-        TreeBuilder builder = prepare(x, y, classes);
+        TreeBuilder first = prepare(x, y, classes);
+        ConcurrentLinkedQueue<TreeBuilder> builders = new ConcurrentLinkedQueue<>();      // to use again
+        builders.add(first);
         grown = new Tree[trees];
-        for (int t = 0; t < trees; t++) {      // the trees do not depend on each other
+        Parallel.run(trees, t -> {
+            Nullable<TreeBuilder> free = builders.poll();
+            TreeBuilder builder = free == null ? new TreeBuilder(this, first.bins) : (TreeBuilder) free;
             Rng rng = new Rng(seed).split(t);
             grown[t] = grow(builder, bootstrap ? drawRows(x.rows, rng) : null, rng);
-        }
+            builders.add(builder);
+        });
         finish();
         if (outOfBag) oobScore = outOfBagScore(x, y);
     }
@@ -1467,7 +1485,7 @@
             setLeaves(tree, builder, k, rate);
             grown.add(tree);
             addTree(tree, builder, raw[k]);
-            if (validRaw != null) addTree(tree, validX, 0, validX.rows, validRaw[k]);
+            if (validRaw != null) Parallel.run(validX.rows, 4096, (from, to) -> addTree(tree, validX, from, to, validRaw[k]));
         }
         trainError = Double.NaN;
         validError = Double.NaN;
@@ -1650,11 +1668,9 @@
     double[][] predictRaw(Matrix x) {
         checkFeatures(x);
         double[][] raw = startingAt(start, x.rows);
-        int block = 512;                     // these rows stay in the cache for all trees
-        for (int from = 0; from < x.rows; from += block) {
-            int to = Math.min(from + block, x.rows);
+        Parallel.run(x.rows, 512, (from, to) -> {        // these rows stay in the cache for all trees
             for (int t = 0; t < grown.size(); t++) addTree(grown.get(t), x, from, to, raw[t % raw.length]);
-        }
+        });
         return raw;
     }
 
