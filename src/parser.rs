@@ -426,7 +426,14 @@ impl Parser {
                 mods.is_volatile = false;
             }
         }
-        if self.at_name("operator") && matches!(self.tok_at(1), Tok::P(_)) {
+        // A method may have this name, too; only `operator()(...)` starts like one. The same goes
+        // for fields.
+        let is_operator = match (self.tok_at(1), self.tok_at(2), self.tok_at(3)) {
+            (Tok::P(P::LParen), a, b) => *a == Tok::P(P::RParen) && *b == Tok::P(P::LParen),
+            (Tok::P(p), ..) => !matches!(p, P::Semi | P::Eq | P::Comma),
+            _ => false,
+        };
+        if is_operator && self.at_name("operator") {
             let (name, name_span) = self.operator_name()?;
             return self.func(FuncKind::Operator, mods, type_params, ty, name, name_span);
         }
@@ -622,8 +629,13 @@ impl Parser {
                 params.push(Param { name: Sym::new(""), span, ty: None, default: None, variadic: true });
                 break;
             }
-            self.modifiers()?;
-            let ty = self.ty()?;
+            let is_volatile = self.modifiers()?.is_volatile;
+            let mut ty = self.ty()?;
+            if is_volatile && !make_pointee_volatile(&mut ty) {
+                let d = Diagnostic::error(ty.span, "a parameter cannot be `volatile`")
+                    .help("a pointer can point at something `volatile`: `volatile int* p`");
+                return self.fail(d);
+            }
             let variadic = self.eat(P::Ellipsis);
             if !matches!(self.tok(), Tok::Ident(_)) && matches!(self.tok(), Tok::P(P::Comma | P::RParen)) {
                 // `f(x)` where a type was expected: most likely the type is missing.
@@ -935,13 +947,10 @@ impl Parser {
         if !self.eat(P::Question) {
             return self.ty();
         }
-        let bound = if self.eat_kw(Kw::Extends) || self.eat_kw(Kw::Super) {
-            Some(Box::new(self.ty()?))
-        } else {
-            None
-        };
+        let is_super = self.eat_kw(Kw::Super);
+        let bound = if is_super || self.eat_kw(Kw::Extends) { Some(Box::new(self.ty()?)) } else { None };
         let span = start.to(self.prev_span());
-        Ok(TypeExpr { kind: TypeExprKind::Wildcard(bound), span })
+        Ok(TypeExpr { kind: TypeExprKind::Wildcard(bound, is_super), span })
     }
 
     fn type_suffix(&mut self, mut ty: TypeExpr) -> PResult<TypeExpr> {
@@ -1063,8 +1072,13 @@ impl Parser {
             ExprKind::Assign { .. } | ExprKind::IncDec { .. } | ExprKind::Call { .. } | ExprKind::New { .. }
         ) {
             let mut d = Diagnostic::error(e.span, "this value is not used");
-            if let ExprKind::Binary(BinOp::Eq, ..) = e.kind {
-                d = d.help("`==` compares; use `=` to assign");
+            match &e.kind {
+                ExprKind::Binary(BinOp::Eq, ..) => d = d.help("`==` compares; use `=` to assign"),
+                ExprKind::Lambda(l) if matches!(&l.params[..], [p] if p.ty.is_none()) => {
+                    let name = l.params[0].name;
+                    d = d.help(format!("this is a lambda; what a pointer points at is `{name}.field`"));
+                }
+                _ => {}
             }
             self.report(d);
         }
@@ -1193,7 +1207,8 @@ impl Parser {
         if let Some(p) = self.prim() {
             // `int` can only start a declaration, or something like `int[]::new`.
             let next = self.tok_at(1);
-            return p != Prim::Void && !matches!(next, Tok::P(P::ColonColon | P::Dot | P::LParen));
+            let is_type = p != Prim::Void || *next == Tok::P(P::Star);
+            return is_type && !matches!(next, Tok::P(P::ColonColon | P::Dot | P::LParen));
         }
         self.looks_like(|p| {
             p.ty()?;
@@ -1482,11 +1497,12 @@ impl Parser {
         self.expect(P::LParen)?;
         let mut asm =
             Asm { template: String::new(), outputs: Vec::new(), inputs: Vec::new(), clobbers: Vec::new() };
+        let has_code = matches!(self.tok(), Tok::Str(_));
         while let Tok::Str(s) = self.tok().clone() {
             self.bump();
             asm.template.push_str(&s);
         }
-        if asm.template.is_empty() {
+        if !has_code {
             let d = Diagnostic::error(self.span(), "expected a string with the assembly code");
             return self.fail(d);
         }
@@ -1817,16 +1833,30 @@ impl Parser {
                         span,
                     );
                 }
+                Tok::P(P::LBracket) if *self.tok_at(1) == Tok::P(P::RBracket) && expr_as_type(&e).is_some() => {
+                    // `String[]::new`
+                    let mut ty = expr_as_type(&e).unwrap();
+                    while self.at(P::LBracket) && *self.tok_at(1) == Tok::P(P::RBracket) {
+                        self.bump();
+                        let span = start.to(self.bump().span);
+                        ty = TypeExpr { kind: TypeExprKind::Array(Box::new(ty)), span };
+                    }
+                    self.expect(P::ColonColon)?;
+                    e = self.method_ref(Some(ty), None, start)?;
+                }
                 Tok::P(P::LBracket) => {
                     self.bump();
-                    let index = self.expr()?;
+                    let mut index = vec![self.expr()?];
+                    while self.eat(P::Comma) {
+                        index.push(self.expr()?);
+                    }
                     if self.at(P::Colon) {
                         let d = Diagnostic::error(self.span(), "Eer has no slices")
                             .help("use `Arrays.copyOfRange(a, from, to)` or `s.substring(from, to)`");
                         return self.fail(d);
                     }
                     let end = self.expect(P::RBracket)?;
-                    e = self.make(ExprKind::Index(Box::new(e), Box::new(index)), start.to(end));
+                    e = self.make(ExprKind::Index(Box::new(e), index), start.to(end));
                 }
                 Tok::P(P::PlusPlus | P::MinusMinus) => {
                     self.check_assignable(&e)?;
@@ -1839,24 +1869,31 @@ impl Parser {
                 }
                 Tok::P(P::ColonColon) => {
                     self.bump();
-                    let name = self.method_ref_name()?;
                     let ty = expr_as_type(&e);
-                    let span = start.to(self.prev_span());
-                    e = self.make(
-                        ExprKind::MethodRef(Box::new(MethodRef { ty, base: Some(e), name })),
-                        span,
-                    );
+                    e = self.method_ref(ty, Some(e), start)?;
                 }
                 _ => return Ok(e),
             }
         }
     }
 
-    fn method_ref_name(&mut self) -> PResult<Sym> {
-        if self.eat_kw(Kw::New) {
-            return Ok(Sym::new("new"));
+    /// Parses what follows `::`.
+    fn method_ref(&mut self, ty: Option<TypeExpr>, base: Option<Expr>, start: Span) -> PResult<Expr> {
+        let mut type_args = Vec::new();
+        if self.eat(P::Lt) {
+            type_args.push(self.ty()?);
+            while self.eat(P::Comma) {
+                type_args.push(self.ty()?);
+            }
+            self.expect(P::Gt)?;
         }
-        Ok(self.expect_name("a method name")?.0)
+        let name = match self.eat_kw(Kw::New) {
+            true => Sym::new("new"),
+            false => self.expect_name("a method name")?.0,
+        };
+        let span = start.to(self.prev_span());
+        let method = MethodRef { ty, base, type_args, name };
+        Ok(self.make(ExprKind::MethodRef(Box::new(method)), span))
     }
 
     fn args(&mut self) -> PResult<Vec<Arg>> {
@@ -1869,7 +1906,8 @@ impl Parser {
                 self.bump();
                 self.bump();
             }
-            args.push(Arg { name, value: self.expr()? });
+            let value = if name.is_some() { self.initializer()? } else { self.expr()? };
+            args.push(Arg { name, value });
             if !self.eat(P::Comma) {
                 break;
             }
@@ -1906,6 +1944,13 @@ impl Parser {
                 let inner = self.expr()?;
                 let end = self.expect(P::RParen)?;
                 return Ok(self.make(ExprKind::Paren(Box::new(inner)), span.to(end)));
+            }
+            Tok::Kw(Kw::Default) if *self.tok_at(1) == Tok::P(P::LParen) => {
+                self.bump();
+                self.bump();
+                let ty = self.ty()?;
+                let end = self.expect(P::RParen)?;
+                return Ok(self.make(ExprKind::Default(ty), span.to(end)));
             }
             Tok::Ident(name) => {
                 if name.as_str() == "sizeof" && *self.tok_at(1) == Tok::P(P::LParen) {
@@ -1959,9 +2004,7 @@ impl Parser {
         self.attempt(|p| {
             let ty = p.ty()?;
             p.expect(P::ColonColon)?;
-            let name = p.method_ref_name()?;
-            let span = start.to(p.prev_span());
-            Ok(p.make(ExprKind::MethodRef(Box::new(MethodRef { ty: Some(ty), base: None, name })), span))
+            p.method_ref(Some(ty), None, start)
         })
     }
 

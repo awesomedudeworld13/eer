@@ -1,0 +1,14 @@
+// Objects that nothing refers to any more are freed, and too large ones fail with an exception.
+class Node { Node next; int[] data; Node(Node n) { next = n; data = new int[100]; } }
+void main() {
+    long sum = 0;
+    for (int i = 0; i < 3_000_000; i++) { var n = new Node(null); n.data[5] = i; sum += n.data[5]; }
+    print(sum);
+    var words = new HashMap<String, Integer>();
+    for (int i = 0; i < 500_000; i++) words.merge("w" + i % 1000, 1, Integer::sum);
+    print(words.size(), words.get("w7"));
+    try { long[] big = new long[2000000000]; print(big.length); } catch (OutOfMemoryError e) { print(e); }
+    Node all = null;
+    for (int i = 0; i < 100000; i++) all = new Node(all);
+    print("still fine");
+}

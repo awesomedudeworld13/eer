@@ -1,0 +1,205 @@
+// Structs in less usual places.
+
+struct Vec {
+    static final Vec ZERO = new Vec(0, 0);
+    static int count;
+    int x, y;
+    Vec moved(int by) { x += by; return this; }
+    boolean isZero() { return this == ZERO; }
+    static Vec of(int... values) { return new Vec(values.length, values.length > 0 ? values[0] : -1); }
+}
+
+interface Ordered<T> {
+    int compare(T other);
+    default boolean isBelow(T other) { return compare(other) < 0; }
+    default T smaller(T self, T other) { return isBelow(other) ? self : other; }
+}
+
+interface Walker {
+    void step(int n);
+    int position();
+    default Walker walk(int times) {
+        for (int i = 0; i < times; i++) step(i);
+        return this;
+    }
+    default (int) -> int from() { return n -> position() + n; }
+    default <R> R give((Walker) -> R f) { return f(this); }
+}
+
+struct Ant implements Walker, Ordered<Ant> {
+    int at;
+    String name = "ant";
+    public void step(int n) { at += n; }
+    public int position() { return at; }
+    public int compare(Ant other) { return at - other.at; }
+}
+
+struct Mixed {
+    boolean flag;
+    byte small = -3;
+    char letter = 'x';
+    long big;
+    float real = 1.5;
+    String text;
+    int[] numbers = {1, 2, 3};
+    Nullable<Vec> maybe;
+    Integer boxed;
+    Object any;
+    (int) -> int twice = n -> n * 2;
+}
+
+abstract class Animal {
+    protected Vec home = new Vec(1, 1);
+    abstract Vec look();
+}
+
+class Bird extends Animal {
+    Vec nest;
+    Bird(Vec nest) { super(); this.nest = nest; home.x = 50; }
+    Vec look() { return nest.moved(1); }
+}
+
+class Cell<T> {
+    T value;
+    Cell(T value) { this.value = value; }
+    <R> Cell<R> map((T) -> R f) { return new Cell<>(f(value)); }
+    Nullable<T> maybe(boolean yes) { return yes ? value : null; }
+}
+
+void walkers() {
+    Ant a = new Ant(1);
+    a.walk(4).step(100);
+    print(a, a.from()(10), a.isBelow(new Ant(8)), a.smaller(a, new Ant(3)));
+    Walker w = a.walk(2);
+    w.step(1000);
+    print(w.position(), a.at, w.give(x -> x.position() + 1), a.give(x -> x.position()));
+    Ordered<Ant> o = a;
+    print(o.isBelow(new Ant(9)), o.isBelow(new Ant(2)));
+}
+
+void fields() {
+    Mixed m = new Mixed();
+    print(m.flag, m.small, m.letter, m.big, m.real, m.text, m.numbers[2], m.maybe, m.boxed, m.any, m.twice(4));
+    Mixed other = m;
+    other.numbers[0] = 10;
+    other.maybe = new Vec(1, 2);
+    other.maybe.x++;
+    other.boxed = 5;
+    other.boxed++;
+    other.any = other.maybe;
+    other.small--;
+    other.letter++;
+    print(m.numbers[0], m.maybe, other.maybe, other.boxed, other.any, other.small, other.letter);
+    print(m == other, m.maybe == null, other.maybe == new Vec(2, 2));
+
+    Bird b = new Bird(new Vec(5, 5));
+    print(b.look(), b.look(), b.nest, b.home);
+    Animal animal = b;
+    animal.home.y--;
+    print(animal.look().x, b.home);
+}
+
+void functions() {
+    (Vec) -> Vec f = v -> v.moved(10);
+    Vec v = new Vec(1, 2);
+    print(f(v), v);
+    (Vec) -> boolean zero = Vec::isZero;
+    (int) -> Vec mover = v::moved;
+    mover(1);
+    print(zero(v), zero(Vec.ZERO), mover(1), v);
+    Cell<Vec> cell = new Cell<>(v);
+    print(cell.map(x -> x.x + 0.5).value, cell.map(x -> new Cell<>(x)).value.value);
+    print(cell.maybe(true), cell.maybe(false), cell.maybe(true).x);
+    cell.value.x = 77;
+    cell.value.moved(1);
+    print(cell.value, v);
+    print(Vec.of(), Vec.of(4, 5, 6));
+}
+
+Vec early(int n) {
+    Vec v = new Vec(n, 0);
+    try {
+        v.y = 1;
+        if (n == 1) return v;
+        v.y = 2;
+        if (n == 2) throw new RuntimeException("two");
+        v.y = 3;
+    } catch (RuntimeException e) {
+        v.moved(100);
+        return v;
+    } finally {
+        v.y += 10;
+        print("finally", v);
+    }
+    return v;
+}
+
+void flow() {
+    print(early(1), early(2), early(3));
+    for (Vec i = new Vec(0, 9); i.x < i.y; i.x += 4) print(i);
+    (() -> int)[] kept = new (() -> int)[3];
+    for (Vec i = new Vec(); i.x < 3; i.x++) kept[i.x] = () -> i.x;
+    print(kept[0](), kept[1](), kept[2]());
+    int day = 3;
+    Vec chosen = switch (day) {
+        case 1, 2 -> new Vec(1, 1);
+        case 3 -> { Vec t = new Vec(3, 3); t.x++; yield t; }
+        default -> Vec.ZERO;
+    };
+    Nullable<Vec> none = day > 5 ? chosen : null;
+    Nullable<Vec> some = day < 5 ? chosen : null;
+    print(chosen, none, some, some == chosen, none == null, chosen == some);
+    Vec a = new Vec(1, 2);
+    print(a.x++ + a.x, a.x = a.y = 7, a, show(a, a.x = 5, a));
+    Vec c = (a = new Vec(8, 8)).moved(1);
+    print(a, c);
+}
+
+String show(Vec first, int number, Vec last) { return first + " " + number + " " + last; }
+
+void objects() {
+    Object[] all = { new Vec(1, 2), 3, "four", new Ant(5), null };
+    int sum = 0;
+    for (Object o : all) {
+        sum += switch (o) {
+            case Vec v when v.x > 5 -> 1000;
+            case Vec v -> v.x + v.y;
+            case Integer i -> i;
+            case Ant ant -> ant.at;
+            case null -> 100;
+            default -> 0;
+        };
+    }
+    print(sum);
+    Object pair = new Cell<Vec>(new Vec(1, 1));
+    if (pair instanceof Cell<Vec> c) print(c.value);
+    Object o = new Vec(3, 4);
+    Nullable<Vec> back = (Nullable<Vec>) o;
+    print(back, ((Vec) o).moved(1), o);
+    o = back;
+    back.x = 0;
+    print(o, back, o.toString().length());
+    Object missing = (Nullable<Vec>) null;
+    print(missing, (Nullable<Vec>) missing);
+}
+
+// The struct inside a function cannot be seen from outside.
+int local() {
+    struct Entry { int key; String value = "v" + 1; }
+    Entry[] entries = new Entry[2];
+    entries[1] = new Entry(5, "five");
+    entries[0].key = entries[1].key-- + 1;
+    print(entries[0], entries[1]);
+    return entries[0].key;
+}
+
+void main() {
+    walkers();
+    fields();
+    functions();
+    flow();
+    objects();
+    print(local());
+    Vec.ZERO.x = 1;
+    print(Vec.ZERO, Vec.count, new Vec(1, 0).isZero());
+}

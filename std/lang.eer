@@ -6,15 +6,15 @@
 /// The class that all others extend.
 class Object {
     boolean equals(Object other) { return this == other; }
-    int hashCode() { return address(); }
+    int hashCode() { return identity(); }
     String toString() { return getClass().getName() + "@" + Integer.toHexString(hashCode()); }
 
-    final Class getClass() { return new Class(packageName(), className()); }
+    final Class getClass() { return new Class<Object>(packageName(), className()); }
 
     @Pure final native String className();
     @Pure final native String packageName();
     /// A number that stays the same as long as the object exists.
-    @Pure final native int address();
+    @Pure final native int identity();
 }
 
 /// Text that never changes. It is stored as UTF-8, but positions count characters.
@@ -22,10 +22,32 @@ class Object {
 final class String implements Comparable<String>, CharSequence {
     // `new String(...)` calls one of these.
     static String make() { return ""; }
-    static String make(String text) { return text; }
+    static String make(String text) { return text.toString(); } // fails for `null`
+    static String make(StringBuilder text) { return text.toString(); }
+    static String make(StringBuffer text) { return text.toString(); }
     static String make(char[] chars) { return valueOf(chars); }
     static String make(char[] chars, int offset, int count) { return valueOf(chars, offset, count); }
-    static String make(StringBuilder text) { return text.toString(); }
+    static String make(int[] codes, int offset, int count) {
+        Text.checkCount(offset, count, codes.length);
+        StringBuilder out = new StringBuilder(count);
+        for (int i = 0; i < count; i++) {
+            int code = codes[offset + i];
+            if (!Character.isValidCodePoint(code)) throw new IllegalArgumentException(Integer.toString(code));
+            out.append((char) code);
+        }
+        return out.toString();
+    }
+    static String make(byte[] bytes) { return fromOutside(bytes, 0, bytes.length); }
+    static String make(byte[] bytes, int offset, int count) {
+        Text.checkCount(offset, count, bytes.length);
+        return fromOutside(bytes, offset, offset + count);
+    }
+    static String make(byte[] bytes, Charset charset) { return charset.decode(bytes, 0, bytes.length); }
+    static String make(byte[] bytes, String charset) { return make(bytes, Charset.forName(charset)); }
+    static String make(byte[] bytes, int offset, int count, Charset charset) {
+        Text.checkCount(offset, count, bytes.length);
+        return charset.decode(bytes, offset, count);
+    }
 
     @Pure native int length();
     @Pure native char charAt(int index);
@@ -35,46 +57,71 @@ final class String implements Comparable<String>, CharSequence {
     @Pure native boolean endsWith(String end);
 
     boolean equals(Object other) { return other instanceof String text && isEqual(text); }
-    boolean equals(String other) { return isEqual(other); }
+    boolean equals(String other) { return other != null && isEqual(other); }
     String toString() { return this; }
+    String intern() { return this; }
 
     boolean isEmpty() { return length() == 0; }
-    boolean isBlank() { return trimmedStart() == length(); }
+    @Pure native boolean isBlank();
+
+    int codePointAt(int index) { return charAt(index); }
+    int codePointBefore(int index) { return charAt(index - 1); }
+    int codePointCount(int from, int to) { return Text.checkCodes(from, to, length()); }
+    int offsetByCodePoints(int index, int by) { return Text.checkOffset(index, by, length()); }
 
     // ----- searching -----
 
     @Pure private native int find(String part, int from);
     @Pure private native int findLast(String part, int from);
+    @Pure private native int findChar(char c, int from);
+    @Pure private native int findLastChar(char c, int from);
     @Pure private native boolean hasAt(String part, int at);
 
     boolean contains(String part) { return find(part, 0) >= 0; }
+    boolean contains(CharSequence part) { return find(part.toString(), 0) >= 0; }
     boolean startsWith(String start) { return hasAt(start, 0); }
     boolean startsWith(String start, int from) { return hasAt(start, from); }
     int indexOf(String part) { return find(part, 0); }
     int indexOf(String part, int from) { return find(part, from); }
-    int indexOf(char c) { return indexOf(c, 0); }
-    int indexOf(char c, int from) {
-        int n = length();
-        for (int i = Math.max(from, 0); i < n; i++) {
-            if (charAt(i) == c) return i;
-        }
-        return -1;
+    int indexOf(String part, int from, int to) {
+        Text.checkRange(from, to, length());
+        int at = find(part, from);
+        return at + part.length() <= to ? at : -1;
+    }
+    int indexOf(char c) { return findChar(c, 0); }
+    int indexOf(char c, int from) { return findChar(c, from); }
+    int indexOf(int c) { return findChar((char) c, 0); }
+    int indexOf(int c, int from) { return findChar((char) c, from); }
+    int indexOf(int c, int from, int to) {
+        Text.checkRange(from, to, length());
+        int at = findChar((char) c, from);
+        return at < to ? at : -1;
     }
     int lastIndexOf(String part) { return findLast(part, length()); }
     int lastIndexOf(String part, int from) { return findLast(part, from); }
-    int lastIndexOf(char c) { return lastIndexOf(c, length() - 1); }
-    int lastIndexOf(char c, int from) {
-        for (int i = Math.min(from, length() - 1); i >= 0; i--) {
-            if (charAt(i) == c) return i;
-        }
-        return -1;
-    }
+    int lastIndexOf(char c) { return findLastChar(c, length()); }
+    int lastIndexOf(char c, int from) { return findLastChar(c, from); }
+    int lastIndexOf(int c) { return findLastChar((char) c, length()); }
+    int lastIndexOf(int c, int from) { return findLastChar((char) c, from); }
 
     // ----- comparing -----
 
-    int compareToIgnoreCase(String other) { return toLowerCase().compareTo(other.toLowerCase()); }
+    @Pure private native int byteOf(int index);
+    /// Compares at most `count` characters, those of this text from one byte on and those of the
+    /// other text from another one on.
+    @Pure private native int compareParts(int at, String other, int otherAt, int count, boolean ignoreCase);
+
+    int compareToIgnoreCase(String other) { return compareParts(0, other, 0, Integer.MAX_VALUE, true); }
     boolean equalsIgnoreCase(String other) {
-        return other != null && length() == other.length() && toLowerCase().isEqual(other.toLowerCase());
+        return other != null && length() == other.length() && compareParts(0, other, 0, length(), true) == 0;
+    }
+    boolean contentEquals(CharSequence other) { return isEqual(other.toString()); }
+    boolean regionMatches(int at, String other, int otherAt, int count) {
+        return regionMatches(false, at, other, otherAt, count);
+    }
+    boolean regionMatches(boolean ignoreCase, int at, String other, int otherAt, int count) {
+        if (at < 0 || otherAt < 0 || at > (long) length() - count || otherAt > (long) other.length() - count) return false;
+        return count <= 0 || compareParts(byteOf(at), other, other.byteOf(otherAt), count, ignoreCase) == 0;
     }
 
     // ----- making other strings -----
@@ -83,13 +130,20 @@ final class String implements Comparable<String>, CharSequence {
     @Pure private native String upper();
     @Pure private native String lower();
     @Pure private native String replaceAllText(String from, String to);
+    @Pure private native String swap(char from, char to);
+    /// Removes spaces at the start (1), at the end (2) or on both sides (3).
+    @Pure private native String strip(int sides, boolean trim);
+    @Pure private native String times(int count);
 
     String substring(int from) { return slice(from, length()); }
     String substring(int from, int to) { return slice(from, to); }
     String subSequence(int from, int to) { return slice(from, to); }
     String toUpperCase() { return upper(); }
     String toLowerCase() { return lower(); }
-    String concat(String other) { return this + other; }
+    /// The languages whose rules differ, such as Turkish, are treated like all others.
+    String toUpperCase(Locale locale) { return upper(); }
+    String toLowerCase(Locale locale) { return lower(); }
+    String concat(String other) { return other.isEmpty() ? this : this + other; }
 
     String replace(String from, String to) {
         if (!from.isEmpty()) return replaceAllText(from, to);
@@ -97,42 +151,181 @@ final class String implements Comparable<String>, CharSequence {
         for (int i = 0; i < length(); i++) out.append(charAt(i)).append(to);
         return out.toString();
     }
-    String replace(char from, char to) {
-        return replaceAllText(String.valueOf(from), String.valueOf(to));
+    String replace(CharSequence from, CharSequence to) { return replace(from.toString(), to.toString()); }
+    String replace(char from, char to) { return swap(from, to); }
+
+    // ----- regular expressions -----
+
+    /// Whether all of this fits a pattern, as `java.util.regex.Pattern` explains them.
+    boolean matches(String regex) { return Pattern.matches(regex, this); }
+    /// Replaces each part that fits a pattern. `$1` stands for the first group of the pattern.
+    String replaceAll(String regex, String with) { return Pattern.compile(regex).matcher(this).replaceAll(with); }
+    String replaceAll(String regex, Function<MatchResult, String> with) {
+        return Pattern.compile(regex).matcher(this).replaceAll(with);
+    }
+    String replaceFirst(String regex, String with) { return Pattern.compile(regex).matcher(this).replaceFirst(with); }
+
+    /// The parts between everything that fits a pattern. Empty ones at the end are left out.
+    String[] split(String regex) { return split(regex, 0); }
+    /// The same with at most `limit` parts, unless that is 0 or less. Below 0, empty ones at the
+    /// end stay.
+    String[] split(String regex, int limit) {
+        String between = Pattern.plain(regex);
+        if (between == null) return Pattern.compile(regex).split(this, limit);
+        List<String> parts = new ArrayList<>();
+        int from = 0;
+        while (limit <= 0 || parts.size() < limit - 1) {
+            int to = indexOf(between, from);
+            if (to < 0) break;
+            parts.add(substring(from, to));
+            from = to + between.length();
+        }
+        if (from == 0) return new String[] {this};
+        parts.add(substring(from));
+        return Pattern.cut(parts, limit);
     }
 
-    private int trimmedStart() {
-        int i = 0;
-        while (i < length() && Character.isWhitespace(charAt(i))) i++;
-        return i;
-    }
-    private int trimmedEnd() {
-        int i = length();
-        while (i > 0 && Character.isWhitespace(charAt(i - 1))) i--;
-        return i;
-    }
-    String strip() { return isBlank() ? "" : slice(trimmedStart(), trimmedEnd()); }
-    String stripLeading() { return slice(trimmedStart(), length()); }
-    String stripTrailing() { return slice(0, trimmedEnd()); }
-    String trim() {
-        int from = 0, to = length();
-        while (from < to && charAt(from) <= ' ') from++;
-        while (to > from && charAt(to - 1) <= ' ') to--;
-        return slice(from, to);
-    }
+    String strip() { return strip(3, false); }
+    String stripLeading() { return strip(1, false); }
+    String stripTrailing() { return strip(2, false); }
+    String trim() { return strip(3, true); }
 
     String repeat(int count) {
         if (count < 0) throw new IllegalArgumentException("count is negative: " + count);
-        StringBuilder out = new StringBuilder();
-        for (int i = 0; i < count; i++) out.append(this);
+        if ((long) byteSize() * count > Integer.MAX_VALUE) {
+            throw new OutOfMemoryError("Required length exceeds implementation limit");
+        }
+        return count == 0 || isEmpty() ? "" : count == 1 ? this : times(count);
+    }
+
+    /// The codes of the characters.
+    IntStream codePoints() { return Arrays.stream(toCharArray()).mapToInt(c -> (int) c); }
+    Stream<String> lines() { return Arrays.stream(toLines()); }
+
+    /// The lines without the characters that end them.
+    String[] toLines() {
+        String[] lines = new String[8];
+        int count = 0, n = length();
+        for (int at = 0; at < n;) {
+            int end = findLineEnd(at);
+            if (count == lines.length) lines = resized(lines, 2 * count);
+            lines[count++] = slice(at, end);
+            at = end + 1;
+            if (at < n && charAt(end) == '\r' && charAt(at) == '\n') at++;
+        }
+        return resized(lines, count);
+    }
+    @Pure private native int findLineEnd(int from);
+    private static String[] resized(String[] parts, int count) {
+        String[] copy = new String[count];
+        System.arraycopy(parts, 0, copy, 0, Math.min(count, parts.length));
+        return copy;
+    }
+
+    String indent(int by) {
+        StringBuilder out = new StringBuilder(length() + 16);
+        String spaces = by > 0 ? " ".repeat(by) : "";
+        for (String line : toLines()) {
+            if (by < 0) line = line.slice(Math.min(by == Integer.MIN_VALUE ? line.length() : -by, line.spacesBefore()), line.length());
+            out.append(spaces).append(line).append('\n');
+        }
+        return out.toString();
+    }
+    private int spacesBefore() { return length() - strip(1, false).length(); }
+
+    /// Removes the spaces that all lines have in front, as in a text block.
+    String stripIndent() {
+        if (isEmpty()) return this;
+        char last = charAt(length() - 1);
+        boolean isEnded = last == '\n' || last == '\r';
+        String[] lines = toLines();
+        int common = isEnded ? 0 : Integer.MAX_VALUE;
+        for (int i = 0; i < lines.length; i++) {
+            if (!lines[i].isBlank() || i == lines.length - 1) common = Math.min(common, lines[i].spacesBefore());
+        }
+        StringBuilder out = new StringBuilder(length());
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) out.append('\n');
+            if (!lines[i].isBlank()) out.append(lines[i].substring(common).stripTrailing());
+        }
+        return isEnded ? out.append('\n').toString() : out.toString();
+    }
+
+    /// Replaces `\n` and the like, the way the compiler does it in a literal.
+    String translateEscapes() {
+        StringBuilder out = new StringBuilder(length());
+        char[] chars = toCharArray();
+        for (int i = 0; i < chars.length; i++) {
+            char c = chars[i];
+            if (c != '\\') {
+                out.append(c);
+                continue;
+            }
+            c = ++i < chars.length ? chars[i] : '\0';
+            if (c >= '0' && c <= '7' && i < chars.length) {
+                int code = 0, end = i + (c <= '3' ? 3 : 2);
+                while (i < end && i < chars.length && chars[i] >= '0' && chars[i] <= '7') code = code * 8 + (chars[i++] - '0');
+                i--;
+                out.append((char) code);
+                continue;
+            }
+            int at = "bfnrst'\"\\".indexOf(c);
+            if (at >= 0) {
+                out.append("\b\f\n\r \t'\"\\".charAt(at));
+            } else if (c == '\r') {
+                if (i + 1 < chars.length && chars[i + 1] == '\n') i++;
+            } else if (c != '\n') {
+                String code = "000" + Integer.toHexString((int) c).toUpperCase();
+                throw new IllegalArgumentException(
+                    "Invalid escape sequence: \\" + c + " \\\\u" + code.substring(Math.min(code.length() - 4, 3)));
+            }
+        }
         return out.toString();
     }
 
     char[] toCharArray() {
-        int n = length();
-        char[] chars = new char[n];
-        for (int i = 0; i < n; i++) chars[i] = charAt(i);
+        char[] chars = new char[length()];
+        copyChars(0, length(), chars, 0);
         return chars;
+    }
+    void getChars(int from, int to, char[] target, int at) {
+        Text.checkRange(from, to, length());
+        Text.checkCount(at, to - from, target.length);
+        copyChars(from, to, target, at);
+    }
+    @Pure private native void copyChars(int from, int to, char[] target, int at);
+
+    /// The text as UTF-8.
+    byte[] getBytes() {
+        byte[] bytes = new byte[byteSize()];
+        copyBytes(bytes, 0);
+        return bytes;
+    }
+    byte[] getBytes(Charset charset) { return charset.encode(this); }
+    byte[] getBytes(String charset) { return Charset.forName(charset).encode(this); }
+
+    /// Compares without a difference between upper and lower case.
+    static final Comparator<String> CASE_INSENSITIVE_ORDER = (a, b) -> a.compareToIgnoreCase(b);
+
+    static String join(CharSequence between, Iterable<? extends CharSequence> parts) {
+        String sep = between.toString();
+        StringBuilder out = new StringBuilder();
+        boolean isFirst = true;
+        for (var part : parts) {
+            if (!isFirst) out.append(sep);
+            isFirst = false;
+            out.append(String.valueOf(part));
+        }
+        return out.toString();
+    }
+    static String join(CharSequence between, CharSequence... parts) {
+        String sep = between.toString();
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            if (i > 0) out.append(sep);
+            out.append(String.valueOf(parts[i]));
+        }
+        return out.toString();
     }
 
     // ----- text of other values -----
@@ -146,30 +339,50 @@ final class String implements Comparable<String>, CharSequence {
     static String valueOf(ulong value) { return Text.ofULong(value); }
     static String valueOf(float value) { return Text.ofFloat(value); }
     static String valueOf(double value) { return Text.ofDouble(value); }
-    static String valueOf(char[] chars) { return valueOf(chars, 0, chars.length); }
+    static String valueOf(char[] chars) { return ofChars(chars, 0, chars.length); }
     static String valueOf(char[] chars, int offset, int count) {
-        StringBuilder out = new StringBuilder(count);
-        for (int i = 0; i < count; i++) out.append(chars[offset + i]);
-        return out.toString();
+        Text.checkCount(offset, count, chars.length);
+        return ofChars(chars, offset, count);
     }
     static String copyValueOf(char[] chars) { return valueOf(chars); }
+    static String copyValueOf(char[] chars, int offset, int count) { return valueOf(chars, offset, count); }
+    @Pure private static native String ofChars(char[] chars, int from, int count);
+
+    /// Text with the arguments in the places that `format` marks with `%`.
+    static String format(String format, Object... args) { return Formatter.textOf(null, format, args); }
+    static String format(Locale locale, String format, Object... args) {
+        return Formatter.textOf(locale, format, args);
+    }
+    String formatted(Object... args) { return Formatter.textOf(null, this, args); }
 
     // ----- the bytes behind the text -----
 
     @Pure native int byteSize();
     @Pure native int byteAt(int index);
+    /// Text from bytes that are certainly correct UTF-8.
     @Pure static native String fromBytes(ubyte[] bytes, int from, int to);
+    /// Text from bytes that may be wrong.
+    @Pure static native String fromOutside(byte[] bytes, int from, int to);
     @Pure native void copyBytes(ubyte[] to, int at);
+    @Pure @Symbol("eer_String_copyBytes") native void copyBytes(byte[] to, int at);
+    /// Copies the bytes from `from` to `to`.
+    @Pure native void copyPart(int from, int to, ubyte[] bytes, int at);
+    /// How many characters some bytes have.
+    @Pure static native int countChars(ubyte[] bytes, int from, int to);
 }
 
 /// Something with characters: a `String` or a `StringBuilder`.
 interface CharSequence {
+    default IntStream chars() { return toString().codePoints(); }
     int length();
     char charAt(int index);
+    CharSequence subSequence(int from, int to);
     default boolean isEmpty() { return length() == 0; }
+
+    static int compare(CharSequence a, CharSequence b) { return a.toString().compareTo(b.toString()); }
 }
 
-/// How numbers look as text.
+/// How numbers look as text, and checks for positions in text.
 final class Text {
     @Pure static native String ofLong(long value);
     @Pure static native String ofULong(ulong value);
@@ -177,9 +390,34 @@ final class Text {
     @Pure static native String ofFloat(float value);
     @Pure static native String ofChar(char value);
     @Pure static native String inBase(ulong value, int base);
-    @Pure static native String fixed(double value, int digits);
-    @Pure static native String scientific(double value, int digits);
+    @Pure static native String ofHexDouble(double value);
     @Pure static native Double parseDouble(String text);
+    @Pure static native Float parseFloat(String text);
+
+    static void checkIndex(int index, int length) {
+        if (index < 0 || index >= length) Failure.position(index, length);
+    }
+    static void checkRange(int from, int to, int length) {
+        if (from < 0 || from > to || to > length) Failure.range(from, to, length);
+    }
+    static void checkCount(int from, int count, int length) {
+        if (from >= 0 && count >= 0 && from <= length - count) return;
+        throw new StringIndexOutOfBoundsException(
+            "Range [" + from + ", " + from + " + " + count + ") out of bounds for length " + length);
+    }
+    /// The same as `checkRange`, but Java has a more general exception in some places.
+    static void checkPart(int from, int to, int length) {
+        if (from >= 0 && from <= to && to <= length) return;
+        throw new IndexOutOfBoundsException("Range [" + from + ", " + to + ") out of bounds for length " + length);
+    }
+    static int checkCodes(int from, int to, int length) {
+        checkPart(from, to, length);
+        return to - from;
+    }
+    static int checkOffset(int index, int by, int length) {
+        if (index < 0 || index > length || index + by < 0 || index + by > length) throw new IndexOutOfBoundsException();
+        return index + by;
+    }
 }
 
 /// Text that grows.
@@ -190,18 +428,20 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
     private int count;
 
     StringBuilder() { this(16); }
-    StringBuilder(int capacity) { bytes = new ubyte[Math.max(capacity, 8)]; }
+    StringBuilder(int capacity) { bytes = new ubyte[capacity]; }
     StringBuilder(String text) {
         this(text.byteSize() + 16);
         append(text);
     }
+    StringBuilder(CharSequence text) { this(text.toString()); }
 
     private void reserve(int more) {
-        if (size + more > bytes.length) {
-            ubyte[] larger = new ubyte[Math.max(size + more, bytes.length * 2)];
-            System.arraycopy(bytes, 0, larger, 0, size);
-            bytes = larger;
-        }
+        if (size + more > bytes.length) enlarge(size + more);
+    }
+    private void enlarge(int capacity) {
+        ubyte[] larger = new ubyte[Math.max(capacity, bytes.length * 2 + 2)];
+        System.arraycopy(bytes, 0, larger, 0, size);
+        bytes = larger;
     }
 
     StringBuilder append(String text) {
@@ -214,99 +454,200 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
         return this;
     }
     StringBuilder append(char c) {
-        reserve(4);
         if (c < 128) {
+            reserve(1);
             bytes[size] = (ubyte) c;
             size++;
         } else {
+            reserve(4);
             size += encode(bytes, size, c);
         }
         count++;
         return this;
     }
     StringBuilder append(Object value) { return append(String.valueOf(value)); }
+    StringBuilder append(CharSequence value) { return append(String.valueOf(value)); }
     StringBuilder append(boolean value) { return append(String.valueOf(value)); }
-    StringBuilder append(int value) { return append(String.valueOf(value)); }
-    StringBuilder append(long value) { return append(String.valueOf(value)); }
-    StringBuilder append(ulong value) { return append(String.valueOf(value)); }
-    StringBuilder append(float value) { return append(String.valueOf(value)); }
-    StringBuilder append(double value) { return append(String.valueOf(value)); }
-    StringBuilder append(char[] chars) {
-        for (char c : chars) append(c);
+    StringBuilder append(int value) { return append((long) value); }
+    StringBuilder append(long value) {
+        reserve(20);
+        return grow(encode(bytes, size, value));
+    }
+    StringBuilder append(ulong value) {
+        reserve(20);
+        return grow(encode(bytes, size, value));
+    }
+    StringBuilder append(float value) {
+        reserve(24);
+        return grow(encode(bytes, size, value));
+    }
+    StringBuilder append(double value) {
+        reserve(24);
+        return grow(encode(bytes, size, value));
+    }
+    StringBuilder append(char[] chars) { return append(String.valueOf(chars)); }
+    StringBuilder append(char[] chars, int offset, int count) {
+        Text.checkPart(offset, offset + count, chars.length);
+        return append(String.valueOf(chars, offset, count));
+    }
+    StringBuilder append(CharSequence text, int from, int to) {
+        String all = String.valueOf(text);
+        Text.checkPart(from, to, all.length());
+        return append(all.substring(from, to));
+    }
+    StringBuilder appendCodePoint(int code) { return append(Character.checked(code)); }
+    StringBuilder repeat(CharSequence text, int count) {
+        if (count < 0) throw new IllegalArgumentException("count is negative: " + count);
+        return append(String.valueOf(text).repeat(count));
+    }
+    StringBuilder repeat(int code, int count) {
+        if (count < 0) throw new IllegalArgumentException("count is negative: " + count);
+        return append(String.valueOf(Character.checked(code)).repeat(count));
+    }
+
+    /// Some ASCII text has been written behind the end.
+    private StringBuilder grow(int more) {
+        size += more;
+        count += more;
         return this;
     }
-    StringBuilder append(String text, int from, int to) { return append(text.substring(from, to)); }
 
+    // These write a value as text and return its size.
     @Pure @Symbol("eer_char_encode") private static native int encode(ubyte[] to, int at, char c);
+    @Pure @Symbol("eer_long_encode") private static native int encode(ubyte[] to, int at, long value);
+    @Pure @Symbol("eer_ulong_encode") private static native int encode(ubyte[] to, int at, ulong value);
+    @Pure @Symbol("eer_float_encode") private static native int encode(ubyte[] to, int at, float value);
+    @Pure @Symbol("eer_double_encode") private static native int encode(ubyte[] to, int at, double value);
+
+    @Pure @Symbol("eer_bytes_position") private static native int position(ubyte[] bytes, int size, int count, int index);
+    @Pure @Symbol("eer_bytes_decode") private static native char decode(ubyte[] bytes, int at);
+    @Pure @Symbol("eer_bytes_reverse") private static native void reverse(ubyte[] bytes, int size, boolean ascii);
+    @Pure @Symbol("eer_bytes_find") private static native int find(ubyte[] bytes, int size, int from, String part);
+    @Pure @Symbol("eer_bytes_findLast") private static native int findLast(ubyte[] bytes, int size, int from, String part);
+
+    /// Where a character starts.
+    private int place(int index) { return count == size ? index : position(bytes, size, count, index); }
 
     int length() { return count; }
     int capacity() { return bytes.length; }
-    char charAt(int index) {
-        if (count == size && index >= 0 && index < size) return (char) bytes[index];
-        return toString().charAt(index);
+    void ensureCapacity(int capacity) { if (capacity > bytes.length) enlarge(capacity); }
+    void trimToSize() {
+        ubyte[] smaller = new ubyte[size];
+        System.arraycopy(bytes, 0, smaller, 0, size);
+        bytes = smaller;
     }
+
+    char charAt(int index) {
+        Text.checkIndex(index, count);
+        return count == size ? (char) bytes[index] : decode(bytes, place(index));
+    }
+    int codePointAt(int index) { return charAt(index); }
+    int codePointBefore(int index) { return charAt(index - 1); }
+    int codePointCount(int from, int to) { return Text.checkCodes(from, to, count); }
+    int offsetByCodePoints(int index, int by) { return Text.checkOffset(index, by, count); }
+    void getChars(int from, int to, char[] target, int at) {
+        Text.checkRange(from, to, count);
+        Text.checkPart(at, at + to - from, target.length);
+        toString().getChars(from, to, target, at);
+    }
+
     String toString() { return String.fromBytes(bytes, 0, size); }
-    String substring(int from) { return toString().substring(from); }
-    String substring(int from, int to) { return toString().substring(from, to); }
-    int indexOf(String part) { return toString().indexOf(part); }
-    int indexOf(String part, int from) { return toString().indexOf(part, from); }
-    int lastIndexOf(String part) { return toString().lastIndexOf(part); }
+    String substring(int from) { return substring(from, count); }
+    String substring(int from, int to) {
+        Text.checkRange(from, to, count);
+        return String.fromBytes(bytes, place(from), place(to));
+    }
+    String subSequence(int from, int to) { return substring(from, to); }
+
+    int indexOf(String part) { return indexOf(part, 0); }
+    int indexOf(String part, int from) {
+        from = Math.max(from, 0);
+        if (from > count) return part.isEmpty() ? count : -1;
+        return indexAt(find(bytes, size, place(from), part));
+    }
+    int lastIndexOf(String part) { return lastIndexOf(part, count); }
+    int lastIndexOf(String part, int from) {
+        if (from < 0) return -1;
+        return indexAt(findLast(bytes, size, place(Math.min(from, count)), part));
+    }
+    private int indexAt(int at) { return at <= 0 || count == size ? at : String.countChars(bytes, 0, at); }
+
     int compareTo(StringBuilder other) { return toString().compareTo(other.toString()); }
 
-    /// Starts over with new text.
-    private StringBuilder set(String text) {
-        size = 0;
-        count = 0;
-        return append(text);
-    }
-
     void setLength(int length) {
-        if (length < count) {
-            set(substring(0, length));
+        if (length < 0) throw new StringIndexOutOfBoundsException(length);
+        if (length <= count) {
+            size = place(length);
         } else {
-            while (count < length) append((char) 0);
+            int more = length - count;
+            reserve(more);
+            for (int i = 0; i < more; i++) bytes[size + i] = 0;
+            size += more;
         }
+        count = length;
     }
     void setCharAt(int index, char c) {
-        if (count == size && c < 128) {
-            bytes[index] = (ubyte) c;
-        } else {
-            String text = toString();
-            set(text.substring(0, index)).append(c).append(text.substring(index + 1));
-        }
+        Text.checkIndex(index, count);
+        if (count == size && c < 128) bytes[index] = (ubyte) c;
+        else replace(index, index + 1, String.valueOf(c));
     }
-    StringBuilder insert(int at, Object value) {
-        String text = toString();
-        return set(text.substring(0, at)).append(String.valueOf(value)).append(text.substring(at));
+
+    StringBuilder insert(int at, String text) {
+        if (at < 0 || at > count) Failure.range(at, count, count);
+        return exchange(at, at, text == null ? "null" : text);
     }
-    StringBuilder delete(int from, int to) {
-        String text = toString();
-        return set(text.substring(0, from)).append(text.substring(Math.min(to, text.length())));
+    StringBuilder insert(int at, Object value) { return insert(at, String.valueOf(value)); }
+    StringBuilder insert(int at, CharSequence value) { return insert(at, String.valueOf(value)); }
+    StringBuilder insert(int at, boolean value) { return insert(at, String.valueOf(value)); }
+    StringBuilder insert(int at, char value) { return insert(at, String.valueOf(value)); }
+    StringBuilder insert(int at, int value) { return insert(at, String.valueOf(value)); }
+    StringBuilder insert(int at, long value) { return insert(at, String.valueOf(value)); }
+    StringBuilder insert(int at, float value) { return insert(at, String.valueOf(value)); }
+    StringBuilder insert(int at, double value) { return insert(at, String.valueOf(value)); }
+    StringBuilder insert(int at, char[] chars) { return insert(at, String.valueOf(chars)); }
+    StringBuilder insert(int at, char[] chars, int offset, int count) {
+        Text.checkRange(offset, offset + count, chars.length);
+        return insert(at, String.valueOf(chars, offset, count));
     }
+    StringBuilder insert(int at, CharSequence text, int from, int to) {
+        String all = String.valueOf(text);
+        Text.checkPart(from, to, all.length());
+        return insert(at, all.substring(from, to));
+    }
+
+    StringBuilder delete(int from, int to) { return replace(from, to, ""); }
     StringBuilder deleteCharAt(int index) {
-        if (index == count - 1 && bytes[size - 1] < 128) {
-            size--;
-            count--;
-            return this;
-        }
-        return delete(index, index + 1);
+        Text.checkIndex(index, count);
+        return exchange(index, index + 1, "");
     }
     StringBuilder replace(int from, int to, String with) {
-        String text = toString();
-        return set(text.substring(0, from)).append(with).append(text.substring(Math.min(to, text.length())));
+        if (to > count) to = count;
+        Text.checkRange(from, to, count);
+        return exchange(from, to, with);
     }
+    /// Puts some text in the place of some characters.
+    private StringBuilder exchange(int from, int to, String with) {
+        int start = place(from), end = place(to), length = with.byteSize(), more = length - (end - start);
+        if (more > 0) reserve(more);
+        if (more != 0) System.arraycopy(bytes, end, bytes, end + more, size - end);
+        with.copyBytes(bytes, start);
+        size += more;
+        count += with.length() - (to - from);
+        return this;
+    }
+
     StringBuilder reverse() {
-        String text = toString();
-        size = 0;
-        count = 0;
-        for (int i = text.length() - 1; i >= 0; i--) append(text.charAt(i));
+        reverse(bytes, size, count == size);
         return this;
     }
 }
 
 /// What `getClass()` returns.
-final class Class {
+/// Describes a class. `Name.class` and `object.getClass()` give one.
+final class Class<T> {
     private final String place, name;
+
+    static <T> Class<T> of(String place, String name) { return new Class<T>(place, name); }
 
     Class(String place, String name) {
         this.place = place;
@@ -322,9 +663,16 @@ final class Class {
         String plain = plain();
         return plain.substring(plain.lastIndexOf('.') + 1);
     }
+    String getCanonicalName() { return place + plain(); }
     String getPackageName() { return place.isEmpty() ? "" : place.substring(0, place.length() - 1); }
-    boolean operator==(Class other) { return name.equals(other.name); }
-    boolean equals(Object other) { return other instanceof Class c && name.equals(c.name); }
+    /// The same for the class of any type.
+    private String id() { return place + name; }
+    <U> boolean operator==(Class<U> other) { return id().equals(other.id()); }
+    boolean equals(Object other) { return other instanceof Class c && id().equals(c.id()); }
+    boolean isInstance(Object value) { return value instanceof T; }
+    T cast(Object value) { return (T) value; }
+    /// The constants of an enum.
+    T[] getEnumConstants() { return T.values(); }
     int hashCode() { return name.hashCode(); }
     String toString() { return "class " + name; }
 }
@@ -340,11 +688,15 @@ final class Array<T> {
         return copy;
     }
 
+    // Elsewhere, an array of characters is a text.
+    private static void put(StringBuilder out, char[] chars) { out.append(chars.toString()); }
+    private static <E> void put(StringBuilder out, E item) { out.append(item); }
+
     String toString() {
         StringBuilder out = new StringBuilder("[");
         for (int i = 0; i < this.length; i++) {
             if (i > 0) out.append(", ");
-            out.append(this[i]);
+            put(out, this[i]);
         }
         return out.append("]").toString();
     }
@@ -366,11 +718,12 @@ abstract class Enum<T> implements Comparable<T> {
     final int compareTo(T other) { return ordinal - ((Enum<T>) other).ordinal; }
 
     /// The constant with some name, for `valueOf`.
-    static <E extends Enum<E>> E find(E[] values, String name, String type) {
+    static <E extends Enum<E>> E find(E[] values, String name, Class<E> type) {
         for (E value : values) {
             if (((Enum<E>) value).name.equals(name)) return value;
         }
-        return null;
+        if (name == null) throw new NullPointerException("Name is null");
+        throw new IllegalArgumentException("No enum constant " + type.getCanonicalName() + "." + name);
     }
 }
 
@@ -381,11 +734,19 @@ interface Comparable<T> {
 /// Something that `for (x : values)` can go through.
 interface Iterable<T> {
     Iterator<T> iterator();
+    default void forEach(Consumer<? super T> action) {
+        for (T item : this) action.accept(item);
+    }
 }
 
-interface Iterator<T> {
+@Package("java.util") interface Iterator<T> {
     boolean hasNext();
     T next();
+    /// Removes what `next` gave last.
+    default void remove() { throw new UnsupportedOperationException("remove"); }
+    default void forEachRemaining(Consumer<? super T> action) {
+        while (hasNext()) action.accept(next());
+    }
 }
 
 interface Runnable {
@@ -448,14 +809,36 @@ final class Boolean implements Comparable<Boolean> {
     static int compare(boolean a, boolean b) { return a == b ? 0 : a ? 1 : -1; }
     static String toString(boolean value) { return String.valueOf(value); }
     static Boolean valueOf(boolean value) { return value; }
+    static Boolean valueOf(String text) { return parseBoolean(text); }
     static boolean parseBoolean(String text) { return "true".equalsIgnoreCase(text); }
+    static int hashCode(boolean value) { return value ? 1231 : 1237; }
+    static boolean logicalAnd(boolean a, boolean b) { return a & b; }
+    static boolean logicalOr(boolean a, boolean b) { return a | b; }
+    static boolean logicalXor(boolean a, boolean b) { return a ^ b; }
 }
 
+/// One character. Unlike in Java it has 32 bits, enough for every character of Unicode, so none
+/// takes the place of two. The tables behind this are in `runtime/unicode.c`.
 final class Character implements Comparable<Character> {
     private final char value;
     private Character(char value) { this.value = value; }
 
     static final char MIN_VALUE = 0, MAX_VALUE = 0x10FFFF;
+    static final int MIN_RADIX = 2, MAX_RADIX = 36, SIZE = 32, BYTES = 4;
+    static final int MIN_CODE_POINT = 0, MAX_CODE_POINT = 0x10FFFF, MIN_SUPPLEMENTARY_CODE_POINT = 0x10000;
+    static final char MIN_SURROGATE = 0xD800, MAX_SURROGATE = 0xDFFF;
+    static final char MIN_HIGH_SURROGATE = 0xD800, MAX_HIGH_SURROGATE = 0xDBFF;
+    static final char MIN_LOW_SURROGATE = 0xDC00, MAX_LOW_SURROGATE = 0xDFFF;
+
+    // What `getType` returns.
+    static final byte UNASSIGNED = 0, UPPERCASE_LETTER = 1, LOWERCASE_LETTER = 2, TITLECASE_LETTER = 3;
+    static final byte MODIFIER_LETTER = 4, OTHER_LETTER = 5, NON_SPACING_MARK = 6, ENCLOSING_MARK = 7;
+    static final byte COMBINING_SPACING_MARK = 8, DECIMAL_DIGIT_NUMBER = 9, LETTER_NUMBER = 10, OTHER_NUMBER = 11;
+    static final byte SPACE_SEPARATOR = 12, LINE_SEPARATOR = 13, PARAGRAPH_SEPARATOR = 14, CONTROL = 15, FORMAT = 16;
+    static final byte PRIVATE_USE = 18, SURROGATE = 19, DASH_PUNCTUATION = 20, START_PUNCTUATION = 21;
+    static final byte END_PUNCTUATION = 22, CONNECTOR_PUNCTUATION = 23, OTHER_PUNCTUATION = 24, MATH_SYMBOL = 25;
+    static final byte CURRENCY_SYMBOL = 26, MODIFIER_SYMBOL = 27, OTHER_SYMBOL = 28;
+    static final byte INITIAL_QUOTE_PUNCTUATION = 29, FINAL_QUOTE_PUNCTUATION = 30;
 
     char charValue() { return value; }
     boolean equals(Object other) { return other instanceof Character c && c == value; }
@@ -466,18 +849,61 @@ final class Character implements Comparable<Character> {
     static int compare(char a, char b) { return a - b; }
     static int hashCode(char c) { return (int) c; }
     static String toString(char c) { return String.valueOf(c); }
+    static String toString(int code) { return String.valueOf(checked(code)); }
     static Character valueOf(char c) { return c; }
 
-    static boolean isDigit(char c) { return c >= '0' && c <= '9'; }
-    static boolean isLetter(char c) { return isLowerCase(c) || isUpperCase(c) || (c > 127 && letter(c)); }
-    static boolean isLetterOrDigit(char c) { return isLetter(c) || isDigit(c); }
-    static boolean isAlphabetic(char c) { return isLetter(c); }
-    static boolean isLowerCase(char c) { return c < 128 ? c >= 'a' && c <= 'z' : lowercase(c); }
-    static boolean isUpperCase(char c) { return c < 128 ? c >= 'A' && c <= 'Z' : uppercase(c); }
-    static boolean isWhitespace(char c) {
-        return c == ' ' || (c >= 9 && c <= 13) || (c >= 28 && c <= 31) || (c > 127 && space(c));
+    @Pure @Symbol("eer_char_type") private static native int type(char c);
+    @Pure @Symbol("eer_char_flags") private static native int flags(char c);
+    @Pure @Symbol("eer_char_upper") private static native char upper(char c);
+    @Pure @Symbol("eer_char_lower") private static native char lower(char c);
+    @Pure @Symbol("eer_char_title") private static native char title(char c);
+    @Pure @Symbol("eer_char_number") private static native int number(char c);
+    private static final int LOWER = 1, UPPER = 2, ALPHABETIC = 4, IDEOGRAPHIC = 8, MIRRORED = 16;
+    private static boolean between(int type, int first, int last) { return type >= first && type <= last; }
+
+    static int getType(char c) { return type(c); }
+    static boolean isDefined(char c) { return type(c) != UNASSIGNED; }
+    static boolean isDigit(char c) { return c < 128 ? c >= '0' && c <= '9' : type(c) == DECIMAL_DIGIT_NUMBER; }
+    static boolean isLetter(char c) {
+        if (c < 128) return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+        return between(type(c), UPPERCASE_LETTER, OTHER_LETTER);
     }
-    static boolean isSpaceChar(char c) { return c == ' ' || (c > 127 && space(c)); }
+    static boolean isLetterOrDigit(char c) { return isLetter(c) || isDigit(c); }
+    static boolean isAlphabetic(char c) { return c < 128 ? isLetter(c) : (flags(c) & ALPHABETIC) != 0; }
+    static boolean isIdeographic(char c) { return (flags(c) & IDEOGRAPHIC) != 0; }
+    static boolean isMirrored(char c) { return (flags(c) & MIRRORED) != 0; }
+    static boolean isLowerCase(char c) { return c < 128 ? c >= 'a' && c <= 'z' : (flags(c) & LOWER) != 0; }
+    static boolean isUpperCase(char c) { return c < 128 ? c >= 'A' && c <= 'Z' : (flags(c) & UPPER) != 0; }
+    static boolean isTitleCase(char c) { return type(c) == TITLECASE_LETTER; }
+    static boolean isSpaceChar(char c) { return c == ' ' || (c > 127 && between(type(c), SPACE_SEPARATOR, PARAGRAPH_SEPARATOR)); }
+    static boolean isWhitespace(char c) {
+        if (c < 128) return c == ' ' || (c >= 9 && c <= 13) || (c >= 28 && c <= 31);
+        return isSpaceChar(c) && c != 0xA0 && c != 0x2007 && c != 0x202F;
+    }
+    static boolean isISOControl(char c) { return c <= 0x1F || (c >= 0x7F && c <= 0x9F); }
+
+    static boolean isJavaIdentifierStart(char c) {
+        int type = type(c);
+        return isLetter(c) || type == LETTER_NUMBER || type == CURRENCY_SYMBOL || type == CONNECTOR_PUNCTUATION;
+    }
+    static boolean isJavaIdentifierPart(char c) {
+        return isJavaIdentifierStart(c) || isDigitOrMark(c) || isIdentifierIgnorable(c);
+    }
+    private static boolean isDigitOrMark(char c) {
+        int type = type(c);
+        return type == DECIMAL_DIGIT_NUMBER || type == NON_SPACING_MARK || type == COMBINING_SPACING_MARK;
+    }
+    static boolean isIdentifierIgnorable(char c) {
+        return c <= 8 || (c >= 0xE && c <= 0x1B) || (c >= 0x7F && c <= 0x9F) || type(c) == FORMAT;
+    }
+    static boolean isUnicodeIdentifierStart(char c) {
+        return isLetter(c) || type(c) == LETTER_NUMBER || "\u1885\u1886\u2118\u212E\u309B\u309C".indexOf(c) >= 0;
+    }
+    static boolean isUnicodeIdentifierPart(char c) {
+        return isUnicodeIdentifierStart(c) || isDigitOrMark(c) || isIdentifierIgnorable(c)
+            || type(c) == CONNECTOR_PUNCTUATION || c == 0xB7 || c == 0x387 || (c >= 0x1369 && c <= 0x1371) || c == 0x19DA;
+    }
+
     static char toUpperCase(char c) {
         if (c < 128) return c >= 'a' && c <= 'z' ? (char) (c - 32) : c;
         return upper(c);
@@ -486,26 +912,75 @@ final class Character implements Comparable<Character> {
         if (c < 128) return c >= 'A' && c <= 'Z' ? (char) (c + 32) : c;
         return lower(c);
     }
+    static char toTitleCase(char c) { return title(c); }
+
+    /// The value of a digit or a letter, -2 if it is a fraction or the like, -1 if it has none.
     static int getNumericValue(char c) {
-        if (isDigit(c)) return c - '0';
-        char low = toLowerCase(c);
-        return low >= 'a' && low <= 'z' ? low - 'a' + 10 : -1;
+        if (c >= '0' && c <= '9') return c - '0';
+        return number(c);
     }
     static int digit(char c, int base) {
-        int value = getNumericValue(c);
-        return value < base ? value : -1;
+        int value = -1;
+        if (c >= '0' && c <= '9') value = c - '0';
+        else if (c >= 'a' && c <= 'z') value = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'Z') value = c - 'A' + 10;
+        else if (c > 127 && (isDigit(c) || (c >= 0xFF21 && c <= 0xFF5A))) value = number(c);
+        return value < base && base >= MIN_RADIX && base <= MAX_RADIX ? value : -1;
     }
     static char forDigit(int digit, int base) {
-        if (digit < 0 || digit >= base) return (char) 0;
+        if (digit < 0 || digit >= base || base < MIN_RADIX || base > MAX_RADIX) return '\0';
         return (char) (digit < 10 ? '0' + digit : 'a' + digit - 10);
     }
 
-    @Pure @Symbol("iswalpha") private static native boolean letter(char c);
-    @Pure @Symbol("iswlower") private static native boolean lowercase(char c);
-    @Pure @Symbol("iswupper") private static native boolean uppercase(char c);
-    @Pure @Symbol("iswspace") private static native boolean space(char c);
-    @Pure @Symbol("towupper") private static native char upper(char c);
-    @Pure @Symbol("towlower") private static native char lower(char c);
+    // Java has these for characters above U+FFFF, which are single ones here.
+    static char[] toChars(int code) { return new char[] {checked(code)}; }
+    static int charCount(int code) { return 1; }
+    static boolean isValidCodePoint(int code) { return code >= 0 && code <= MAX_CODE_POINT; }
+    static boolean isBmpCodePoint(int code) { return code >>> 16 == 0; }
+    static boolean isSupplementaryCodePoint(int code) { return code >= 0x10000 && code <= MAX_CODE_POINT; }
+    static boolean isSurrogate(char c) { return c >= MIN_SURROGATE && c <= MAX_SURROGATE; }
+    static boolean isHighSurrogate(char c) { return c >= MIN_HIGH_SURROGATE && c <= MAX_HIGH_SURROGATE; }
+    static boolean isLowSurrogate(char c) { return c >= MIN_LOW_SURROGATE && c <= MAX_LOW_SURROGATE; }
+    static boolean isSurrogatePair(char high, char low) { return isHighSurrogate(high) && isLowSurrogate(low); }
+    static int toCodePoint(char high, char low) { return ((high - 0xD800) << 10) + (low - 0xDC00) + 0x10000; }
+    static char highSurrogate(int code) { return (char) (0xD800 + ((code - 0x10000) >> 10)); }
+    static char lowSurrogate(int code) { return (char) (0xDC00 + (code & 0x3FF)); }
+    static char reverseBytes(char c) { return (char) ((c & 0xFF) << 8 | (c >> 8 & 0xFF)); }
+    static int codePointAt(CharSequence text, int index) { return text.charAt(index); }
+    static int codePointAt(char[] text, int index) { return text[index]; }
+    static int codePointBefore(CharSequence text, int index) { return text.charAt(index - 1); }
+    static int codePointCount(CharSequence text, int from, int to) { return Text.checkCodes(from, to, text.length()); }
+
+    static char checked(int code) {
+        if (isValidCodePoint(code)) return (char) code;
+        throw new IllegalArgumentException("Not a valid Unicode code point: 0x" + Integer.toHexString(code).toUpperCase());
+    }
+
+    // The same for characters that a program keeps in an `int`.
+    static int getType(int c) { return type((char) c); }
+    static boolean isDefined(int c) { return isDefined((char) c); }
+    static boolean isDigit(int c) { return isDigit((char) c); }
+    static boolean isLetter(int c) { return isLetter((char) c); }
+    static boolean isLetterOrDigit(int c) { return isLetterOrDigit((char) c); }
+    static boolean isAlphabetic(int c) { return isAlphabetic((char) c); }
+    static boolean isIdeographic(int c) { return isIdeographic((char) c); }
+    static boolean isMirrored(int c) { return isMirrored((char) c); }
+    static boolean isLowerCase(int c) { return isLowerCase((char) c); }
+    static boolean isUpperCase(int c) { return isUpperCase((char) c); }
+    static boolean isTitleCase(int c) { return isTitleCase((char) c); }
+    static boolean isSpaceChar(int c) { return isSpaceChar((char) c); }
+    static boolean isWhitespace(int c) { return isWhitespace((char) c); }
+    static boolean isISOControl(int c) { return isISOControl((char) c); }
+    static boolean isJavaIdentifierStart(int c) { return isJavaIdentifierStart((char) c); }
+    static boolean isJavaIdentifierPart(int c) { return isJavaIdentifierPart((char) c); }
+    static boolean isIdentifierIgnorable(int c) { return isIdentifierIgnorable((char) c); }
+    static boolean isUnicodeIdentifierStart(int c) { return isUnicodeIdentifierStart((char) c); }
+    static boolean isUnicodeIdentifierPart(int c) { return isUnicodeIdentifierPart((char) c); }
+    static int toUpperCase(int c) { return toUpperCase((char) c); }
+    static int toLowerCase(int c) { return toLowerCase((char) c); }
+    static int toTitleCase(int c) { return toTitleCase((char) c); }
+    static int getNumericValue(int c) { return getNumericValue((char) c); }
+    static int digit(int c, int base) { return digit((char) c, base); }
 }
 
 final class Byte extends Number implements Comparable<Byte> {
@@ -528,6 +1003,18 @@ final class Byte extends Number implements Comparable<Byte> {
     static int compare(byte a, byte b) { return a - b; }
     static String toString(byte value) { return String.valueOf(value); }
     static Byte valueOf(byte value) { return value; }
+    static Byte valueOf(String text) { return parseByte(text, 10); }
+    static Byte valueOf(String text, int base) { return parseByte(text, base); }
+    static Byte decode(String text) { return (byte) Long.decode(text, MIN_VALUE, MAX_VALUE); }
+    static byte parseByte(String text) { return parseByte(text, 10); }
+    static byte parseByte(String text, int base) {
+        int value = Integer.parseInt(text, base);
+        if (value >= MIN_VALUE && value <= MAX_VALUE) return (byte) value;
+        throw new NumberFormatException("Value out of range. Value:\"" + text + "\" Radix:" + base);
+    }
+    static int hashCode(byte value) { return value; }
+    static int compareUnsigned(byte a, byte b) { return toUnsignedInt(a) - toUnsignedInt(b); }
+    static long toUnsignedLong(byte value) { return value & 0xFFL; }
     static int toUnsignedInt(byte value) { return value & 0xFF; }
 }
 
@@ -551,6 +1038,35 @@ final class Short extends Number implements Comparable<Short> {
     static int compare(short a, short b) { return a - b; }
     static String toString(short value) { return String.valueOf(value); }
     static Short valueOf(short value) { return value; }
+    static Short valueOf(String text) { return parseShort(text, 10); }
+    static Short valueOf(String text, int base) { return parseShort(text, base); }
+    static Short decode(String text) { return (short) Long.decode(text, MIN_VALUE, MAX_VALUE); }
+    static short parseShort(String text) { return parseShort(text, 10); }
+    static short parseShort(String text, int base) {
+        int value = Integer.parseInt(text, base);
+        if (value >= MIN_VALUE && value <= MAX_VALUE) return (short) value;
+        throw new NumberFormatException("Value out of range. Value:\"" + text + "\" Radix:" + base);
+    }
+    static int hashCode(short value) { return value; }
+    static int compareUnsigned(short a, short b) { return toUnsignedInt(a) - toUnsignedInt(b); }
+    static long toUnsignedLong(short value) { return value & 0xFFFFL; }
+    static int toUnsignedInt(short value) { return value & 0xFFFF; }
+    static short reverseBytes(short value) { return (short) ((value & 0xFF) << 8 | (value >> 8 & 0xFF)); }
+}
+
+/** What a pointer becomes where an object is needed, as in `Object o = &x;`. */
+final class Pointer {
+    private final void* address;
+    private Pointer(void* address) { this.address = address; }
+
+    boolean equals(Object other) { return other instanceof Pointer p && p.address == address; }
+    int hashCode() { return hashCode(address); }
+    String toString() { return toString(address); }
+
+    static int hashCode(void* address) { unsafe { return Long.hashCode((long) address); } }
+    static String toString(void* address) {
+        unsafe { return address == null ? "null" : "0x" + Long.toHexString((long) address); }
+    }
 }
 
 final class Integer extends Number implements Comparable<Integer> {
@@ -575,8 +1091,16 @@ final class Integer extends Number implements Comparable<Integer> {
     static String toString(int value, int base) { return Long.toString(value, base); }
     static Integer valueOf(int value) { return value; }
     static Integer valueOf(String text) { return parseInt(text); }
+    static Integer valueOf(String text, int base) { return parseInt(text, base); }
     static int parseInt(String text) { return parseInt(text, 10); }
     static int parseInt(String text, int base) { return (int) Long.parse(text, base, MIN_VALUE, MAX_VALUE); }
+    static int parseInt(CharSequence text, int from, int to, int base) {
+        return (int) Long.parse(text, from, to, base, MIN_VALUE, MAX_VALUE);
+    }
+    static int parseUnsignedInt(String text) { return parseUnsignedInt(text, 10); }
+    static int parseUnsignedInt(String text, int base) { return (int) Long.parseUnsigned(text, base, 0xFFFFFFFFL, "int"); }
+    /// Reads a number that may start with `0x`, `#` or `0`.
+    static Integer decode(String text) { return (int) Long.decode(text, MIN_VALUE, MAX_VALUE); }
 
     static int max(int a, int b) { return a > b ? a : b; }
     static int min(int a, int b) { return a < b ? a : b; }
@@ -606,6 +1130,7 @@ final class Integer extends Number implements Comparable<Integer> {
 
     static long toUnsignedLong(int value) { return value & 0xFFFFFFFFL; }
     static String toUnsignedString(int value) { return String.valueOf((uint) value); }
+    static String toUnsignedString(int value, int base) { return Long.toString(toUnsignedLong(value), base); }
     static int compareUnsigned(int a, int b) { return compare(a + MIN_VALUE, b + MIN_VALUE); }
     static int divideUnsigned(int a, int b) { return (int) ((uint) a / (uint) b); }
     static int remainderUnsigned(int a, int b) { return (int) ((uint) a % (uint) b); }
@@ -631,16 +1156,26 @@ final class Long extends Number implements Comparable<Long> {
     static int hashCode(long value) { return (int) (value ^ (value >>> 32)); }
     static String toString(long value) { return String.valueOf(value); }
     static String toString(long value, int base) {
+        if (base < Character.MIN_RADIX || base > Character.MAX_RADIX) base = 10;
         return value < 0 ? "-" + Text.inBase((ulong) -value, base) : Text.inBase((ulong) value, base);
     }
     static Long valueOf(long value) { return value; }
     static Long valueOf(String text) { return parseLong(text); }
+    static Long valueOf(String text, int base) { return parseLong(text, base); }
     static long parseLong(String text) { return parse(text, 10, MIN_VALUE, MAX_VALUE); }
     static long parseLong(String text, int base) { return parse(text, base, MIN_VALUE, MAX_VALUE); }
+    static long parseLong(CharSequence text, int from, int to, int base) {
+        return parse(text, from, to, base, MIN_VALUE, MAX_VALUE);
+    }
+    static long parseUnsignedLong(String text) { return parseUnsignedLong(text, 10); }
+    static long parseUnsignedLong(String text, int base) { return parseUnsigned(text, base, -1, "long"); }
+    /// Reads a number that may start with `0x`, `#` or `0`.
+    static Long decode(String text) { return decode(text, MIN_VALUE, MAX_VALUE); }
 
     /// Reads a whole number in the given range.
     static long parse(String text, int base, long min, long max) {
         if (text == null) throw new NumberFormatException("Cannot parse null string");
+        checkBase(base);
         int i = 0;
         int n = text.length();
         boolean negative = n > 0 && text.charAt(0) == '-';
@@ -656,6 +1191,76 @@ final class Long extends Number implements Comparable<Long> {
             result = result * base - digit;
         }
         return negative ? result : -result;
+    }
+    private static void checkBase(int base) {
+        if (base < Character.MIN_RADIX) throw new NumberFormatException("radix " + base + " less than Character.MIN_RADIX");
+        if (base > Character.MAX_RADIX) throw new NumberFormatException("radix " + base + " greater than Character.MAX_RADIX");
+    }
+
+    /// The same for a part of a text.
+    static long parse(CharSequence text, int from, int to, int base, long min, long max) {
+        String all = text.toString();
+        Text.checkPart(from, to, all.length());
+        String part = all.substring(from, to);
+        try {
+            return parse(part, base, min, max);
+        } catch (NumberFormatException e) {
+            if (part.isEmpty()) throw e;
+            int i = part.charAt(0) == '-' || part.charAt(0) == '+' ? 1 : 0;
+            long limit = i == 1 && part.charAt(0) == '-' ? min : -max, result = 0;
+            for (; i < part.length(); i++) {
+                int digit = Character.digit(part.charAt(i), base);
+                if (digit < 0 || result < limit / base || result * base < limit + digit) break;
+                result = result * base - digit;
+            }
+            throw new NumberFormatException("Error at index " + i + " in: \"" + part + "\"");
+        }
+    }
+
+    /// Reads a number from 0 to `max`, which counts as unsigned.
+    static long parseUnsigned(String text, int base, long max, String type) {
+        if (text == null) throw new NumberFormatException("Cannot parse null string");
+        if (text.startsWith("-")) {
+            throw new NumberFormatException("Illegal leading minus sign on unsigned string " + text + ".");
+        }
+        checkBase(base);
+        int start = text.startsWith("+") ? 1 : 0;
+        if (start == text.length()) throw NumberFormatException.of(text, base);
+        long result = 0;
+        boolean isTooLarge = false;
+        for (int i = start; i < text.length(); i++) {
+            int digit = Character.digit(text.charAt(i), base);
+            if (digit < 0) throw NumberFormatException.of(text, base);
+            if (compareUnsigned(result, divideUnsigned(max - digit, base)) > 0) isTooLarge = true;
+            result = result * base + digit;
+        }
+        if (!isTooLarge) return result;
+        throw new NumberFormatException("String value " + text + " exceeds range of unsigned " + type + ".");
+    }
+
+    static long decode(String text, long min, long max) {
+        if (text.isEmpty()) throw new NumberFormatException("Zero length string");
+        boolean negative = text.charAt(0) == '-';
+        int start = negative || text.charAt(0) == '+' ? 1 : 0, base = 10;
+        if (text.startsWith("0x", start) || text.startsWith("0X", start)) {
+            start += 2;
+            base = 16;
+        } else if (text.startsWith("#", start)) {
+            start++;
+            base = 16;
+        } else if (text.startsWith("0", start) && text.length() > start + 1) {
+            start++;
+            base = 8;
+        }
+        if (text.startsWith("-", start) || text.startsWith("+", start)) {
+            throw new NumberFormatException("Sign character in wrong position");
+        }
+        // Java names a number that is too small for `byte` or `short` in another way.
+        boolean isShort = max < Integer.MAX_VALUE;
+        String digits = text.substring(start);
+        long value = parse(negative ? "-" + digits : digits, base, isShort ? Integer.MIN_VALUE : min, isShort ? Integer.MAX_VALUE : max);
+        if (value < min || value > max) throw new NumberFormatException("Value " + value + " out of range from input " + text);
+        return value;
     }
 
     static long max(long a, long b) { return a > b ? a : b; }
@@ -677,8 +1282,17 @@ final class Long extends Number implements Comparable<Long> {
     static long lowestOneBit(long value) { return value & -value; }
     static long rotateLeft(long value, int by) { return (value << by) | (value >>> -by); }
     static long rotateRight(long value, int by) { return (value >>> by) | (value << -by); }
+    static long reverse(long i) {
+        i = (i & 0x5555555555555555L) << 1 | (i >>> 1) & 0x5555555555555555L;
+        i = (i & 0x3333333333333333L) << 2 | (i >>> 2) & 0x3333333333333333L;
+        i = (i & 0x0F0F0F0F0F0F0F0FL) << 4 | (i >>> 4) & 0x0F0F0F0F0F0F0F0FL;
+        return reverseBytes(i);
+    }
 
     static String toUnsignedString(long value) { return String.valueOf((ulong) value); }
+    static String toUnsignedString(long value, int base) {
+        return Text.inBase((ulong) value, base < Character.MIN_RADIX || base > Character.MAX_RADIX ? 10 : base);
+    }
     static int compareUnsigned(long a, long b) { return compare(a + MIN_VALUE, b + MIN_VALUE); }
     static long divideUnsigned(long a, long b) { return (long) ((ulong) a / (ulong) b); }
     static long remainderUnsigned(long a, long b) { return (long) ((ulong) a % (ulong) b); }
@@ -757,7 +1371,7 @@ final class Float extends Number implements Comparable<Float> {
 
     static final float MAX_VALUE = 3.4028235e38f, MIN_VALUE = 1.4e-45f;
     static final float MIN_NORMAL = 1.17549435e-38f;
-    static final int SIZE = 32, BYTES = 4;
+    static final int SIZE = 32, BYTES = 4, PRECISION = 24, MAX_EXPONENT = 127, MIN_EXPONENT = -126;
     static final float POSITIVE_INFINITY = 1.0f / 0.0f, NEGATIVE_INFINITY = -1.0f / 0.0f;
     static final float NaN = 0.0f / 0.0f;
 
@@ -775,7 +1389,21 @@ final class Float extends Number implements Comparable<Float> {
     static int compare(float a, float b) { return Double.compare(a, b); }
     static String toString(float value) { return String.valueOf(value); }
     static Float valueOf(float value) { return value; }
-    static float parseFloat(String text) { return (float) Double.parseDouble(text); }
+    static Float valueOf(String text) { return parseFloat(text); }
+    static float parseFloat(String text) {
+        Float value = Text.parseFloat(text);
+        if (value != null) return value;
+        throw Double.noNumber(text);
+    }
+    static int hashCode(float value) { return floatToIntBits(value); }
+    static boolean isFinite(float value) { return Math.abs(value) <= MAX_VALUE; }
+    static int floatToRawIntBits(float value) { return bits(value); }
+    /// The exact value in hexadecimal digits.
+    static String toHexString(float value) {
+        if (Math.abs(value) >= MIN_NORMAL || value == 0 || value != value) return Double.toHexString(value);
+        // Small numbers are written with the smallest exponent of the type.
+        return Double.toHexString(Math.scalb((double) value, -896)).replace("p-1022", "p-126");
+    }
     static boolean isNaN(float value) { return value != value; }
     static boolean isInfinite(float value) { return value == POSITIVE_INFINITY || value == NEGATIVE_INFINITY; }
     static float max(float a, float b) { return Math.max(a, b); }
@@ -792,7 +1420,7 @@ final class Double extends Number implements Comparable<Double> {
 
     static final double MAX_VALUE = 1.7976931348623157e308, MIN_VALUE = 4.9e-324;
     static final double MIN_NORMAL = 2.2250738585072014e-308;
-    static final int SIZE = 64, BYTES = 8;
+    static final int SIZE = 64, BYTES = 8, PRECISION = 53, MAX_EXPONENT = 1023, MIN_EXPONENT = -1022;
     static final double POSITIVE_INFINITY = 1.0 / 0.0, NEGATIVE_INFINITY = -1.0 / 0.0;
     static final double NaN = 0.0 / 0.0;
 
@@ -820,10 +1448,21 @@ final class Double extends Number implements Comparable<Double> {
     static double parseDouble(String text) {
         Double value = Text.parseDouble(text);
         if (value != null) return value;
-        if (text.isBlank()) throw new NumberFormatException("empty String");
-        if (text.indexOf('.') != text.lastIndexOf('.')) throw new NumberFormatException("multiple points");
-        throw NumberFormatException.of(text, 10);
+        throw noNumber(text);
     }
+    static NumberFormatException noNumber(String text) {
+        text = text.trim();
+        if (text.isEmpty()) return new NumberFormatException("empty String");
+        // Java looks for the points first, but only until something else is wrong.
+        int points = 0;
+        for (int i = text.startsWith("-") || text.startsWith("+") ? 1 : 0; i < text.length() && points < 2; i++) {
+            char c = text.charAt(i);
+            if (c == '.') points++;
+            else if (c < '0' || c > '9') break;
+        }
+        return points > 1 ? new NumberFormatException("multiple points") : NumberFormatException.of(text, 10);
+    }
+    static String toHexString(double value) { return Text.ofHexDouble(value); }
     static boolean isNaN(double value) { return value != value; }
     static boolean isInfinite(double value) { return value == POSITIVE_INFINITY || value == NEGATIVE_INFINITY; }
     static boolean isFinite(double value) { return Math.abs(value) <= MAX_VALUE; }
@@ -838,6 +1477,24 @@ final class Double extends Number implements Comparable<Double> {
 
 /// Helpers for values that may be `null`.
 final class Objects {
+    static int checkIndex(int index, int length) {
+        if (index < 0 || index >= length) {
+            throw new IndexOutOfBoundsException("Index " + index + " out of bounds for length " + length);
+        }
+        return index;
+    }
+    static int checkFromIndexSize(int from, int size, int length) {
+        if ((from | size) < 0 || size > length - from) {
+            throw new IndexOutOfBoundsException("Range [" + from + ", " + from + " + " + size + ") out of bounds for length " + length);
+        }
+        return from;
+    }
+    static int checkFromToIndex(int from, int to, int length) {
+        if (from < 0 || from > to || to > length) {
+            throw new IndexOutOfBoundsException("Range [" + from + ", " + to + ") out of bounds for length " + length);
+        }
+        return from;
+    }
     static <T> boolean equals(T a, T b) {
         if (a == null) return b == null;
         return a.equals(b);
@@ -847,7 +1504,25 @@ final class Objects {
     static String toString(Object value, String instead) { return value == null ? instead : value.toString(); }
     static boolean isNull(Object value) { return value == null; }
     static boolean nonNull(Object value) { return value != null; }
-    static <T> T requireNonNullElse(T value, T instead) { return value != null ? value : instead; }
+    static <T> T requireNonNull(T value) {
+        if (value == null) throw new NullPointerException();
+        return value;
+    }
+    static <T> T requireNonNull(T value, String message) {
+        if (value == null) throw new NullPointerException(message);
+        return value;
+    }
+    static <T> T requireNonNull(T value, Supplier<String> message) {
+        if (value == null) throw new NullPointerException(message == null ? null : message.get());
+        return value;
+    }
+    static <T> T requireNonNullElse(T value, T instead) {
+        return value != null ? value : requireNonNull(instead, "defaultObj");
+    }
+    static <T> T requireNonNullElseGet(T value, Supplier<? extends T> instead) {
+        return value != null ? value : requireNonNull(instead.get(), "supplier.get()");
+    }
+    static <T> int compare(T a, T b, Comparator<? super T> order) { return a == b ? 0 : order.compare(a, b); }
     static int hash(Object... values) {
         int hash = 1;
         for (Object v : values) hash = 31 * hash + Objects.hashCode(v);
@@ -855,8 +1530,13 @@ final class Objects {
     }
 }
 
-final class Math {
-    static final double PI = 3.141592653589793, E = 2.718281828459045;
+/// Java's older name for functions with the same results on every computer.
+final class StrictMath extends Math {
+    @Pure static native double log(double x);
+}
+
+class Math {
+    static final double PI = 3.141592653589793, E = 2.718281828459045, TAU = 6.283185307179586;
 
     static int abs(int x) { return x < 0 ? -x : x; }
     static long abs(long x) { return x < 0 ? -x : x; }
@@ -871,39 +1551,93 @@ final class Math {
     static long min(long a, long b) { return a < b ? a : b; }
     static float min(float a, float b) { return a != a ? a : a < b || (a == b && b == 0 && 1 / a < 0) ? a : b; }
     static double min(double a, double b) { return a != a ? a : a < b || (a == b && b == 0 && 1 / a < 0) ? a : b; }
-    static int clamp(long x, int low, int high) { return (int) min(max(x, low), high); }
-    static double clamp(double x, double low, double high) { return min(max(x, low), high); }
+    static int clamp(long x, int low, int high) {
+        if (low > high) throw new IllegalArgumentException(low + " > " + high);
+        return (int) min(max(x, low), high);
+    }
+    static long clamp(long x, long low, long high) {
+        if (low > high) throw new IllegalArgumentException(low + " > " + high);
+        return min(max(x, low), high);
+    }
+    static double clamp(double x, double low, double high) {
+        if (low != low) throw new IllegalArgumentException("min is NaN");
+        if (high != high) throw new IllegalArgumentException("max is NaN");
+        if (Double.compare(low, high) > 0) throw new IllegalArgumentException(low + " > " + high);
+        return min(max(x, low), high);
+    }
+    static float clamp(float x, float low, float high) {
+        if (low != low) throw new IllegalArgumentException("min is NaN");
+        if (high != high) throw new IllegalArgumentException("max is NaN");
+        if (Float.compare(low, high) > 0) throw new IllegalArgumentException(low + " > " + high);
+        return min(max(x, low), high);
+    }
 
     @Pure @Symbol("__builtin_sqrt") static native double sqrt(double x);
-    @Pure @Symbol("__builtin_cbrt") static native double cbrt(double x);
-    @Pure @Symbol("__builtin_pow") static native double pow(double x, double y);
+    @Pure static native double cbrt(double x);
+    @Pure @Symbol("__builtin_pow") private static native double power(double x, double y);
+    static double pow(double x, double y) {
+        // C says 1 here.
+        if (abs(x) == 1 && !(abs(y) <= Double.MAX_VALUE)) return Double.NaN;
+        return power(x, y);
+    }
     @Pure @Symbol("__builtin_exp") static native double exp(double x);
-    @Pure @Symbol("__builtin_expm1") static native double expm1(double x);
+    @Pure static native double expm1(double x);
     @Pure @Symbol("__builtin_log") static native double log(double x);
-    @Pure @Symbol("__builtin_log10") static native double log10(double x);
-    @Pure @Symbol("__builtin_log1p") static native double log1p(double x);
+    @Pure static native double log10(double x);
+    @Pure static native double log1p(double x);
     @Pure @Symbol("__builtin_sin") static native double sin(double x);
     @Pure @Symbol("__builtin_cos") static native double cos(double x);
     @Pure @Symbol("__builtin_tan") static native double tan(double x);
-    @Pure @Symbol("__builtin_asin") static native double asin(double x);
-    @Pure @Symbol("__builtin_acos") static native double acos(double x);
-    @Pure @Symbol("__builtin_atan") static native double atan(double x);
-    @Pure @Symbol("__builtin_atan2") static native double atan2(double y, double x);
-    @Pure @Symbol("__builtin_sinh") static native double sinh(double x);
-    @Pure @Symbol("__builtin_cosh") static native double cosh(double x);
-    @Pure @Symbol("__builtin_tanh") static native double tanh(double x);
-    @Pure @Symbol("__builtin_hypot") static native double hypot(double x, double y);
+    @Pure static native double asin(double x);
+    @Pure static native double acos(double x);
+    @Pure static native double atan(double x);
+    @Pure static native double atan2(double y, double x);
+    @Pure static native double sinh(double x);
+    @Pure static native double cosh(double x);
+    @Pure static native double tanh(double x);
+    @Pure static native double hypot(double x, double y);
     @Pure @Symbol("__builtin_floor") static native double floor(double x);
     @Pure @Symbol("__builtin_ceil") static native double ceil(double x);
     @Pure @Symbol("__builtin_rint") static native double rint(double x);
     @Pure @Symbol("__builtin_fma") static native double fma(double a, double b, double c);
+    @Pure @Symbol("__builtin_fmaf") static native float fma(float a, float b, float c);
     @Pure @Symbol("__builtin_copysign") static native double copySign(double size, double sign);
+    @Pure @Symbol("__builtin_copysignf") static native float copySign(float size, float sign);
+    @Pure @Symbol("__builtin_remainder") static native double IEEEremainder(double a, double b);
+    @Pure @Symbol("__builtin_ldexp") static native double scalb(double x, int by);
+    @Pure @Symbol("__builtin_ldexpf") static native float scalb(float x, int by);
 
-    static long round(double x) { return (long) floor(x + (x == 0.49999999999999994 ? 0 : 0.5)); }
+    /// The next number that a `double` can hold, seen from `x` in the direction of `to`.
+    @Pure @Symbol("__builtin_nextafter") static native double nextAfter(double x, double to);
+    @Pure @Symbol("__builtin_nextafterf") private static native float after(float x, float to);
+    static float nextAfter(float x, double to) {
+        return to > x ? nextUp(x) : to < x ? nextDown(x) : to != to || x != x ? Float.NaN : (float) to;
+    }
+    static double nextUp(double x) { return nextAfter(x, Double.POSITIVE_INFINITY); }
+    static float nextUp(float x) { return after(x, Float.POSITIVE_INFINITY); }
+    static double nextDown(double x) { return nextAfter(x, Double.NEGATIVE_INFINITY); }
+    static float nextDown(float x) { return after(x, Float.NEGATIVE_INFINITY); }
+    /// How far the next number is away.
+    static double ulp(double x) {
+        x = abs(x);
+        return x == Double.MAX_VALUE ? x - nextDown(x) : x > Double.MAX_VALUE ? x : nextUp(x) - x;
+    }
+    static float ulp(float x) {
+        x = abs(x);
+        return x == Float.MAX_VALUE ? x - nextDown(x) : x > Float.MAX_VALUE ? x : nextUp(x) - x;
+    }
+    static int getExponent(double x) { return (int) (Double.doubleToRawLongBits(x) >> 52 & 0x7FF) - 1023; }
+    static int getExponent(float x) { return (Float.floatToRawIntBits(x) >> 23 & 0xFF) - 127; }
+
+    static long round(double x) {
+        double below = floor(x);
+        return (long) (x - below >= 0.5 ? below + 1 : below);
+    }
     static int round(float x) { return (int) floor((double) x + 0.5); }
     static double signum(double x) { return x > 0 ? 1.0 : x < 0 ? -1.0 : x; }
-    static double toRadians(double degrees) { return degrees * (PI / 180); }
-    static double toDegrees(double radians) { return radians * (180 / PI); }
+    static float signum(float x) { return x > 0 ? 1.0f : x < 0 ? -1.0f : x; }
+    static double toRadians(double degrees) { return degrees * 0.017453292519943295; }
+    static double toDegrees(double radians) { return radians * 57.29577951308232; }
 
     static int floorDiv(int a, int b) {
         int q = a / b;
@@ -921,11 +1655,191 @@ final class Math {
         long r = a % b;
         return (r ^ b) < 0 && r != 0 ? r + b : r;
     }
-    static int ceilDiv(int a, int b) { return -floorDiv(-a, b); }
+    static long floorDiv(long a, int b) { return floorDiv(a, (long) b); }
+    static int floorMod(long a, int b) { return (int) floorMod(a, (long) b); }
+    static int ceilDiv(int a, int b) {
+        int q = a / b;
+        return (a ^ b) >= 0 && q * b != a ? q + 1 : q;
+    }
+    static long ceilDiv(long a, long b) {
+        long q = a / b;
+        return (a ^ b) >= 0 && q * b != a ? q + 1 : q;
+    }
+    static long ceilDiv(long a, int b) { return ceilDiv(a, (long) b); }
+    static int ceilMod(int a, int b) {
+        int r = a % b;
+        return (r ^ b) >= 0 && r != 0 ? r - b : r;
+    }
+    static long ceilMod(long a, long b) {
+        long r = a % b;
+        return (r ^ b) >= 0 && r != 0 ? r - b : r;
+    }
+    static int ceilMod(long a, int b) { return (int) ceilMod(a, (long) b); }
+
+    // ----- arithmetic that fails instead of wrapping around -----
+
+    private static int fit(long x) {
+        if (x != (int) x) throw new ArithmeticException("integer overflow");
+        return (int) x;
+    }
+    private static void check(boolean isRight) {
+        if (!isRight) throw new ArithmeticException("long overflow");
+    }
+    static int toIntExact(long x) { return fit(x); }
+    static int addExact(int a, int b) { return fit((long) a + b); }
+    static int subtractExact(int a, int b) { return fit((long) a - b); }
+    static int multiplyExact(int a, int b) { return fit((long) a * b); }
+    static int incrementExact(int a) { return fit(a + 1L); }
+    static int decrementExact(int a) { return fit(a - 1L); }
+    static int negateExact(int a) { return fit(-(long) a); }
+    static int divideExact(int a, int b) { return fit((long) a / b); }
+    static int floorDivExact(int a, int b) { return fit(floorDiv((long) a, b)); }
+    static int ceilDivExact(int a, int b) { return fit(ceilDiv((long) a, b)); }
+    static int absExact(int a) {
+        if (a == Integer.MIN_VALUE) {
+            throw new ArithmeticException("Overflow to represent absolute value of Integer.MIN_VALUE");
+        }
+        return abs(a);
+    }
+    static long addExact(long a, long b) {
+        long sum = a + b;
+        check(((a ^ sum) & (b ^ sum)) >= 0);
+        return sum;
+    }
+    static long subtractExact(long a, long b) {
+        long rest = a - b;
+        check(((a ^ b) & (a ^ rest)) >= 0);
+        return rest;
+    }
+    static long multiplyExact(long a, long b) {
+        long product = a * b;
+        check(multiplyHigh(a, b) == product >> 63);
+        return product;
+    }
+    static long multiplyExact(long a, int b) { return multiplyExact(a, (long) b); }
+    static long incrementExact(long a) { return addExact(a, 1L); }
+    static long decrementExact(long a) { return subtractExact(a, 1L); }
+    static long negateExact(long a) { return subtractExact(0L, a); }
+    static long divideExact(long a, long b) {
+        check(b != -1 || a != Long.MIN_VALUE);
+        return a / b;
+    }
+    static long floorDivExact(long a, long b) {
+        check(b != -1 || a != Long.MIN_VALUE);
+        return floorDiv(a, b);
+    }
+    static long ceilDivExact(long a, long b) {
+        check(b != -1 || a != Long.MIN_VALUE);
+        return ceilDiv(a, b);
+    }
+    static long absExact(long a) {
+        if (a == Long.MIN_VALUE) throw new ArithmeticException("Overflow to represent absolute value of Long.MIN_VALUE");
+        return abs(a);
+    }
+
+    // ----- numbers that know their derivatives: see `Dual` -----
+
+    static Dual exp(Dual x) {
+        double v = Math.exp(x.value);
+        return x.through(v, v, v);
+    }
+    static Dual expm1(Dual x) {
+        double v = Math.expm1(x.value);
+        return x.through(v, v + 1, v + 1);
+    }
+    static Dual log(Dual x) {
+        double v = Math.log(x.value);
+        return x.through(v, 1 / x.value, -1 / (x.value * x.value));
+    }
+    static Dual log1p(Dual x) {
+        double v = Math.log1p(x.value);
+        return x.through(v, 1 / (1 + x.value), -1 / ((1 + x.value) * (1 + x.value)));
+    }
+    static Dual log10(Dual x) {
+        double v = Math.log10(x.value);
+        return x.through(v, 1 / (x.value * 2.302585092994046), -1 / (x.value * x.value * 2.302585092994046));
+    }
+    static Dual sqrt(Dual x) {
+        double v = Math.sqrt(x.value);
+        return x.through(v, 0.5 / v, -0.25 / (v * x.value));
+    }
+    static Dual cbrt(Dual x) {
+        double v = Math.cbrt(x.value);
+        return x.through(v, 1 / (3 * v * v), -2 / (9 * v * v * x.value));
+    }
+    static Dual sin(Dual x) {
+        double v = Math.sin(x.value);
+        return x.through(v, Math.cos(x.value), -v);
+    }
+    static Dual cos(Dual x) {
+        double v = Math.cos(x.value);
+        return x.through(v, -Math.sin(x.value), -v);
+    }
+    static Dual tan(Dual x) {
+        double v = Math.tan(x.value);
+        return x.through(v, 1 + v * v, 2 * v * (1 + v * v));
+    }
+    static Dual asin(Dual x) {
+        double v = Math.asin(x.value);
+        return x.through(v, 1 / Math.sqrt(1 - x.value * x.value), x.value / Math.pow(1 - x.value * x.value, 1.5));
+    }
+    static Dual acos(Dual x) {
+        double v = Math.acos(x.value);
+        return x.through(v, -1 / Math.sqrt(1 - x.value * x.value), -x.value / Math.pow(1 - x.value * x.value, 1.5));
+    }
+    static Dual atan(Dual x) {
+        double v = Math.atan(x.value);
+        return x.through(v, 1 / (1 + x.value * x.value), -2 * x.value / Math.pow(1 + x.value * x.value, 2));
+    }
+    static Dual sinh(Dual x) {
+        double v = Math.sinh(x.value);
+        return x.through(v, Math.cosh(x.value), v);
+    }
+    static Dual cosh(Dual x) {
+        double v = Math.cosh(x.value);
+        return x.through(v, Math.sinh(x.value), v);
+    }
+    static Dual tanh(Dual x) {
+        double v = Math.tanh(x.value);
+        return x.through(v, 1 - v * v, -2 * v * (1 - v * v));
+    }
+    static Dual abs(Dual x) {
+        double v = Math.abs(x.value);
+        return x.through(v, x.value < 0 ? -1 : 1, 0);
+    }
+    static Dual signum(Dual x) {
+        double v = Math.signum(x.value);
+        return x.through(v, 0, 0);
+    }
+    static Dual floor(Dual x) {
+        double v = Math.floor(x.value);
+        return x.through(v, 0, 0);
+    }
+    static Dual ceil(Dual x) {
+        double v = Math.ceil(x.value);
+        return x.through(v, 0, 0);
+    }
+    static Dual pow(Dual x, double y) {
+        double v = Math.pow(x.value, y);
+        return x.through(v, y == 0 ? 0 : y * Math.pow(x.value, y - 1), y == 0 || y == 1 ? 0 : y * (y - 1) * Math.pow(x.value, y - 2));
+    }
+    static Dual pow(double x, Dual y) {
+        double v = Math.pow(x, y.value), log = Math.log(x);
+        return y.through(v, v * log, v * log * log);
+    }
+    static Dual pow(Dual x, Dual y) { return y.slope == 0 && y.bend == 0 ? pow(x, y.value) : exp(y * log(x)); }
+    static Dual max(Dual a, Dual b) { return a.value >= b.value ? a : b; }
+    static Dual min(Dual a, Dual b) { return a.value <= b.value ? a : b; }
+    static Dual hypot(Dual a, Dual b) { return sqrt(a * a + b * b); }
+
+    static long multiplyFull(int a, int b) { return (long) a * b; }
+    /// The upper 64 of the 128 bits of a product.
+    @Pure static native long multiplyHigh(long a, long b);
+    static long unsignedMultiplyHigh(long a, long b) { return multiplyHigh(a, b) + (a >> 63 & b) + (b >> 63 & a); }
 }
 
 /// Where text can be written: `System.out` and `System.err`.
-final class PrintStream {
+@Package("java.io") final class PrintStream extends OutputStream {
     private final int file;
 
     PrintStream(int file) { this.file = file; }
@@ -953,8 +1867,29 @@ final class PrintStream {
     void print(double value) { writeDouble(file, value, false); }
     void print(char[] value) { writeText(file, String.valueOf(value), false); }
 
-    void flush() { flushFile(file); }
+    /// Prints text with the arguments in the places that `format` marks with `%`.
+    PrintStream printf(String format, Object... args) { return format(format, args); }
+    PrintStream printf(Locale locale, String format, Object... args) { return format(locale, format, args); }
+    PrintStream format(String format, Object... args) {
+        new Formatter(this).format(format, args);
+        return this;
+    }
+    PrintStream format(Locale locale, String format, Object... args) {
+        new Formatter(this, locale).format(format, args);
+        return this;
+    }
 
+    void flush() { flushFile(file); }
+    void write(int b) { write(new byte[] {(byte) b}, 0, 1); }
+    void write(byte[] bytes, int from, int count) {
+        Objects.checkFromIndexSize(from, count, bytes.length);
+        writePart(file, bytes, from, count);
+    }
+    @Symbol("eer_write_part") private static native void writePart(int file, byte[] bytes, int from, int count);
+
+    /// Writes UTF-8 text.
+    void write(ubyte[] bytes, int size) { writeBytes(file, bytes, size); }
+    @Symbol("eer_write_bytes") private static native void writeBytes(int file, ubyte[] bytes, int size);
     @Symbol("eer_write_text") private static native void writeText(int file, String value, boolean line);
     @Symbol("eer_write_long") private static native void writeLong(int file, long value, boolean line);
     @Symbol("eer_write_double") private static native void writeDouble(int file, double value, boolean line);
@@ -963,14 +1898,43 @@ final class PrintStream {
 
 final class System {
     static final PrintStream out = new PrintStream(1), err = new PrintStream(2);
+    @Separate static final InputStream in = new FileInputStream(0);
 
     /// Copies elements from one array to another, or within one.
     static void arraycopy(Object from, int at, Object to, int toAt, int count) { copy(from, at, to, toAt, count); }
     @Symbol("eer_Array_copy") private static native void copy(Object from, int at, Object to, int toAt, int count);
 
-    static int identityHashCode(Object o) { return o == null ? 0 : o.address(); }
+    /// The time in milliseconds since the beginning of 1970.
+    static native long currentTimeMillis();
+    /// A clock for measuring how long something takes, in billionths of a second.
+    static native long nanoTime();
+    /// The value of an environment variable, or `null`.
+    static native String getenv(String name);
+
+    static int identityHashCode(Object o) { return o == null ? 0 : o.identity(); }
     static String lineSeparator() { return "\n"; }
+    /// Facts about the system, for the names that Java programs ask for most.
+    static String getProperty(String name) {
+        return switch (name) {
+            case "line.separator" -> "\n";
+            case "file.separator" -> "/";
+            case "path.separator" -> ":";
+            case "java.io.tmpdir" -> "/tmp";
+            case "user.dir" -> Disk.current();
+            case "user.home" -> getenv("HOME");
+            case "user.name" -> getenv("USER");
+            case "os.name" -> "Linux";
+            default -> null;
+        };
+    }
+    static String getProperty(String name, String instead) {
+        String value = getProperty(name);
+        return value == null ? instead : value;
+    }
 
     /// Ends the program at once. 0 means that all went well.
     static native void exit(int code);
+
+    /// Frees the memory of objects that nothing refers to any more. This also happens by itself.
+    @Symbol("eer_gc_collect") static native void gc();
 }

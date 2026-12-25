@@ -1,0 +1,233 @@
+// Java's names for kinds of functions. A lambda or a method reference fits all of them, and so
+// does any function of the right type: `Predicate<int>` and `(int) -> boolean` can be used in
+// each other's place.
+
+@Package("java.util.function") interface Function<T, R> {
+    R apply(T t);
+
+    default <V> Function<T, V> andThen(Function<? super R, ? extends V> next) { return t -> next.apply(apply(t)); }
+    default <V> Function<V, R> compose(Function<? super V, ? extends T> before) { return v -> apply(before.apply(v)); }
+    static <T> Function<T, T> identity() { return t -> t; }
+}
+
+@Package("java.util.function") interface BiFunction<T, U, R> {
+    R apply(T t, U u);
+
+    default <V> BiFunction<T, U, V> andThen(Function<? super R, ? extends V> next) {
+        return (t, u) -> next.apply(apply(t, u));
+    }
+}
+
+@Package("java.util.function") interface UnaryOperator<T> extends Function<T, T> {
+    static <T> UnaryOperator<T> identity() { return t -> t; }
+}
+
+@Package("java.util.function") interface BinaryOperator<T> extends BiFunction<T, T, T> {
+    static <T> BinaryOperator<T> minBy(Comparator<? super T> order) { return (a, b) -> order.compare(a, b) <= 0 ? a : b; }
+    static <T> BinaryOperator<T> maxBy(Comparator<? super T> order) { return (a, b) -> order.compare(a, b) >= 0 ? a : b; }
+}
+
+@Package("java.util.function") interface Supplier<T> {
+    T get();
+}
+
+@Package("java.util.concurrent") interface Callable<T> {
+    T call();
+}
+
+@Package("java.util.function") interface Consumer<T> {
+    void accept(T t);
+
+    default Consumer<T> andThen(Consumer<? super T> next) {
+        return t -> {
+            accept(t);
+            next.accept(t);
+        };
+    }
+}
+
+@Package("java.util.function") interface BiConsumer<T, U> {
+    void accept(T t, U u);
+
+    default BiConsumer<T, U> andThen(BiConsumer<? super T, ? super U> next) {
+        return (t, u) -> {
+            accept(t, u);
+            next.accept(t, u);
+        };
+    }
+}
+
+@Package("java.util.function") interface Predicate<T> {
+    boolean test(T t);
+
+    default Predicate<T> and(Predicate<? super T> other) { return t -> test(t) && other.test(t); }
+    default Predicate<T> or(Predicate<? super T> other) { return t -> test(t) || other.test(t); }
+    default Predicate<T> negate() { return t -> !test(t); }
+    static <T> Predicate<T> not(Predicate<? super T> other) { return t -> !other.test(t); }
+    static <T> Predicate<T> isEqual(T value) { return t -> Objects.equals(value, t); }
+}
+
+@Package("java.util.function") interface BiPredicate<T, U> {
+    boolean test(T t, U u);
+
+    default BiPredicate<T, U> and(BiPredicate<? super T, ? super U> other) { return (t, u) -> test(t, u) && other.test(t, u); }
+    default BiPredicate<T, U> or(BiPredicate<? super T, ? super U> other) { return (t, u) -> test(t, u) || other.test(t, u); }
+    default BiPredicate<T, U> negate() { return (t, u) -> !test(t, u); }
+}
+
+// ----- functions of plain numbers -----
+
+@Package("java.util.function") interface IntFunction<R> { R apply(int value); }
+@Package("java.util.function") interface LongFunction<R> { R apply(long value); }
+@Package("java.util.function") interface DoubleFunction<R> { R apply(double value); }
+
+@Package("java.util.function") interface ToIntFunction<T> { int applyAsInt(T value); }
+@Package("java.util.function") interface ToLongFunction<T> { long applyAsLong(T value); }
+@Package("java.util.function") interface ToDoubleFunction<T> { double applyAsDouble(T value); }
+@Package("java.util.function") interface ToIntBiFunction<T, U> { int applyAsInt(T t, U u); }
+@Package("java.util.function") interface ToLongBiFunction<T, U> { long applyAsLong(T t, U u); }
+@Package("java.util.function") interface ToDoubleBiFunction<T, U> { double applyAsDouble(T t, U u); }
+
+@Package("java.util.function") interface IntToLongFunction { long applyAsLong(int value); }
+@Package("java.util.function") interface IntToDoubleFunction { double applyAsDouble(int value); }
+@Package("java.util.function") interface LongToIntFunction { int applyAsInt(long value); }
+@Package("java.util.function") interface LongToDoubleFunction { double applyAsDouble(long value); }
+@Package("java.util.function") interface DoubleToIntFunction { int applyAsInt(double value); }
+@Package("java.util.function") interface DoubleToLongFunction { long applyAsLong(double value); }
+
+@Package("java.util.function") interface IntUnaryOperator {
+    int applyAsInt(int value);
+
+    default IntUnaryOperator andThen(IntUnaryOperator next) { return x -> next.applyAsInt(applyAsInt(x)); }
+    default IntUnaryOperator compose(IntUnaryOperator before) { return x -> applyAsInt(before.applyAsInt(x)); }
+    static IntUnaryOperator identity() { return x -> x; }
+}
+@Package("java.util.function") interface LongUnaryOperator {
+    long applyAsLong(long value);
+
+    default LongUnaryOperator andThen(LongUnaryOperator next) { return x -> next.applyAsLong(applyAsLong(x)); }
+    default LongUnaryOperator compose(LongUnaryOperator before) { return x -> applyAsLong(before.applyAsLong(x)); }
+    static LongUnaryOperator identity() { return x -> x; }
+}
+@Package("java.util.function") interface DoubleUnaryOperator {
+    double applyAsDouble(double value);
+
+    default DoubleUnaryOperator andThen(DoubleUnaryOperator next) { return x -> next.applyAsDouble(applyAsDouble(x)); }
+    default DoubleUnaryOperator compose(DoubleUnaryOperator before) { return x -> applyAsDouble(before.applyAsDouble(x)); }
+    static DoubleUnaryOperator identity() { return x -> x; }
+}
+
+@Package("java.util.function") interface IntBinaryOperator { int applyAsInt(int a, int b); }
+@Package("java.util.function") interface LongBinaryOperator { long applyAsLong(long a, long b); }
+@Package("java.util.function") interface DoubleBinaryOperator { double applyAsDouble(double a, double b); }
+
+@Package("java.util.function") interface IntPredicate {
+    boolean test(int value);
+
+    default IntPredicate and(IntPredicate other) { return x -> test(x) && other.test(x); }
+    default IntPredicate or(IntPredicate other) { return x -> test(x) || other.test(x); }
+    default IntPredicate negate() { return x -> !test(x); }
+}
+@Package("java.util.function") interface LongPredicate {
+    boolean test(long value);
+
+    default LongPredicate and(LongPredicate other) { return x -> test(x) && other.test(x); }
+    default LongPredicate or(LongPredicate other) { return x -> test(x) || other.test(x); }
+    default LongPredicate negate() { return x -> !test(x); }
+}
+@Package("java.util.function") interface DoublePredicate {
+    boolean test(double value);
+
+    default DoublePredicate and(DoublePredicate other) { return x -> test(x) && other.test(x); }
+    default DoublePredicate or(DoublePredicate other) { return x -> test(x) || other.test(x); }
+    default DoublePredicate negate() { return x -> !test(x); }
+}
+
+@Package("java.util.function") interface IntSupplier { int getAsInt(); }
+@Package("java.util.function") interface LongSupplier { long getAsLong(); }
+@Package("java.util.function") interface DoubleSupplier { double getAsDouble(); }
+@Package("java.util.function") interface BooleanSupplier { boolean getAsBoolean(); }
+
+@Package("java.util.function") interface IntConsumer {
+    void accept(int value);
+
+    default IntConsumer andThen(IntConsumer next) {
+        return x -> {
+            accept(x);
+            next.accept(x);
+        };
+    }
+}
+@Package("java.util.function") interface LongConsumer {
+    void accept(long value);
+
+    default LongConsumer andThen(LongConsumer next) {
+        return x -> {
+            accept(x);
+            next.accept(x);
+        };
+    }
+}
+@Package("java.util.function") interface DoubleConsumer {
+    void accept(double value);
+
+    default DoubleConsumer andThen(DoubleConsumer next) {
+        return x -> {
+            accept(x);
+            next.accept(x);
+        };
+    }
+}
+@Package("java.util.function") interface ObjIntConsumer<T> { void accept(T t, int value); }
+@Package("java.util.function") interface ObjLongConsumer<T> { void accept(T t, long value); }
+@Package("java.util.function") interface ObjDoubleConsumer<T> { void accept(T t, double value); }
+
+// ----- order -----
+
+/// Says which of two values comes first: the result is negative, zero or positive.
+@Package("java.util") interface Comparator<T> {
+    int compare(T a, T b);
+
+    default Comparator<T> reversed() { return (a, b) -> compare(b, a); }
+
+    default Comparator<T> thenComparing(Comparator<? super T> next) {
+        return (a, b) -> {
+            int order = compare(a, b);
+            return order != 0 ? order : next.compare(a, b);
+        };
+    }
+    default <U extends Comparable<? super U>> Comparator<T> thenComparing(Function<? super T, ? extends U> key) {
+        return thenComparing(comparing(key));
+    }
+    default <U> Comparator<T> thenComparing(Function<? super T, ? extends U> key, Comparator<? super U> order) {
+        return thenComparing(comparing(key, order));
+    }
+    default Comparator<T> thenComparingInt(ToIntFunction<? super T> key) { return thenComparing(comparingInt(key)); }
+    default Comparator<T> thenComparingLong(ToLongFunction<? super T> key) { return thenComparing(comparingLong(key)); }
+    default Comparator<T> thenComparingDouble(ToDoubleFunction<? super T> key) { return thenComparing(comparingDouble(key)); }
+
+    static <T, U extends Comparable<? super U>> Comparator<T> comparing(Function<? super T, ? extends U> key) {
+        return (a, b) -> key.apply(a).compareTo(key.apply(b));
+    }
+    static <T, U> Comparator<T> comparing(Function<? super T, ? extends U> key, Comparator<? super U> order) {
+        return (a, b) -> order.compare(key.apply(a), key.apply(b));
+    }
+    static <T> Comparator<T> comparingInt(ToIntFunction<? super T> key) {
+        return (a, b) -> Integer.compare(key.applyAsInt(a), key.applyAsInt(b));
+    }
+    static <T> Comparator<T> comparingLong(ToLongFunction<? super T> key) {
+        return (a, b) -> Long.compare(key.applyAsLong(a), key.applyAsLong(b));
+    }
+    static <T> Comparator<T> comparingDouble(ToDoubleFunction<? super T> key) {
+        return (a, b) -> Double.compare(key.applyAsDouble(a), key.applyAsDouble(b));
+    }
+
+    static <T extends Comparable<? super T>> Comparator<T> naturalOrder() { return (a, b) -> a.compareTo(b); }
+    static <T extends Comparable<? super T>> Comparator<T> reverseOrder() { return (a, b) -> b.compareTo(a); }
+    static <T> Comparator<T> nullsFirst(Comparator<? super T> order) {
+        return (a, b) -> a == null ? (b == null ? 0 : -1) : b == null ? 1 : order == null ? 0 : order.compare(a, b);
+    }
+    static <T> Comparator<T> nullsLast(Comparator<? super T> order) {
+        return (a, b) -> a == null ? (b == null ? 0 : 1) : b == null ? -1 : order == null ? 0 : order.compare(a, b);
+    }
+}

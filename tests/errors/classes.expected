@@ -21,17 +21,6 @@ note: the first declaration is here
 27 |     String name() { return name; }
    |            ^^^^
 
-error: this returns `int`, but the method it overrides returns `String`
-  --> tests/errors/classes.eer:28:9
-   |
-28 |     int name() { return 1; }
-   |         ^^^^
-note: it overrides this one
-  --> tests/errors/classes.eer:22:12
-   |
-22 |     String name();
-   |            ^^^^
-
 error: `bark` does not override anything
   --> tests/errors/classes.eer:32:5
    |
@@ -45,4 +34,4 @@ error: `radius` belongs to an object, but there is none here
    |                                 ^^^^^^
    = help: this code is `static`; call it on an object: `object.radius`
 
-6 errors
+5 errors

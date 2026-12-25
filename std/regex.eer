@@ -1,0 +1,1124 @@
+// Regular expressions with Java's rules.
+
+@Package("java.util.regex") class PatternSyntaxException extends IllegalArgumentException {
+    private final String description, pattern;
+    private final int index;
+
+    PatternSyntaxException(String description, String pattern, int index) {
+        super((String) null);
+        this.description = description;
+        this.pattern = pattern;
+        this.index = index;
+    }
+
+    String getDescription() { return description; }
+    String getPattern() { return pattern; }
+    int getIndex() { return index; }
+    String getMessage() {
+        StringBuilder out = new StringBuilder(description);
+        if (index >= 0) out.append(" near index ").append(index);
+        out.append('\n').append(pattern);
+        if (index >= 0 && index < pattern.length()) out.append('\n').append(" ".repeat(index)).append('^');
+        return out.toString();
+    }
+}
+
+/// What a match can be asked for.
+@Package("java.util.regex") interface MatchResult {
+    int start();
+    int start(int group);
+    int end();
+    int end(int group);
+    String group();
+    String group(int group);
+    int groupCount();
+}
+
+/// A regular expression that is ready for use.
+@Package("java.util.regex") final class Pattern {
+    static final int UNIX_LINES = 1, CASE_INSENSITIVE = 2, COMMENTS = 4, MULTILINE = 8, LITERAL = 16, DOTALL = 32;
+    static final int UNICODE_CASE = 64, CANON_EQ = 128, UNICODE_CHARACTER_CLASS = 256;
+
+    private final String text;
+    private final int flags;
+    final RegexNode first;
+    final int groupCount, loopCount;
+    final Map<String, int> names;
+
+    private Pattern(String text, int flags) {
+        this.text = text;
+        this.flags = flags;
+        RegexParser parser = new RegexParser(text, flags);
+        first = parser.parse();
+        groupCount = parser.groupCount;
+        loopCount = parser.loopCount;
+        names = parser.names;
+    }
+
+    static Pattern compile(String regex) { return new Pattern(regex, 0); }
+    static Pattern compile(String regex, int flags) { return new Pattern(regex, flags); }
+    static boolean matches(String regex, CharSequence text) { return compile(regex).matcher(text).matches(); }
+    /// A pattern for exactly this text.
+    static String quote(String text) {
+        return text.contains("\\E") ? "\\Q" + text.replace("\\E", "\\E\\\\E\\Q") + "\\E" : "\\Q" + text + "\\E";
+    }
+
+    Matcher matcher(CharSequence text) { return new Matcher(this, text); }
+    String pattern() { return text; }
+    String toString() { return text; }
+    int flags() { return flags; }
+    Map<String, int> namedGroups() { return names; }
+    Predicate<String> asPredicate() { return text -> matcher(text).find(); }
+    Predicate<String> asMatchPredicate() { return text -> matcher(text).matches(); }
+
+    String[] split(CharSequence text) { return split(text, 0); }
+    /// Cuts a text into at most `limit` parts. With 0, there can be any number, but empty ones at
+    /// the end are left out. With a number below 0, those stay as well.
+    String[] split(CharSequence text, int limit) {
+        List<String> parts = new ArrayList<>();
+        Matcher m = matcher(text);
+        int from = 0;
+        while (m.find() && (limit <= 0 || parts.size() < limit - 1)) {
+            if (m.end() == 0) continue; // nothing in front of the text
+            parts.add(m.textOf(from, m.start()));
+            from = m.end();
+        }
+        if (from == 0 && parts.isEmpty()) return new String[] {text.toString()};
+        parts.add(m.textOf(from, m.length()));
+        return cut(parts, limit);
+    }
+    static String[] cut(List<String> parts, int limit) {
+        int count = parts.size();
+        while (limit == 0 && count > 0 && parts.get(count - 1).isEmpty()) count--;
+        String[] result = new String[count];
+        for (int i = 0; i < count; i++) result[i] = parts.get(i);
+        return result;
+    }
+    /// The text that a pattern stands for if it has nothing special in it, or `null`.
+    static String plain(String regex) {
+        int length = regex.length();
+        if (length == 2 && regex.charAt(0) == '\\' && !Character.isLetterOrDigit(regex.charAt(1))) {
+            return regex.substring(1);
+        }
+        if (length == 0) return null;
+        for (int i = 0; i < length; i++) {
+            if ("\\[](){}.*+?^$|".indexOf(regex.charAt(i)) >= 0) return null;
+        }
+        return regex;
+    }
+}
+
+/// Looks for a pattern in a text.
+@Package("java.util.regex") final class Matcher implements MatchResult {
+    private Pattern pattern;
+    char[] text;
+    /// The part of the text to look at.
+    int from, to;
+    /// Start and end of each group, or -1. Group 0 is the whole match.
+    int[] groups;
+    /// Where groups start that are not complete yet.
+    int[] begun;
+    /// How often each loop has run, and where its last round started.
+    int[] rounds, starts;
+    /// Whether a match has to end at the end of the text.
+    boolean isWhole;
+    /// Where the last successful `match` ended.
+    int reached;
+    private boolean isFound;
+    private int appended;
+    /// Where the last match ended, and `find` goes on.
+    int last;
+
+    Matcher(Pattern pattern, CharSequence text) {
+        this.pattern = pattern;
+        reset(text);
+    }
+
+    Pattern pattern() { return pattern; }
+    Matcher usePattern(Pattern pattern) {
+        this.pattern = pattern;
+        prepare();
+        return this;
+    }
+    Matcher reset() {
+        from = 0;
+        to = text.length;
+        appended = 0;
+        prepare();
+        return this;
+    }
+    Matcher reset(CharSequence text) {
+        this.text = text.toString().toCharArray();
+        return reset();
+    }
+    private void prepare() {
+        groups = new int[2 * pattern.groupCount + 2];
+        begun = new int[pattern.groupCount + 1];
+        last = 0;
+        rounds = new int[pattern.loopCount];
+        starts = new int[pattern.loopCount];
+        isFound = false;
+    }
+    /// Looks only at a part of the text from now on.
+    Matcher region(int from, int to) {
+        if (from < 0 || from > text.length) throw new IndexOutOfBoundsException("start");
+        if (to < 0 || to > text.length) throw new IndexOutOfBoundsException("end");
+        if (from > to) throw new IndexOutOfBoundsException("start > end");
+        reset();
+        this.from = from;
+        this.to = to;
+        return this;
+    }
+
+    private boolean matchAt(int at) {
+        Arrays.fill(groups, -1);
+        isFound = pattern.first.match(this, at);
+        if (isFound) {
+            groups[0] = at;
+            groups[1] = reached;
+            last = reached;
+        }
+        return isFound;
+    }
+    private boolean search(int at) {
+        isWhole = false;
+        RegexSet start = pattern.first instanceof RegexSet set ? set : null;
+        for (; at <= to; at++) {
+            if (start != null) {
+                while (at < to && !start.has(text[at])) at++;
+                if (at == to) break;
+            }
+            if (matchAt(at)) return true;
+        }
+        isFound = false;
+        return false;
+    }
+
+    /// Whether the whole text matches.
+    boolean matches() {
+        isWhole = true;
+        return matchAt(from);
+    }
+    /// Whether the text starts with a match.
+    boolean lookingAt() {
+        isWhole = false;
+        return matchAt(from);
+    }
+    /// Finds the next match.
+    boolean find() {
+        int at = isFound && groups[1] == groups[0] ? last + 1 : last;
+        return search(Math.max(at, from));
+    }
+    boolean find(int at) {
+        if (at < 0 || at > text.length) throw new IndexOutOfBoundsException("Illegal start index");
+        reset();
+        return search(at);
+    }
+    boolean hitEnd() { return !isFound || groups[1] == to; }
+
+    int length() { return text.length; }
+    String textOf(int from, int to) { return new String(text, from, to - from); }
+    private int place(int group) {
+        if (!isFound) throw new IllegalStateException("No match found");
+        if (group < 0 || group > groupCount()) throw new IndexOutOfBoundsException("No group " + group);
+        return 2 * group;
+    }
+    private int number(String name) {
+        if (!pattern.names.containsKey(name)) throw new IllegalArgumentException("No group with name <" + name + ">");
+        return pattern.names.get(name);
+    }
+    int groupCount() { return pattern.groupCount; }
+    int start() { return start(0); }
+    int start(int group) { return groups[place(group)]; }
+    int start(String name) { return start(number(name)); }
+    int end() { return end(0); }
+    int end(int group) { return groups[place(group) + 1]; }
+    int end(String name) { return end(number(name)); }
+    String group() { return group(0); }
+    /// The text of a group, or `null` if the match did not need it.
+    String group(int group) {
+        int i = place(group);
+        return groups[i] < 0 ? null : textOf(groups[i], groups[i + 1]);
+    }
+    String group(String name) { return group(number(name)); }
+    /// A copy that stays as it is.
+    MatchResult toMatchResult() {
+        Matcher copy = new Matcher(pattern, "");
+        copy.text = text;
+        copy.groups = groups.clone();
+        copy.isFound = isFound;
+        return copy;
+    }
+
+    // ----- replacing -----
+
+    /// Text for `replaceAll` that stands for itself, even if it has `$` or a backslash.
+    static String quoteReplacement(String text) { return text.replace("\\", "\\\\").replace("$", "\\$"); }
+
+    /// Adds the text up to this match and then what replaces it: `$1` stands for the first group.
+    Matcher appendReplacement(StringBuilder out, String with) {
+        place(0);
+        StringBuilder made = new StringBuilder();
+        for (int i = 0; i < with.length(); i++) {
+            char c = with.charAt(i);
+            if (c == '\\') {
+                if (++i == with.length()) throw new IllegalArgumentException("character to be escaped is missing");
+                made.append(with.charAt(i));
+            } else if (c == '$') {
+                if (++i == with.length()) throw new IllegalArgumentException("Illegal group reference: group index is missing");
+                String value;
+                if (with.charAt(i) == '{') {
+                    int end = with.indexOf('}', i);
+                    if (end < 0) throw new IllegalArgumentException("named capturing group is missing trailing '}'");
+                    value = group(with.substring(i + 1, end));
+                    i = end;
+                } else {
+                    int number = with.charAt(i) - '0';
+                    if (number < 0 || number > 9) throw new IllegalArgumentException("Illegal group reference");
+                    while (i + 1 < with.length()) {
+                        int digit = with.charAt(i + 1) - '0';
+                        if (digit < 0 || digit > 9 || number * 10 + digit > groupCount()) break;
+                        number = number * 10 + digit;
+                        i++;
+                    }
+                    value = group(number);
+                }
+                if (value != null) made.append(value);
+            } else {
+                made.append(c);
+            }
+        }
+        out.append(text, appended, start() - appended).append(made);
+        appended = end();
+        return this;
+    }
+    Matcher appendReplacement(StringBuffer out, String with) {
+        StringBuilder made = new StringBuilder();
+        appendReplacement(made, with);
+        out.append(made);
+        return this;
+    }
+    StringBuilder appendTail(StringBuilder out) { return out.append(text, appended, text.length - appended); }
+    StringBuffer appendTail(StringBuffer out) { return out.append(text, appended, text.length - appended); }
+
+    private String replace(Function<MatchResult, String> with, boolean isAll) {
+        reset();
+        StringBuilder out = new StringBuilder();
+        while (find()) {
+            appendReplacement(out, with.apply(this));
+            if (!isAll) break;
+        }
+        return appendTail(out).toString();
+    }
+    String replaceAll(String with) { return replace(m -> with, true); }
+    String replaceFirst(String with) {
+        if (with == null) throw new NullPointerException("replacement");
+        return replace(m -> with, false);
+    }
+    /// Replaces each match by what a function makes of it.
+    String replaceAll(Function<MatchResult, String> with) { return replace(with, true); }
+    String replaceFirst(Function<MatchResult, String> with) { return replace(with, false); }
+}
+
+// ----- the parts of a pattern -----
+
+/// One step of a pattern. It tries whether it and all steps after it match at a position.
+@Package("java.util.regex") abstract class RegexNode {
+    RegexNode next;
+    abstract boolean match(Matcher m, int at);
+}
+
+/// The end of a pattern, or of a part that is tried on its own.
+@Package("java.util.regex") final class RegexEnd extends RegexNode {
+    private final boolean isLast;
+    RegexEnd(boolean isLast) { this.isLast = isLast; }
+    boolean match(Matcher m, int at) {
+        if (isLast && m.isWhole && at != m.to) return false;
+        m.reached = at;
+        return true;
+    }
+}
+
+/// One character out of a set.
+@Package("java.util.regex") class RegexSet extends RegexNode {
+    private final (char) -> boolean test;
+    /// The answers for the first characters.
+    private final boolean[] known = new boolean[128];
+
+    RegexSet((char) -> boolean test) {
+        this.test = test;
+        for (int c = 0; c < 128; c++) known[c] = test((char) c);
+    }
+
+    final boolean has(char c) { return (int) c < 128 ? known[(int) c] : test(c); }
+    boolean match(Matcher m, int at) { return at < m.to && has(m.text[at]) && next.match(m, at + 1); }
+}
+
+/// A character of a set, several times.
+@Package("java.util.regex") final class RegexRun extends RegexNode {
+    private final RegexSet set;
+    private final int min, max, mode;
+
+    RegexRun(RegexSet set, int min, int max, int mode) {
+        this.set = set;
+        this.min = min;
+        this.max = max;
+        this.mode = mode;
+    }
+
+    boolean match(Matcher m, int at) {
+        char[] text = m.text;
+        int most = Math.min(m.to - at, max), count = 0;
+        if (most < min) return false;
+        if (mode == RegexParser.LAZY) {
+            while (count < min) if (!set.has(text[at + count++])) return false;
+            while (!next.match(m, at + count)) {
+                if (count == most || !set.has(text[at + count])) return false;
+                count++;
+            }
+            return true;
+        }
+        while (count < most && set.has(text[at + count])) count++;
+        if (count < min) return false;
+        if (mode == RegexParser.POSSESSIVE) return next.match(m, at + count);
+        for (; count >= min; count--) if (next.match(m, at + count)) return true;
+        return false;
+    }
+}
+
+/// A condition that uses up no characters, such as `^` or `\b`.
+@Package("java.util.regex") final class RegexCheck extends RegexNode {
+    private final (Matcher, int) -> boolean test;
+    RegexCheck((Matcher, int) -> boolean test) { this.test = test; }
+    boolean match(Matcher m, int at) { return test(m, at) && next.match(m, at); }
+}
+
+/// Remembers where a group starts or ends.
+@Package("java.util.regex") final class RegexMark extends RegexNode {
+    private final int index;
+    RegexMark(int index) { this.index = index; }
+
+    boolean match(Matcher m, int at) {
+        int[] begun = m.begun;
+        int group = index / 2;
+        if (index % 2 == 0) {
+            // The group keeps its old text until it is complete.
+            int old = begun[group];
+            begun[group] = at;
+            if (next.match(m, at)) return true;
+            begun[group] = old;
+            return false;
+        }
+        int start = m.groups[index - 1], end = m.groups[index], began = begun[group];
+        m.groups[index - 1] = began;
+        m.groups[index] = at;
+        if (next.match(m, at)) return true;
+        m.groups[index - 1] = start;
+        m.groups[index] = end;
+        begun[group] = began;
+        return false;
+    }
+}
+
+/// One of several ways to go on.
+@Package("java.util.regex") final class RegexChoice extends RegexNode {
+    private final List<RegexNode> ways;
+    RegexChoice(List<RegexNode> ways) { this.ways = ways; }
+    boolean match(Matcher m, int at) {
+        for (RegexNode way : ways) if (way.match(m, at)) return true;
+        return false;
+    }
+}
+/// Where these ways come together again.
+@Package("java.util.regex") final class RegexJoin extends RegexNode {
+    boolean match(Matcher m, int at) { return next.match(m, at); }
+}
+
+/// Runs a part several times. The last step of the part leads back here.
+@Package("java.util.regex") final class RegexLoop extends RegexNode {
+    private final RegexNode body;
+    final int id;
+    private final int min, max;
+    private final boolean isLazy;
+
+    RegexLoop(RegexNode body, int id, int min, int max, boolean isLazy) {
+        this.body = body;
+        this.id = id;
+        this.min = min;
+        this.max = max;
+        this.isLazy = isLazy;
+    }
+
+    private boolean again(Matcher m, int at, int round) {
+        int start = m.starts[id];
+        m.rounds[id] = round + 1;
+        m.starts[id] = at;
+        if (body.match(m, at)) return true;
+        m.rounds[id] = round;
+        m.starts[id] = start;
+        return false;
+    }
+    boolean match(Matcher m, int at) {
+        int round = m.rounds[id];
+        if (round < min) return again(m, at, round);
+        // A round that used up nothing would go on forever.
+        if (at == m.starts[id] || round >= max) return next.match(m, at);
+        if (isLazy) return next.match(m, at) || again(m, at, round);
+        return again(m, at, round) || next.match(m, at);
+    }
+}
+@Package("java.util.regex") final class RegexLoopStart extends RegexNode {
+    private final RegexLoop loop;
+    RegexLoopStart(RegexLoop loop) { this.loop = loop; }
+    boolean match(Matcher m, int at) {
+        int id = loop.id, round = m.rounds[id], start = m.starts[id];
+        m.rounds[id] = 0;
+        m.starts[id] = -1;
+        if (loop.match(m, at)) return true;
+        m.rounds[id] = round;
+        m.starts[id] = start;
+        return false;
+    }
+}
+
+/// A part that never changes its mind once it has matched: `(?>...)`.
+@Package("java.util.regex") final class RegexAtomic extends RegexNode {
+    private final RegexNode body;
+    RegexAtomic(RegexNode body) { this.body = body; }
+    boolean match(Matcher m, int at) { return body.match(m, at) && next.match(m, m.reached); }
+}
+
+/// Looks at the text before or after a position: `(?=...)`, `(?!...)`, `(?<=...)`, `(?<!...)`.
+@Package("java.util.regex") final class RegexLook extends RegexNode {
+    private final RegexNode body;
+    private final boolean isBehind, isWanted;
+    private final int min, max;
+
+    RegexLook(RegexNode body, boolean isBehind, boolean isWanted, int min, int max) {
+        this.body = body;
+        this.isBehind = isBehind;
+        this.isWanted = isWanted;
+        this.min = min;
+        this.max = max;
+    }
+
+    private boolean finds(Matcher m, int at) {
+        if (!isBehind) return body.match(m, at);
+        int to = m.to;
+        m.to = at; // the part has to end here
+        boolean isFound = false;
+        for (int length = min; length <= max && at - length >= m.from && !isFound; length++) {
+            isFound = body.match(m, at - length) && m.reached == at;
+        }
+        m.to = to;
+        return isFound;
+    }
+    boolean match(Matcher m, int at) { return finds(m, at) == isWanted && next.match(m, at); }
+}
+
+/// The same text as a group before.
+@Package("java.util.regex") final class RegexRepeat extends RegexNode {
+    private final int group;
+    private final boolean ignoresCase;
+
+    RegexRepeat(int group, boolean ignoresCase) {
+        this.group = group;
+        this.ignoresCase = ignoresCase;
+    }
+
+    boolean match(Matcher m, int at) {
+        int from = m.groups[2 * group], length = m.groups[2 * group + 1] - from;
+        if (from < 0 || length > m.to - at) return false;
+        for (int i = 0; i < length; i++) {
+            char a = m.text[from + i], b = m.text[at + i];
+            if (a != b && !(ignoresCase && RegexParser.fold(a) == RegexParser.fold(b))) return false;
+        }
+        return next.match(m, at + length);
+    }
+}
+
+/// Some steps in a row, and how much text they can match.
+@Package("java.util.regex") final class RegexPart {
+    RegexNode first, last;
+    long min, max;
+
+    RegexPart(RegexNode first, RegexNode last, long min, long max) {
+        this.first = first;
+        this.last = last;
+        this.min = min;
+        this.max = max;
+    }
+    RegexPart(RegexNode only, long min, long max) { this(only, only, min, max); }
+}
+
+@Package("java.util.regex") final class RegexParser {
+    static final int GREEDY = 0, LAZY = 1, POSSESSIVE = 2;
+    private static final int ENDLESS = Integer.MAX_VALUE;
+
+    private final String pattern;
+    private final char[] text;
+    private int at, flags;
+    int groupCount, loopCount;
+    final Map<String, int> names = new HashMap<>();
+
+    RegexParser(String pattern, int flags) {
+        this.pattern = pattern;
+        this.flags = flags;
+        text = pattern.toCharArray();
+    }
+
+    /// As in Java, this names the character in front of the current one.
+    private PatternSyntaxException error(String message) { return new PatternSyntaxException(message, pattern, at - 1); }
+    private boolean has(int flag) { return (flags & flag) != 0; }
+    private boolean isAt(char c) { return at < text.length && text[at] == c; }
+    private boolean isAt(String s) {
+        if (at + s.length() > text.length) return false;
+        for (int i = 0; i < s.length(); i++) if (text[at + i] != s.charAt(i)) return false;
+        return true;
+    }
+    private boolean eat(char c) {
+        if (!isAt(c)) return false;
+        at++;
+        return true;
+    }
+    private boolean eat(String s) {
+        if (!isAt(s)) return false;
+        at += s.length();
+        return true;
+    }
+    private void need(char c, String message) {
+        if (eat(c)) return;
+        at++;
+        throw error(message);
+    }
+    private void skipComments() {
+        while (has(Pattern.COMMENTS) && at < text.length) {
+            if (text[at] == '#') while (at < text.length && text[at] != '\n') at++;
+            else if (Character.isWhitespace(text[at])) at++;
+            else break;
+        }
+    }
+
+    RegexNode parse() {
+        RegexPart all;
+        if (has(Pattern.LITERAL)) {
+            all = nothing();
+            for (char c : text) all = join(all, new RegexPart(one(c), 1, 1));
+        } else {
+            all = choice();
+            if (at < text.length) throw error("Unmatched closing ')'");
+        }
+        all.last.next = new RegexEnd(true);
+        return all.first;
+    }
+
+    private static RegexPart nothing() { return new RegexPart(new RegexJoin(), 0, 0); }
+    private static RegexPart join(RegexPart a, RegexPart b) {
+        if (a.first instanceof RegexJoin && a.max == 0 && a.first == a.last) return b;
+        a.last.next = b.first;
+        return new RegexPart(a.first, b.last, a.min + b.min, Math.min(a.max + b.max, ENDLESS));
+    }
+
+    private RegexPart choice() {
+        RegexPart first = sequence();
+        if (!isAt('|')) return first;
+        RegexJoin end = new RegexJoin();
+        List<RegexNode> ways = new ArrayList<>();
+        ways.add(first.first);
+        first.last.next = end;
+        long min = first.min, max = first.max;
+        while (eat('|')) {
+            RegexPart way = sequence();
+            ways.add(way.first);
+            way.last.next = end;
+            min = Math.min(min, way.min);
+            max = Math.max(max, way.max);
+        }
+        return new RegexPart(new RegexChoice(ways), end, min, max);
+    }
+
+    private RegexPart sequence() {
+        RegexPart all = nothing();
+        while (true) {
+            skipComments();
+            if (at == text.length || isAt('|') || isAt(')')) return all;
+            if (eat("\\Q")) {
+                while (at < text.length && !eat("\\E")) {
+                    RegexPart next = new RegexPart(one(text[at++]), 1, 1);
+                    if (eat("\\E")) {
+                        // What follows the end belongs to the last character.
+                        all = join(all, quantified(next));
+                        break;
+                    }
+                    all = join(all, next);
+                }
+                continue;
+            }
+            RegexPart part = atom();
+            if (part != null) all = join(all, quantified(part));
+        }
+    }
+
+    // ----- how often -----
+
+    private RegexPart quantified(RegexPart part) {
+        {
+            skipComments();
+            int min, max;
+            if (eat('*')) {
+                min = 0;
+                max = ENDLESS;
+            } else if (eat('+')) {
+                min = 1;
+                max = ENDLESS;
+            } else if (eat('?')) {
+                min = 0;
+                max = 1;
+            } else if (isAt('{')) {
+                if (at + 1 >= text.length || !isDigit(text[at + 1])) {
+                    at += 2;
+                    throw error("Illegal repetition");
+                }
+                at++;
+                min = number();
+                max = min;
+                if (eat(',')) max = isAt('}') ? ENDLESS : number();
+                need('}', "Unclosed counted closure");
+                if (max < min) throw error("Illegal repetition range");
+            } else {
+                return part;
+            }
+            int mode = eat('?') ? LAZY : eat('+') ? POSSESSIVE : GREEDY;
+            return repeated(part, min, max, mode);
+        }
+    }
+    private int number() {
+        long value = 0;
+        while (at < text.length && isDigit(text[at])) {
+            value = value * 10 + (text[at++] - '0');
+            if (value > ENDLESS) throw error("Illegal repetition range");
+        }
+        return (int) value;
+    }
+    private static boolean isDigit(char c) { return c >= '0' && c <= '9'; }
+
+    private RegexPart repeated(RegexPart part, int min, int max, int mode) {
+        long least = Math.min(part.min * min, ENDLESS);
+        long most = part.max == 0 ? 0 : max == ENDLESS || part.max == ENDLESS ? ENDLESS : Math.min(part.max * max, ENDLESS);
+        if (part.first == part.last && part.first instanceof RegexSet set) {
+            return new RegexPart(new RegexRun(set, min, max, mode), least, most);
+        }
+        RegexLoop loop = new RegexLoop(part.first, loopCount++, min, max, mode == LAZY);
+        part.last.next = loop;
+        RegexPart all = new RegexPart(new RegexLoopStart(loop), loop, least, most);
+        return mode == POSSESSIVE ? atomic(all) : all;
+    }
+    private static RegexPart atomic(RegexPart part) {
+        part.last.next = new RegexEnd(false);
+        return new RegexPart(new RegexAtomic(part.first), part.min, part.max);
+    }
+
+    // ----- single parts -----
+
+    private RegexSet one(char c) {
+        if (has(Pattern.CASE_INSENSITIVE)) {
+            if (has(Pattern.UNICODE_CASE)) {
+                char folded = fold(c);
+                return new RegexSet(x -> x == c || fold(x) == folded);
+            }
+            char other = swapCase(c);
+            return new RegexSet(x -> x == c || x == other);
+        }
+        return new RegexSet(x -> x == c);
+    }
+    static char fold(char c) { return Character.toLowerCase(Character.toUpperCase(c)); }
+    /// The other form of an ASCII letter.
+    private static char swapCase(char c) {
+        if (c >= 'a' && c <= 'z') return (char) (c - 32);
+        return c >= 'A' && c <= 'Z' ? (char) (c + 32) : c;
+    }
+    private static RegexPart set((char) -> boolean test) { return new RegexPart(new RegexSet(test), 1, 1); }
+    private static RegexPart check((Matcher, int) -> boolean test) { return new RegexPart(new RegexCheck(test), 0, 0); }
+
+    private static boolean isLineEnd(char c) {
+        return c == '\n' || c == '\r' || c == '\u0085' || c == '\u2028' || c == '\u2029';
+    }
+    private static boolean isWord(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || isDigit(c) || c == '_';
+    }
+    private static boolean isSpace(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+
+    private static boolean isAtEnd(Matcher m, int at) {
+        if (at == m.to) return true;
+        if (at + 2 == m.to) return m.text[at] == '\r' && m.text[at + 1] == '\n';
+        return at + 1 == m.to && isLineEnd(m.text[at]) && !(m.text[at] == '\n' && at > m.from && m.text[at - 1] == '\r');
+    }
+    private static boolean isBeforeLineEnd(Matcher m, int at) {
+        return at == m.to || (isLineEnd(m.text[at]) && !(m.text[at] == '\n' && at > m.from && m.text[at - 1] == '\r'));
+    }
+    private static boolean isLineStart(Matcher m, int at) {
+        if (at == m.from) return true;
+        if (at == m.to) return false;
+        char before = m.text[at - 1];
+        return isLineEnd(before) && !(before == '\r' && m.text[at] == '\n');
+    }
+    private static boolean isWordEdge(Matcher m, int at) {
+        boolean before = at > m.from && isInWord(m.text[at - 1]), after = at < m.to && isInWord(m.text[at]);
+        return before != after;
+    }
+    private static boolean isInWord(char c) { return c == '_' || Character.isLetterOrDigit(c); }
+
+    private RegexPart atom() {
+        char c = text[at++];
+        switch (c) {
+            case '(': return group();
+            case '[': return new RegexPart(new RegexSet(characters()), 1, 1);
+            case '\\': return escape();
+            case '.':
+                if (has(Pattern.DOTALL)) return set(x -> true);
+                return has(Pattern.UNIX_LINES) ? set(x -> x != '\n') : set(x -> !isLineEnd(x));
+            case '^': return has(Pattern.MULTILINE) ? check((m, i) -> isLineStart(m, i)) : check((m, i) -> i == m.from);
+            case '$': return has(Pattern.MULTILINE) ? check((m, i) -> isBeforeLineEnd(m, i)) : check((m, i) -> isAtEnd(m, i));
+            case '*', '+', '?': throw error("Dangling meta character '" + c + "'");
+            case '{':
+                at--;
+                throw error("Illegal repetition");
+        }
+        return new RegexPart(one(c), 1, 1);
+    }
+
+    private RegexPart group() {
+        int saved = flags;
+        RegexPart part;
+        if (!eat('?')) {
+            part = capturing(null);
+        } else if (eat(':')) {
+            part = choice();
+        } else if (eat('>')) {
+            part = atomic(choice());
+        } else if (eat('=')) {
+            part = look(false, true);
+        } else if (eat('!')) {
+            part = look(false, false);
+        } else if (eat("<=")) {
+            part = look(true, true);
+        } else if (eat("<!")) {
+            part = look(true, false);
+        } else if (eat('<')) {
+            int start = at;
+            while (at < text.length && (isWord(text[at]) && text[at] != '_')) at++;
+            String name = new String(text, start, at - start);
+            if (name.isEmpty() || isDigit(name.charAt(0))) {
+                at = start + 1;
+                throw error("capturing group name does not start with a Latin letter");
+            }
+            need('>', "named capturing group is missing trailing '>'");
+            if (names.containsKey(name)) throw error("Named capturing group <" + name + "> is already defined");
+            part = capturing(name);
+        } else {
+            changeFlags();
+            if (eat(')')) return null; // for the rest of the group around this
+            if (!eat(':')) {
+                at++;
+                throw error("Unknown inline modifier");
+            }
+            part = choice();
+        }
+        need(')', "Unclosed group");
+        flags = saved;
+        return part;
+    }
+    private void changeFlags() {
+        boolean isOn = true;
+        while (at < text.length) {
+            int flag = switch (text[at]) {
+                case 'i' -> Pattern.CASE_INSENSITIVE;
+                case 'm' -> Pattern.MULTILINE;
+                case 's' -> Pattern.DOTALL;
+                case 'd' -> Pattern.UNIX_LINES;
+                case 'u' -> Pattern.UNICODE_CASE;
+                case 'x' -> Pattern.COMMENTS;
+                case 'U' -> Pattern.UNICODE_CHARACTER_CLASS | Pattern.UNICODE_CASE;
+                case '-' -> 0;
+                default -> -1;
+            };
+            if (flag < 0) return;
+            if (flag == 0) isOn = false;
+            else if (isOn) flags |= flag;
+            else flags &= ~flag;
+            at++;
+        }
+    }
+    private RegexPart capturing(String name) {
+        int number = ++groupCount;
+        if (name != null) names.put(name, number);
+        RegexPart inner = choice();
+        RegexPart start = new RegexPart(new RegexMark(2 * number), 0, 0);
+        return join(join(start, inner), new RegexPart(new RegexMark(2 * number + 1), 0, 0));
+    }
+    private RegexPart look(boolean isBehind, boolean isWanted) {
+        RegexPart inner = choice();
+        inner.last.next = new RegexEnd(false);
+        return new RegexPart(new RegexLook(inner.first, isBehind, isWanted, (int) inner.min, (int) inner.max), 0, 0);
+    }
+
+    // ----- after a backslash -----
+
+    private RegexPart escape() {
+        if (at == text.length) {
+            at++;
+            throw error("Unescaped trailing backslash");
+        }
+        char c = text[at];
+        var test = kind();
+        if (test != null) return set(test);
+        at++;
+        switch (c) {
+            case 'b': return check((m, i) -> isWordEdge(m, i));
+            case 'B': return check((m, i) -> !isWordEdge(m, i));
+            case 'A': return check((m, i) -> i == m.from);
+            case 'z': return check((m, i) -> i == m.to);
+            case 'Z': return check((m, i) -> isAtEnd(m, i));
+            case 'G': return check((m, i) -> i == Math.max(m.last, m.from));
+            case 'R':
+                RegexPart both = join(new RegexPart(new RegexSet(x -> x == '\r'), 1, 1), new RegexPart(new RegexSet(x -> x == '\n'), 1, 1));
+                RegexJoin end = new RegexJoin();
+                RegexSet single = new RegexSet(x -> isVertical(x));
+                both.last.next = end;
+                single.next = end;
+                return new RegexPart(new RegexChoice(new ArrayList<RegexNode>(List.of(both.first, single))), end, 1, 2);
+            case 'k':
+                if (!eat('<')) {
+                    at++;
+                    throw error("\\k is not followed by '<' for named capturing group");
+                }
+                int start = at;
+                while (at < text.length && text[at] != '>') at++;
+                String name = new String(text, start, at - start);
+                need('>', "named capturing group is missing trailing '>'");
+                if (!names.containsKey(name)) throw error("named capturing group <" + name + "> does not exist");
+                return new RegexPart(new RegexRepeat(names.get(name), has(Pattern.CASE_INSENSITIVE)), 0, ENDLESS);
+        }
+        if (c >= '1' && c <= '9') {
+            int number = c - '0';
+            while (at < text.length && isDigit(text[at]) && number * 10 + (text[at] - '0') <= groupCount) {
+                number = number * 10 + (text[at++] - '0');
+            }
+            // A group that comes later or never cannot have matched.
+            if (number > groupCount) return check((m, i) -> false);
+            return new RegexPart(new RegexRepeat(number, has(Pattern.CASE_INSENSITIVE)), 0, ENDLESS);
+        }
+        at--;
+        return new RegexPart(one(single()), 1, 1);
+    }
+
+    /// The character that an escape such as `\n` or `\u0041` stands for. `at` is behind the backslash.
+    private char single() {
+        char c = text[at++];
+        switch (c) {
+            case 't': return '\t';
+            case 'n': return '\n';
+            case 'r': return '\r';
+            case 'f': return '\f';
+            case 'a': return '\u0007';
+            case 'e': return '\u001B';
+            case 'c':
+                if (at == text.length) throw error("Illegal control escape sequence");
+                return (char) (text[at++] ^ 64);
+            case '0':
+                int value = 0, count = 0;
+                while (at < text.length && text[at] >= '0' && text[at] <= '7' && count < 3 && value * 8 <= 255) {
+                    value = value * 8 + (text[at++] - '0');
+                    count++;
+                }
+                if (count == 0) throw error("Illegal octal escape sequence");
+                return (char) value;
+            case 'x':
+                if (eat('{')) {
+                    int code = 0;
+                    while (at < text.length && Character.digit(text[at], 16) >= 0) code = code * 16 + Character.digit(text[at++], 16);
+                    need('}', "Unclosed hexadecimal escape sequence");
+                    return (char) code;
+                }
+                return hex(2, "Illegal hexadecimal escape sequence");
+            case 'u': return hex(4, "Illegal Unicode escape sequence");
+        }
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) throw error("Illegal/unsupported escape sequence");
+        return c;
+    }
+    private char hex(int count, String message) {
+        int code = 0;
+        for (int i = 0; i < count; i++) {
+            int digit = at < text.length ? Character.digit(text[at], 16) : -1;
+            if (digit < 0) {
+                at++;
+                throw error(message);
+            }
+            code = code * 16 + digit;
+            at++;
+        }
+        return (char) code;
+    }
+
+    private static boolean isVertical(char c) { return (c >= '\n' && c <= '\r') || c == '\u0085' || c == '\u2028' || c == '\u2029'; }
+    private static boolean isHorizontal(char c) {
+        return c == ' ' || c == '\t' || c == '\u00A0' || c == '\u1680' || c == '\u180E' || (c >= '\u2000' && c <= '\u200A')
+            || c == '\u202F' || c == '\u205F' || c == '\u3000';
+    }
+
+    /// A kind of characters such as `\d`, or `null` if there is something else here.
+    private (char) -> boolean kind() {
+        boolean isUnicode = has(Pattern.UNICODE_CHARACTER_CLASS);
+        (char) -> boolean test;
+        char c = text[at];
+        switch (Character.toLowerCase(c)) {
+            case 'd': test = isUnicode ? x -> Character.isDigit(x) : x -> isDigit(x); break;
+            case 'w': test = isUnicode ? x -> isInWord(x) : x -> isWord(x); break;
+            case 's': test = isUnicode ? x -> isHorizontal(x) || isVertical(x) : x -> isSpace(x); break;
+            case 'h': test = x -> isHorizontal(x); break;
+            case 'v': test = x -> isVertical(x); break;
+            case 'p': test = null; break;
+            default: return null;
+        }
+        at++;
+        if (test == null) {
+            if (at == text.length) throw error("Unknown character property");
+            String name;
+            if (eat('{')) {
+                int start = at;
+                while (at < text.length && text[at] != '}') at++;
+                name = new String(text, start, at - start);
+                need('}', "Unclosed character family");
+                if (name.isEmpty()) throw error("Empty character family");
+            } else {
+                name = String.valueOf(text[at++]);
+            }
+            test = property(name);
+            if (test == null) throw error("Unknown character property name {" + name + "}");
+        }
+        if (c >= 'A' && c <= 'Z') {
+            var positive = test;
+            return x -> !positive(x);
+        }
+        return test;
+    }
+
+    private static final String[] TYPES = {
+        "Cn", "Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Me", "Mc", "Nd", "Nl", "No", "Zs", "Zl", "Zp", "Cc", "Cf", "", "Co",
+        "Cs", "Pd", "Ps", "Pe", "Pc", "Po", "Sm", "Sc", "Sk", "So", "Pi", "Pf"
+    };
+    private static (char) -> boolean property(String name) {
+        switch (name) {
+            case "Lower": return c -> c >= 'a' && c <= 'z';
+            case "Upper": return c -> c >= 'A' && c <= 'Z';
+            case "ASCII": return c -> (int) c < 128;
+            case "Alpha": return c -> isWord(c) && !isDigit(c) && c != '_';
+            case "Digit": return c -> isDigit(c);
+            case "Alnum": return c -> isWord(c) && c != '_';
+            case "Punct": return c -> c > ' ' && c < '\u007F' && (!isWord(c) || c == '_');
+            case "Graph": return c -> c > ' ' && c < '\u007F';
+            case "Print": return c -> c >= ' ' && c < '\u007F';
+            case "Blank": return c -> c == ' ' || c == '\t';
+            case "Cntrl": return c -> c < ' ' || c == '\u007F';
+            case "XDigit": return c -> (int) c < 128 && Character.digit(c, 16) >= 0;
+            case "Space": return c -> isSpace(c);
+            case "javaLowerCase", "IsLowercase": return c -> Character.isLowerCase(c);
+            case "javaUpperCase", "IsUppercase": return c -> Character.isUpperCase(c);
+            case "javaWhitespace": return c -> Character.isWhitespace(c);
+            case "javaLetter": return c -> Character.isLetter(c);
+            case "javaDigit", "IsDigit": return c -> Character.isDigit(c);
+            case "javaLetterOrDigit": return c -> Character.isLetterOrDigit(c);
+            case "IsAlphabetic", "javaAlphabetic": return c -> Character.isAlphabetic((int) c);
+            case "IsWhite_Space", "IsWhiteSpace": return c -> isHorizontal(c) || isVertical(c);
+            case "IsPunctuation": return property("P");
+            case "IsLatin": return c -> Character.isLetter(c) && (c < '\u0250' || (c >= '\u1E00' && c < '\u1F00'));
+            case "IsGreek", "InGreek": return c -> c >= '\u0370' && c < '\u0400';
+            case "IsCyrillic", "InCyrillic": return c -> c >= '\u0400' && c < '\u0530';
+        }
+        if (name.startsWith("Is")) return property(name.substring(2));
+        if (name.startsWith("general_category=")) return property(name.substring(17));
+        if (name.startsWith("gc=")) return property(name.substring(3));
+        long kinds = 0;
+        for (int i = 0; i < TYPES.length; i++) {
+            if (!name.isEmpty() && TYPES[i].startsWith(name)) kinds |= 1L << i;
+        }
+        if (name.equals("LC")) kinds = 0b1110;
+        if (kinds == 0) return null;
+        long wanted = kinds;
+        return c -> (wanted >> Character.getType(c) & 1) != 0;
+    }
+
+    // ----- sets of characters -----
+
+    /// What stands between brackets. The first one is gone already.
+    private (char) -> boolean characters() {
+        boolean isOpposite = eat('^');
+        (char) -> boolean all = null;
+        boolean isStart = true;
+        while (true) {
+            if (has(Pattern.COMMENTS)) skipComments();
+            if (at >= text.length) throw error("Unclosed character class");
+            if (text[at] == ']' && !isStart) {
+                at++;
+                break;
+            }
+            isStart = false;
+            (char) -> boolean part;
+            if (eat("&&")) {
+                // Everything up to the end of the brackets, or to the next `&&`.
+                (char) -> boolean right = null;
+                while (at < text.length && text[at] != ']' && !isAt("&&")) right = either(right, item());
+                if (at >= text.length) throw error("Unclosed character class");
+                if (right == null) continue;
+                var a = all, b = right;
+                all = a == null ? b : x -> a(x) && b(x);
+                continue;
+            }
+            all = either(all, item());
+        }
+        var found = all;
+        if (isOpposite) return x -> !found(x);
+        return found;
+    }
+    private static (char) -> boolean either((char) -> boolean a, (char) -> boolean b) { return a == null ? b : x -> a(x) || b(x); }
+
+    private (char) -> boolean item() {
+        if (eat('[')) return characters();
+        if (eat("\\Q")) {
+            int start = at;
+            while (at < text.length && !isAt("\\E")) at++;
+            String chars = new String(text, start, at - start);
+            eat("\\E");
+            return x -> chars.indexOf(x) >= 0;
+        }
+        if (isAt('\\') && at + 1 < text.length) {
+            at++;
+            var test = kind();
+            if (test != null) return test;
+            at--;
+        }
+        char low = member();
+        if (!isAt('-') || at + 1 >= text.length || text[at + 1] == ']' || text[at + 1] == '[') return range(low, low);
+        at++;
+        char high = member();
+        if (high < low) throw error("Illegal character range");
+        return range(low, high);
+    }
+    private char member() {
+        if (at >= text.length) throw error("Unclosed character class");
+        if (!eat('\\')) return text[at++];
+        if (at == text.length) throw error("Unclosed character class");
+        return single();
+    }
+    private (char) -> boolean range(char low, char high) {
+        if (!has(Pattern.CASE_INSENSITIVE)) return x -> x >= low && x <= high;
+        boolean isUnicode = has(Pattern.UNICODE_CASE);
+        return x -> {
+            if (x >= low && x <= high) return true;
+            char upper = isUnicode ? Character.toUpperCase(x) : swapCase(x);
+            if (upper >= low && upper <= high) return true;
+            char lower = isUnicode ? Character.toLowerCase(upper) : upper;
+            return lower >= low && lower <= high;
+        };
+    }
+}

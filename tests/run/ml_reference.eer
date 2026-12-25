@@ -1,0 +1,157 @@
+// The models compared with what scikit-learn and xgboost compute for the same data.
+
+HashMap<String, double[]> expected = new HashMap<>();
+int checks;
+
+void compare(String name, double[] found, double[] wanted, double tolerance) {
+    if (found.length != wanted.length) throw new AssertionError(name + ": " + found.length + " numbers");
+    for (int i = 0; i < found.length; i++) {
+        double error = Math.abs(found[i] - wanted[i]) / Math.max(1, Math.abs(wanted[i]));
+        checks++;
+        if (!(error <= tolerance)) print(name + ": number " + i + " is " + found[i] + " instead of " + wanted[i]);
+    }
+}
+
+/// Compares the first five rows and the mean of all; every row has `width` numbers.
+void check(String name, double[] predicted, int width, double tolerance) {
+    compare(name, Arrays.copyOf(predicted, 5 * width), expected[name + " rows"], tolerance);
+    compare(name, new Matrix(predicted.length / width, width, predicted).mean(), expected[name + " mean"], tolerance);
+}
+
+XGBoost boost() { return new XGBoost(rounds = 10, maxDepth = 3); }
+
+void extremeBoosting(Dataset value, Dataset flag, Dataset kind) {
+    var squared = boost();
+    squared.fit(value);
+    check("XGBoost squared", squared.predict(value), 1, 1e-6);
+    compare("XGBoost squared gain", squared.importances("gain"), expected["XGBoost squared gain"], 1e-6);
+
+    var regularised = new XGBoost(rounds = 10, maxDepth = 3, lambda = 0.5, alpha = 0.3, gamma = 0.4, minChildWeight = 3);
+    regularised.fit(value);
+    check("XGBoost regularised", regularised.predict(value), 1, 1e-6);
+
+    var absolute = new XGBoost(rounds = 10, maxDepth = 3, objective = "absolute");
+    absolute.fit(value);
+    check("XGBoost absolute", absolute.predict(value), 1, 1e-6);
+
+    var logistic = boost();
+    logistic.fit(flag);
+    check("XGBoost logistic", logistic.predictProba(flag).column(1), 1, 1e-6);
+
+    var softmax = boost();
+    softmax.fit(kind);
+    check("XGBoost softmax", softmax.predictProba(kind).data, 3, 1e-6);
+
+    // The same model once more, with everything that can be a lambda written as one.
+    (double, double) -> double score = (g, h) -> g * g / (h + 1);
+    var lambdas = new XGBoost(
+        rounds = 100,
+        maxDepth = 3,
+        baseScore = Arrays.stream(value.y).average().getAsDouble(),
+        loss = (y, p) -> (p - y) * (p - y) / 2,
+        learningRate = round -> 0.3,
+        weight = row -> 1,
+        gain = (gl, hl, gr, hr) -> score(gl, hl) + score(gr, hr) - score(gl + gr, hl + hr),
+        leafValue = (g, h) -> -g / (h + 1),
+        stopWhen = (round, error) -> round == 9);
+    lambdas.fit(value);
+    check("XGBoost squared", lambdas.predict(value), 1, 1e-6);
+}
+
+/// The same rule as a class of one's own.
+class OwnBoost extends XGBoost {
+    double shrinkage = 1;
+    double leafOutput(double g, double h) { return -g / (h + shrinkage); }
+    double splitGain(double gl, double hl, double gr, double hr) {
+        return g(gl, hl) + g(gr, hr) - g(gl + gr, hl + hr);
+    }
+    private double g(double g, double h) { return g * g / (h + shrinkage); }
+}
+
+void trees(Dataset value, Dataset flag, Dataset kind) {
+    var tree = new DecisionTree(maxDepth = 3, minSamplesLeaf = 4);
+    tree.fit(value);
+    check("DecisionTree value", tree.predict(value), 1, 1e-9);
+    tree.fit(kind);
+    check("DecisionTree kind", tree.predictProba(kind).data, 3, 1e-9);
+    for (var objective : List.of("squared", "absolute", "logistic")) {
+        var model = new GradientBoost(rounds = 10, maxDepth = 2, minSamplesLeaf = 4, objective = objective);
+        boolean isFlag = objective == "logistic";
+        model.fit(isFlag ? flag : value);
+        var predicted = isFlag ? model.predictProba(flag).column(1) : model.predict(value);
+        check("GradientBoost " + objective, predicted, 1, 1e-9);
+    }
+    // A forest is random, so only its quality can be checked.
+    var forest = new RandomForest(outOfBag = true);
+    forest.fit(value);
+    print("forest", forest.score(value) > 0.85, forest.oobScore > 0.3);
+}
+
+void linearModels(Dataset value, Dataset flag) {
+    Map<String, LinearModel> models = Map.of(
+        "LinearRegression", new LinearRegression(),
+        "LinearRegression ridge", new LinearRegression(ridge = 1),
+        "Lasso", new Lasso(alpha = 0.1, tolerance = 1e-13));
+    models.forEach((name, model) -> {
+        model.fit(value);
+        var found = Arrays.copyOf(model.coefficients, 4);
+        found[3] = model.intercept;
+        compare(name, found, expected[name], 1e-8);
+    });
+    var logistic = new LogisticRegression();
+    logistic.fit(flag);
+    var found = Arrays.copyOf(logistic.coefficients.row(0), 4);
+    found[3] = logistic.intercepts[0];
+    compare("LogisticRegression", found, expected["LogisticRegression"], 1e-8);
+    double[] predicted = logistic.predict(flag), p = logistic.predictProba(flag).column(1);
+    double[] measured = {Metrics.accuracy(flag.y, predicted), Metrics.f1(flag.y, predicted), Metrics.auc(flag.y, p), Metrics.logLoss(flag.y, p)};
+    compare("Metrics", measured, expected["Metrics accuracy f1 auc logLoss"], 1e-8);
+}
+
+void others(Dataset value, Dataset flag) {
+    var bayes = new NaiveBayes();
+    bayes.fit(flag);
+    check("NaiveBayes", bayes.predictProba(flag).column(1), 1, 1e-8);
+    var nearest = new KNearest(k = 3);
+    nearest.fit(value);
+    check("KNearest", nearest.predict(value), 1, 1e-8);
+    var pca = new PCA();
+    pca.fit(value.x);
+    compare("PCA variance", pca.variance, expected["PCA variance"], 1e-8);
+    var kmeans = new KMeans(clusters = 3, restarts = 20);
+    kmeans.fit(value.x);
+    compare("KMeans inertia", new double[] {kmeans.inertia}, expected["KMeans inertia"], 1e-8);
+    for (var activation : List.of("relu", "tanh", "sigmoid")) {
+        var net = new NeuralNet(epochs = 500, learningRate = 0.03, patience = 0, activation = activation);
+        net.fit(value);
+        print("network", activation, net.score(value) > 0.85);
+    }
+    var net = new NeuralNet(hidden = {20, 10}, epochs = 500, learningRate = epoch -> 0.02 / (1 + 0.01 * epoch),
+        activation = x -> x / (1 + Math.abs(x)), loss = (y, p) -> Math.log(Math.cosh(p - y)));
+    net.fit(value);
+    print("network of formulas", net.score(value) > 0.85);
+}
+
+void main() {
+    for (var line : Files.readAllLines("tests/data/ml/expected.csv")) {
+        var parts = line.split(",");
+        expected[parts[0]] = Arrays.stream(parts).skip(1).mapToDouble(Double::parseDouble).toArray();
+    }
+    var file = "tests/data/ml/small.csv";
+    var value = Dataset.load(file, target = "value").withoutFeature("flag").withoutFeature("kind");
+    var flag = Dataset.load(file, target = "flag").withoutFeature("value").withoutFeature("kind").withClasses();
+    var kind = Dataset.load(file, target = "kind").withoutFeature("value").withoutFeature("flag");
+    extremeBoosting(value, flag, kind);
+    var own = new OwnBoost(rounds = 10, maxDepth = 3);
+    own.fit(value);
+    check("XGBoost squared", own.predict(value), 1, 1e-6);
+
+    // The others do not support missing values.
+    value = value.withoutFeature("d");
+    flag = flag.withoutFeature("d");
+    kind = kind.withoutFeature("d");
+    trees(value, flag, kind);
+    linearModels(value, flag);
+    others(value, flag);
+    print(checks, "numbers compared");
+}

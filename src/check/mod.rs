@@ -14,12 +14,16 @@ mod expr;
 mod infer;
 mod lambda;
 mod names;
+mod overload;
 mod pattern;
 mod resolve;
 mod statics;
 mod stmt;
+mod structs;
 mod switch;
 mod synth;
+mod unsafe_code;
+pub(crate) use unsafe_code::is_volatile;
 
 pub use class::{Class, Field};
 
@@ -60,8 +64,26 @@ pub(crate) struct Sig {
     /// What to use for each unknown type argument when nothing else is known about it.
     /// The parameters and result refer to them as `TyKind::Infer(0)`, `Infer(1)`, ...
     pub fallbacks: Vec<Ty>,
+    /// What ties them together.
+    pub relations: Vec<Relation>,
     /// How many of them are written `<T, ...>` before the result type. The others stand for `?`.
     pub declared: usize,
+}
+
+/// Something that is declared about a type parameter, or about the type that a `?` stands for.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Relation {
+    pub param: usize,
+    /// `? super T` instead of `? extends T`.
+    pub is_super: bool,
+    pub of: Ty,
+}
+
+/// The type parameters of a function while its header is read.
+#[derive(Default)]
+struct Header {
+    fallbacks: Vec<Ty>,
+    relations: Vec<Relation>,
 }
 
 /// Where code stands, which decides what its names mean.
@@ -183,6 +205,8 @@ pub(crate) struct FnCtx {
     pub assigned: Vec<LocalId>,
     pub targets: Vec<Target>,
     pub unsafe_depth: usize,
+    /// This statement was already reported for not being in `unsafe` code.
+    pub reported_unsafe: bool,
     /// A lambda also sees the variables of the function below it on the stack.
     pub is_lambda: bool,
     /// The class that is being constructed: its `final` fields get their values here.
@@ -224,16 +248,34 @@ pub struct Checker<'a> {
     pub inits: Vec<ir::Init>,
     cells: Vec<ir::Cell>,
     queue: VecDeque<FuncId>,
+    /// Functions that only code that was tried out has used.
+    dormant: HashSet<FuncId>,
+    /// Names that some class uses for several methods with the same number of parameters. With
+    /// some type arguments, such methods may have the same parameters.
+    twins: HashSet<Sym>,
+    /// How many pieces of code are being tried out, one inside the other.
+    trials: u32,
+    /// Mistakes in declarations, found while something was tried out.
+    late_diags: Vec<Diagnostic>,
     fns: Vec<FnCtx>,
     pub(crate) env: Env,
-    /// While the header of a function is read: what to use for the types that `?` stands for.
-    wildcards: Option<Vec<Ty>>,
+    /// While the parameters of a function are read, each `?` becomes a type parameter.
+    wildcards: Option<Header>,
     next_target: u32,
     dispatch: class::Dispatch,
+    /// The versions of default methods that structs have.
+    default_methods: HashMap<(ClassId, TemplateId), TemplateId>,
     special: resolve::Special,
     bound_checks: Vec<resolve::BoundCheck>,
+    /// Whether the type of the last value was partly guessed, for lack of a type it should have.
+    is_guess: bool,
+    /// The type that the body of the next lambda should have if possible.
+    body_want: Option<Ty>,
+    /// The class that the result of the last call that was wrong would have had.
+    failed: Option<ClassId>,
     misused: resolve::Misused,
     shared_elems: HashSet<Ty>,
+    libraries: BTreeSet<String>,
 }
 
 /// The checked program, ready for code generation.
@@ -251,6 +293,8 @@ pub struct Program {
     pub shared_elems: HashSet<Ty>,
     /// Functions that the runtime calls.
     pub exported: Vec<FuncId>,
+    /// Libraries that `@Link` names.
+    pub libraries: BTreeSet<String>,
     /// The class with the methods of each type of array.
     pub array_classes: HashMap<Ty, ClassId>,
 }
@@ -284,15 +328,24 @@ pub fn check(
         inits: Vec::new(),
         cells: Vec::new(),
         queue: VecDeque::new(),
+        dormant: HashSet::new(),
+        twins: HashSet::new(),
+        trials: 0,
+        late_diags: Vec::new(),
         fns: Vec::new(),
         env: Env::default(),
         wildcards: None,
         next_target: 0,
         dispatch: class::Dispatch::default(),
+        default_methods: HashMap::new(),
         special: resolve::Special::default(),
         bound_checks: Vec::new(),
+        is_guess: false,
+        body_want: None,
+        failed: None,
         misused: resolve::Misused::default(),
         shared_elems: HashSet::new(),
+        libraries: BTreeSet::new(),
     };
     for (file, module) in &modules {
         c.declare(*file, module);
@@ -301,6 +354,10 @@ pub fn check(
     let exported = c.check_all();
     let main = c.find_main();
     c.drain_queue();
+    c.find_changes();
+    for d in std::mem::take(&mut c.late_diags) {
+        c.report(d);
+    }
     let failed = c.diags.iter().any(|d| d.severity == crate::diag::Severity::Error);
     let classes = c.classes.iter().enumerate();
     let array_classes = classes
@@ -319,6 +376,7 @@ pub fn check(
             versions: c.dispatch.versions,
             shared_elems: c.shared_elems,
             exported,
+            libraries: c.libraries,
             array_classes,
         }),
         _ => None,
@@ -345,8 +403,21 @@ impl<'a> Checker<'a> {
     /// Runs `f` as if at another place in the program.
     pub(crate) fn in_env<T>(&mut self, env: Env, f: impl FnOnce(&mut Self) -> T) -> T {
         let old = std::mem::replace(&mut self.env, env);
-        let result = f(self);
+        let result = self.lasting(f);
         self.env = old;
+        result
+    }
+
+    /// Runs `f`, which checks something that does not depend on the current code. Its mistakes
+    /// count even if the current code is only tried out.
+    fn lasting<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        if self.trials == 0 {
+            return f(self);
+        }
+        let diags = std::mem::take(&mut self.diags);
+        let result = f(self);
+        let new = std::mem::replace(&mut self.diags, diags);
+        self.late_diags.extend(new);
         result
     }
 
@@ -461,7 +532,9 @@ impl<'a> Checker<'a> {
         let ast = self.template(id).ast.clone();
         let sig = self.signature(id);
         for &other in same_name.iter().take_while(|o| **o != id) {
-            if self.signature(other).params == sig.params {
+            // `<T extends Comparable<T>>` and `<T>` may differ in nothing else.
+            let theirs = self.template(other).ast.clone();
+            if self.signature(other).params == sig.params && synth::same_bounds(&ast, &theirs) {
                 let first = self.template(other).ast.name_span;
                 let msg = format!("`{}` is already declared with these parameters", ast.name);
                 self.report(
@@ -527,26 +600,24 @@ impl<'a> Checker<'a> {
         let ast = t.ast.clone();
         let mut env = t.env.clone();
         // `new Box<>(5)`: the constructor also has to find out what the class's own types are.
-        let mut fallbacks = Vec::new();
-        if let Some(owner) = t.owner {
-            let args = &self.classes[owner.0 as usize].args;
-            if args.iter().any(|a| self.types.is_open(*a)) {
-                fallbacks = vec![Ty::OBJECT; args.len()];
-            }
-        }
+        let mut fallbacks = t.owner.map_or(Vec::new(), |owner| vec![Ty::OBJECT; self.open_args(owner)]);
         let first = fallbacks.len();
         for (i, p) in ast.type_params.iter().enumerate() {
             env.declare(p.name, TypeName::Param(self.types.infer(first + i)));
             fallbacks.push(Ty::OBJECT);
         }
         let declared = fallbacks.len();
-        let outer_wildcards = self.wildcards.replace(fallbacks);
+        let outer_wildcards = self.wildcards.replace(Header { fallbacks, relations: Vec::new() });
         let (params, ret, variadic) = self.in_env(env, |c| {
             for (i, p) in ast.type_params.iter().enumerate() {
                 if let Some(bound) = p.bounds.first() {
                     let bound = c.resolve_type(bound);
-                    if !c.types.is_open(bound) && !bound.is_error() {
-                        c.wildcards.as_mut().unwrap()[first + i] = bound;
+                    let is_open = c.types.is_open(bound);
+                    let header = c.wildcards.as_mut().unwrap();
+                    if is_open {
+                        header.relations.push(Relation { param: first + i, is_super: false, of: bound });
+                    } else if !bound.is_error() {
+                        header.fallbacks[first + i] = bound;
                     }
                 }
             }
@@ -564,16 +635,25 @@ impl<'a> Checker<'a> {
             c.wildcards = wildcards;
             (params, ret, variadic)
         });
-        let fallbacks = std::mem::replace(&mut self.wildcards, outer_wildcards).unwrap();
-        let sig = Rc::new(Sig { params, ret, variadic, fallbacks, declared });
+        let Header { fallbacks, relations } =
+            std::mem::replace(&mut self.wildcards, outer_wildcards).unwrap();
+        let sig = Rc::new(Sig { params, ret, variadic, fallbacks, relations, declared });
         self.templates[id.0 as usize].sig = Some(sig.clone());
         sig
     }
 
+    /// How many type parameters a class leaves open. They are numbered from 0.
+    pub(crate) fn open_args(&self, c: ClassId) -> usize {
+        self.class(c).args.iter().map(|a| self.types.open_count(*a)).max().unwrap_or(0)
+    }
+
     /// The compiled form of a function for the given type arguments. Its body is checked later.
     pub(crate) fn instance(&mut self, id: TemplateId, args: Vec<Ty>) -> FuncId {
-        if let Some(f) = self.template(id).insts.get(&args) {
-            return *f;
+        if let Some(&f) = self.template(id).insts.get(&args) {
+            if self.dormant.remove(&f) {
+                self.queue.push_back(f);
+            }
+            return f;
         }
         let sig = self.signature(id);
         let bound: Vec<Option<Ty>> = args.iter().copied().map(Some).collect();
@@ -595,6 +675,14 @@ impl<'a> Checker<'a> {
             let default = || format!("eer_{}", name.replace('.', "_"));
             ir::Linkage::Runtime(symbol("Symbol").unwrap_or_else(default))
         } else {
+            if let Some(library) = symbol("Link") {
+                let is_name = |c: char| c.is_ascii_alphanumeric() || "_+.".contains(c);
+                if library.is_empty() || !library.chars().all(is_name) {
+                    self.error(ast.name_span, format!("`{library}` is not the name of a library"));
+                } else {
+                    self.libraries.insert(library);
+                }
+            }
             ir::Linkage::C(symbol("Symbol").unwrap_or_else(|| ast.name.to_string()))
         };
         let in_interface = owner.is_some_and(|c| self.class(c).kind == ClassKind::Interface);
@@ -618,12 +706,14 @@ impl<'a> Checker<'a> {
                 linkage,
                 params,
                 has_this: owner.is_some() && !is_static,
+                changes_this: false,
                 c_variadic: sig.variadic && ast.mods.is_native,
                 ret,
                 body: None,
                 span: ast.name_span,
                 is_std,
                 inline: ast.mods.attr("Inline").is_some(),
+                unchecked: is_std && ast.mods.attr("Unchecked").is_some(),
                 class: class.map(|c| c.0),
                 class_init,
                 has_effects: ast.mods.is_native && ast.mods.attr("Pure").is_none(),
@@ -739,6 +829,7 @@ impl<'a> Checker<'a> {
             assigned: Vec::new(),
             targets: Vec::new(),
             unsafe_depth: 0,
+            reported_unsafe: false,
             is_lambda: false,
             constructs: None,
             before_super: false,
@@ -774,6 +865,7 @@ impl<'a> Checker<'a> {
         }
         match self.types.kind(t) {
             TyKind::Class(c) | TyKind::Struct(c) => self.class(*c).name.clone(),
+            TyKind::Boxed(s) if self.types.is_struct(*s) => format!("Nullable<{}>", self.show(*s)),
             TyKind::Boxed(p) => wrapper_name(*p).to_string(),
             TyKind::Nullable(t) => self.show(*t),
             TyKind::Array(e) => match self.show(*e) {

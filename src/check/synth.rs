@@ -12,6 +12,7 @@ pub(crate) fn expand(ast: &Rc<ClassDecl>, is_anonymous: bool) -> Rc<ClassDecl> {
     match ast.kind {
         ClassKind::Record => Rc::new(record(ast)),
         ClassKind::Enum => Rc::new(enumeration(ast, has_constructor)),
+        ClassKind::Struct => Rc::new(structure(ast, has_constructor)),
         ClassKind::Class if !has_constructor && !is_anonymous => {
             let mut decl = (**ast).clone();
             add(&mut decl, &format!("@Implied {}() {{}}", ast.name));
@@ -29,6 +30,7 @@ pub(crate) fn passing_constructor(class: &ClassDecl, parent: &FuncDecl) -> Rc<Fu
     let mut made = Rc::into_inner(made).unwrap();
     made.params = parent.params.clone();
     made.mods.vis = parent.mods.vis;
+    made.mods.is_unsafe = parent.mods.is_unsafe;
     Rc::new(made)
 }
 
@@ -129,6 +131,106 @@ fn record(ast: &ClassDecl) -> ClassDecl {
     decl
 }
 
+/// A struct can be made from all its fields or from none, unless it has constructors, and is
+/// compared and printed field by field.
+fn structure(ast: &ClassDecl, has_constructor: bool) -> ClassDecl {
+    let mut decl = ast.clone();
+    let name = ast.name;
+    let own = match &ast.type_params[..] {
+        [] => name.to_string(),
+        params => {
+            let params: Vec<&str> = params.iter().map(|p| p.name.as_str()).collect();
+            format!("{name}<{}>", params.join(", "))
+        }
+    };
+    let fields: Vec<&Rc<FieldDecl>> = ast.fields.iter().filter(|f| !f.mods.is_static).collect();
+    let each = |what: &dyn Fn(Sym) -> String| -> Vec<String> { fields.iter().map(|f| what(f.name)).collect() };
+    let mut source = String::new();
+    if !has_constructor {
+        let _ = writeln!(source, "@Inline {name}() {{}}");
+        if !fields.is_empty() && fields.iter().all(|f| f.ty.is_some()) {
+            decl.methods.push(Rc::new(from_all_fields(ast, &fields)));
+        }
+    }
+    if !has_method(ast, "operator==", 1) && !has_method(ast, "operator==", 2) {
+        let same = each(&|f| format!("this.{f} == other.{f}")).join(" && ");
+        let same = if fields.is_empty() { "true" } else { &same };
+        let _ = writeln!(source, "@Inline public boolean operator==({own} other) {{ return {same}; }}");
+    }
+    let compares = |to: &str| {
+        ast.methods.iter().any(|m| {
+            let param = m.params.first().and_then(|p| p.ty.as_ref()).map(|t| &t.kind);
+            let is_same = matches!(param, Some(TypeExprKind::Named { path, .. }) if path.last().unwrap().as_str() == to);
+            m.name.as_str() == "equals" && m.params.len() == 1 && is_same
+        })
+    };
+    if !compares("Object") {
+        let _ = writeln!(
+            source,
+            "public boolean equals(Object o) {{ return o instanceof {own} other && this.equals(other); }}"
+        );
+        if !compares(name.as_str()) {
+            let same = each(&|f| format!("Objects.equals(this.{f}, other.{f})")).join(" && ");
+            let same = if fields.is_empty() { "true" } else { &same };
+            let _ = writeln!(source, "public boolean equals({own} other) {{ return {same}; }}");
+        }
+    }
+    if !has_method(ast, "hashCode", 0) {
+        let add = each(&|f| format!("hash = 31 * hash + Objects.hashCode(this.{f}); ")).concat();
+        let _ = writeln!(source, "public int hashCode() {{ int hash = 0; {add}return hash; }}");
+    }
+    if !has_method(ast, "toString", 0) {
+        let text = each(&|f| format!("{f}=\" + this.{f} + \"")).join(", ");
+        let _ = writeln!(source, "public String toString() {{ return \"{name}[{text}]\"; }}");
+    }
+    add(&mut decl, &source);
+    decl
+}
+
+/// `Point(double x, double y)`. A field with a constant as its first value makes the parameter
+/// optional. A `final` field that has a value gets no parameter.
+fn from_all_fields(ast: &ClassDecl, fields: &[&Rc<FieldDecl>]) -> FuncDecl {
+    let fixed = |f: &FieldDecl| f.init.clone().filter(|_| f.mods.is_final);
+    let set: String = fields.iter().map(|f| format!("this.{0} = {0}; ", f.name)).collect();
+    let source = format!("@Inline @{EVERY_FIELD} {}() {{ {set}}}", ast.name);
+    let made = parse_members(&source, ast.name, ast.kind, ast.name_span).methods.remove(0);
+    let mut made = Rc::into_inner(made).unwrap();
+    for (f, s) in fields.iter().zip(&mut made.body.as_mut().unwrap().stmts) {
+        if let (Some(init), StmtKind::Expr(e)) = (fixed(f), &mut s.kind) {
+            let ExprKind::Assign { value, .. } = &mut e.kind else { continue };
+            **value = init;
+        }
+    }
+    let is_plain = |e: &Expr| {
+        super::statics::may_be_constant(e) && !fields.iter().any(|f| mentions(e, f.name))
+    };
+    let param = |f: &&Rc<FieldDecl>| Param {
+        name: f.name,
+        span: f.name_span,
+        ty: f.ty.clone(),
+        default: f.init.clone().filter(is_plain),
+        variadic: false,
+    };
+    made.params = fields.iter().filter(|f| fixed(f).is_none()).map(param).collect();
+    made
+}
+
+/// Marks the constructor that gives every field a value, so that their own first values are
+/// not needed.
+pub(crate) const EVERY_FIELD: &str = "EveryField";
+
+/// Whether a simple expression uses the variable `name`.
+fn mentions(e: &Expr, name: Sym) -> bool {
+    match &e.kind {
+        ExprKind::Name(n) => *n == name,
+        ExprKind::Paren(a) | ExprKind::Unary(_, a) | ExprKind::Cast(_, a) => mentions(a, name),
+        ExprKind::Field { base, .. } => mentions(base, name),
+        ExprKind::Binary(_, a, b) | ExprKind::And(a, b) | ExprKind::Or(a, b) => mentions(a, name) || mentions(b, name),
+        ExprKind::Ternary(a, b, c) => [a, b, c].into_iter().any(|e| mentions(e, name)),
+        _ => false,
+    }
+}
+
 fn enumeration(ast: &ClassDecl, has_constructor: bool) -> ClassDecl {
     let mut decl = ast.clone();
     let name = ast.name;
@@ -136,7 +238,7 @@ fn enumeration(ast: &ClassDecl, has_constructor: bool) -> ClassDecl {
     let mut source = format!(
         "private static final {name}[] $VALUES = {{ {} }};
          public static {name}[] values() {{ return $VALUES.clone(); }}
-         public static {name} valueOf(String name) {{ return Enum.find($VALUES, name, \"{name}\"); }}
+         public static {name} valueOf(String name) {{ return Enum.find($VALUES, name, {name}.class); }}
         ",
         constants.join(", ")
     );
@@ -151,6 +253,15 @@ fn enumeration(ast: &ClassDecl, has_constructor: bool) -> ClassDecl {
     decl
 }
 
+/// Whether the type parameters of two functions ask the same of their types.
+pub(crate) fn same_bounds(a: &FuncDecl, b: &FuncDecl) -> bool {
+    fn bounds(f: &FuncDecl) -> Vec<&TypeExpr> {
+        f.type_params.iter().flat_map(|p| &p.bounds).collect()
+    }
+    let (a, b) = (bounds(a), bounds(b));
+    a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| same_type(a, b))
+}
+
 fn same_type(a: &TypeExpr, b: &TypeExpr) -> bool {
     let all = |a: &[TypeExpr], b: &[TypeExpr]| {
         a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_type(a, b))
@@ -163,8 +274,8 @@ fn same_type(a: &TypeExpr, b: &TypeExpr) -> bool {
         (TypeExprKind::Array(a), TypeExprKind::Array(b)) => same_type(a, b),
         (TypeExprKind::Ptr(a, v), TypeExprKind::Ptr(b, w)) => v == w && same_type(a, b),
         (TypeExprKind::Fn(a, r), TypeExprKind::Fn(b, s)) => all(a, b) && same_type(r, s),
-        (TypeExprKind::Wildcard(a), TypeExprKind::Wildcard(b)) => match (a, b) {
-            (Some(a), Some(b)) => same_type(a, b),
+        (TypeExprKind::Wildcard(a, x), TypeExprKind::Wildcard(b, y)) => match (a, b) {
+            (Some(a), Some(b)) => x == y && same_type(a, b),
             (a, b) => a.is_none() && b.is_none(),
         },
         _ => false,

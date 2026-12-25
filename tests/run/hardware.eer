@@ -1,0 +1,116 @@
+// Assembly, C functions, memory outside of the collector's reach, and exact layouts.
+
+@Packed struct Header {
+    byte kind;
+    int size;
+    short flags;
+}
+
+struct Loose {
+    byte kind;
+    int size;
+    short flags;
+}
+
+@Align(16) struct Wide {
+    float x;
+}
+
+@Packed struct Message {
+    Header header;
+    byte end;
+}
+
+native double cosh(double x);
+@Symbol("strtol") native unsafe long parse(byte* text, byte** end, int base);
+@Link("m") native double cbrt(double x);
+native unsafe void qsort(void* start, ulong count, ulong size, void* compare);
+
+int addWithCarry(uint a, uint b) {
+    uint sum = a;
+    ubyte carry;
+    unsafe {
+        asm("addl %2, %0\n\tsetc %1" : "+r"(sum), "=q"(carry) : "r"(b) : "cc");
+    }
+    print(sum, carry);
+    return carry;
+}
+
+struct Cell {
+    int[] log;
+    long value;
+}
+
+void main() {
+    print(sizeof(Header), sizeof(Loose), sizeof(Wide), sizeof(Message));
+    print(sizeof(int), sizeof(char), sizeof(double), sizeof(String), sizeof(void*));
+    print(cosh(1.0), cbrt(8.0));
+
+    addWithCarry(0xFFFFFFFFu, 1u);
+    addWithCarry(2u, 3u);
+
+    long[] results = new long[2];
+    Cell cell = new Cell();
+    unsafe {
+        asm("movq $7, %0\n\tleaq (%2, %2, 2), %1" : "=&r"(results[1]), "=r"(cell.value) : "r"(14L));
+        asm("nop");
+        asm("" ::: "memory");
+    }
+    print(results, cell.value);
+
+    unsafe {
+        // An array of our own.
+        int count = 10;
+        int* squares = (int*) Memory.allocate(count * sizeof(int));
+        print("starts with", squares[9]);
+        for (int i = 0; i < count; i++) squares[i] = i * i;
+        squares = (int*) Memory.resize(squares, 2 * count * sizeof(int));
+        Memory.copy(squares + count, squares, count * sizeof(int));
+        int sum = 0;
+        for (int* p = squares; p < squares + 2 * count; p++) sum += *p;
+        print("sum", sum, Memory.compare(squares, squares + count, 40));
+        Memory.fill(squares, -1, 8);
+        print(squares[0], squares[1], squares[2]);
+        Memory.free(squares);
+
+        // Text for C.
+        byte* text = Memory.chars("ff rest: ü");
+        byte* end = null;
+        print(parse(text, &end, 16), Memory.text(end));
+        Memory.free(text);
+
+        // A message as it arrives from a network.
+        byte* bytes = (byte*) Memory.allocate(sizeof(Message));
+        bytes[0] = 5;
+        bytes[1] = 0x10;
+        bytes[2] = 0x27;
+        bytes[5] = 3;
+        bytes[7] = 99;
+        Message* m = (Message*) bytes;
+        print(m.header.kind, m.header.size, m.header.flags, m.end);
+        m.header.size = 0x01020304;
+        print(bytes[1], bytes[2], bytes[3], bytes[4]);
+        Memory.free(bytes);
+        Wide[] wides = new Wide[3];
+        print((long) &wides[1] % 16);
+    }
+
+    int counter = 5;
+    long big = 1L << 40;
+    unsafe {
+        print(Atomic.add(&counter, 3), counter, Atomic.swap(&counter, 1), Atomic.load(&counter));
+        print(Atomic.compareAndSet(&counter, 1, 9), Atomic.compareAndSet(&counter, 1, 10), counter);
+        Atomic.or(&big, 1L);
+        Atomic.and(&big, 0xFFL);
+        print(big);
+    }
+    long start = Cpu.cycles();
+    Cpu.pause();
+    Cpu.fence();
+    print(Cpu.cycles() > start, Cpu.count() > 0, Cpu.pageSize() % 4096);
+    try {
+        unsafe { Memory.allocate(-1); }
+    } catch (OutOfMemoryError e) {
+        print(e);
+    }
+}

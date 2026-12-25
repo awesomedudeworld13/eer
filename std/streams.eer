@@ -1,0 +1,1175 @@
+// Streams: values that go through a chain of functions one at a time, and only as far as the end of
+// the chain asks for them.
+
+// ----- where values come from -----
+
+/// One step of a chain. `next` gets the next value ready, if there is one.
+@Package("java.util.stream") abstract class Source<T> {
+    T value;
+    abstract boolean next();
+    /// How many values there will be, or -1 if only trying it would tell.
+    long size() { return -1; }
+}
+
+@Package("java.util.stream") final class ArraySource<T> extends Source<T> {
+    private final T[] items;
+    private final int to;
+    private int at;
+
+    ArraySource(T[] items, int from, int to) {
+        this.items = items;
+        this.to = to;
+        at = from;
+    }
+
+    boolean next() {
+        if (at >= to) return false;
+        value = items[at++];
+        return true;
+    }
+    long size() { return to - at; }
+}
+@Package("java.util.stream") final class CollectionSource<T> extends Source<T> {
+    private final Collection<T> items;
+    private Iterator<T> all;
+    CollectionSource(Collection<T> items) { this.items = items; }
+
+    // Changes of the collection count until the first value is needed.
+    boolean next() {
+        if (all == null) all = items.iterator();
+        if (!all.hasNext()) return false;
+        value = all.next();
+        return true;
+    }
+    long size() { return items.size(); }
+}
+@Package("java.util.stream") final class IteratorSource<T> extends Source<T> {
+    private final Iterator<T> all;
+    IteratorSource(Iterator<T> all) { this.all = all; }
+    boolean next() {
+        if (!all.hasNext()) return false;
+        value = all.next();
+        return true;
+    }
+}
+@Package("java.util.stream") final class RangeSource extends Source<int> {
+    private long at;
+    private final long to;
+    RangeSource(long at, long to) {
+        this.at = at;
+        this.to = to;
+    }
+    boolean next() {
+        if (at >= to) return false;
+        value = (int) at++;
+        return true;
+    }
+    long size() { return Math.max(to - at, 0); }
+}
+@Package("java.util.stream") final class LongRangeSource extends Source<long> {
+    private long at;
+    private final long last;
+    private boolean isDone;
+    LongRangeSource(long at, long last) {
+        this.at = at;
+        this.last = last;
+        isDone = at > last;
+    }
+    boolean next() {
+        if (isDone) return false;
+        value = at;
+        if (at == last) isDone = true;
+        else at++;
+        return true;
+    }
+    long size() { return isDone ? 0 : last - at + 1; }
+}
+/// `seed`, `change(seed)`, `change(change(seed))` and so on.
+@Package("java.util.stream") final class RepeatSource<T> extends Source<T> {
+    private final T seed;
+    private final (T) -> boolean test;
+    private final (T) -> T change;
+    private boolean isStarted, isDone;
+
+    RepeatSource(T seed, (T) -> boolean test, (T) -> T change) {
+        this.seed = seed;
+        this.test = test;
+        this.change = change;
+    }
+    boolean next() {
+        if (isDone) return false;
+        value = isStarted ? change(value) : seed;
+        isStarted = true;
+        isDone = test != null && !test(value);
+        return !isDone;
+    }
+}
+@Package("java.util.stream") final class MadeSource<T> extends Source<T> {
+    private final () -> T make;
+    MadeSource(() -> T make) { this.make = make; }
+    boolean next() {
+        value = make();
+        return true;
+    }
+}
+
+// ----- what happens to them -----
+
+@Package("java.util.stream") final class MapSource<T, R> extends Source<R> {
+    private final Source<T> from;
+    private final (T) -> R change;
+    MapSource(Source<T> from, (T) -> R change) {
+        this.from = from;
+        this.change = change;
+    }
+    boolean next() {
+        if (!from.next()) return false;
+        value = change(from.value);
+        return true;
+    }
+    long size() { return from.size(); }
+}
+@Package("java.util.stream") final class FilterSource<T> extends Source<T> {
+    private final Source<T> from;
+    private final (T) -> boolean test;
+    FilterSource(Source<T> from, (T) -> boolean test) {
+        this.from = from;
+        this.test = test;
+    }
+    boolean next() {
+        while (from.next()) {
+            if (!test(from.value)) continue;
+            value = from.value;
+            return true;
+        }
+        return false;
+    }
+}
+@Package("java.util.stream") final class PeekSource<T> extends Source<T> {
+    private final Source<T> from;
+    private final (T) -> void action;
+    PeekSource(Source<T> from, (T) -> void action) {
+        this.from = from;
+        this.action = action;
+    }
+    boolean next() {
+        if (!from.next()) return false;
+        value = from.value;
+        action(value);
+        return true;
+    }
+    long size() { return from.size(); }
+}
+/// All values of several sources that come one after the other.
+@Package("java.util.stream") final class FlatSource<T> extends Source<T> {
+    private final Source<Source<T>> all;
+    private Source<T> current;
+    FlatSource(Source<Source<T>> all) { this.all = all; }
+    boolean next() {
+        while (current == null || !current.next()) {
+            if (!all.next()) return false;
+            current = all.value;
+        }
+        value = current.value;
+        return true;
+    }
+}
+@Package("java.util.stream") final class JoinSource<T> extends Source<T> {
+    private final Source<T> first, second;
+    private boolean isSecond;
+    JoinSource(Source<T> first, Source<T> second) {
+        this.first = first;
+        this.second = second;
+    }
+    boolean next() {
+        if (!isSecond) {
+            if (first.next()) {
+                value = first.value;
+                return true;
+            }
+            isSecond = true;
+        }
+        if (!second.next()) return false;
+        value = second.value;
+        return true;
+    }
+    long size() { return first.size() < 0 || second.size() < 0 ? -1 : first.size() + second.size(); }
+}
+/// Leaves out `skip` values and then gives at most `count`.
+@Package("java.util.stream") final class PartSource<T> extends Source<T> {
+    private final Source<T> from;
+    private long skip, count;
+    PartSource(Source<T> from, long skip, long count) {
+        this.from = from;
+        this.skip = skip;
+        this.count = count;
+    }
+    boolean next() {
+        for (; skip > 0; skip--) if (!from.next()) return false;
+        if (count == 0 || !from.next()) return false;
+        count--;
+        value = from.value;
+        return true;
+    }
+    long size() { return from.size() < 0 ? -1 : Math.min(count, Math.max(from.size() - skip, 0)); }
+}
+@Package("java.util.stream") final class TakeWhileSource<T> extends Source<T> {
+    private final Source<T> from;
+    private final (T) -> boolean test;
+    private boolean isDone;
+    TakeWhileSource(Source<T> from, (T) -> boolean test) {
+        this.from = from;
+        this.test = test;
+    }
+    boolean next() {
+        if (isDone || !from.next()) return false;
+        value = from.value;
+        isDone = !test(value);
+        return !isDone;
+    }
+}
+@Package("java.util.stream") final class DropWhileSource<T> extends Source<T> {
+    private final Source<T> from;
+    private final (T) -> boolean test;
+    private boolean isStarted;
+    DropWhileSource(Source<T> from, (T) -> boolean test) {
+        this.from = from;
+        this.test = test;
+    }
+    boolean next() {
+        while (from.next()) {
+            if (!isStarted && test(from.value)) continue;
+            isStarted = true;
+            value = from.value;
+            return true;
+        }
+        return false;
+    }
+}
+/// Needs all values before it can give the first one.
+@Package("java.util.stream") final class SortedSource<T> extends Source<T> {
+    private final Source<T> from;
+    private final Comparator<? super T> order;
+    private Source<T> sorted;
+    SortedSource(Source<T> from, Comparator<? super T> order) {
+        this.from = from;
+        this.order = order;
+    }
+    boolean next() {
+        if (sorted == null) {
+            T[] items = Streams.toArray(from);
+            Arrays.sort(items, 0, items.length, order);
+            sorted = new ArraySource<T>(items, 0, items.length);
+        }
+        if (!sorted.next()) return false;
+        value = sorted.value;
+        return true;
+    }
+    long size() { return from.size(); }
+}
+
+/// Lets a loop go through a stream.
+@Package("java.util.stream") final class SourceIterator<T> implements Iterator<T> {
+    private final Source<T> from;
+    private boolean isReady, isDone;
+    SourceIterator(Source<T> from) { this.from = from; }
+    boolean hasNext() {
+        if (!isReady && !isDone) {
+            isReady = from.next();
+            isDone = !isReady;
+        }
+        return isReady;
+    }
+    T next() {
+        if (!hasNext()) throw new NoSuchElementException();
+        isReady = false;
+        return from.value;
+    }
+}
+
+@Package("java.util.stream") final class Streams {
+    static <T> T[] toArray(Source<T> from) {
+        T[] items = new T[(int) Math.max(from.size(), 0)];
+        int count = 0;
+        while (from.next()) {
+            if (count == items.length) items = Arrays.copyOf(items, Arrays.larger(count, count + 1));
+            items[count++] = from.value;
+        }
+        return count == items.length ? items : Arrays.copyOf(items, count);
+    }
+    static <T> Source<T> distinct(Source<T> from) {
+        HashSet<T> seen = new HashSet<>();
+        return new FilterSource<T>(from, x -> seen.add(x));
+    }
+    static long positive(long count) {
+        if (count < 0) throw new IllegalArgumentException(String.valueOf(count));
+        return count;
+    }
+    static <T> long count(Source<T> from) {
+        long count = from.size();
+        if (count >= 0) return count;
+        for (count = 0; from.next(); ) count++;
+        return count;
+    }
+}
+
+/// What all kinds of streams have in common.
+@Package("java.util.stream") abstract class BaseStream<T> implements AutoCloseable {
+    private Source<T> source;
+    private List<Runnable> closers;
+
+    BaseStream(Source<T> source) { this.source = source; }
+
+    /// The values. A stream can only be used once.
+    final Source<T> take() {
+        if (source == null) throw new IllegalStateException("stream has already been operated upon or closed");
+        Source<T> taken = source;
+        source = null;
+        return taken;
+    }
+    boolean isParallel() { return false; }
+    void close() {
+        source = null;
+        if (closers == null) return;
+        List<Runnable> actions = closers;
+        closers = null;
+        for (Runnable action : actions) action.run();
+    }
+    protected void addCloser(Runnable action) {
+        if (closers == null) closers = new ArrayList<>();
+        closers.add(action);
+    }
+}
+
+/// Values that go through a chain of functions: `list.stream().filter(x -> x > 0).map(x -> x * x).toList()`.
+@Package("java.util.stream") final class Stream<T> extends BaseStream<T> {
+    static <T> Stream<T> of(T... items) { return new Stream<T>(new ArraySource<T>(items, 0, items.length)); }
+    static <T> Stream<T> ofNullable(Nullable<T> item) { return item == null ? Stream.<T>empty() : Stream.<T>of((T) item); }
+    static <T> Stream<T> empty() { return new Stream<T>(new ArraySource<T>(new T[0], 0, 0)); }
+    /// `start`, `change(start)`, `change(change(start))` and so on without an end.
+    static <T> Stream<T> iterate(T start, UnaryOperator<T> change) {
+        return new Stream<T>(new RepeatSource<T>(start, null, x -> change.apply(x)));
+    }
+    static <T> Stream<T> iterate(T start, Predicate<? super T> test, UnaryOperator<T> change) {
+        return new Stream<T>(new RepeatSource<T>(start, x -> test.test(x), x -> change.apply(x)));
+    }
+    static <T> Stream<T> generate(Supplier<? extends T> make) { return new Stream<T>(new MadeSource<T>(() -> make.get())); }
+    static <T> Stream<T> concat(Stream<? extends T> a, Stream<? extends T> b) {
+        return new Stream<T>(new JoinSource<T>(a.map(x -> (T) x).take(), b.map(x -> (T) x).take()));
+    }
+    static <T> Builder<T> builder() { return new Builder<T>(); }
+
+    @Package("java.util.stream") static final class Builder<T> {
+        private final List<T> items = new ArrayList<>();
+        Builder<T> add(T item) {
+            items.add(item);
+            return this;
+        }
+        void accept(T item) { items.add(item); }
+        Stream<T> build() { return items.stream(); }
+    }
+
+    // ----- changing what comes through -----
+
+    Stream<T> filter(Predicate<? super T> test) { return new Stream<T>(new FilterSource<T>(take(), x -> test.test(x))); }
+    Stream<T> peek(Consumer<? super T> action) { return new Stream<T>(new PeekSource<T>(take(), x -> action.accept(x))); }
+    /// Leaves out values that have come through before.
+    Stream<T> distinct() { return new Stream<T>(Streams.distinct(take())); }
+    Stream<T> sorted() { return new Stream<T>(new SortedSource<T>(take(), null)); }
+    Stream<T> limit(long count) { return new Stream<T>(new PartSource<T>(take(), 0, Streams.positive(count))); }
+    Stream<T> skip(long count) { return new Stream<T>(new PartSource<T>(take(), Streams.positive(count), Long.MAX_VALUE)); }
+    Stream<T> takeWhile(Predicate<? super T> test) { return new Stream<T>(new TakeWhileSource<T>(take(), x -> test.test(x))); }
+    Stream<T> dropWhile(Predicate<? super T> test) { return new Stream<T>(new DropWhileSource<T>(take(), x -> test.test(x))); }
+    /// For now, streams always use one thread.
+    Stream<T> parallel() { return this; }
+    Stream<T> sequential() { return this; }
+    Stream<T> unordered() { return this; }
+    Stream<T> onClose(Runnable action) {
+        addCloser(action);
+        return this;
+    }
+
+    // ----- results -----
+
+    void forEach(Consumer<? super T> action) {
+        Source<T> all = take();
+        while (all.next()) action.accept(all.value);
+    }
+    void forEachOrdered(Consumer<? super T> action) { forEach(action); }
+    Iterator<T> iterator() { return new SourceIterator<T>(take()); }
+    long count() { return Streams.count(take()); }
+    boolean anyMatch(Predicate<? super T> test) {
+        Source<T> all = take();
+        while (all.next()) if (test.test(all.value)) return true;
+        return false;
+    }
+    boolean allMatch(Predicate<? super T> test) {
+        Source<T> all = take();
+        while (all.next()) if (!test.test(all.value)) return false;
+        return true;
+    }
+    boolean noneMatch(Predicate<? super T> test) { return !anyMatch(test); }
+    Optional<T> findFirst() {
+        Source<T> all = take();
+        return all.next() ? Optional.of(all.value) : Optional.empty();
+    }
+    Optional<T> findAny() { return findFirst(); }
+    /// Combines all values, starting with `start`: `reduce(0, (a, b) -> a + b)`.
+    T reduce(T start, BinaryOperator<T> combine) {
+        Source<T> all = take();
+        T result = start;
+        while (all.next()) result = combine.apply(result, all.value);
+        return result;
+    }
+    Optional<T> reduce(BinaryOperator<T> combine) {
+        Source<T> all = take();
+        if (!all.next()) return Optional.empty();
+        T result = all.value;
+        while (all.next()) result = combine.apply(result, all.value);
+        return Optional.of(result);
+    }
+    Stream<T> sorted(Comparator<? super T> order) { return new Stream<T>(new SortedSource<T>(take(), order)); }
+    <R> Stream<R> map(Function<? super T, ? extends R> change) {
+        return new Stream<R>(new MapSource<T, R>(take(), x -> change.apply(x)));
+    }
+    IntStream mapToInt(ToIntFunction<? super T> change) {
+        return new IntStream(new MapSource<T, int>(take(), x -> change.applyAsInt(x)));
+    }
+    LongStream mapToLong(ToLongFunction<? super T> change) {
+        return new LongStream(new MapSource<T, long>(take(), x -> change.applyAsLong(x)));
+    }
+    DoubleStream mapToDouble(ToDoubleFunction<? super T> change) {
+        return new DoubleStream(new MapSource<T, double>(take(), x -> change.applyAsDouble(x)));
+    }
+    /// All values of the streams that a function makes.
+    <R> Stream<R> flatMap(Function<? super T, Stream<? extends R>> change) {
+        return new Stream<R>(new FlatSource<R>(new MapSource<T, Source<R>>(take(), x -> {
+            var inner = change.apply(x);
+            return inner == null ? null : inner.map(y -> (R) y).take();
+        })));
+    }
+    IntStream flatMapToInt(Function<? super T, IntStream> change) {
+        return new IntStream(new FlatSource<int>(new MapSource<T, Source<int>>(take(), x -> change.apply(x).take())));
+    }
+    DoubleStream flatMapToDouble(Function<? super T, DoubleStream> change) {
+        return new DoubleStream(new FlatSource<double>(new MapSource<T, Source<double>>(take(), x -> change.apply(x).take())));
+    }
+    /// Like `flatMap`, for a function that passes on its results one by one.
+    <R> Stream<R> mapMulti(BiConsumer<? super T, Consumer<R>> change) {
+        return new Stream<R>(new FlatSource<R>(new MapSource<T, Source<R>>(take(), x -> {
+            List<R> results = new ArrayList<>();
+            change.accept(x, y -> { results.add(y); });
+            return new CollectionSource<R>(results);
+        })));
+    }
+
+    <R> R reduce(R start, BiFunction<R, ? super T, R> add, BinaryOperator<R> combine) {
+        Source<T> all = take();
+        R result = start;
+        while (all.next()) result = add.apply(result, all.value);
+        return result;
+    }
+    /// Collects all values in the way that a function of the class `Collectors` describes.
+    <A, R> R collect(Collector<? super T, A, R> collector) {
+        Source<T> all = take();
+        A state = collector.supplier().get();
+        var add = collector.accumulator();
+        while (all.next()) add.accept(state, all.value);
+        return collector.finisher().apply(state);
+    }
+    <R> R collect(Supplier<R> make, BiConsumer<R, ? super T> add, BiConsumer<R, R> combine) {
+        Source<T> all = take();
+        R result = make.get();
+        while (all.next()) add.accept(result, all.value);
+        return result;
+    }
+    /// A list that cannot be changed.
+    List<T> toList() { return ArrayList.fixed(Streams.toArray(take()), true); }
+    Object[] toArray() {
+        T[] items = Streams.toArray(take());
+        Object[] array = new Object[items.length];
+        for (int i = 0; i < items.length; i++) array[i] = items[i];
+        return array;
+    }
+    <A> A[] toArray(IntFunction<A[]> make) {
+        T[] items = Streams.toArray(take());
+        A[] array = make.apply(items.length);
+        for (int i = 0; i < items.length; i++) array[i] = (A) items[i];
+        return array;
+    }
+    Optional<T> min(Comparator<? super T> order) { return reduce((a, b) -> order.compare(a, b) <= 0 ? a : b); }
+    Optional<T> max(Comparator<? super T> order) { return reduce((a, b) -> order.compare(a, b) >= 0 ? a : b); }
+}
+
+/// A stream of numbers of the type `int`.
+@Package("java.util.stream") final class IntStream extends BaseStream<int> {
+    static IntStream of(int... items) { return new IntStream(new ArraySource<int>(items, 0, items.length)); }
+    static IntStream empty() { return of(); }
+    /// The numbers from `from` up to, but not including, `to`.
+    static IntStream range(int from, int to) { return new IntStream(new RangeSource(from, to)); }
+    static IntStream rangeClosed(int from, int to) { return new IntStream(new RangeSource(from, to + 1L)); }
+    static IntStream iterate(int start, IntUnaryOperator change) {
+        return new IntStream(new RepeatSource<int>(start, null, x -> change.applyAsInt(x)));
+    }
+    static IntStream iterate(int start, IntPredicate test, IntUnaryOperator change) {
+        return new IntStream(new RepeatSource<int>(start, x -> test.test(x), x -> change.applyAsInt(x)));
+    }
+    static IntStream generate(IntSupplier make) { return new IntStream(new MadeSource<int>(() -> make.getAsInt())); }
+    static IntStream concat(IntStream a, IntStream b) { return new IntStream(new JoinSource<int>(a.take(), b.take())); }
+
+    // ----- changing what comes through -----
+
+    IntStream filter(IntPredicate test) { return new IntStream(new FilterSource<int>(take(), x -> test.test(x))); }
+    IntStream peek(IntConsumer action) { return new IntStream(new PeekSource<int>(take(), x -> action.accept(x))); }
+    /// Leaves out values that have come through before.
+    IntStream distinct() { return new IntStream(Streams.distinct(take())); }
+    IntStream sorted() { return new IntStream(new SortedSource<int>(take(), null)); }
+    IntStream limit(long count) { return new IntStream(new PartSource<int>(take(), 0, Streams.positive(count))); }
+    IntStream skip(long count) { return new IntStream(new PartSource<int>(take(), Streams.positive(count), Long.MAX_VALUE)); }
+    IntStream takeWhile(IntPredicate test) { return new IntStream(new TakeWhileSource<int>(take(), x -> test.test(x))); }
+    IntStream dropWhile(IntPredicate test) { return new IntStream(new DropWhileSource<int>(take(), x -> test.test(x))); }
+    /// For now, streams always use one thread.
+    IntStream parallel() { return this; }
+    IntStream sequential() { return this; }
+    IntStream unordered() { return this; }
+    IntStream onClose(Runnable action) {
+        addCloser(action);
+        return this;
+    }
+
+    // ----- results -----
+
+    void forEach(IntConsumer action) {
+        Source<int> all = take();
+        while (all.next()) action.accept(all.value);
+    }
+    void forEachOrdered(IntConsumer action) { forEach(action); }
+    Iterator<int> iterator() { return new SourceIterator<int>(take()); }
+    long count() { return Streams.count(take()); }
+    boolean anyMatch(IntPredicate test) {
+        Source<int> all = take();
+        while (all.next()) if (test.test(all.value)) return true;
+        return false;
+    }
+    boolean allMatch(IntPredicate test) {
+        Source<int> all = take();
+        while (all.next()) if (!test.test(all.value)) return false;
+        return true;
+    }
+    boolean noneMatch(IntPredicate test) { return !anyMatch(test); }
+    OptionalInt findFirst() {
+        Source<int> all = take();
+        return all.next() ? OptionalInt.of(all.value) : OptionalInt.empty();
+    }
+    OptionalInt findAny() { return findFirst(); }
+    /// Combines all values, starting with `start`: `reduce(0, (a, b) -> a + b)`.
+    int reduce(int start, IntBinaryOperator combine) {
+        Source<int> all = take();
+        int result = start;
+        while (all.next()) result = combine.applyAsInt(result, all.value);
+        return result;
+    }
+    OptionalInt reduce(IntBinaryOperator combine) {
+        Source<int> all = take();
+        if (!all.next()) return OptionalInt.empty();
+        int result = all.value;
+        while (all.next()) result = combine.applyAsInt(result, all.value);
+        return OptionalInt.of(result);
+    }
+
+    IntStream map(IntUnaryOperator change) { return new IntStream(new MapSource<int, int>(take(), x -> change.applyAsInt(x))); }
+    <R> Stream<R> mapToObj(IntFunction<? extends R> change) {
+        return new Stream<R>(new MapSource<int, R>(take(), x -> change.apply(x)));
+    }
+    Stream<Integer> boxed() { return mapToObj(x -> (Integer) x); }
+    LongStream mapToLong(IntToLongFunction change) {
+        return new LongStream(new MapSource<int, long>(take(), x -> change.applyAsLong(x)));
+    }
+    LongStream asLongStream() { return mapToLong(x -> x); }
+    DoubleStream mapToDouble(IntToDoubleFunction change) {
+        return new DoubleStream(new MapSource<int, double>(take(), x -> change.applyAsDouble(x)));
+    }
+    DoubleStream asDoubleStream() { return mapToDouble(x -> x); }
+    IntStream flatMap(IntFunction<IntStream> change) {
+        return new IntStream(new FlatSource<int>(new MapSource<int, Source<int>>(take(), x -> change.apply(x).take())));
+    }
+
+    <R> R collect(Supplier<R> make, ObjIntConsumer<R> add, BiConsumer<R, R> combine) {
+        Source<int> all = take();
+        R result = make.get();
+        while (all.next()) add.accept(result, all.value);
+        return result;
+    }
+    int[] toArray() { return Streams.toArray(take()); }
+    OptionalInt min() { return reduce((a, b) -> Math.min(a, b)); }
+    OptionalInt max() { return reduce((a, b) -> Math.max(a, b)); }
+    IntSummaryStatistics summaryStatistics() {
+        IntSummaryStatistics all = new IntSummaryStatistics();
+        forEach(x -> all.accept(x));
+        return all;
+    }
+    int sum() {
+        Source<int> all = take();
+        int sum = 0;
+        while (all.next()) sum += all.value;
+        return sum;
+    }
+    OptionalDouble average() {
+        var all = summaryStatistics();
+        return all.getCount() == 0 ? OptionalDouble.empty() : OptionalDouble.of(all.getAverage());
+    }
+}
+
+/// A stream of numbers of the type `long`.
+@Package("java.util.stream") final class LongStream extends BaseStream<long> {
+    static LongStream of(long... items) { return new LongStream(new ArraySource<long>(items, 0, items.length)); }
+    static LongStream empty() { return of(); }
+    /// The numbers from `from` up to, but not including, `to`.
+    static LongStream range(long from, long to) { return from < to ? rangeClosed(from, to - 1) : empty(); }
+    static LongStream rangeClosed(long from, long to) { return new LongStream(new LongRangeSource(from, to)); }
+    static LongStream iterate(long start, LongUnaryOperator change) {
+        return new LongStream(new RepeatSource<long>(start, null, x -> change.applyAsLong(x)));
+    }
+    static LongStream iterate(long start, LongPredicate test, LongUnaryOperator change) {
+        return new LongStream(new RepeatSource<long>(start, x -> test.test(x), x -> change.applyAsLong(x)));
+    }
+    static LongStream generate(LongSupplier make) { return new LongStream(new MadeSource<long>(() -> make.getAsLong())); }
+    static LongStream concat(LongStream a, LongStream b) { return new LongStream(new JoinSource<long>(a.take(), b.take())); }
+
+    // ----- changing what comes through -----
+
+    LongStream filter(LongPredicate test) { return new LongStream(new FilterSource<long>(take(), x -> test.test(x))); }
+    LongStream peek(LongConsumer action) { return new LongStream(new PeekSource<long>(take(), x -> action.accept(x))); }
+    /// Leaves out values that have come through before.
+    LongStream distinct() { return new LongStream(Streams.distinct(take())); }
+    LongStream sorted() { return new LongStream(new SortedSource<long>(take(), null)); }
+    LongStream limit(long count) { return new LongStream(new PartSource<long>(take(), 0, Streams.positive(count))); }
+    LongStream skip(long count) { return new LongStream(new PartSource<long>(take(), Streams.positive(count), Long.MAX_VALUE)); }
+    LongStream takeWhile(LongPredicate test) { return new LongStream(new TakeWhileSource<long>(take(), x -> test.test(x))); }
+    LongStream dropWhile(LongPredicate test) { return new LongStream(new DropWhileSource<long>(take(), x -> test.test(x))); }
+    /// For now, streams always use one thread.
+    LongStream parallel() { return this; }
+    LongStream sequential() { return this; }
+    LongStream unordered() { return this; }
+    LongStream onClose(Runnable action) {
+        addCloser(action);
+        return this;
+    }
+
+    // ----- results -----
+
+    void forEach(LongConsumer action) {
+        Source<long> all = take();
+        while (all.next()) action.accept(all.value);
+    }
+    void forEachOrdered(LongConsumer action) { forEach(action); }
+    Iterator<long> iterator() { return new SourceIterator<long>(take()); }
+    long count() { return Streams.count(take()); }
+    boolean anyMatch(LongPredicate test) {
+        Source<long> all = take();
+        while (all.next()) if (test.test(all.value)) return true;
+        return false;
+    }
+    boolean allMatch(LongPredicate test) {
+        Source<long> all = take();
+        while (all.next()) if (!test.test(all.value)) return false;
+        return true;
+    }
+    boolean noneMatch(LongPredicate test) { return !anyMatch(test); }
+    OptionalLong findFirst() {
+        Source<long> all = take();
+        return all.next() ? OptionalLong.of(all.value) : OptionalLong.empty();
+    }
+    OptionalLong findAny() { return findFirst(); }
+    /// Combines all values, starting with `start`: `reduce(0, (a, b) -> a + b)`.
+    long reduce(long start, LongBinaryOperator combine) {
+        Source<long> all = take();
+        long result = start;
+        while (all.next()) result = combine.applyAsLong(result, all.value);
+        return result;
+    }
+    OptionalLong reduce(LongBinaryOperator combine) {
+        Source<long> all = take();
+        if (!all.next()) return OptionalLong.empty();
+        long result = all.value;
+        while (all.next()) result = combine.applyAsLong(result, all.value);
+        return OptionalLong.of(result);
+    }
+
+    LongStream map(LongUnaryOperator change) { return new LongStream(new MapSource<long, long>(take(), x -> change.applyAsLong(x))); }
+    <R> Stream<R> mapToObj(LongFunction<? extends R> change) {
+        return new Stream<R>(new MapSource<long, R>(take(), x -> change.apply(x)));
+    }
+    Stream<Long> boxed() { return mapToObj(x -> (Long) x); }
+    IntStream mapToInt(LongToIntFunction change) {
+        return new IntStream(new MapSource<long, int>(take(), x -> change.applyAsInt(x)));
+    }
+    DoubleStream mapToDouble(LongToDoubleFunction change) {
+        return new DoubleStream(new MapSource<long, double>(take(), x -> change.applyAsDouble(x)));
+    }
+    DoubleStream asDoubleStream() { return mapToDouble(x -> x); }
+    LongStream flatMap(LongFunction<LongStream> change) {
+        return new LongStream(new FlatSource<long>(new MapSource<long, Source<long>>(take(), x -> change.apply(x).take())));
+    }
+
+    <R> R collect(Supplier<R> make, ObjLongConsumer<R> add, BiConsumer<R, R> combine) {
+        Source<long> all = take();
+        R result = make.get();
+        while (all.next()) add.accept(result, all.value);
+        return result;
+    }
+    long[] toArray() { return Streams.toArray(take()); }
+    OptionalLong min() { return reduce((a, b) -> Math.min(a, b)); }
+    OptionalLong max() { return reduce((a, b) -> Math.max(a, b)); }
+    LongSummaryStatistics summaryStatistics() {
+        LongSummaryStatistics all = new LongSummaryStatistics();
+        forEach(x -> all.accept(x));
+        return all;
+    }
+    long sum() {
+        Source<long> all = take();
+        long sum = 0;
+        while (all.next()) sum += all.value;
+        return sum;
+    }
+    OptionalDouble average() {
+        var all = summaryStatistics();
+        return all.getCount() == 0 ? OptionalDouble.empty() : OptionalDouble.of(all.getAverage());
+    }
+}
+
+/// A stream of numbers of the type `double`.
+@Package("java.util.stream") final class DoubleStream extends BaseStream<double> {
+    static DoubleStream of(double... items) { return new DoubleStream(new ArraySource<double>(items, 0, items.length)); }
+    static DoubleStream empty() { return of(); }
+    static DoubleStream iterate(double start, DoubleUnaryOperator change) {
+        return new DoubleStream(new RepeatSource<double>(start, null, x -> change.applyAsDouble(x)));
+    }
+    static DoubleStream iterate(double start, DoublePredicate test, DoubleUnaryOperator change) {
+        return new DoubleStream(new RepeatSource<double>(start, x -> test.test(x), x -> change.applyAsDouble(x)));
+    }
+    static DoubleStream generate(DoubleSupplier make) { return new DoubleStream(new MadeSource<double>(() -> make.getAsDouble())); }
+    static DoubleStream concat(DoubleStream a, DoubleStream b) { return new DoubleStream(new JoinSource<double>(a.take(), b.take())); }
+
+    // ----- changing what comes through -----
+
+    DoubleStream filter(DoublePredicate test) { return new DoubleStream(new FilterSource<double>(take(), x -> test.test(x))); }
+    DoubleStream peek(DoubleConsumer action) { return new DoubleStream(new PeekSource<double>(take(), x -> action.accept(x))); }
+    /// Leaves out values that have come through before.
+    DoubleStream distinct() { return new DoubleStream(Streams.distinct(take())); }
+    DoubleStream sorted() { return new DoubleStream(new SortedSource<double>(take(), null)); }
+    DoubleStream limit(long count) { return new DoubleStream(new PartSource<double>(take(), 0, Streams.positive(count))); }
+    DoubleStream skip(long count) { return new DoubleStream(new PartSource<double>(take(), Streams.positive(count), Long.MAX_VALUE)); }
+    DoubleStream takeWhile(DoublePredicate test) { return new DoubleStream(new TakeWhileSource<double>(take(), x -> test.test(x))); }
+    DoubleStream dropWhile(DoublePredicate test) { return new DoubleStream(new DropWhileSource<double>(take(), x -> test.test(x))); }
+    /// For now, streams always use one thread.
+    DoubleStream parallel() { return this; }
+    DoubleStream sequential() { return this; }
+    DoubleStream unordered() { return this; }
+    DoubleStream onClose(Runnable action) {
+        addCloser(action);
+        return this;
+    }
+
+    // ----- results -----
+
+    void forEach(DoubleConsumer action) {
+        Source<double> all = take();
+        while (all.next()) action.accept(all.value);
+    }
+    void forEachOrdered(DoubleConsumer action) { forEach(action); }
+    Iterator<double> iterator() { return new SourceIterator<double>(take()); }
+    long count() { return Streams.count(take()); }
+    boolean anyMatch(DoublePredicate test) {
+        Source<double> all = take();
+        while (all.next()) if (test.test(all.value)) return true;
+        return false;
+    }
+    boolean allMatch(DoublePredicate test) {
+        Source<double> all = take();
+        while (all.next()) if (!test.test(all.value)) return false;
+        return true;
+    }
+    boolean noneMatch(DoublePredicate test) { return !anyMatch(test); }
+    OptionalDouble findFirst() {
+        Source<double> all = take();
+        return all.next() ? OptionalDouble.of(all.value) : OptionalDouble.empty();
+    }
+    OptionalDouble findAny() { return findFirst(); }
+    /// Combines all values, starting with `start`: `reduce(0, (a, b) -> a + b)`.
+    double reduce(double start, DoubleBinaryOperator combine) {
+        Source<double> all = take();
+        double result = start;
+        while (all.next()) result = combine.applyAsDouble(result, all.value);
+        return result;
+    }
+    OptionalDouble reduce(DoubleBinaryOperator combine) {
+        Source<double> all = take();
+        if (!all.next()) return OptionalDouble.empty();
+        double result = all.value;
+        while (all.next()) result = combine.applyAsDouble(result, all.value);
+        return OptionalDouble.of(result);
+    }
+
+    DoubleStream map(DoubleUnaryOperator change) { return new DoubleStream(new MapSource<double, double>(take(), x -> change.applyAsDouble(x))); }
+    <R> Stream<R> mapToObj(DoubleFunction<? extends R> change) {
+        return new Stream<R>(new MapSource<double, R>(take(), x -> change.apply(x)));
+    }
+    Stream<Double> boxed() { return mapToObj(x -> (Double) x); }
+    IntStream mapToInt(DoubleToIntFunction change) {
+        return new IntStream(new MapSource<double, int>(take(), x -> change.applyAsInt(x)));
+    }
+    LongStream mapToLong(DoubleToLongFunction change) {
+        return new LongStream(new MapSource<double, long>(take(), x -> change.applyAsLong(x)));
+    }
+    DoubleStream flatMap(DoubleFunction<DoubleStream> change) {
+        return new DoubleStream(new FlatSource<double>(new MapSource<double, Source<double>>(take(), x -> change.apply(x).take())));
+    }
+
+    <R> R collect(Supplier<R> make, ObjDoubleConsumer<R> add, BiConsumer<R, R> combine) {
+        Source<double> all = take();
+        R result = make.get();
+        while (all.next()) add.accept(result, all.value);
+        return result;
+    }
+    double[] toArray() { return Streams.toArray(take()); }
+    OptionalDouble min() { return reduce((a, b) -> Math.min(a, b)); }
+    OptionalDouble max() { return reduce((a, b) -> Math.max(a, b)); }
+    DoubleSummaryStatistics summaryStatistics() {
+        DoubleSummaryStatistics all = new DoubleSummaryStatistics();
+        forEach(x -> all.accept(x));
+        return all;
+    }
+    double sum() {
+        // Keeps what gets lost by rounding and adds it at the end.
+        return summaryStatistics().getSum();
+    }
+    OptionalDouble average() {
+        var all = summaryStatistics();
+        return all.getCount() == 0 ? OptionalDouble.empty() : OptionalDouble.of(all.getAverage());
+    }
+}
+
+/// Collects how many numbers there are, their sum, the smallest and the largest.
+@Package("java.util") final class IntSummaryStatistics implements IntConsumer {
+    private long count;
+    private long sum;
+    private int min = Integer.MAX_VALUE, max = Integer.MIN_VALUE;
+
+    void accept(int x) {
+        count++;
+        sum += x;
+        min = Math.min(min, x);
+        max = Math.max(max, x);
+    }
+    void combine(IntSummaryStatistics other) {
+        count += other.count;
+        sum += other.sum;
+        min = Math.min(min, other.min);
+        max = Math.max(max, other.max);
+    }
+    long getCount() { return count; }
+    long getSum() { return sum; }
+    int getMin() { return min; }
+    int getMax() { return max; }
+    double getAverage() { return count == 0 ? 0 : (double) sum / count; }
+    String toString() {
+        return String.format("IntSummaryStatistics{count=%d, sum=%d, min=%d, average=%f, max=%d}", count, getSum(), min, getAverage(), max);
+    }
+}
+
+/// Collects how many numbers there are, their sum, the smallest and the largest.
+@Package("java.util") final class LongSummaryStatistics implements LongConsumer {
+    private long count;
+    private long sum;
+    private long min = Long.MAX_VALUE, max = Long.MIN_VALUE;
+
+    void accept(long x) {
+        count++;
+        sum += x;
+        min = Math.min(min, x);
+        max = Math.max(max, x);
+    }
+    void combine(LongSummaryStatistics other) {
+        count += other.count;
+        sum += other.sum;
+        min = Math.min(min, other.min);
+        max = Math.max(max, other.max);
+    }
+    long getCount() { return count; }
+    long getSum() { return sum; }
+    long getMin() { return min; }
+    long getMax() { return max; }
+    double getAverage() { return count == 0 ? 0 : (double) sum / count; }
+    String toString() {
+        return String.format("LongSummaryStatistics{count=%d, sum=%d, min=%d, average=%f, max=%d}", count, getSum(), min, getAverage(), max);
+    }
+}
+
+/// Collects how many numbers there are, their sum, the smallest and the largest.
+@Package("java.util") final class DoubleSummaryStatistics implements DoubleConsumer {
+    private long count;
+    private double sum, lost, simpleSum;
+    private double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+
+    void accept(double x) {
+        count++;
+        simpleSum += x;
+        add(x);
+        min = Math.min(min, x);
+        max = Math.max(max, x);
+    }
+    private void add(double x) {
+        double y = x - lost, larger = sum + y;
+        lost = (larger - sum) - y;
+        sum = larger;
+    }
+    void combine(DoubleSummaryStatistics other) {
+        count += other.count;
+        simpleSum += other.simpleSum;
+        add(other.sum);
+        add(-other.lost);
+        min = Math.min(min, other.min);
+        max = Math.max(max, other.max);
+    }
+    long getCount() { return count; }
+    double getSum() {
+        double exact = sum - lost;
+        return Double.isNaN(exact) && Double.isInfinite(simpleSum) ? simpleSum : exact;
+    }
+    double getMin() { return min; }
+    double getMax() { return max; }
+    double getAverage() { return count == 0 ? 0 : getSum() / count; }
+    String toString() {
+        return String.format("DoubleSummaryStatistics{count=%d, sum=%f, min=%f, average=%f, max=%f}", count, getSum(), min, getAverage(), max);
+    }
+}
+
+// ----- collecting values -----
+
+/// How to collect values: `supplier` makes something to collect them in, `accumulator` puts one in,
+/// and `finisher` turns it into the result.
+@Package("java.util.stream") final class Collector<T, A, R> {
+    private final Supplier<A> make;
+    private final BiConsumer<A, T> add;
+    private final Function<A, R> finish;
+
+    Collector(Supplier<A> make, BiConsumer<A, T> add, Function<A, R> finish) {
+        this.make = make;
+        this.add = add;
+        this.finish = finish;
+    }
+
+    /// As in Java, `combine` is there to join the results of several threads.
+    static <T, A, R> Collector<T, A, R> of(Supplier<A> make, BiConsumer<A, T> add, BinaryOperator<A> combine, Function<A, R> finish) {
+        return new Collector<T, A, R>(make, add, finish);
+    }
+    static <T, R> Collector<T, R, R> of(Supplier<R> make, BiConsumer<R, T> add, BinaryOperator<R> combine) {
+        return new Collector<T, R, R>(make, add, x -> x);
+    }
+
+    Supplier<A> supplier() { return make; }
+    BiConsumer<A, T> accumulator() { return add; }
+    Function<A, R> finisher() { return finish; }
+}
+
+/// A variable that a lambda can change, for the collectors below.
+@Package("java.util.stream") final class Holder<T> {
+    T value;
+    long count;
+    Holder(T value) { this.value = value; }
+}
+
+@Package("java.util.stream") final class Both<A, B> {
+    final A a;
+    final B b;
+    Both(A a, B b) {
+        this.a = a;
+        this.b = b;
+    }
+}
+
+@Package("java.util.stream") final class Collectors {
+    static <T> Collector<T, List<T>, List<T>> toList() {
+        return new Collector<T, List<T>, List<T>>(() -> new ArrayList<T>(), (all, x) -> { all.add(x); }, all -> all);
+    }
+    static <T> Collector<T, List<T>, List<T>> toUnmodifiableList() {
+        return new Collector<T, List<T>, List<T>>(() -> new ArrayList<T>(), (all, x) -> { all.add(x); }, all -> List.copyOf(all));
+    }
+    static <T> Collector<T, Set<T>, Set<T>> toSet() {
+        return new Collector<T, Set<T>, Set<T>>(() -> new HashSet<T>(), (all, x) -> { all.add(x); }, all -> all);
+    }
+    static <T> Collector<T, Set<T>, Set<T>> toUnmodifiableSet() {
+        return new Collector<T, Set<T>, Set<T>>(() -> new HashSet<T>(), (all, x) -> { all.add(x); }, all -> Set.copyOf(all));
+    }
+    static <T, C extends Collection<T>> Collector<T, C, C> toCollection(Supplier<C> make) {
+        return new Collector<T, C, C>(make, (all, x) -> { all.add(x); }, all -> all);
+    }
+
+    static Collector<CharSequence, StringBuilder, String> joining() { return joining("", "", ""); }
+    static Collector<CharSequence, StringBuilder, String> joining(CharSequence between) { return joining(between, "", ""); }
+    static Collector<CharSequence, StringBuilder, String> joining(CharSequence between, CharSequence prefix, CharSequence suffix) {
+        String sep = between.toString(), start = prefix.toString(), end = suffix.toString();
+        return new Collector<CharSequence, StringBuilder, String>(() -> new StringBuilder(),
+            (out, x) -> { out.append(sep).append(String.valueOf(x)); },
+            out -> start + (out.length() == 0 ? "" : out.substring(sep.length())) + end);
+    }
+
+    static <T> Collector<T, Holder<long>, Long> counting() {
+        return new Collector<T, Holder<long>, Long>(() -> new Holder<long>(0L), (n, x) -> { n.value++; }, n -> n.value);
+    }
+    static <T> Collector<T, Holder<int>, Integer> summingInt(ToIntFunction<? super T> number) {
+        return new Collector<T, Holder<int>, Integer>(() -> new Holder<int>(0), (n, x) -> { n.value += number.applyAsInt(x); }, n -> n.value);
+    }
+    static <T> Collector<T, Holder<long>, Long> summingLong(ToLongFunction<? super T> number) {
+        return new Collector<T, Holder<long>, Long>(() -> new Holder<long>(0L), (n, x) -> { n.value += number.applyAsLong(x); }, n -> n.value);
+    }
+    static <T> Collector<T, DoubleSummaryStatistics, Double> summingDouble(ToDoubleFunction<? super T> number) {
+        return new Collector<T, DoubleSummaryStatistics, Double>(() -> new DoubleSummaryStatistics(),
+            (all, x) -> all.accept(number.applyAsDouble(x)), all -> all.getSum());
+    }
+    static <T> Collector<T, LongSummaryStatistics, Double> averagingInt(ToIntFunction<? super T> number) {
+        return new Collector<T, LongSummaryStatistics, Double>(() -> new LongSummaryStatistics(),
+            (all, x) -> all.accept(number.applyAsInt(x)), all -> all.getAverage());
+    }
+    static <T> Collector<T, LongSummaryStatistics, Double> averagingLong(ToLongFunction<? super T> number) {
+        return new Collector<T, LongSummaryStatistics, Double>(() -> new LongSummaryStatistics(),
+            (all, x) -> all.accept(number.applyAsLong(x)), all -> all.getAverage());
+    }
+    static <T> Collector<T, DoubleSummaryStatistics, Double> averagingDouble(ToDoubleFunction<? super T> number) {
+        return new Collector<T, DoubleSummaryStatistics, Double>(() -> new DoubleSummaryStatistics(),
+            (all, x) -> all.accept(number.applyAsDouble(x)), all -> all.getAverage());
+    }
+    static <T> Collector<T, IntSummaryStatistics, IntSummaryStatistics> summarizingInt(ToIntFunction<? super T> number) {
+        return new Collector<T, IntSummaryStatistics, IntSummaryStatistics>(() -> new IntSummaryStatistics(),
+            (all, x) -> all.accept(number.applyAsInt(x)), all -> all);
+    }
+    static <T> Collector<T, LongSummaryStatistics, LongSummaryStatistics> summarizingLong(ToLongFunction<? super T> number) {
+        return new Collector<T, LongSummaryStatistics, LongSummaryStatistics>(() -> new LongSummaryStatistics(),
+            (all, x) -> all.accept(number.applyAsLong(x)), all -> all);
+    }
+    static <T> Collector<T, DoubleSummaryStatistics, DoubleSummaryStatistics> summarizingDouble(ToDoubleFunction<? super T> number) {
+        return new Collector<T, DoubleSummaryStatistics, DoubleSummaryStatistics>(() -> new DoubleSummaryStatistics(),
+            (all, x) -> all.accept(number.applyAsDouble(x)), all -> all);
+    }
+
+    static <T> Collector<T, Holder<T>, Optional<T>> reducing(BinaryOperator<T> combine) {
+        return new Collector<T, Holder<T>, Optional<T>>(() -> new Holder<T>(default(T)), (all, x) -> {
+            all.value = all.count++ == 0 ? x : combine.apply(all.value, x);
+        }, all -> all.count == 0 ? Optional.<T>empty() : Optional.<T>of(all.value));
+    }
+    static <T> Collector<T, Holder<T>, T> reducing(T start, BinaryOperator<T> combine) {
+        return new Collector<T, Holder<T>, T>(() -> new Holder<T>(start), (all, x) -> { all.value = combine.apply(all.value, x); }, all -> all.value);
+    }
+    static <T, U> Collector<T, Holder<U>, U> reducing(U start, Function<? super T, ? extends U> change, BinaryOperator<U> combine) {
+        return new Collector<T, Holder<U>, U>(() -> new Holder<U>(start),
+            (all, x) -> { all.value = combine.apply(all.value, change.apply(x)); }, all -> all.value);
+    }
+    static <T> Collector<T, Holder<T>, Optional<T>> minBy(Comparator<? super T> order) {
+        return reducing((a, b) -> order.compare(a, b) <= 0 ? a : b);
+    }
+    static <T> Collector<T, Holder<T>, Optional<T>> maxBy(Comparator<? super T> order) {
+        return reducing((a, b) -> order.compare(a, b) >= 0 ? a : b);
+    }
+
+    // Collectors that use another one.
+    static <T, U, A, R> Collector<T, A, R> mapping(Function<? super T, ? extends U> change, Collector<? super U, A, R> then) {
+        var add = then.accumulator();
+        return new Collector<T, A, R>(then.supplier(), (all, x) -> add.accept(all, change.apply(x)), then.finisher());
+    }
+    static <T, A, R> Collector<T, A, R> filtering(Predicate<? super T> test, Collector<? super T, A, R> then) {
+        var add = then.accumulator();
+        return new Collector<T, A, R>(then.supplier(), (all, x) -> { if (test.test(x)) add.accept(all, x); }, then.finisher());
+    }
+    static <T, U, A, R> Collector<T, A, R> flatMapping(Function<? super T, Stream<? extends U>> change, Collector<? super U, A, R> then) {
+        var add = then.accumulator();
+        return new Collector<T, A, R>(then.supplier(), (all, x) -> {
+            var inner = change.apply(x);
+            if (inner != null) inner.forEach(y -> add.accept(all, y));
+        }, then.finisher());
+    }
+    static <T, A, R, S> Collector<T, A, S> collectingAndThen(Collector<T, A, R> first, Function<R, S> change) {
+        var finish = first.finisher();
+        return new Collector<T, A, S>(first.supplier(), first.accumulator(), all -> change.apply(finish.apply(all)));
+    }
+    /// Collects the values in two ways and combines both results.
+    static <T, A, B, X, Y, R> Collector<T, Both<A, B>, R> teeing(Collector<? super T, A, X> first, Collector<? super T, B, Y> second,
+            BiFunction<? super X, ? super Y, R> combine) {
+        var a = first.accumulator();
+        var b = second.accumulator();
+        return new Collector<T, Both<A, B>, R>(() -> new Both<A, B>(first.supplier().get(), second.supplier().get()), (all, x) -> {
+            a.accept(all.a, x);
+            b.accept(all.b, x);
+        }, all -> combine.apply(first.finisher().apply(all.a), second.finisher().apply(all.b)));
+    }
+
+    // Maps. The groups are collected in a `LinkedHashMap` first.
+    private static <T, K, A> void put(Map<K, A> all, Nullable<K> key, T x, Supplier<A> make, BiConsumer<A, T> add) {
+        K k = (K) Objects.requireNonNull(key, "element cannot be mapped to a null key");
+        Nullable<A> group = all.get(k);
+        if (group == null) {
+            group = make.get();
+            all.put(k, (A) group);
+        }
+        add.accept((A) group, x);
+    }
+    private static <K, A, R, M extends Map<K, R>> M finished(Map<K, A> all, M result, Function<A, R> finish) {
+        for (var e : all.entrySet()) result.put(e.getKey(), finish.apply(e.getValue()));
+        return result;
+    }
+    static <T, K> Collector<T, Map<K, List<T>>, Map<K, List<T>>> groupingBy(Function<? super T, ? extends K> key) {
+        return new Collector<T, Map<K, List<T>>, Map<K, List<T>>>(() -> new HashMap<K, List<T>>(), (all, x) ->
+            Collectors.<T, K, List<T>>put(all, key.apply(x), x, () -> new ArrayList<T>(), (group, y) -> { group.add(y); }), all -> all);
+    }
+    static <T, K, A, R> Collector<T, Map<K, A>, Map<K, R>> groupingBy(Function<? super T, ? extends K> key, Collector<? super T, A, R> then) {
+        var add = then.accumulator();
+        return new Collector<T, Map<K, A>, Map<K, R>>(() -> new HashMap<K, A>(), (all, x) ->
+            Collectors.<T, K, A>put(all, key.apply(x), x, then.supplier(), (group, y) -> add.accept(group, y)),
+            all -> finished(all, new HashMap<K, R>(), then.finisher()));
+    }
+    static <T, K, A, R, M extends Map<K, R>> Collector<T, Map<K, A>, M> groupingBy(Function<? super T, ? extends K> key, Supplier<M> make,
+            Collector<? super T, A, R> then) {
+        var add = then.accumulator();
+        return new Collector<T, Map<K, A>, M>(() -> new HashMap<K, A>(), (all, x) ->
+            Collectors.<T, K, A>put(all, key.apply(x), x, then.supplier(), (group, y) -> add.accept(group, y)),
+            all -> finished(all, make.get(), then.finisher()));
+    }
+    /// The values for which a test holds, and the others.
+    static <T> Collector<T, Map<Boolean, List<T>>, Map<Boolean, List<T>>> partitioningBy(Predicate<? super T> test) {
+        return partitioningBy(test, Collectors.<T>toList());
+    }
+    static <T, A, R> Collector<T, Map<Boolean, A>, Map<Boolean, R>> partitioningBy(Predicate<? super T> test, Collector<? super T, A, R> then) {
+        var add = then.accumulator();
+        return new Collector<T, Map<Boolean, A>, Map<Boolean, R>>(() -> {
+            Map<Boolean, A> all = new HashMap<>();
+            all.put(false, then.supplier().get());
+            all.put(true, then.supplier().get());
+            return all;
+        }, (all, x) -> add.accept((A) all.get(test.test(x)), x), all -> finished(all, new HashMap<Boolean, R>(), then.finisher()));
+    }
+
+    static <T, K, V> Collector<T, Map<K, V>, Map<K, V>> toMap(Function<? super T, ? extends K> key, Function<? super T, ? extends V> value) {
+        return new Collector<T, Map<K, V>, Map<K, V>>(() -> new HashMap<K, V>(), (all, x) -> {
+            K k = key.apply(x);
+            V v = Objects.requireNonNull(value.apply(x));
+            Nullable<V> old = all.putIfAbsent(k, v);
+            if (old != null) {
+                throw new IllegalStateException("Duplicate key " + k + " (attempted merging values " + old + " and " + v + ")");
+            }
+        }, all -> all);
+    }
+    static <T, K, V> Collector<T, Map<K, V>, Map<K, V>> toMap(Function<? super T, ? extends K> key, Function<? super T, ? extends V> value,
+            BinaryOperator<V> combine) {
+        return new Collector<T, Map<K, V>, Map<K, V>>(() -> new HashMap<K, V>(),
+            (all, x) -> { all.merge(key.apply(x), value.apply(x), (a, b) -> combine.apply(a, b)); }, all -> all);
+    }
+    static <T, K, V, M extends Map<K, V>> Collector<T, M, M> toMap(Function<? super T, ? extends K> key, Function<? super T, ? extends V> value,
+            BinaryOperator<V> combine, Supplier<M> make) {
+        return new Collector<T, M, M>(make,
+            (all, x) -> { all.merge(key.apply(x), value.apply(x), (a, b) -> combine.apply(a, b)); }, all -> all);
+    }
+    static <T, K, V> Collector<T, Map<K, V>, Map<K, V>> toUnmodifiableMap(Function<? super T, ? extends K> key,
+            Function<? super T, ? extends V> value) {
+        return collectingAndThen(Collectors.<T, K, V>toMap(key, value), all -> Map.copyOf(all));
+    }
+}

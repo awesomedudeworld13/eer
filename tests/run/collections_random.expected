@@ -1,0 +1,7 @@
+maps false 12 15
+maps false 300 37
+maps true 12 12
+maps true 300 12
+deques true
+queues true
+sorting

@@ -24,6 +24,12 @@ pub(crate) struct GlobalDecl {
     state: Progress,
 }
 
+/// Whether a static field gets its value apart from its class: programs that do not use it do
+/// not need the code for that.
+fn is_separate(value: &Value) -> bool {
+    matches!(value, Value::Field(f) if f.mods.attr("Separate").is_some())
+}
+
 impl<'a> Checker<'a> {
     pub(crate) fn declare_global(
         &mut self,
@@ -72,7 +78,7 @@ impl<'a> Checker<'a> {
             Value::Field(f) => {
                 let ty = f.ty.as_ref().map(|t| self.in_env(env.clone(), |c| c.resolve_value_type(t)));
                 self.globals[id.0 as usize].ty = ty.unwrap_or(Ty::ERROR);
-                let is_simple = ty.is_some_and(|t| t.is_prim() || t == Ty::STRING);
+                let is_simple = ty.is_some_and(|t| t.is_prim() || t == Ty::STRING || self.types.is_ptr(t));
                 match &f.init {
                     None if ty.is_none() => {
                         self.report(
@@ -84,7 +90,7 @@ impl<'a> Checker<'a> {
                         let value = self.in_env(env, |c| {
                             c.enter(Some(Ty::VOID));
                             let value = match ty {
-                                Some(ty) => c.expr_to(init, ty),
+                                Some(ty) => c.first_value(&f, init, ty),
                                 None => c.initial_value(init),
                             };
                             c.leave(Vec::new(), Vec::new());
@@ -110,8 +116,8 @@ impl<'a> Checker<'a> {
         }
         let decl = &self.global_decls[id.0 as usize];
         let init = match (decl.class, &decl.value) {
-            (Some(class), _) => self.class_init(class),
-            (None, Value::Field(f)) if f.init.is_some() && self.globals[id.0 as usize].value.is_none() => {
+            (Some(class), v) if !is_separate(v) => self.class_init(class),
+            (_, Value::Field(f)) if f.init.is_some() && self.globals[id.0 as usize].value.is_none() => {
                 let name = self.globals[id.0 as usize].name.clone();
                 Some(self.add_init(name, f.name_span, None, None, Origin::Global(id)))
             }
@@ -146,12 +152,14 @@ impl<'a> Checker<'a> {
             linkage: ir::Linkage::Eer,
             params: Vec::new(),
             has_this: false,
+            changes_this: false,
             c_variadic: false,
             ret: Ty::VOID,
             body: None,
             span,
             is_std: self.sources.is_std(span),
             inline: false,
+            unchecked: false,
             class,
             class_init: None,
             has_effects: false,
@@ -173,6 +181,7 @@ impl<'a> Checker<'a> {
         for init in &ast.inits {
             needed |= match init {
                 Init::Block { is_static, .. } => *is_static,
+                Init::Field(f) if f.mods.attr("Separate").is_some() => false,
                 Init::Field(f) if f.mods.is_static || is_interface => match &f.init {
                     Some(init) if may_be_constant(init) => {
                         let global = self.class_templates[id.0 as usize].statics[&f.name];
@@ -195,6 +204,9 @@ impl<'a> Checker<'a> {
             let name = self.class_templates[id.0 as usize].name.clone();
             let init = self.add_init(name, ast.name_span, Some(id), parent, Origin::Statics(id));
             for global in self.class_templates[id.0 as usize].statics.values() {
+                if is_separate(&self.global_decls[global.0 as usize].value) {
+                    continue;
+                }
                 self.globals[global.0 as usize].init = Some(init);
             }
             Some(init)
@@ -213,7 +225,7 @@ impl<'a> Checker<'a> {
         let ty = self.globals[id.0 as usize].ty;
         let body = self.in_env(env, |c| {
             c.enter(Some(Ty::VOID));
-            let value = c.expr_to(init, ty);
+            let value = c.first_value(&f, init, ty);
             let code = vec![set_global(id, value)];
             c.leave(Vec::new(), code)
         });
@@ -238,12 +250,14 @@ impl<'a> Checker<'a> {
             for init in &ast.inits {
                 match init {
                     Init::Field(f) if f.mods.is_static || is_interface => {
-                        let Some(init) = &f.init else { continue };
+                        let Some(init) = f.init.as_ref().filter(|_| f.mods.attr("Separate").is_none()) else {
+                            continue;
+                        };
                         let global = c.class_templates[id.0 as usize].statics[&f.name];
                         c.check_global(global);
                         if c.globals[global.0 as usize].value.is_none() {
                             let ty = c.globals[global.0 as usize].ty;
-                            let value = c.expr_to(init, ty);
+                            let value = c.first_value(f, init, ty);
                             code.push(set_global(global, value));
                         }
                     }
@@ -294,7 +308,7 @@ fn set_global(id: GlobalId, value: Expr) -> Stmt {
 pub(super) fn may_be_constant(e: &ast::Expr) -> bool {
     match &strip_parens(e).kind {
         Ast::Int { .. } | Ast::Float { .. } | Ast::Str(_) | Ast::Char(_) | Ast::Bool(_) => true,
-        Ast::Name(_) | Ast::Sizeof(_) => true,
+        Ast::Name(_) | Ast::Sizeof(_) | Ast::Default(_) => true,
         Ast::Field { base, .. } => may_be_constant(base),
         Ast::Unary(_, a) | Ast::Cast(_, a) => may_be_constant(a),
         Ast::Binary(_, a, b) | Ast::And(a, b) | Ast::Or(a, b) => may_be_constant(a) && may_be_constant(b),

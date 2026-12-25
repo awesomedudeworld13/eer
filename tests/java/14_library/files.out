@@ -1,0 +1,23 @@
+true 22 false true
+[one, two é 😀, , last] true
+ONE|TWO É 😀|LAST
+1[one] 2[two é 😀] 3[] 4[last] 5[morex] 6[y] -1
+9990000 1.5 end false
+77810 numbers.txt true true
+30004 -56 [-101, -70, -39]
+200 15002 -1
+[a, data.bin, numbers.txt]
+false 30004
+reading: NoSuchFileException: nowhere/none.txt
+old reading: FileNotFoundException: nowhere/none.txt (No such file or directory)
+creating: NoSuchFileException: nowhere/none/x
+false false
+/a/b/c.txt c.txt /a/b true /a/b/c.txt /a/b/c.txt/z /a/b/s 3
+a/b b a false a/b a/b/z a/s 2
+x x null false x x/z s 1
+/ null null true / /z s 0
+../a/./b/../c c ../a/./b/.. false ../a/c ../a/./b/../c/z ../a/./b/../s 6
+1c2.5true
+app!
+[p, q, r, , s]
+false

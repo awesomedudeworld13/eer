@@ -1,0 +1,64 @@
+// Named arguments of `new` that set fields.
+
+class Rate {
+    final (int) -> double at;
+    @Implicit Rate(double always) { at = i -> always; }
+    @Implicit Rate((int) -> double at) { this.at = at; }
+}
+
+class Options {
+    int rounds = 100;
+    Rate rate = 0.1;
+    (double, double) -> double loss;
+    String name = "none";
+    private int hidden = 3;
+
+    double total() {
+        double sum = 0;
+        for (int i = 0; i < rounds; i++) sum += rate.at(i);
+        return loss == null ? sum : loss(sum, hidden);
+    }
+}
+
+class More extends Options {
+    int extra;
+    More() { rounds = 5; }
+}
+
+class Point {
+    final int x;
+    int y = 1, z;
+    Point(int x) { this.x = x; }
+    String toString() { return "(" + x + ", " + y + ", " + z + ")"; }
+}
+
+class Box<T> {
+    T item;
+    int count = 1;
+    String toString() { return count + " x " + item; }
+}
+
+struct Pixel { int r, g; }
+
+int next = 0;
+int step(String what) {
+    print(what);
+    return ++next;
+}
+
+void main() {
+    print(new Options(rounds = 3).total());
+    print(new Options(rounds = 4, rate = i -> i * 2.0, loss = (a, b) -> a * b).total());
+    var m = new More(extra = 7, rate = 1);
+    print(m.rounds, m.extra, m.total(), m.name);
+    print(new Point(5, z = 9), new Point(x = 1, y = 2), new Point(z = 4, x = 3));
+    print(new Point(step("x"), z = step("z"), y = step("y")));
+    Box<String> box = new Box<>(item = "tea", count = 2);
+    print(box, new Box<int>(item = 5));
+    Pixel p = new Pixel(g = 3, r = 1);
+    print(p.r, p.g);
+    var special = new Options(rounds = 2) {
+        double total() { return -rounds; }
+    };
+    print(special.total());
+}

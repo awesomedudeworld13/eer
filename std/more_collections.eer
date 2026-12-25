@@ -1,0 +1,449 @@
+// Less common collections.
+
+/// A list that is also a queue with two ends. The items stand in a ring, so all positions can be
+/// reached at once, and adding or removing at the ends is fast.
+@Package("java.util") class LinkedList<T> extends AbstractList<T> implements Deque<T> {
+    /// The length is a power of 2, or 0 at first.
+    private T[] items = new T[0];
+    private int first, size;
+
+    LinkedList() {}
+    LinkedList(Collection<? extends T> items) { addAll(items); }
+
+    @Inline private int place(int index) { return (first + index) & (items.length - 1); }
+    private void grow() {
+        int count = items.length;
+        T[] larger = new T[count == 0 ? 8 : count * 2];
+        System.arraycopy(items, first, larger, 0, count - first);
+        System.arraycopy(items, 0, larger, count - first, first);
+        items = larger;
+        first = 0;
+    }
+
+    int size() { return size; }
+    boolean isEmpty() { return size == 0; }
+    T get(int index) {
+        checkIndex(index);
+        return items[place(index)];
+    }
+    T set(int index, T item) {
+        checkIndex(index);
+        int at = place(index);
+        T old = items[at];
+        items[at] = item;
+        return old;
+    }
+    private void checkIndex(int index) {
+        if (index < 0 || index >= size) throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + size);
+    }
+
+    boolean add(T item) {
+        addLast(item);
+        return true;
+    }
+    void add(int index, T item) {
+        checkGap(index, size);
+        if (size == items.length) grow();
+        // The shorter side moves.
+        if (index < size / 2) {
+            first = place(-1);
+            for (int i = 0; i < index; i++) items[place(i)] = items[place(i + 1)];
+        } else {
+            for (int i = size; i > index; i--) items[place(i)] = items[place(i - 1)];
+        }
+        items[place(index)] = item;
+        size++;
+        modCount++;
+    }
+    boolean addAll(Collection<? extends T> items) { return addAll(size, items); }
+    boolean addAll(int index, Collection<? extends T> items) {
+        checkGap(index, size);
+        for (T item : new ArrayList<T>(items)) add(index++, item);
+        return !items.isEmpty();
+    }
+    T remove(int index) {
+        checkIndex(index);
+        T old = items[place(index)];
+        if (index < size / 2) {
+            for (int i = index; i > 0; i--) items[place(i)] = items[place(i - 1)];
+            items[first] = default(T);
+            first = place(1);
+        } else {
+            for (int i = index; i < size - 1; i++) items[place(i)] = items[place(i + 1)];
+            items[place(size - 1)] = default(T);
+        }
+        size--;
+        modCount++;
+        return old;
+    }
+    boolean remove(T item) {
+        int at = indexOf(item);
+        if (at >= 0) remove(at);
+        return at >= 0;
+    }
+    T remove() { return removeFirst(); }
+    void clear() {
+        items = new T[0];
+        first = 0;
+        size = 0;
+        modCount++;
+    }
+
+    void addLast(T item) {
+        if (size == items.length) grow();
+        items[place(size)] = item;
+        size++;
+        modCount++;
+    }
+    void addFirst(T item) {
+        if (size == items.length) grow();
+        first = place(-1);
+        items[first] = item;
+        size++;
+        modCount++;
+    }
+    boolean offer(T item) { return add(item); }
+    T getFirst() {
+        if (size == 0) throw new NoSuchElementException();
+        return items[first];
+    }
+    T getLast() {
+        if (size == 0) throw new NoSuchElementException();
+        return items[place(size - 1)];
+    }
+    T removeFirst() {
+        if (size == 0) throw new NoSuchElementException();
+        return remove(0);
+    }
+    T removeLast() {
+        if (size == 0) throw new NoSuchElementException();
+        return remove(size - 1);
+    }
+    Nullable<T> peekFirst() { return size == 0 ? null : (Nullable<T>) items[first]; }
+    Nullable<T> peekLast() { return size == 0 ? null : (Nullable<T>) getLast(); }
+    Nullable<T> pollFirst() { return size == 0 ? null : (Nullable<T>) remove(0); }
+    Nullable<T> pollLast() { return size == 0 ? null : (Nullable<T>) remove(size - 1); }
+    Iterator<T> descendingIterator() { return new BackWalk<T>(this); }
+    LinkedList<T> reversed() {
+        LinkedList<T> turned = new LinkedList<>();
+        for (T item : this) turned.addFirst(item);
+        return turned;
+    }
+    LinkedList<T> clone() { return new LinkedList<T>(this); }
+}
+
+/// Goes through a list from its end.
+@Package("java.util") final class BackWalk<T> implements Iterator<T> {
+    private final ListIterator<T> all;
+    BackWalk(List<T> list) { all = list.listIterator(list.size()); }
+    boolean hasNext() { return all.hasPrevious(); }
+    T next() { return all.previous(); }
+    void remove() { all.remove(); }
+}
+
+/// An older name for `ArrayList`.
+@Package("java.util") class Vector<T> extends ArrayList<T> {
+    void addElement(T item) { add(item); }
+    T elementAt(int index) { return get(index); }
+    T firstElement() { return getFirst(); }
+    T lastElement() { return getLast(); }
+    void insertElementAt(T item, int index) { add(index, item); }
+    void setElementAt(T item, int index) { set(index, item); }
+    boolean removeElement(T item) { return remove(item); }
+    void removeElementAt(int index) { remove(index); }
+    void removeAllElements() { clear(); }
+}
+
+/// A list on which the last item that was added comes off first.
+@Package("java.util") class Stack<T> extends Vector<T> {
+    Stack() {}
+    T push(T item) {
+        add(item);
+        return item;
+    }
+    T pop() {
+        T item = peek();
+        remove(size() - 1);
+        return item;
+    }
+    T peek() {
+        if (isEmpty()) throw new EmptyStackException();
+        return get(size() - 1);
+    }
+    boolean empty() { return isEmpty(); }
+    /// How far an item is from the top, which is 1, or -1.
+    int search(T item) {
+        int at = lastIndexOf(item);
+        return at < 0 ? -1 : size() - at;
+    }
+}
+
+/// An older name for `HashMap`, without `null`.
+@Package("java.util") class Hashtable<K, V> extends HashMap<K, V> {
+    Nullable<V> put(K key, V value) {
+        Objects.requireNonNull(key);
+        return super.put(key, Objects.requireNonNull(value));
+    }
+}
+
+/// A map that compares its keys with `==`, not with `equals`.
+@Package("java.util") class IdentityHashMap<K, V> extends AbstractMap<K, V> {
+    private final HashMap<SameKey<K>, V> map = new HashMap<>();
+
+    int size() { return map.size(); }
+    Nullable<V> get(K key) { return map.get(new SameKey<K>(key)); }
+    boolean containsKey(K key) { return map.containsKey(new SameKey<K>(key)); }
+    Nullable<V> put(K key, V value) { return map.put(new SameKey<K>(key), value); }
+    Nullable<V> remove(K key) { return map.remove(new SameKey<K>(key)); }
+    void clear() { map.clear(); }
+    Set<Map.Entry<K, V>> entrySet() {
+        Set<Map.Entry<K, V>> entries = new LinkedHashSet<>();
+        for (var e : map.entrySet()) entries.add(new FixedEntry<K, V>(e.getKey().key, e.getValue()));
+        return entries;
+    }
+}
+@Package("java.util") final class SameKey<K> {
+    final K key;
+    SameKey(K key) { this.key = key; }
+    boolean equals(Object other) { return other instanceof SameKey<K> k && (Object) k.key == (Object) key; }
+    int hashCode() { return System.identityHashCode(key); }
+}
+
+/// Many switches, numbered from 0.
+@Package("java.util") class BitSet {
+    private long[] words;
+
+    BitSet() { this(64); }
+    BitSet(int size) {
+        if (size < 0) throw new NegativeArraySizeException("nbits < 0: " + size);
+        words = new long[(size + 63) / 64];
+    }
+
+    private static void check(int index, String name) {
+        if (index < 0) throw new IndexOutOfBoundsException(name + " < 0: " + index);
+    }
+    private static void check(int from, int to) {
+        check(from, "fromIndex");
+        check(to, "toIndex");
+        if (from > to) throw new IndexOutOfBoundsException("fromIndex: " + from + " > toIndex: " + to);
+    }
+    private void reserve(int count) {
+        if (count > words.length) words = Arrays.copyOf(words, Math.max(count, words.length * 2));
+    }
+
+    boolean get(int index) {
+        check(index, "bitIndex");
+        return index / 64 < words.length && (words[index / 64] >>> index & 1) != 0;
+    }
+    BitSet get(int from, int to) {
+        check(from, to);
+        BitSet part = new BitSet();
+        for (int i = nextSetBit(from); i >= 0 && i < to; i = nextSetBit(i + 1)) part.set(i - from);
+        return part;
+    }
+    void set(int index) {
+        check(index, "bitIndex");
+        reserve(index / 64 + 1);
+        words[index / 64] |= 1L << index;
+    }
+    void set(int index, boolean value) {
+        if (value) set(index);
+        else clear(index);
+    }
+    void set(int from, int to) {
+        check(from, to);
+        for (int i = from; i < to; i++) set(i);
+    }
+    void set(int from, int to, boolean value) {
+        if (value) set(from, to);
+        else clear(from, to);
+    }
+    void clear(int index) {
+        check(index, "bitIndex");
+        if (index / 64 < words.length) words[index / 64] &= ~(1L << index);
+    }
+    void clear(int from, int to) {
+        check(from, to);
+        for (int i = from; i < Math.min(to, words.length * 64); i++) clear(i);
+    }
+    void clear() { Arrays.fill(words, 0L); }
+    void flip(int index) { set(index, !get(index)); }
+    void flip(int from, int to) {
+        check(from, to);
+        for (int i = from; i < to; i++) flip(i);
+    }
+
+    /// The next one that is on, from `from` on, or -1.
+    int nextSetBit(int from) {
+        check(from, "fromIndex");
+        int w = from / 64;
+        if (w >= words.length) return -1;
+        long word = words[w] & -1L << from;
+        while (word == 0) {
+            if (++w == words.length) return -1;
+            word = words[w];
+        }
+        return w * 64 + Long.numberOfTrailingZeros(word);
+    }
+    int nextClearBit(int from) {
+        check(from, "fromIndex");
+        while (get(from)) from++;
+        return from;
+    }
+    int previousSetBit(int from) {
+        while (from >= 0 && !get(from)) from--;
+        return from;
+    }
+    int previousClearBit(int from) {
+        while (from >= 0 && get(from)) from--;
+        return from;
+    }
+
+    /// How many are on.
+    int cardinality() {
+        int count = 0;
+        for (long word : words) count += Long.bitCount(word);
+        return count;
+    }
+    /// The number of the last one that is on, plus 1.
+    int length() { return previousSetBit(words.length * 64 - 1) + 1; }
+    int size() { return words.length * 64; }
+    boolean isEmpty() { return cardinality() == 0; }
+
+    void and(BitSet other) {
+        for (int i = 0; i < words.length; i++) words[i] &= i < other.words.length ? other.words[i] : 0;
+    }
+    void or(BitSet other) {
+        reserve(other.words.length);
+        for (int i = 0; i < other.words.length; i++) words[i] |= other.words[i];
+    }
+    void xor(BitSet other) {
+        reserve(other.words.length);
+        for (int i = 0; i < other.words.length; i++) words[i] ^= other.words[i];
+    }
+    void andNot(BitSet other) {
+        for (int i = 0; i < Math.min(words.length, other.words.length); i++) words[i] &= ~other.words[i];
+    }
+    boolean intersects(BitSet other) {
+        for (int i = 0; i < Math.min(words.length, other.words.length); i++) if ((words[i] & other.words[i]) != 0) return true;
+        return false;
+    }
+
+    long[] toLongArray() { return Arrays.copyOf(words, (length() + 63) / 64); }
+    BitSet clone() {
+        BitSet copy = new BitSet();
+        copy.words = words.clone();
+        return copy;
+    }
+    boolean equals(Object other) { return other instanceof BitSet b && Arrays.equals(toLongArray(), b.toLongArray()); }
+    int hashCode() {
+        long hash = 1234;
+        for (int i = words.length - 1; i >= 0; i--) hash ^= words[i] * (i + 1);
+        return (int) (hash >> 32 ^ hash);
+    }
+    String toString() {
+        StringBuilder out = new StringBuilder("{");
+        for (int i = nextSetBit(0); i >= 0; i = nextSetBit(i + 1)) {
+            if (out.length() > 1) out.append(", ");
+            out.append(i);
+        }
+        return out.append('}').toString();
+    }
+}
+
+// ----- collections that only allow looking -----
+
+@Package("java.util") class FixedCollection<T> extends AbstractCollection<T> {
+    final Collection<T> items;
+    FixedCollection(Collection<T> items) { this.items = Objects.requireNonNull(items); }
+
+    int size() { return items.size(); }
+    boolean contains(T item) { return items.contains(item); }
+    Iterator<T> iterator() { return new FixedWalk<T>(items.iterator()); }
+    boolean remove(T item) { throw new UnsupportedOperationException(); }
+    boolean removeIf(Predicate<? super T> test) { throw new UnsupportedOperationException(); }
+    void clear() { throw new UnsupportedOperationException(); }
+    String toString() { return items.toString(); }
+}
+@Package("java.util") final class FixedWalk<T> implements Iterator<T> {
+    private final Iterator<T> items;
+    FixedWalk(Iterator<T> items) { this.items = items; }
+    boolean hasNext() { return items.hasNext(); }
+    T next() { return items.next(); }
+}
+@Package("java.util") final class FixedSet<T> extends FixedCollection<T> implements Set<T> {
+    boolean equals(Object other) { return other == this || items.equals(other); }
+    int hashCode() { return items.hashCode(); }
+}
+@Package("java.util") final class FixedList<T> extends AbstractList<T> implements RandomAccess {
+    private final List<T> items;
+    FixedList(List<T> items) { this.items = Objects.requireNonNull(items); }
+
+    int size() { return items.size(); }
+    T get(int index) { return items.get(index); }
+    void sort(Comparator<? super T> order) { throw new UnsupportedOperationException(); }
+    void replaceAll(UnaryOperator<T> change) { throw new UnsupportedOperationException(); }
+    boolean removeIf(Predicate<? super T> test) { throw new UnsupportedOperationException(); }
+    boolean remove(T item) { throw new UnsupportedOperationException(); }
+    void clear() { throw new UnsupportedOperationException(); }
+    boolean addAll(Collection<? extends T> items) { throw new UnsupportedOperationException(); }
+    Iterator<T> iterator() { return new FixedWalk<T>(items.iterator()); }
+}
+@Package("java.util") final class FixedMap<K, V> extends AbstractMap<K, V> {
+    private final Map<K, V> map;
+    FixedMap(Map<K, V> map) { this.map = Objects.requireNonNull(map); }
+
+    int size() { return map.size(); }
+    Nullable<V> get(K key) { return map.get(key); }
+    boolean containsKey(K key) { return map.containsKey(key); }
+    Nullable<V> remove(K key) { throw new UnsupportedOperationException(); }
+    Nullable<V> putIfAbsent(K key, V value) { throw new UnsupportedOperationException(); }
+    void clear() { throw new UnsupportedOperationException(); }
+    Set<K> keySet() { return new FixedSet<K>(map.keySet()); }
+    Collection<V> values() { return new FixedCollection<V>(map.values()); }
+    Set<Map.Entry<K, V>> entrySet() { return new FixedSet<Map.Entry<K, V>>(map.entrySet()); }
+}
+
+/// The items one after the other, for older code.
+@Package("java.util") interface Enumeration<T> {
+    boolean hasMoreElements();
+    T nextElement();
+}
+
+// ----- enums as keys -----
+
+/// A map with the constants of an enum as keys, in their order.
+@Package("java.util") class EnumMap<K extends Enum<K>, V> extends TreeMap<K, V> {
+    EnumMap(Class<K> type) { super(); }
+    EnumMap(Map<K, ? extends V> others) { super(others); }
+    EnumMap<K, V> clone() { return new EnumMap<K, V>(this); }
+}
+
+/// A set of constants of an enum, in their order.
+@Package("java.util") class EnumSet<E extends Enum<E>> extends TreeSet<E> {
+    private EnumSet() { super(); }
+
+    static <E extends Enum<E>> EnumSet<E> noneOf(Class<E> type) { return new EnumSet<E>(); }
+    static <E extends Enum<E>> EnumSet<E> allOf(Class<E> type) { return of(type.getEnumConstants()); }
+    static <E extends Enum<E>> EnumSet<E> of(E... items) {
+        EnumSet<E> set = new EnumSet<>();
+        for (E item : items) set.add(item);
+        return set;
+    }
+    static <E extends Enum<E>> EnumSet<E> copyOf(Collection<E> items) {
+        EnumSet<E> set = new EnumSet<>();
+        set.addAll(items);
+        return set;
+    }
+    static <E extends Enum<E>> EnumSet<E> range(E from, E to) {
+        EnumSet<E> set = new EnumSet<>();
+        for (E item : E.values()) if (item.compareTo(from) >= 0 && item.compareTo(to) <= 0) set.add(item);
+        return set;
+    }
+    static <E extends Enum<E>> EnumSet<E> complementOf(EnumSet<E> others) {
+        EnumSet<E> set = new EnumSet<>();
+        for (E item : E.values()) if (!others.contains(item)) set.add(item);
+        return set;
+    }
+    EnumSet<E> clone() { return copyOf(this); }
+}

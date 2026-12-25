@@ -1,0 +1,1090 @@
+// Linear models, neighbours, clusters and neural networks.
+
+/// Models that add up the features, each times a coefficient of its own, plus an intercept.
+@Package("eer.ml") abstract class LinearModel extends Model {
+    boolean fitIntercept = true;
+
+    double[] coefficients;
+    double intercept;
+
+    double[] predictValues(Matrix x) {
+        checkFeatures(x);
+        double[] values = x.matmul(coefficients);
+        for (int r = 0; r < values.length; r++) values[r] += intercept;
+        return values;
+    }
+
+    // ----- help for fitting: centred data has an intercept of zero -----
+
+    double[] featureMeans(Matrix x) {
+        return fitIntercept ? x.mean() : new double[x.cols];
+    }
+
+    double targetMean(double[] y) {
+        double sum = 0;
+        for (int r = 0; r < y.length; r++) sum += y[r];
+        return fitIntercept ? sum / y.length : 0;
+    }
+
+    static Matrix centred(Matrix x, double[] means) {
+        Matrix m = new Matrix(x.rows, x.cols);
+        for (int r = 0; r < x.rows; r++) {
+            for (int c = 0; c < x.cols; c++) m.set(r, c, x.get(r, c) - means[c]);
+        }
+        return m;
+    }
+
+    static double[] centred(double[] y, double mean) {
+        double[] centred = new double[y.length];
+        for (int r = 0; r < y.length; r++) centred[r] = y[r] - mean;
+        return centred;
+    }
+
+    /// Finds the intercept that belongs to coefficients of centred data.
+    void setCoefficients(double[] coefficients, double[] means, double targetMean) {
+        this.coefficients = coefficients;
+        intercept = targetMean;
+        for (int c = 0; c < coefficients.length; c++) intercept -= coefficients[c] * means[c];
+    }
+
+    static void onlyRegression(int classes) {
+        if (classes > 0) {
+            throw new IllegalArgumentException("this model predicts numbers; use LogisticRegression for classes");
+        }
+    }
+}
+
+/// Least squares: the coefficients with the smallest squared error. With ridge > 0, large
+/// coefficients cost ridge times their square, which helps when features resemble each other.
+@Package("eer.ml") class LinearRegression extends LinearModel {
+    double ridge = 0;
+
+    void fit(Matrix x, double[] y, int classes) {
+        onlyRegression(classes);
+        begin(x, y, classes);
+        checkComplete(x);
+        double[] means = featureMeans(x);
+        double mean = targetMean(y);
+        Matrix a = centred(x, means);
+        double[] b = centred(y, mean);
+        setCoefficients(ridge > 0 ? solveRidge(a, b) : solve(a, b), means, mean);
+    }
+
+    /// Works on the data itself, not on its products, so that few digits are lost to rounding.
+    private double[] solve(Matrix a, double[] b) {
+        return LinearSolver.leastSquares(a, Matrix.columnOf(b)).data;
+    }
+
+    private double[] solveRidge(Matrix a, double[] b) {
+        Matrix products = a.gram(null);
+        for (int c = 0; c < a.cols; c++) products.set(c, c, products.get(c, c) + ridge);
+        return products.solve(a.transpose().matmul(b));
+    }
+}
+
+/// Linear regression that sets the coefficients of useless features to exactly zero. It minimises
+/// the squared error divided by 2n plus alpha times the sum of the absolute coefficients.
+@Package("eer.ml") class Lasso extends LinearModel {
+    double alpha = 1;
+    double tolerance = 1e-4;         // how close to the optimum is close enough
+    int maxRounds = 1000;
+
+    int rounds;                      // how many it took
+
+    void fit(Matrix x, double[] y, int classes) {
+        onlyRegression(classes);
+        begin(x, y, classes);
+        checkComplete(x);
+        double[] means = featureMeans(x);
+        double mean = targetMean(y);
+        Matrix columns = centred(x, means).transpose();      // row c now holds feature c
+        setCoefficients(descend(columns, centred(y, mean)), means, mean);
+    }
+
+    /// Coordinate descent: improves one coefficient after the other until nothing changes.
+    private double[] descend(Matrix columns, double[] y) {
+        int features = columns.rows, n = columns.cols;
+        double[] w = new double[features];
+        double[] residual = y.clone();                       // y minus the prediction
+        double[] squares = new double[features];
+        for (int f = 0; f < features; f++) squares[f] = dot(columns, f, columns.row(f));
+        double penalty = alpha * n;
+        double limit = tolerance * squaredLength(y);
+        for (rounds = 1; rounds <= maxRounds; rounds++) {
+            double largestStep = 0, largest = 0;
+            for (int f = 0; f < features; f++) {
+                if (squares[f] == 0) continue;
+                double old = w[f];
+                double pull = dot(columns, f, residual) + squares[f] * old;
+                w[f] = shrink(pull, penalty) / squares[f];
+                if (w[f] != old) addColumn(columns, f, old - w[f], residual);
+                largestStep = Math.max(largestStep, Math.abs(w[f] - old));
+                largest = Math.max(largest, Math.abs(w[f]));
+            }
+            boolean calm = largest == 0 || largestStep <= tolerance * largest;
+            if ((calm || rounds == maxRounds) && gap(columns, y, w, residual, penalty) <= limit) break;
+        }
+        return w;
+    }
+
+    /// An upper bound for how much better the best possible coefficients could be.
+    private static double gap(Matrix columns, double[] y, double[] w, double[] residual, double penalty) {
+        double steepest = 0, sum = 0;
+        for (int f = 0; f < w.length; f++) {
+            steepest = Math.max(steepest, Math.abs(dot(columns, f, residual)));
+            sum += Math.abs(w[f]);
+        }
+        double error = squaredLength(residual);
+        double scale = steepest > penalty ? penalty / steepest : 1;
+        double product = 0;
+        for (int r = 0; r < y.length; r++) product += residual[r] * y[r];
+        return error * (1 + scale * scale) / 2 + penalty * sum - scale * product;
+    }
+
+    /// Moves the value towards zero.
+    private static double shrink(double value, double amount) {
+        if (value > amount) return value - amount;
+        return value < -amount ? value + amount : 0;
+    }
+
+    private static double dot(Matrix columns, int row, double[] v) {
+        int at = row * columns.cols;
+        double sum = 0;
+        for (int i = 0; i < v.length; i++) sum += columns.data[at + i] * v[i];
+        return sum;
+    }
+
+    private static void addColumn(Matrix columns, int row, double factor, double[] to) {
+        int at = row * columns.cols;
+        for (int i = 0; i < to.length; i++) to[i] += factor * columns.data[at + i];
+    }
+
+    private static double squaredLength(double[] v) {
+        double sum = 0;
+        for (int i = 0; i < v.length; i++) sum += v[i] * v[i];
+        return sum;
+    }
+}
+
+/// Linear classification for two or more classes. It minimises the log loss of all rows plus l2 / 2
+/// times the squares of the coefficients. (scikit-learn's parameter C is 1 / l2.)
+@Package("eer.ml") class LogisticRegression extends Model {
+    double l2 = 1;
+    boolean fitIntercept = true;
+    double tolerance = 1e-10;        // stop when a step promises to improve the total loss by less
+    int maxRounds = 100;
+
+    Matrix coefficients;             // a row per class; for two classes only one, that of class 1
+    double[] intercepts;
+
+    private int outputs;
+    private int width;               // the parameters of one output: coefficients, then intercept
+
+    void fit(Matrix x, double[] y, int classes) {
+        begin(x, y, classes);
+        checkComplete(x);
+        if (classes < 2) throw new IllegalArgumentException("logistic regression needs classes");
+        outputs = classes == 2 ? 1 : classes;
+        width = x.cols + 1;
+        boolean small = outputs * width <= 1000;     // Newton needs a matrix of this size
+        double[] w = small ? newton(x, y) : lbfgs(x, y);
+        coefficients = new Matrix(outputs, x.cols);
+        intercepts = new double[outputs];
+        for (int k = 0; k < outputs; k++) {
+            for (int c = 0; c < x.cols; c++) coefficients.set(k, c, w[k * width + c]);
+            intercepts[k] = w[k * width + x.cols];
+        }
+    }
+
+    Matrix predictProba(Matrix x) {
+        checkFeatures(x);
+        Matrix probability = new Matrix(x.rows, outputs);
+        double[] p = new double[outputs];
+        for (int r = 0; r < x.rows; r++) {
+            for (int k = 0; k < outputs; k++) {
+                p[k] = intercepts[k];
+                for (int c = 0; c < x.cols; c++) p[k] += coefficients.get(k, c) * x.get(r, c);
+            }
+            toProbabilities(p);
+            probability.setRow(r, p);
+        }
+        return outputs == 1 ? withComplement(probability.data) : probability;
+    }
+
+    private void toProbabilities(double[] scores) {
+        if (outputs == 1) scores[0] = Loss.sigmoid(scores[0]);
+        else softmax(scores);
+    }
+
+    // ----- the function to minimise -----
+
+    /// The loss at w. Writes the gradient into the second argument.
+    private double loss(Matrix x, double[] y, double[] w, double[] gradient) {
+        double[] p = new double[outputs];
+        double loss = 0;
+        Arrays.fill(gradient, 0);
+        for (int r = 0; r < x.rows; r++) {
+            scores(x, r, w, p);
+            loss += rowLoss(p, (int) y[r]);
+            toProbabilities(p);
+            for (int k = 0; k < outputs; k++) {
+                boolean right = y[r] == (outputs == 1 ? 1 : k);
+                addRow(x, r, right ? p[k] - 1 : p[k], gradient, k * width);
+            }
+        }
+        for (int i = 0; i < w.length; i++) {
+            if (isIntercept(i)) {
+                if (!fitIntercept) gradient[i] = 0;
+            } else {
+                loss += l2 / 2 * w[i] * w[i];
+                gradient[i] += l2 * w[i];
+            }
+        }
+        return loss;
+    }
+
+    private void scores(Matrix x, int row, double[] w, double[] scores) {
+        int at = row * x.cols;
+        for (int k = 0; k < outputs; k++) {
+            double sum = w[k * width + x.cols];
+            for (int c = 0; c < x.cols; c++) sum += w[k * width + c] * x.data[at + c];
+            scores[k] = sum;
+        }
+    }
+
+    private double rowLoss(double[] scores, int label) {
+        if (outputs == 1) {
+            double s = label == 1 ? scores[0] : -scores[0];
+            return s > 0 ? Math.log1p(Math.exp(-s)) : Math.log1p(Math.exp(s)) - s;
+        }
+        double largest = scores[0], sum = 0;
+        for (int k = 1; k < outputs; k++) largest = Math.max(largest, scores[k]);
+        for (int k = 0; k < outputs; k++) sum += Math.exp(scores[k] - largest);
+        return Math.log(sum) + largest - scores[label];
+    }
+
+    /// Adds a multiple of a row, followed by a 1 for the intercept.
+    private static void addRow(Matrix x, int row, double factor, double[] to, int at) {
+        int from = row * x.cols;
+        for (int c = 0; c < x.cols; c++) to[at + c] += factor * x.data[from + c];
+        to[at + x.cols] += factor;
+    }
+
+    private boolean isIntercept(int parameter) {
+        return parameter % width == width - 1;
+    }
+
+    // ----- two ways to minimise it -----
+
+    /// Needs few steps, but each one solves a system of equations as large as all parameters.
+    private double[] newton(Matrix x, double[] y) {
+        double[] w = new double[outputs * width];
+        double[] gradient = new double[w.length];
+        double value = loss(x, y, w, gradient);
+        for (int round = 0; round < maxRounds; round++) {
+            double[] step = hessian(x, w).solve(gradient);
+            double promise = 0;
+            for (int i = 0; i < w.length; i++) promise += step[i] * gradient[i] / 2;
+            double[] next = new double[w.length];
+            double length = 1, nextValue;
+            do {
+                for (int i = 0; i < w.length; i++) next[i] = w[i] - length * step[i];
+                nextValue = loss(x, y, next, gradient);
+                length /= 2;
+            } while (nextValue > value && length > 1e-9 && promise > tolerance);
+            w = next;
+            value = nextValue;
+            if (promise <= tolerance) break;
+        }
+        return w;
+    }
+
+    private double[] lbfgs(Matrix x, double[] y) {
+        Lbfgs search = new Lbfgs();
+        search.maxRounds = 100 * maxRounds;
+        search.tolerance = 0.01 * Math.sqrt(tolerance);
+        return search.minimise((w, gradient) -> loss(x, y, w, gradient), new double[outputs * width]);
+    }
+
+    /// The second derivatives of the loss by all pairs of parameters.
+    private Matrix hessian(Matrix x, double[] w) {
+        Matrix h = new Matrix(w.length, w.length);
+        double[] p = new double[outputs];
+        double[] factors = new double[x.rows];
+        double[][] probability = new double[outputs][x.rows];
+        for (int r = 0; r < x.rows; r++) {
+            scores(x, r, w, p);
+            toProbabilities(p);
+            for (int k = 0; k < outputs; k++) probability[k][r] = p[k];
+        }
+        Matrix wide = withOnes(x);
+        for (int k = 0; k < outputs; k++) {
+            for (int l = k; l < outputs; l++) {
+                for (int r = 0; r < x.rows; r++) {
+                    factors[r] = probability[k][r] * ((k == l ? 1 : 0) - probability[l][r]);
+                }
+                copyBlock(wide.gram(factors), h, k * width, l * width);
+            }
+        }
+        for (int i = 0; i < w.length; i++) {
+            if (!isIntercept(i)) h.data[i * w.length + i] += l2;
+        }
+        fixIntercepts(h);
+        return h;
+    }
+
+    private static Matrix withOnes(Matrix x) {
+        Matrix wide = new Matrix(x.rows, x.cols + 1);
+        for (int r = 0; r < x.rows; r++) {
+            System.arraycopy(x.data, r * x.cols, wide.data, r * wide.cols, x.cols);
+            wide.set(r, x.cols, 1);
+        }
+        return wide;
+    }
+
+    private static void copyBlock(Matrix block, Matrix to, int row, int col) {
+        for (int i = 0; i < block.rows; i++) {
+            for (int j = 0; j < block.cols; j++) {
+                to.set(row + i, col + j, block.get(i, j));
+                to.set(col + j, row + i, block.get(i, j));
+            }
+        }
+    }
+
+    /// Adding the same number to all intercepts changes no probability, so the equations would have
+    /// many solutions. This makes them pick the one that keeps the sum of the intercepts.
+    private void fixIntercepts(Matrix h) {
+        for (int k = 0; k < outputs; k++) {
+            int i = k * width + width - 1;
+            for (int l = 0; l < outputs && outputs > 1; l++) {
+                h.data[i * h.cols + l * width + width - 1] += 1;
+            }
+            if (fitIntercept) continue;
+            for (int j = 0; j < h.cols; j++) {
+                h.set(i, j, 0);
+                h.set(j, i, 0);
+            }
+            h.set(i, i, 1);
+        }
+    }
+}
+
+/// Classification that treats all features as independent and normally distributed in each class.
+@Package("eer.ml") class NaiveBayes extends Model {
+    double smoothing = 1e-9;         // added to all variances, as a share of the largest one
+
+    double[] prior;                  // how frequent every class is
+    Matrix mean;                     // by class (row) and feature (column)
+    Matrix variance;
+
+    void fit(Matrix x, double[] y, int classes) {
+        begin(x, y, classes);
+        checkComplete(x);
+        if (classes == 0) throw new IllegalArgumentException("naive Bayes needs classes");
+        prior = new double[classes];
+        mean = new Matrix(classes, x.cols);
+        variance = new Matrix(classes, x.cols);
+        for (int r = 0; r < x.rows; r++) prior[(int) y[r]]++;
+        addUp(x, y);
+        addVariances(x, y);
+        for (int k = 0; k < classes; k++) prior[k] /= x.rows;
+    }
+
+    private void addUp(Matrix x, double[] y) {
+        for (int r = 0; r < x.rows; r++) {
+            int k = (int) y[r];
+            for (int c = 0; c < x.cols; c++) mean.data[k * x.cols + c] += x.get(r, c) / prior[k];
+        }
+    }
+
+    private void addVariances(Matrix x, double[] y) {
+        for (int r = 0; r < x.rows; r++) {
+            int k = (int) y[r];
+            for (int c = 0; c < x.cols; c++) {
+                double d = x.get(r, c) - mean.get(k, c);
+                variance.data[k * x.cols + c] += d * d / prior[k];
+            }
+        }
+        double largest = 0;
+        double[] deviations = x.std();
+        for (int c = 0; c < x.cols; c++) largest = Math.max(largest, deviations[c] * deviations[c]);
+        for (int i = 0; i < variance.data.length; i++) variance.data[i] += smoothing * largest;
+    }
+
+    Matrix predictProba(Matrix x) {
+        checkFeatures(x);
+        Matrix probability = new Matrix(x.rows, classes);
+        for (int r = 0; r < x.rows; r++) {
+            double[] logs = new double[classes];
+            for (int k = 0; k < classes; k++) logs[k] = logLikelihood(x, r, k);
+            softmax(logs);
+            probability.setRow(r, logs);
+        }
+        return probability;
+    }
+
+    /// The logarithm of the prior times the density of the row in the class.
+    private double logLikelihood(Matrix x, int row, int k) {
+        if (prior[k] == 0) return Double.NEGATIVE_INFINITY;
+        double sum = 0;
+        for (int c = 0; c < x.cols; c++) {
+            double d = x.get(row, c) - mean.get(k, c), v = variance.get(k, c);
+            sum += Math.log(2 * Math.PI * v) + d * d / v;
+        }
+        return Math.log(prior[k]) - sum / 2;
+    }
+}
+
+/// Predicts what the k most similar training rows say: their mean, or the share of every class.
+/// Features should have similar scales, see StandardScaler.
+@Package("eer.ml") class KNearest extends Model {
+    int k = 5;
+    boolean weighted = false;        // near rows count more: by 1 / distance
+    (double[], double[]) -> double distance;          // (a, b) -> distance of two rows, instead of the euclidean one
+
+    private Matrix known;
+    private double[] targets;
+
+    void fit(Matrix x, double[] y, int classes) {
+        begin(x, y, classes);
+        checkComplete(x);
+        if (k > x.rows) throw new IllegalArgumentException("k is " + k + ", but there are " + x.rows + " rows");
+        known = x;
+        targets = y;
+    }
+
+    double[] predictValues(Matrix x) {
+        checkFeatures(x);
+        double[] values = new double[x.rows];
+        for (int r = 0; r < x.rows; r++) {
+            double[] distances = distances(x, r);
+            int[] nearest = nearest(distances);
+            double[] weights = weights(distances, nearest);
+            double sum = 0;
+            for (int i = 0; i < k; i++) sum += weights[i] * targets[nearest[i]];
+            values[r] = sum;
+        }
+        return values;
+    }
+
+    Matrix predictProba(Matrix x) {
+        checkFeatures(x);
+        Matrix shares = new Matrix(x.rows, classes);
+        for (int r = 0; r < x.rows; r++) {
+            double[] distances = distances(x, r);
+            int[] nearest = nearest(distances);
+            double[] weights = weights(distances, nearest);
+            for (int i = 0; i < k; i++) {
+                shares.data[r * classes + (int) targets[nearest[i]]] += weights[i];
+            }
+        }
+        return shares;
+    }
+
+    /// The distances of a row to all training rows.
+    private double[] distances(Matrix x, int row) {
+        double[] a = x.row(row);
+        double[] distances = new double[known.rows];
+        for (int r = 0; r < known.rows; r++) {
+            distances[r] = distance != null ? distance(a, known.row(r)) : euclidean(a, r);
+        }
+        return distances;
+    }
+
+    private double euclidean(double[] a, int row) {
+        int at = row * known.cols;
+        double sum = 0;
+        for (int c = 0; c < a.length; c++) {
+            double d = a[c] - known.data[at + c];
+            sum += d * d;
+        }
+        return Math.sqrt(sum);
+    }
+
+    /// The k nearest rows, by insertion into a short sorted list. Of equal ones, the first counts.
+    private int[] nearest(double[] distances) {
+        int[] best = new int[k];
+        int found = 0;
+        for (int r = 0; r < distances.length; r++) {
+            if (found == k && distances[r] >= distances[best[k - 1]]) continue;
+            int at = found < k ? found++ : k - 1;
+            while (at > 0 && distances[best[at - 1]] > distances[r]) {
+                best[at] = best[at - 1];
+                at--;
+            }
+            best[at] = r;
+        }
+        return best;
+    }
+
+    /// How much every neighbour counts; the sum is 1. Rows without any distance outweigh the rest.
+    private double[] weights(double[] distances, int[] nearest) {
+        double[] weights = new double[k];
+        boolean exact = distances[nearest[0]] == 0;
+        double sum = 0;
+        for (int i = 0; i < k; i++) {
+            double d = distances[nearest[i]];
+            weights[i] = !weighted ? 1 : exact ? (d == 0 ? 1 : 0) : 1 / d;
+            sum += weights[i];
+        }
+        for (int i = 0; i < k; i++) weights[i] /= sum;
+        return weights;
+    }
+}
+
+/// Finds groups of similar rows. Every group has a centre, the mean of its rows.
+@Package("eer.ml") class KMeans {
+    int clusters = 8;
+    int maxRounds = 300;
+    double tolerance = 1e-4;         // stop when the centres move less, relative to the variance
+    int restarts = 10;               // the best of so many attempts is kept
+    long seed = 0;
+
+    Matrix centers;
+    int[] labels;                    // the group of every training row
+    double inertia;                  // the sum of all squared distances to the centres
+
+    void fit(Matrix x) {
+        Model.checkComplete(x);
+        if (clusters > x.rows) throw new IllegalArgumentException("fewer rows than clusters");
+        inertia = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < restarts; i++) {
+            Rng rng = new Rng(seed).split(i);
+            improve(x, chooseCenters(x, rng));
+        }
+    }
+
+    /// k-means++: every next centre is a random row, and those far from all centres so far are more
+    /// likely. Of a few candidates, the one that helps the most is taken.
+    Matrix chooseCenters(Matrix x, Rng rng) {
+        Matrix chosen = new Matrix(clusters, x.cols);
+        chosen.setRow(0, x.row(rng.nextInt(x.rows)));
+        double[] nearest = new double[x.rows];
+        for (int r = 0; r < x.rows; r++) nearest[r] = squaredDistance(x, r, chosen, 0);
+        int candidates = 2 + (int) Math.log(clusters);
+        for (int k = 1; k < clusters; k++) {
+            double[] best = null;
+            for (int i = 0; i < candidates; i++) {
+                int row = pick(nearest, rng);
+                double[] distances = nearest.clone();
+                for (int r = 0; r < x.rows; r++) {
+                    distances[r] = Math.min(distances[r], squaredDistance(x, r, x, row));
+                }
+                if (best != null && sum(distances) >= sum(best)) continue;
+                best = distances;
+                chosen.setRow(k, x.row(row));
+            }
+            nearest = best;
+        }
+        return chosen;
+    }
+
+    /// A random position; the larger its weight, the more likely.
+    private static int pick(double[] weights, Rng rng) {
+        double at = rng.nextDouble() * sum(weights);
+        for (int i = 0; i < weights.length; i++) {
+            at -= weights[i];
+            if (at < 0) return i;
+        }
+        return rng.nextInt(weights.length);
+    }
+
+    /// Lloyd's method: assign all rows to the nearest centre, move the centres, and repeat.
+    private void improve(Matrix x, Matrix start) {
+        Matrix current = start;
+        int[] assigned = new int[x.rows];
+        double limit = tolerance * meanVariance(x);
+        for (int round = 0; round < maxRounds; round++) {
+            assign(x, current, assigned);
+            Matrix moved = means(x, assigned, current);
+            double shift = 0;
+            for (int i = 0; i < moved.data.length; i++) {
+                shift += (moved.data[i] - current.data[i]) * (moved.data[i] - current.data[i]);
+            }
+            current = moved;
+            if (shift <= limit) break;
+        }
+        double total = assign(x, current, assigned);
+        if (total >= inertia) return;
+        inertia = total;
+        centers = current;
+        labels = assigned;
+    }
+
+    /// Finds the nearest centre of every row. Returns the sum of the squared distances.
+    private static double assign(Matrix x, Matrix centers, int[] assigned) {
+        double total = 0;
+        for (int r = 0; r < x.rows; r++) {
+            double best = Double.POSITIVE_INFINITY;
+            for (int k = 0; k < centers.rows; k++) {
+                double distance = squaredDistance(x, r, centers, k);
+                if (distance >= best) continue;
+                best = distance;
+                assigned[r] = k;
+            }
+            total += best;
+        }
+        return total;
+    }
+
+    /// The mean of every group. A group without rows moves to the row that is worst off.
+    private Matrix means(Matrix x, int[] assigned, Matrix old) {
+        Matrix means = new Matrix(clusters, x.cols);
+        int[] count = new int[clusters];
+        for (int r = 0; r < x.rows; r++) {
+            count[assigned[r]]++;
+            int to = assigned[r] * x.cols;
+            for (int c = 0; c < x.cols; c++) means.data[to + c] += x.data[r * x.cols + c];
+        }
+        for (int k = 0; k < clusters; k++) {
+            if (count[k] == 0) means.setRow(k, x.row(farthest(x, assigned, old)));
+            for (int c = 0; c < x.cols && count[k] > 0; c++) means.data[k * x.cols + c] /= count[k];
+        }
+        return means;
+    }
+
+    private static int farthest(Matrix x, int[] assigned, Matrix centers) {
+        int worst = 0;
+        for (int r = 1; r < x.rows; r++) {
+            if (squaredDistance(x, r, centers, assigned[r]) > squaredDistance(x, worst, centers, assigned[worst])) {
+                worst = r;
+            }
+        }
+        return worst;
+    }
+
+    /// The group of every row.
+    int[] predict(Matrix x) {
+        int[] assigned = new int[x.rows];
+        assign(x, centers, assigned);
+        return assigned;
+    }
+
+    private static double squaredDistance(Matrix a, int row, Matrix b, int other) {
+        int from = row * a.cols, to = other * a.cols;
+        double sum = 0;
+        for (int c = 0; c < a.cols; c++) {
+            double d = a.data[from + c] - b.data[to + c];
+            sum += d * d;
+        }
+        return sum;
+    }
+
+    private static double meanVariance(Matrix x) {
+        double[] deviations = x.std();
+        double sum = 0;
+        for (int c = 0; c < x.cols; c++) sum += deviations[c] * deviations[c] / x.cols;
+        return sum;
+    }
+
+    private static double sum(double[] values) {
+        double sum = 0;
+        for (int i = 0; i < values.length; i++) sum += values[i];
+        return sum;
+    }
+}
+
+/// Principal component analysis: the directions in which the data varies the most, and the data
+/// seen along these directions. Few of them often say almost as much as all features.
+@Package("eer.ml") class PCA {
+    int components = 0;              // how many to keep, 0 for all
+
+    double[] mean;
+    Matrix directions;               // one component per row
+    double[] variance;               // how much of the variance lies along every component
+    double[] varianceShare;          // the same as a share of the total variance
+
+    void fit(Matrix x) {
+        int keep = components == 0 ? Math.min(x.rows, x.cols) : components;
+        if (keep > Math.min(x.rows, x.cols)) {
+            throw new IllegalArgumentException("cannot find " + keep + " components in " + x.shape());
+        }
+        mean = x.mean();
+        Eigen eigen = LinearModel.centred(x, mean).gram(null).scale(1.0 / (x.rows - 1)).eigen();
+        double total = 0;
+        for (int i = 0; i < x.cols; i++) total += Math.max(0, eigen.values[i]);
+        directions = new Matrix(keep, x.cols);
+        variance = new double[keep];
+        varianceShare = new double[keep];
+        for (int i = 0; i < keep; i++) {
+            directions.setRow(i, withFixedSign(eigen.vectors.column(i)));
+            variance[i] = Math.max(0, eigen.values[i]);
+            varianceShare[i] = variance[i] / total;
+        }
+    }
+
+    /// A direction and its opposite are equally good. Take the one whose largest entry is positive.
+    private static double[] withFixedSign(double[] direction) {
+        double largest = 0;
+        for (int i = 0; i < direction.length; i++) {
+            if (Math.abs(direction[i]) > Math.abs(largest)) largest = direction[i];
+        }
+        for (int i = 0; i < direction.length && largest < 0; i++) direction[i] = -direction[i];
+        return direction;
+    }
+
+    /// The coordinates of the rows along the components.
+    Matrix transform(Matrix x) {
+        return LinearModel.centred(x, mean).matmul(directions.transpose());
+    }
+
+    Matrix fitTransform(Matrix x) {
+        fit(x);
+        return transform(x);
+    }
+
+    /// Goes back to the features. What the left out components said is lost.
+    Matrix inverse(Matrix coordinates) {
+        Matrix x = coordinates.matmul(directions);
+        for (int r = 0; r < x.rows; r++) {
+            for (int c = 0; c < x.cols; c++) x.data[r * x.cols + c] += mean[c];
+        }
+        return x;
+    }
+}
+
+/// What a neuron does with the sum of its inputs. Without it, a network could only add up.
+/// It is relu, tanh or sigmoid, or a formula such as `x -> x / (1 + Math.abs(x))`.
+@Package("eer.ml") class Activation {
+    private final String name;
+    private final (Dual) -> Dual formula;
+
+    @Implicit Activation(String name) {
+        if (!name.equals("relu") && !name.equals("tanh") && !name.equals("sigmoid")) {
+            throw new IllegalArgumentException("unknown activation \"" + name + "\"");
+        }
+        this.name = name;
+        formula = null;
+    }
+    @Implicit Activation((Dual) -> Dual formula) {
+        name = "formula";
+        this.formula = formula;
+    }
+
+    /// Replaces every value by the activation, and writes its derivative into slope.
+    void change(double[] values, double[] slope, int count) {
+        if (formula != null) applyFormula(values, slope, count);
+        else if (name.equals("relu")) applyRelu(values, slope, count);
+        else if (name.equals("tanh")) applyTanh(values, slope, count);
+        else applySigmoid(values, slope, count);
+    }
+
+    private void applyFormula(double[] values, double[] slope, int count) {
+        for (int i = 0; i < count; i++) {
+            Dual result = formula(Dual.variable(values[i]));
+            values[i] = result.value;
+            slope[i] = result.slope;
+        }
+    }
+
+    private static void applyRelu(double[] values, double[] slope, int count) {
+        for (int i = 0; i < count; i++) {
+            slope[i] = values[i] > 0 ? 1 : 0;
+            values[i] = Math.max(0, values[i]);
+        }
+    }
+
+    private static void applyTanh(double[] values, double[] slope, int count) {
+        for (int i = 0; i < count; i++) {
+            values[i] = Math.tanh(values[i]);
+            slope[i] = 1 - values[i] * values[i];
+        }
+    }
+
+    private static void applySigmoid(double[] values, double[] slope, int count) {
+        for (int i = 0; i < count; i++) {
+            values[i] = Loss.sigmoid(values[i]);
+            slope[i] = values[i] * (1 - values[i]);
+        }
+    }
+}
+
+/// One layer of a neural network. Every output is a weighted sum of all inputs plus a bias, then
+/// passed through the activation. The layer also learns: findGradient() finds out in which direction
+/// the weights should move, and update() moves them by the Adam method, with a step size per weight.
+///
+/// All methods work on a batch of rows, stored row after row.
+@Package("eer.ml") class Layer {
+    final int inputs;
+    final int outputs;
+    final double[] weights;              // weights[input * outputs + output], the biases at the end
+    private final Activation activation; // null for the last layer
+    private final int biases;            // where the biases begin
+
+    final double[] gradient;             // the derivative of the loss by every weight
+    private final double[] mean;         // running mean of the gradient
+    private final double[] square;       // and of its square
+    private double[] input;              // the last batch
+    private double[] output;
+    private double[] slope;
+
+    Layer(int inputs, int outputs, Activation activation, int batch, Rng rng) {
+        this.inputs = inputs;
+        this.outputs = outputs;
+        this.activation = activation;
+        biases = inputs * outputs;
+        weights = new double[biases + outputs];
+        gradient = new double[weights.length];
+        mean = new double[weights.length];
+        square = new double[weights.length];
+        output = new double[batch * outputs];
+        slope = new double[batch * outputs];
+        double bound = Math.sqrt(6.0 / (inputs + outputs));     // keeps the signal at the same size
+        for (int i = 0; i < weights.length; i++) weights[i] = bound * (2 * rng.nextDouble() - 1);
+    }
+
+    /// The outputs for some rows. The array is used again by the next call.
+    double[] forward(double[] input, int rows) {
+        this.input = input;
+        if (output.length < rows * outputs) {
+            output = new double[rows * outputs];
+            slope = new double[rows * outputs];
+        }
+        for (int r = 0; r < rows; r++) System.arraycopy(weights, biases, output, r * outputs, outputs);
+        Matrix.multiply(input, weights, output, rows, inputs, outputs);
+        if (activation != null) activation.change(output, slope, rows * outputs);
+        return output;
+    }
+
+    /// Computes the derivative of the loss by every weight. The error is its derivative by every
+    /// output of the last forward call; this method carries it back through the activation.
+    void findGradient(double[] error, int rows, double l2) {
+        if (activation != null) {
+            for (int i = 0; i < rows * outputs; i++) error[i] *= slope[i];
+        }
+        for (int i = 0; i < biases; i++) gradient[i] = l2 * weights[i];
+        Arrays.fill(gradient, biases, weights.length, 0);
+        Matrix.multiplyTransposed(input, error, gradient, rows, inputs, outputs);
+        for (int r = 0; r < rows; r++) {
+            for (int j = 0; j < outputs; j++) gradient[biases + j] += error[r * outputs + j];
+        }
+    }
+
+    /// The derivative of the loss by every input, which is the error of the layer before.
+    double[] passBack(double[] error, int rows) {
+        double[] before = new double[rows * inputs];
+        double[] turned = new double[biases];
+        for (int i = 0; i < inputs; i++) {
+            for (int j = 0; j < outputs; j++) turned[j * inputs + i] = weights[i * outputs + j];
+        }
+        Matrix.multiply(error, turned, before, rows, outputs, inputs);
+        return before;
+    }
+
+    /// Moves all weights. The step number starts at 1.
+    void update(double rate, int step) {
+        double keepMean = 0.9, keepSquare = 0.999;
+        double length = rate * Math.sqrt(1 - Math.pow(keepSquare, step)) / (1 - Math.pow(keepMean, step));
+        for (int i = 0; i < weights.length; i++) {
+            double g = gradient[i];
+            mean[i] = keepMean * mean[i] + (1 - keepMean) * g;
+            square[i] = keepSquare * square[i] + (1 - keepSquare) * g * g;
+            weights[i] -= length * mean[i] / (Math.sqrt(square[i]) + 1e-8);
+        }
+    }
+}
+
+/// A fully connected neural network for regression and classification, trained with Adam on small
+/// batches of rows. To take part in the training, set a lambda or override its method:
+///
+///     loss                chooseLoss(classes)        what is minimised, as for the boosters
+///     learningRate        rateAt(epoch)              the learning rate of an epoch
+///     onEpoch, stopWhen   afterEpoch(epoch)          called after every epoch, can end the training
+///
+/// An epoch is one pass through all rows.
+@Package("eer.ml") class NeuralNet extends Model {
+    int[] hidden = {100};            // the number of neurons in every hidden layer
+    Activation activation = "relu";  // relu, tanh, sigmoid, or a formula: x -> x / (1 + Math.abs(x))
+    int epochs = 200;                // the most passes through the data
+    Rate learningRate = 0.001;
+    int batchSize = 200;
+    double l2 = 1e-4;                // how much large weights cost
+    int patience = 10;               // stop after so many epochs without progress, 0: never
+    double tolerance = 1e-4;         // what counts as progress of the error
+    boolean scaleInputs = true;      // bring all features to mean 0 and deviation 1
+    boolean scaleTarget = true;      // the same for the target of a regression
+    String objective = "auto";       // squared, absolute, huber, poisson, logistic or softmax
+    long seed = 0;
+
+    (Dual, Dual) -> Dual loss;              // (y, p) -> loss, instead of objective
+    RoundAction onEpoch;           // (epoch, trainError, validError) -> anything
+    RoundTest stopWhen;              // (epoch, trainError, validError) -> true to stop
+    Dataset validation;              // data that is not trained on, only used for validError
+
+    // the result of fit
+    Layer[] layers;
+    Loss trainedLoss;
+    int bestEpoch;
+    double trainError;               // the mean loss of the last epoch, measured during the epoch
+    double validError;               // the loss on the validation data, NaN without
+
+    private StandardScaler scaler;
+    private double[] offset;         // raw prediction = offset + scale * output of the last layer
+    private double scale;
+    private double bestError;
+    private double[][] bestWeights;
+    private int steps;
+
+    // ----- training -----
+
+    void fit(Matrix x, double[] y, int classes) {
+        begin(x, y, classes);
+        checkComplete(x);
+        double[] ones = ones(y.length);
+        trainedLoss = chooseLoss(classes);
+        offset = trainedLoss.start(y, ones);
+        scale = scaleTarget && classes == 0 && !(trainedLoss instanceof PoissonLoss) ? deviation(y) : 1;
+        scaler = new StandardScaler();
+        scaler.fit(x);
+        Matrix inputs = scaleInputs ? scaler.transform(x) : x;
+        Rng rng = new Rng(seed);
+        createLayers(x.cols, Math.min(batchSize, x.rows), rng);
+        Matrix validX = validation == null ? null : featuresOf(validation);
+        double[] validY = validation == null ? null : targetOf(validation);
+        bestError = Double.POSITIVE_INFINITY;
+        steps = 0;
+        for (int epoch = 0; epoch < epochs; epoch++) {
+            trainEpoch(inputs, y, rateAt(epoch), rng);
+            validError = validation == null ? Double.NaN : error(validX, validY);
+            noteBest(epoch);
+            if (!afterEpoch(epoch)) break;
+        }
+        if (bestWeights != null) restoreBest();
+    }
+
+    private void createLayers(int inputs, int batch, Rng rng) {
+        layers = new Layer[hidden.length + 1];
+        int width = inputs;
+        for (int i = 0; i < hidden.length; i++) {
+            layers[i] = new Layer(width, hidden[i], activation, batch, rng);
+            width = hidden[i];
+        }
+        layers[hidden.length] = new Layer(width, trainedLoss.outputs(), null, batch, rng);
+    }
+
+    private void trainEpoch(Matrix x, double[] y, double rate, Rng rng) {
+        int[] order = rng.permutation(x.rows);
+        double sum = 0;
+        for (int begin = 0; begin < x.rows; begin += batchSize) {
+            int[] rows = Arrays.copyOfRange(order, begin, Math.min(begin + batchSize, x.rows));
+            double[] targets = new double[rows.length];
+            for (int i = 0; i < rows.length; i++) targets[i] = y[rows[i]];
+            sum += trainBatch(x.selectRows(rows), targets, rate) * rows.length;
+        }
+        trainError = sum / x.rows;
+        if (Double.isNaN(trainError)) {
+            throw new ArithmeticException("the training got out of control; a smaller learningRate may help");
+        }
+    }
+
+    /// One step of all weights. Returns the mean loss of the batch before the step.
+    private double trainBatch(Matrix x, double[] y, double rate) {
+        int outputs = trainedLoss.outputs();
+        double[][] raw = rawOutputs(x);
+        double[] ones = ones(y.length);
+        trainedLoss.prepare(y, raw, ones);
+        double error = trainedLoss.error(y, raw, ones);
+        double[][] gradient = new double[outputs][y.length];
+        trainedLoss.derivatives(y, raw, gradient, new double[outputs][y.length]);
+        double[] errors = new double[y.length * outputs];
+        for (int r = 0; r < y.length; r++) {
+            for (int k = 0; k < outputs; k++) errors[r * outputs + k] = gradient[k][r] / scale / y.length;
+        }
+        for (int i = layers.length - 1; i >= 0; i--) {
+            layers[i].findGradient(errors, y.length, l2 / y.length);
+            if (i > 0) errors = layers[i].passBack(errors, y.length);
+        }
+        steps++;
+        for (int i = 0; i < layers.length; i++) layers[i].update(rate, steps);
+        return error;
+    }
+
+    /// The raw predictions for scaled features, as [output][row].
+    private double[][] rawOutputs(Matrix x) {
+        double[] values = x.data;
+        for (int i = 0; i < layers.length; i++) values = layers[i].forward(values, x.rows);
+        int outputs = trainedLoss.outputs();
+        double[][] raw = new double[outputs][x.rows];
+        for (int r = 0; r < x.rows; r++) {
+            for (int k = 0; k < outputs; k++) raw[k][r] = offset[k] + scale * values[r * outputs + k];
+        }
+        return raw;
+    }
+
+    // ----- stopping -----
+
+    /// With validation data, its error decides which epoch was the best, otherwise trainError.
+    private void noteBest(int epoch) {
+        double error = validation == null ? trainError : validError;
+        if (epoch > 0 && !(error < bestError - tolerance * scale)) return;
+        bestEpoch = epoch;
+        bestError = error;
+        if (validation == null) return;
+        bestWeights = new double[layers.length][];
+        for (int i = 0; i < layers.length; i++) bestWeights[i] = layers[i].weights.clone();
+    }
+
+    private void restoreBest() {
+        for (int i = 0; i < layers.length; i++) {
+            System.arraycopy(bestWeights[i], 0, layers[i].weights, 0, bestWeights[i].length);
+        }
+        bestWeights = null;
+    }
+
+    private double error(Matrix x, double[] y) {
+        return trainedLoss.error(y, predictRaw(x), ones(y.length));
+    }
+
+    // ----- what a user can change -----
+
+    double rateAt(int epoch) {
+        return learningRate.at(epoch);
+    }
+
+    Loss chooseLoss(int classes) {
+        if (loss == null) return Loss.named(objective, classes, 0.9);
+        if (classes > 2) throw new IllegalArgumentException("a loss of one number per row cannot tell "
+                + classes + " classes apart; override chooseLoss instead");
+        return new FormulaLoss(loss, classes == 2);
+    }
+
+    /// Called after every epoch. Returns false to end the training.
+    boolean afterEpoch(int epoch) {
+        if (onEpoch != null) onEpoch.run(epoch, trainError, validError);
+        if (stopWhen != null && stopWhen.holds(epoch, trainError, validError)) return false;
+        return patience == 0 || epoch - bestEpoch < patience;
+    }
+
+    // ----- predicting -----
+
+    double[] predictValues(Matrix x) {
+        double[][] raw = predictRaw(x);
+        trainedLoss.transform(raw);
+        return raw[0];
+    }
+
+    Matrix predictProba(Matrix x) {
+        double[][] raw = predictRaw(x);
+        trainedLoss.transform(raw);
+        return raw.length == 1 ? withComplement(raw[0]) : asMatrix(raw);
+    }
+
+    double[][] predictRaw(Matrix x) {
+        checkFeatures(x);
+        checkComplete(x);
+        return rawOutputs(scaleInputs ? scaler.transform(x) : x);
+    }
+
+    // ----- helpers -----
+
+    private static double deviation(double[] y) {
+        double deviation = Matrix.columnOf(y).std()[0];
+        return deviation > 0 ? deviation : 1;
+    }
+
+    private static double[] ones(int count) {
+        double[] ones = new double[count];
+        Arrays.fill(ones, 1);
+        return ones;
+    }
+}

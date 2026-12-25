@@ -1,0 +1,369 @@
+// Linear algebra and optimisation for the models.
+
+/// The factorisations behind Matrix.solve. They return new matrices and leave their arguments alone.
+@Package("eer.ml") class LinearSolver {
+
+    /// The lower triangle L with L * transpose(L) = a, or null if a is not positive definite.
+    static Matrix cholesky(Matrix a) {
+        int n = a.rows;
+        Matrix lower = new Matrix(n, n);
+        double[] l = lower.data;
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j <= i; j++) {
+                double sum = a.data[i * n + j];
+                for (int k = 0; k < j; k++) sum -= l[i * n + k] * l[j * n + k];
+                if (i != j) {
+                    l[i * n + j] = sum / l[j * n + j];
+                } else if (sum > 1e-14 * Math.abs(a.data[i * n + i])) {
+                    l[i * n + i] = Math.sqrt(sum);
+                } else {
+                    return null;
+                }
+            }
+        }
+        return lower;
+    }
+
+    /// Solves L * transpose(L) * x = b.
+    static Matrix solveCholesky(Matrix lower, Matrix b) {
+        int n = lower.rows, m = b.cols;
+        double[] l = lower.data;
+        Matrix solution = b.copy();
+        double[] x = solution.data;
+        for (int i = 0; i < n; i++) {
+            for (int k = 0; k < i; k++) subtractRow(x, i, k, l[i * n + k], m);
+            divideRow(x, i, l[i * n + i], m);
+        }
+        for (int i = n - 1; i >= 0; i--) {
+            for (int k = i + 1; k < n; k++) subtractRow(x, i, k, l[k * n + i], m);
+            divideRow(x, i, l[i * n + i], m);
+        }
+        return solution;
+    }
+
+    /// Gaussian elimination, always continuing with the largest pivot.
+    static Matrix solveLU(Matrix a, Matrix b) {
+        int n = a.rows, m = b.cols;
+        double[] lu = a.data.clone();
+        Matrix solution = b.copy();
+        double[] x = solution.data;
+        double largest = largest(lu);
+        for (int col = 0; col < n; col++) {
+            int pivot = pivotRow(lu, n, col);
+            if (!(Math.abs(lu[pivot * n + col]) > 1e-15 * largest)) {
+                throw new ArithmeticException("the matrix is singular");
+            }
+            swapRows(lu, col, pivot, n);
+            swapRows(x, col, pivot, m);
+            for (int r = col + 1; r < n; r++) {
+                double factor = lu[r * n + col] / lu[col * n + col];
+                if (factor == 0) continue;
+                subtractRow(lu, r, col, factor, n);
+                subtractRow(x, r, col, factor, m);
+            }
+        }
+        for (int i = n - 1; i >= 0; i--) {
+            for (int k = i + 1; k < n; k++) subtractRow(x, i, k, lu[i * n + k], m);
+            divideRow(x, i, lu[i * n + i], m);
+        }
+        return solution;
+    }
+
+    /// The x that makes a * x closest to b, by Householder reflections. They work on a directly
+    /// instead of on transpose(a) * a, which would double the number of digits lost to rounding.
+    /// Columns are taken in order of what they still contribute; one that adds nothing gets a zero.
+    static Matrix leastSquares(Matrix a, Matrix b) {
+        int n = a.cols, m = b.cols;
+        double[][] columns = new double[n][];
+        double[][] targets = new double[m][];
+        for (int c = 0; c < n; c++) columns[c] = a.column(c);
+        for (int c = 0; c < m; c++) targets[c] = b.column(c);
+
+        int[] order = Rng.range(n);
+        double[] diagonal = new double[n];
+        int rank = 0;
+        while (rank < n && reflect(columns, targets, order, diagonal, rank)) rank++;
+
+        Matrix solution = new Matrix(n, m);
+        for (int t = 0; t < m; t++) {
+            double[] x = new double[rank];
+            for (int i = rank - 1; i >= 0; i--) {
+                double sum = targets[t][i];
+                for (int k = i + 1; k < rank; k++) sum -= columns[order[k]][i] * x[k];
+                x[i] = sum / diagonal[i];
+            }
+            for (int i = 0; i < rank; i++) solution.set(order[i], t, x[i]);
+        }
+        return solution;
+    }
+
+    /// Does step number i of the triangulation. Returns false if the other columns are all used up.
+    private static boolean reflect(double[][] columns, double[][] targets, int[] order,
+                                   double[] diagonal, int i) {
+        int best = i;
+        double longest = -1;
+        for (int k = i; k < order.length; k++) {
+            double length = length(columns[order[k]], i);
+            if (length > longest) {
+                longest = length;
+                best = k;
+            }
+        }
+        if (i == 0) diagonal[0] = longest;
+        if (!(longest > 1e-13 * Math.abs(diagonal[0]))) return false;
+        int picked = order[best];
+        order[best] = order[i];
+        order[i] = picked;
+
+        double[] v = columns[picked];
+        diagonal[i] = v[i] > 0 ? -longest : longest;
+        v[i] -= diagonal[i];
+        for (int k = i + 1; k < order.length; k++) mirror(v, columns[order[k]], i);
+        for (int t = 0; t < targets.length; t++) mirror(v, targets[t], i);
+        return true;
+    }
+
+    /// Reflects column x at the plane that is orthogonal to v, looking only at the rows from start.
+    private static void mirror(double[] v, double[] x, int start) {
+        double dot = 0, square = 0;
+        for (int r = start; r < v.length; r++) {
+            dot += v[r] * x[r];
+            square += v[r] * v[r];
+        }
+        double factor = 2 * dot / square;
+        for (int r = start; r < v.length; r++) x[r] -= factor * v[r];
+    }
+
+    private static double length(double[] x, int start) {
+        double sum = 0;
+        for (int r = start; r < x.length; r++) sum += x[r] * x[r];
+        return Math.sqrt(sum);
+    }
+
+    // ----- operations on the rows of a matrix that is m wide -----
+
+    private static void subtractRow(double[] x, int row, int other, double factor, int m) {
+        int to = row * m, from = other * m;
+        for (int c = 0; c < m; c++) x[to + c] -= factor * x[from + c];
+    }
+
+    private static void divideRow(double[] x, int row, double divisor, int m) {
+        for (int c = 0; c < m; c++) x[row * m + c] /= divisor;
+    }
+
+    private static void swapRows(double[] x, int a, int b, int m) {
+        if (a == b) return;
+        for (int c = 0; c < m; c++) {
+            double value = x[a * m + c];
+            x[a * m + c] = x[b * m + c];
+            x[b * m + c] = value;
+        }
+    }
+
+    private static int pivotRow(double[] lu, int n, int col) {
+        int pivot = col;
+        for (int r = col + 1; r < n; r++) {
+            if (Math.abs(lu[r * n + col]) > Math.abs(lu[pivot * n + col])) pivot = r;
+        }
+        return pivot;
+    }
+
+    private static double largest(double[] values) {
+        double largest = 0;
+        for (int i = 0; i < values.length; i++) largest = Math.max(largest, Math.abs(values[i]));
+        return largest;
+    }
+}
+
+/// The eigenvalues and eigenvectors of a symmetric matrix, by Jacobi's method: it rotates pairs of
+/// axes until everything off the diagonal is gone. Simple, and precise even for tiny eigenvalues.
+@Package("eer.ml") class Eigen {
+    final double[] values;     // largest first
+    final Matrix vectors;      // column i belongs to values[i]
+
+    private final int n;
+    private final double[] a;
+    private final double[] v;
+
+    Eigen(Matrix matrix) {
+        if (!matrix.isSymmetric()) {
+            throw new IllegalArgumentException("only symmetric matrices are supported");
+        }
+        n = matrix.rows;
+        a = matrix.data.clone();
+        v = Matrix.identity(n).data;
+        int sweeps = 0;
+        while (sweep()) {
+            if (++sweeps == 100) throw new ArithmeticException("no convergence");
+        }
+        values = new double[n];
+        vectors = new Matrix(n, n);
+        sort();
+    }
+
+    /// Rotates every pair of axes once. Returns false when there was nothing left to do.
+    private boolean sweep() {
+        boolean changed = false;
+        for (int p = 0; p < n; p++) {
+            for (int q = p + 1; q < n; q++) {
+                double off = Math.abs(a[p * n + q]);
+                double scale = Math.sqrt(Math.abs(a[p * n + p] * a[q * n + q]));
+                if (off <= 1e-300 || off <= 1e-17 * scale) continue;
+                rotate(p, q);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /// Turns the axes p and q so that the element (p, q) becomes zero.
+    private void rotate(int p, int q) {
+        double difference = a[q * n + q] - a[p * n + p];
+        double theta = difference / (2 * a[p * n + q]);
+        double t = 1 / (Math.abs(theta) + Math.sqrt(theta * theta + 1));    // the tangent of the angle
+        if (theta < 0) t = -t;
+        double c = 1 / Math.sqrt(t * t + 1);
+        double s = t * c;
+        double shift = t * a[p * n + q];
+        a[p * n + p] -= shift;
+        a[q * n + q] += shift;
+        a[p * n + q] = 0;
+        a[q * n + p] = 0;
+        for (int k = 0; k < n; k++) {
+            if (k == p || k == q) continue;
+            double x = a[p * n + k], y = a[q * n + k];
+            a[p * n + k] = c * x - s * y;
+            a[q * n + k] = s * x + c * y;
+            a[k * n + p] = a[p * n + k];
+            a[k * n + q] = a[q * n + k];
+        }
+        for (int k = 0; k < n; k++) {      // the rows of v collect the eigenvectors
+            double x = v[p * n + k], y = v[q * n + k];
+            v[p * n + k] = c * x - s * y;
+            v[q * n + k] = s * x + c * y;
+        }
+    }
+
+    private void sort() {
+        boolean[] taken = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            int best = -1;
+            for (int k = 0; k < n; k++) {
+                if (!taken[k] && (best < 0 || a[k * n + k] > a[best * n + best])) best = k;
+            }
+            taken[best] = true;
+            values[i] = a[best * n + best];
+            for (int k = 0; k < n; k++) vectors.set(k, i, v[best * n + k]);
+        }
+    }
+}
+
+/// Finds a minimum of a smooth function of many variables (the L-BFGS method). The function gets a
+/// point, writes the gradient into its second argument, and returns the value:
+///
+///     double[] best = new Lbfgs().minimise((point, gradient) -> { ... }, start);
+@Package("eer.ml") class Lbfgs {
+    int memory = 10;                 // steps that are remembered to guess the curvature
+    int maxRounds = 1000;
+    double tolerance = 1e-8;         // stop when no entry of the gradient is larger
+
+    double value;                    // the smallest value found
+    int rounds;                      // how many steps it took
+
+    private final ArrayList<double[]> steps = new ArrayList<>();
+    private final ArrayList<double[]> changes = new ArrayList<>();      // of the gradient
+    private double[] nextPoint;
+    private double[] nextGradient;
+    private double nextValue;
+
+    double[] minimise((double[], double[]) -> double function, double[] start) {
+        double[] point = start.clone();
+        double[] gradient = new double[point.length];
+        value = function(point, gradient);
+        steps.clear();
+        changes.clear();
+        for (rounds = 0; rounds < maxRounds && largest(gradient) > tolerance; rounds++) {
+            double[] direction = direction(gradient);
+            if (!search(function, point, gradient, direction)) break;
+            remember(difference(nextPoint, point), difference(nextGradient, gradient));
+            point = nextPoint;
+            gradient = nextGradient;
+            value = nextValue;
+        }
+        return point;
+    }
+
+    /// Guesses the way to the minimum: the gradient, corrected by what earlier steps revealed.
+    private double[] direction(double[] gradient) {
+        double[] d = gradient.clone();
+        int count = steps.size();
+        double[] shares = new double[count];
+        for (int i = count - 1; i >= 0; i--) {
+            shares[i] = dot(steps.get(i), d) / dot(steps.get(i), changes.get(i));
+            add(d, -shares[i], changes.get(i));
+        }
+        double scale = count == 0 ? 1 / Math.max(1, Math.sqrt(dot(gradient, gradient)))
+                : dot(steps.get(count - 1), changes.get(count - 1)) / dot(changes.get(count - 1), changes.get(count - 1));
+        for (int j = 0; j < d.length; j++) d[j] *= scale;
+        for (int i = 0; i < count; i++) {
+            double other = dot(changes.get(i), d) / dot(steps.get(i), changes.get(i));
+            add(d, shares[i] - other, steps.get(i));
+        }
+        for (int j = 0; j < d.length; j++) d[j] = -d[j];
+        return d;
+    }
+
+    /// Looks for a step that lowers the value enough and is not too short (the Wolfe conditions).
+    /// Close to the minimum, rounding errors hide how much the value changes, but the slope still
+    /// tells whether a step is good.
+    private boolean search((double[], double[]) -> double function, double[] point, double[] gradient, double[] direction) {
+        double slope = dot(gradient, direction);
+        double low = 0, high = Double.POSITIVE_INFINITY, length = 1;
+        for (int i = 0; i < 60; i++) {
+            nextPoint = point.clone();
+            add(nextPoint, length, direction);
+            nextGradient = new double[point.length];
+            nextValue = function(nextPoint, nextGradient);
+            double nextSlope = dot(nextGradient, direction);
+            boolean lower = nextValue <= value + 1e-4 * length * slope;
+            boolean flatter = Math.abs(nextSlope) <= 0.9 * Math.abs(slope);
+            boolean same = nextValue <= value + 1e-13 * Math.abs(value);
+            if (flatter && (lower || same)) return true;
+            if (lower && nextSlope < 0) low = length;
+            else high = length;
+            length = Double.isInfinite(high) ? 2 * low : (low + high) / 2;
+        }
+        return false;
+    }
+
+    private void remember(double[] step, double[] change) {
+        if (steps.size() == memory) {
+            steps.remove(0);
+            changes.remove(0);
+        }
+        steps.add(step);
+        changes.add(change);
+    }
+
+    private static double[] difference(double[] a, double[] b) {
+        double[] d = a.clone();
+        add(d, -1, b);
+        return d;
+    }
+
+    private static void add(double[] to, double factor, double[] v) {
+        for (int i = 0; i < to.length; i++) to[i] += factor * v[i];
+    }
+
+    private static double dot(double[] a, double[] b) {
+        double sum = 0;
+        for (int i = 0; i < a.length; i++) sum += a[i] * b[i];
+        return sum;
+    }
+
+    private static double largest(double[] v) {
+        double largest = 0;
+        for (int i = 0; i < v.length; i++) largest = Math.max(largest, Math.abs(v[i]));
+        return largest;
+    }
+}

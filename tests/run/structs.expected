@@ -1,0 +1,62 @@
+5.0 Point[x=3.0, y=4.0] Point[x=2.0, y=1.0] Point[x=0.0, y=0.0]
+Point[x=3.0, y=4.0] Point[x=11.0, y=5.0] false true true
+true true true
+Point[x=8.0, y=4.0] 13.601470508735444 Point[x=-8.0, y=-4.0] Point[x=19.0, y=12.0]
+Point[x=11.0, y=8.0] Point[x=0.0, y=0.0]
+Point[x=1.0, y=2.0]
+Point[x=11.0, y=8.0]
+Line[from=Point[x=0.0, y=8.5], to=Point[x=101.0, y=108.5], name=diagonal] Point[x=11.0, y=8.0]
+diagonal! diagonal false true
+Settings[width=80, height=24, title=none, area=1920] Settings[width=100, height=24, title=none, area=2400] Settings[width=80, height=5, title=x, area=400] 3
+Range[lo=0, hi=7] 7 5
+empty range Range[lo=0, hi=7]
+Point[x=0.0, y=0.0]
+Point[x=6.0, y=2.0]
+Point[x=6.0, y=3.0]
+0.0
+3 Point[x=6.0, y=2.0] Point[x=1.0, y=2.0]
+Line[from=Point[x=0.0, y=0.0], to=Point[x=0.0, y=7.0], name=in the grid] Line[from=Point[x=0.0, y=0.0], to=Point[x=0.0, y=0.0], name=null]
+order:
+  index
+  value
+Point[x=11.0, y=0.0] 2
+Point[x=12.0, y=6.0] 6
+Index 3 out of bounds for length 3
+Point[x=6.0, y=6.0] Point[x=5.0, y=5.0]
+false
+Point[x=10.0, y=10.0]
+Circle[r=2.0] a shape of 12.0 a square; a shape of 4.0
+48.0 2.0 Circle[r=2.0]
+Circle[r=4.0] Circle[r=2.0] 48.0 a shape of 48.0
+278.0 Circle[r=2.0]
+Point[x=1.0, y=2.0] true false true
+Point[x=7.0, y=2.0] Point[x=1.0, y=2.0] true false
+Point[x=2.0, y=3.0] Point[x=1.0, y=2.0]
+circle 8.0
+not a square
+Circle true
+as text: Point[x=7.0, y=2.0]Point[x=7.0, y=2.0]
+2
+Pair[first=2, second=one] Pair[first=one, second=2] 3 true
+Pair[first=Point[x=2.0, y=3.0], second=Pair[first=3, second=40]]
+Point[x=-1.0, y=4.0] 3 -1
+Point[x=4.0, y=16.0] true 4.0 true
+Point[x=2.0, y=16.0] true false
+Point[x=2.0, y=16.0]
+null true true text: null
+cannot use `top` because it is null
+Range[lo=2, hi=9] false false
+null
+1.0 2.23606797749979
+15 Counter[count=15] 15
+Counter[count=100] 101
+6 5 5.0
+Counter[count=8] 8.0
+too much Counter[count=5] Point[x=3.0, y=1.0] Counter[count=11] 4
+Counter[count=105]
+Named[name=n, at=Point[x=1.0, y=1.0]] 1.0 true
+Point[x=1.0, y=0.0] Point[x=2.0, y=1.0]
+Point[x=1.0, y=6.0] Line[from=Point[x=2.0, y=3.0], to=Point[x=0.0, y=0.0], name=line] 1
+Point[x=20.0, y=2.0] Point[x=9.0, y=8.0] Point[x=9.0, y=8.0] 2.0
+8.0 Empty[] true
+Point[x=1.0, y=5.0] Point[x=5.0, y=1.0]

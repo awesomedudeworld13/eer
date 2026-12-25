@@ -71,7 +71,8 @@ pub enum TyKind {
     /// A value stored in place.
     Struct(ClassId),
     Array(Ty),
-    /// `Integer` and friends: a primitive value or `null`, stored in place.
+    /// `Integer` and friends, and `Nullable<Point>` for a struct: a value or `null`, stored in
+    /// place.
     Boxed(Ty),
     /// `Nullable<T>`, which is `Integer` if `T` is `int` and `T` itself if that is a class.
     /// Only used while `T` is still being worked out.
@@ -239,7 +240,8 @@ pub struct Types {
     kinds: Vec<TyKind>,
     map: HashMap<TyKind, Ty>,
     /// Types that mention a type argument which is still being worked out.
-    open: Vec<bool>,
+    /// How many type parameters each type leaves open: one more than the highest it mentions.
+    open: Vec<u32>,
 }
 
 impl Types {
@@ -276,16 +278,18 @@ impl Types {
             return t;
         }
         let open = match &kind {
-            TyKind::Infer(_) => true,
-            TyKind::Array(t) | TyKind::Ptr(t, _) | TyKind::Fixed(t, _) | TyKind::Nullable(t) => {
-                self.is_open(*t)
-            }
-            _ => false,
+            TyKind::Infer(i) => i + 1,
+            TyKind::Array(t)
+            | TyKind::Ptr(t, _)
+            | TyKind::Fixed(t, _)
+            | TyKind::Boxed(t)
+            | TyKind::Nullable(t) => self.open[t.0 as usize],
+            _ => 0,
         };
         self.add(kind, open)
     }
 
-    fn add(&mut self, kind: TyKind, open: bool) -> Ty {
+    fn add(&mut self, kind: TyKind, open: u32) -> Ty {
         let t = Ty(self.kinds.len() as u32);
         self.kinds.push(kind.clone());
         self.map.insert(kind, t);
@@ -293,8 +297,8 @@ impl Types {
         t
     }
 
-    /// The type of a class. `open` says whether its type arguments mention unknown ones.
-    pub fn class(&mut self, kind: TyKind, open: bool) -> Ty {
+    /// The type of a class. `open` is the most that one of its type arguments leaves open.
+    pub fn class(&mut self, kind: TyKind, open: u32) -> Ty {
         match self.map.get(&kind) {
             Some(&t) => t,
             None => self.add(kind, open),
@@ -302,7 +306,11 @@ impl Types {
     }
 
     pub fn is_open(&self, t: Ty) -> bool {
-        self.open[t.0 as usize]
+        self.open[t.0 as usize] > 0
+    }
+
+    pub fn open_count(&self, t: Ty) -> usize {
+        self.open[t.0 as usize] as usize
     }
 
     pub fn kind(&self, t: Ty) -> &TyKind {
@@ -321,9 +329,15 @@ impl Types {
         self.intern(TyKind::Infer(n as u32))
     }
 
-    /// The nullable type for a primitive one: `Integer` for `int`.
-    pub fn boxed(&mut self, prim: Ty) -> Ty {
-        self.intern(TyKind::Boxed(prim))
+    /// The nullable type for a primitive one or a struct: `Integer` for `int`.
+    pub fn boxed(&mut self, value: Ty) -> Ty {
+        self.intern(TyKind::Boxed(value))
+    }
+
+    /// References to the objects of a class. For a struct, these are the ones that hold a copy
+    /// of it where an object is needed.
+    pub fn object(&mut self, class: ClassId, open: u32) -> Ty {
+        self.class(TyKind::Class(class), open)
     }
 
     pub fn boxed_if_prim(&mut self, t: Ty) -> Ty {
@@ -336,7 +350,7 @@ impl Types {
 
     /// The type that holds every value of `t` and `null`.
     pub fn nullable(&mut self, t: Ty) -> Ty {
-        if t.is_prim() {
+        if self.is_value(t) {
             self.boxed(t)
         } else if matches!(self.kind(t), TyKind::Infer(_)) {
             self.intern(TyKind::Nullable(t))
@@ -345,7 +359,7 @@ impl Types {
         }
     }
 
-    /// The primitive inside `Integer` and friends.
+    /// The primitive type or struct inside `Integer` and friends.
     pub fn unboxed(&self, t: Ty) -> Option<Ty> {
         match self.kind(t) {
             TyKind::Boxed(p) => Some(*p),
@@ -365,6 +379,21 @@ impl Types {
             TyKind::Class(c) | TyKind::Struct(c) => Some(*c),
             _ => None,
         }
+    }
+
+    pub fn is_struct(&self, t: Ty) -> bool {
+        matches!(self.kind(t), TyKind::Struct(_))
+    }
+
+    /// True for types whose values are never `null` and only become objects when they have to:
+    /// primitive types and structs.
+    pub fn is_value(&self, t: Ty) -> bool {
+        t.is_prim() || self.is_struct(t)
+    }
+
+    /// True for values that need an object to hold them where an object is expected.
+    pub fn needs_holder(&self, t: Ty) -> bool {
+        self.is_value(t) || self.is_ptr(t)
     }
 
     /// True for types whose values are references to objects.

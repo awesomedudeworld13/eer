@@ -220,7 +220,7 @@ impl<'a> Checker<'a> {
                 return (to, self.class_for(to));
             }
         };
-        let any = |a: &TypeExpr| matches!(a.kind, TypeExprKind::Wildcard(None));
+        let any = |a: &TypeExpr| matches!(a.kind, TypeExprKind::Wildcard(None, _));
         let found = self.find_type(path);
         let Some(TypeName::Class(id, outer)) = found.filter(|_| written.iter().all(any)) else {
             let to = self.resolve_type(t);
@@ -286,7 +286,7 @@ impl<'a> Checker<'a> {
         let is_raw = self.class_template(class).raw == class;
         let is_always = self.is_subclass(own, class)
             || (is_raw && self.super_instance(own, self.class(class).template).is_some());
-        if from.is_prim() {
+        if self.types.is_value(from) {
             return constant(is_always);
         }
         if is_always {
@@ -324,7 +324,8 @@ impl<'a> Checker<'a> {
         };
         let is_final = |c: &Self, x: ClassId| {
             let ast = &c.class_template(x).ast;
-            ast.mods.is_final || matches!(ast.kind, ClassKind::Record | ClassKind::Enum)
+            ast.mods.is_final
+                || matches!(ast.kind, ClassKind::Record | ClassKind::Enum | ClassKind::Struct)
         };
         (is_open(self, a) && !is_final(self, b)) || (is_open(self, b) && !is_final(self, a))
     }
@@ -332,20 +333,24 @@ impl<'a> Checker<'a> {
     /// Converts a value to a type that it is already known to have.
     pub(crate) fn known_cast(&mut self, value: Expr, to: Ty) -> Expr {
         let span = value.span;
-        if value.ty == to || to.is_error() || self.converts(value.ty, to) || value.ty.is_prim() {
+        if value.ty == to || to.is_error() || self.converts(value.ty, to) || self.types.is_value(value.ty) {
             return self.coerce(value, to);
         }
         let prim = self.types.unboxed(to).unwrap_or(to);
-        if prim.is_prim() {
+        if self.types.is_value(prim) {
             if self.types.unboxed(value.ty).is_some() {
                 return self.coerce(value, to);
             }
             let Some(wrapper) = self.wrapper(prim) else { return Expr::error(span) };
-            let ty = self.class(wrapper).ty;
+            let ty = self.object_type(wrapper);
             let object = Expr::new(ExprKind::Upcast(Box::new(value)), ty, span);
             let boxed = self.types.boxed(prim);
             let boxed = self.coerce(object, boxed);
             return self.coerce(boxed, to);
+        }
+        if let (true, Some(holder)) = (self.types.is_ptr(to), self.wrapper(to)) {
+            let object = Expr::new(ExprKind::Upcast(Box::new(value)), self.class(holder).ty, span);
+            return self.held_pointer(object, to);
         }
         Expr::new(ExprKind::Upcast(Box::new(value)), to, span)
     }

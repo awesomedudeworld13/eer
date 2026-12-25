@@ -1,7 +1,7 @@
 //! Conversions between types, and arithmetic on constants.
 
 use super::*;
-use crate::ast::BinOp;
+use crate::ast::{BinOp, FuncKind};
 use crate::ir::{Const, Expr, ExprKind, UnOp};
 
 impl<'a> Checker<'a> {
@@ -19,6 +19,43 @@ impl<'a> Checker<'a> {
 
     /// Whether `e` converts to `to` without a cast.
     pub(crate) fn can_coerce(&mut self, e: &Expr, to: Ty) -> bool {
+        self.fits_as_it_is(e, to) || self.implicit_constructor(e, to).is_some()
+    }
+
+    /// The constructor of the class `to` that takes `e`, if it is marked with `@Implicit`: then
+    /// `Dual d = 1.5;` means `Dual d = new Dual(1.5);`.
+    fn implicit_constructor(&mut self, e: &Expr, to: Ty) -> Option<(TemplateId, Ty)> {
+        if e.ty == Ty::VOID || e.ty == Ty::NULL {
+            return None;
+        }
+        let all = self.implicit_constructors(to);
+        all.into_iter().find(|(_, param)| self.fits_as_it_is(e, *param))
+    }
+
+    /// The constructors marked with `@Implicit`, and what each takes.
+    pub(crate) fn implicit_constructors(&mut self, to: Ty) -> Vec<(TemplateId, Ty)> {
+        let to = self.types.unboxed(to).unwrap_or(to);
+        let Some(c) = self.types.class_of(to) else { return Vec::new() };
+        if self.types.is_open(to) || !self.class_template(c).ast.methods.iter().any(is_implicit) {
+            return Vec::new();
+        }
+        let mut found = self.constructors(c);
+        found.retain(|m| is_implicit(&self.template(*m).ast));
+        found.into_iter().map(|m| (m, self.signature(m).params[0])).collect()
+    }
+
+    /// Calls a constructor marked with `@Implicit`.
+    pub(crate) fn construct_implicitly(&mut self, m: TemplateId, param: Ty, e: Expr, to: Ty) -> Expr {
+        let span = e.span;
+        let class = self.types.class_of(self.types.unboxed(to).unwrap_or(to)).unwrap();
+        let mut values = vec![None; self.signature(m).params.len()];
+        values[0] = Some(self.coerce(e, param));
+        let m = super::call::Matched { id: m, type_args: Vec::new(), values, ret: Ty::VOID, before: Vec::new() };
+        let object = self.make_object(class, Some(m), None, span).unwrap_or_else(|| Expr::error(span));
+        self.coerce(object, to)
+    }
+
+    fn fits_as_it_is(&mut self, e: &Expr, to: Ty) -> bool {
         let from = e.ty;
         if from == to || from.is_error() || to.is_error() {
             return true;
@@ -30,9 +67,9 @@ impl<'a> Checker<'a> {
             return from.widens_to(to) || constant_fits(e, to);
         }
         let from_prim = self.types.unboxed(from);
-        if let (Some(prim), true) = (from_prim, to.is_prim()) {
+        if let (Some(prim), true) = (from_prim, self.types.is_value(to)) {
             // `Integer` to `int`, or to anything that an `int` converts to.
-            return prim.widens_to(to);
+            return prim == to || prim.widens_to(to);
         }
         if let Some(prim) = self.types.unboxed(to) {
             if from.is_prim() {
@@ -42,7 +79,8 @@ impl<'a> Checker<'a> {
             let is_wrapper = self.types.class_of(from).is_some_and(|c| self.wrapped(c) == Some(prim));
             return is_wrapper || from == Ty::NULL;
         }
-        if from.is_prim() || from_prim.is_some() {
+        let is_held_pointer = self.types.is_ptr(from) && !self.types.is_ptr(to);
+        if self.types.is_value(from) || from_prim.is_some() || is_held_pointer {
             let wrapper = self.wrapper(from_prim.unwrap_or(from));
             return match (wrapper, self.types.class_of(to)) {
                 (Some(wrapper), Some(target)) => self.is_subclass(wrapper, target),
@@ -61,18 +99,21 @@ impl<'a> Checker<'a> {
     /// Converts `e` to `to` if that needs no cast, or gives `e` back.
     pub(crate) fn try_coerce(&mut self, e: Expr, to: Ty) -> Result<Expr, Expr> {
         let (from, span) = (e.ty, e.span);
-        if !self.can_coerce(&e, to) {
-            return Err(e);
+        if !self.fits_as_it_is(&e, to) {
+            return match self.implicit_constructor(&e, to) {
+                Some((m, param)) => Ok(self.construct_implicitly(m, param, e, to)),
+                None => Err(e),
+            };
         }
         if from == to || from.is_error() || to.is_error() || from == Ty::NULL {
             return Ok(Expr { ty: to, ..e });
         }
-        if to.is_prim() {
+        if self.types.is_value(to) {
             let value = self.unbox(e);
             return Ok(self.cast_number(value, to));
         }
         if let Some(prim) = self.types.unboxed(to) {
-            if !from.is_prim() {
+            if !self.types.is_value(from) {
                 if let Some(c) = self.types.class_of(from) {
                     self.members(c);
                 }
@@ -81,11 +122,12 @@ impl<'a> Checker<'a> {
             let value = self.cast_number(e, prim);
             return Ok(Expr::new(ExprKind::Wrap(Box::new(value)), to, span));
         }
-        if from.is_prim() || self.types.unboxed(from).is_some() {
+        let is_held_pointer = self.types.is_ptr(from) && !self.types.is_ptr(to);
+        if self.types.is_value(from) || self.types.unboxed(from).is_some() || is_held_pointer {
             // An object that holds the value, for a type like `Object` or `Comparable`.
             let wrapper = self.wrapper(self.types.unboxed(from).unwrap_or(from)).unwrap();
             self.mark_live(wrapper);
-            let ty = self.class(wrapper).ty;
+            let ty = self.object_type(wrapper);
             let object = Expr::new(ExprKind::Box(Box::new(e)), ty, span);
             return Ok(self.upcast(object, to));
         }
@@ -107,6 +149,11 @@ impl<'a> Checker<'a> {
         }
         if from == Ty::NULL {
             return self.types.is_nullable(to);
+        }
+        if let (TyKind::Ptr(a, from_volatile), TyKind::Ptr(b, to_volatile)) =
+            (self.types.kind(from), self.types.kind(to))
+        {
+            return (a == b || *b == Ty::VOID) && (*to_volatile || !from_volatile);
         }
         if !self.types.is_ref(from) || !self.types.is_ref(to) {
             return false;
@@ -170,14 +217,19 @@ impl<'a> Checker<'a> {
             d = d.help(format!("to read a number from text, write `{parse}`"));
         } else if to == Ty::BOOL && from.is_numeric() {
             d = d.help("compare it with a number: `value != 0`");
+        } else if to == Ty::BOOL && self.types.is_ptr(from) {
+            d = d.help("compare it with `null`: `pointer != null`");
+        } else if self.types.is_ptr(to) && (self.types.is_ptr(from) || from.is_integral()) {
+            d = d.help(format!("in `unsafe` code, `({t}) value` treats it as one"));
         } else if from == Ty::BOOL && to_prim.is_numeric() {
             d = d.help("write `value ? 1 : 0`");
         } else if from == Ty::NULL {
             d = Diagnostic::error(span, format!("`{t}` is never `null`"));
-            if to.is_prim() {
-                d = d.help(format!("`{}` can also be `null`", wrapper_name(to)));
+            if self.types.is_value(to) {
+                let nullable = self.types.nullable(to);
+                d = d.help(format!("`{}` can also be `null`", self.show(nullable)));
             }
-        } else if self.converts(to, from) {
+        } else if self.converts(to, from) || self.is_held_by(to_prim, from) {
             d = d.help(format!("if you know that it is one, write `({t}) value`"));
         } else {
             for (outer, inner) in [(from, to), (to, from)] {
@@ -220,14 +272,17 @@ impl<'a> Checker<'a> {
     /// `(type) e`, where the type is more specific than that of `e`: checked when it runs.
     pub(crate) fn downcast(&mut self, e: Expr, to: Ty) -> Expr {
         let span = e.span;
-        let class = match self.types.unboxed(to) {
-            Some(prim) => self.wrapper(prim),
-            None => self.class_for(to),
-        };
-        let Some(class) = class else { return Expr::error(span) };
-        let ty = self.class(class).ty;
+        let Some(class) = self.class_for(to) else { return Expr::error(span) };
+        let ty = self.object_type(class);
         let object = Expr::new(ExprKind::Downcast(Box::new(e)), ty, span);
-        self.coerce(object, to)
+        let value = self.types.unboxed(to).unwrap_or(to);
+        if !self.types.is_value(value) {
+            return self.coerce(object, to);
+        }
+        // The object holds the value; it can still be `null`.
+        let boxed = self.types.boxed(value);
+        let boxed = self.coerce(object, boxed);
+        self.coerce(boxed, to)
     }
 
     pub(crate) fn make_binary(&mut self, op: BinOp, l: Expr, r: Expr, ty: Ty, span: Span) -> Expr {
@@ -255,6 +310,13 @@ impl<'a> Checker<'a> {
         }
         Expr::new(ExprKind::Unary(op, Box::new(e)), ty, span)
     }
+}
+
+fn is_implicit(f: &std::rc::Rc<ast::FuncDecl>) -> bool {
+    f.kind == FuncKind::Constructor
+        && f.mods.attr("Implicit").is_some()
+        && !f.params.is_empty()
+        && f.params[1..].iter().all(|p| p.default.is_some())
 }
 
 /// A constant converts to a smaller type if its value fits: `byte b = 10;`. As in Java, this

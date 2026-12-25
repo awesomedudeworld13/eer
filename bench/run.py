@@ -308,8 +308,8 @@ def main():
     if any(program.size and not program.failure for program in programs):
         print("Where Python shows a size (n=...), it ran a smaller problem than the other languages.")
     print(f"Measured with {describe_machine(languages, cxx)}.")
-    if busy > 0.2:
-        print(f"Other programs kept {busy:.1f} cores busy meanwhile, so some times are too high.")
+    if busy > 0.5:
+        print(f"Other programs kept {busy:.1f} cores busy meanwhile, so some times may be too high.")
     print_failures(programs, len(benchmarks), options.markdown)
 
 

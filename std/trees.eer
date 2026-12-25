@@ -1,0 +1,776 @@
+// Maps and sets that keep their items sorted.
+
+@Package("java.util") interface SortedMap<K, V> extends SequencedMap<K, V> {
+    /// The order of the keys, or `null` if it is the one that they have by themselves.
+    Comparator<? super K> comparator();
+    K firstKey();
+    K lastKey();
+    /// Parts of the map. Changes of one are changes of the other.
+    SortedMap<K, V> subMap(K from, K to);
+    SortedMap<K, V> headMap(K to);
+    SortedMap<K, V> tailMap(K from);
+}
+
+@Package("java.util") interface NavigableMap<K, V> extends SortedMap<K, V> {
+    // The nearest key below, at or below, at or above, and above another one, or `null`.
+    Nullable<K> lowerKey(K key);
+    Nullable<K> floorKey(K key);
+    Nullable<K> ceilingKey(K key);
+    Nullable<K> higherKey(K key);
+    Map.Entry<K, V> lowerEntry(K key);
+    Map.Entry<K, V> floorEntry(K key);
+    Map.Entry<K, V> ceilingEntry(K key);
+    Map.Entry<K, V> higherEntry(K key);
+
+    NavigableMap<K, V> subMap(K from, boolean withFrom, K to, boolean withTo);
+    NavigableMap<K, V> headMap(K to, boolean withTo);
+    NavigableMap<K, V> tailMap(K from, boolean withFrom);
+    NavigableMap<K, V> subMap(K from, K to);
+    NavigableMap<K, V> headMap(K to);
+    NavigableMap<K, V> tailMap(K from);
+    NavigableMap<K, V> descendingMap();
+    NavigableSet<K> navigableKeySet();
+    NavigableSet<K> descendingKeySet();
+}
+
+/// A key and its value, and where they are in the tree.
+@Package("java.util") final class TreeNode<K, V> extends AbstractEntry<K, V> {
+    K key;
+    V value;
+    TreeNode<K, V> left, right, above;
+    boolean isRed;
+
+    TreeNode(K key, V value, TreeNode<K, V> above) {
+        this.key = key;
+        this.value = value;
+        this.above = above;
+    }
+
+    K getKey() { return key; }
+    V getValue() { return value; }
+    V setValue(V value) {
+        V old = this.value;
+        this.value = value;
+        return old;
+    }
+}
+
+/// What a whole tree and a part of one have in common.
+@Package("java.util") abstract class AnyTree<K, V> extends AbstractMap<K, V> implements NavigableMap<K, V> {
+    static final int LOWER = 0, FLOOR = 1, CEILING = 2, HIGHER = 3;
+
+    abstract TreeMap<K, V> whole();
+    abstract TreeNode<K, V> first();
+    abstract TreeNode<K, V> last();
+    abstract TreeNode<K, V> after(TreeNode<K, V> node);
+    abstract TreeNode<K, V> before(TreeNode<K, V> node);
+    /// The nearest node on one side of a key.
+    abstract TreeNode<K, V> near(K key, int side);
+    abstract TreeNode<K, V> find(K key);
+
+    private static <K, V> Nullable<K> keyOf(TreeNode<K, V> node) { return node == null ? null : (Nullable<K>) node.key; }
+    private static <K, V> Map.Entry<K, V> copyOf(TreeNode<K, V> node) {
+        return node == null ? null : new FixedEntry<K, V>(node.key, node.value);
+    }
+
+    boolean containsKey(K key) { return find(key) != null; }
+    Nullable<V> get(K key) {
+        TreeNode<K, V> node = find(key);
+        return node == null ? null : (Nullable<V>) node.value;
+    }
+    Nullable<V> remove(K key) {
+        TreeNode<K, V> node = find(key);
+        if (node == null) return null;
+        V old = node.value;
+        whole().take(node);
+        return old;
+    }
+
+    K firstKey() {
+        TreeNode<K, V> node = first();
+        if (node == null) throw new NoSuchElementException();
+        return node.key;
+    }
+    K lastKey() {
+        TreeNode<K, V> node = last();
+        if (node == null) throw new NoSuchElementException();
+        return node.key;
+    }
+    Nullable<K> lowerKey(K key) { return keyOf(near(key, LOWER)); }
+    Nullable<K> floorKey(K key) { return keyOf(near(key, FLOOR)); }
+    Nullable<K> ceilingKey(K key) { return keyOf(near(key, CEILING)); }
+    Nullable<K> higherKey(K key) { return keyOf(near(key, HIGHER)); }
+
+    Map.Entry<K, V> firstEntry() { return copyOf(first()); }
+    Map.Entry<K, V> lastEntry() { return copyOf(last()); }
+    Map.Entry<K, V> lowerEntry(K key) { return copyOf(near(key, LOWER)); }
+    Map.Entry<K, V> floorEntry(K key) { return copyOf(near(key, FLOOR)); }
+    Map.Entry<K, V> ceilingEntry(K key) { return copyOf(near(key, CEILING)); }
+    Map.Entry<K, V> higherEntry(K key) { return copyOf(near(key, HIGHER)); }
+    private Map.Entry<K, V> poll(TreeNode<K, V> node) {
+        Map.Entry<K, V> entry = copyOf(node);
+        if (node != null) whole().take(node);
+        return entry;
+    }
+    Map.Entry<K, V> pollFirstEntry() { return poll(first()); }
+    Map.Entry<K, V> pollLastEntry() { return poll(last()); }
+
+    /// A part of this map, between nodes that each may be missing.
+    abstract NavigableMap<K, V> part(TreeEnd<K> from, TreeEnd<K> to);
+    NavigableMap<K, V> subMap(K from, boolean withFrom, K to, boolean withTo) {
+        return part(new TreeEnd<K>(from, withFrom), new TreeEnd<K>(to, withTo));
+    }
+    NavigableMap<K, V> headMap(K to, boolean withTo) { return part(null, new TreeEnd<K>(to, withTo)); }
+    NavigableMap<K, V> tailMap(K from, boolean withFrom) { return part(new TreeEnd<K>(from, withFrom), null); }
+    NavigableMap<K, V> subMap(K from, K to) { return subMap(from, true, to, false); }
+    NavigableMap<K, V> headMap(K to) { return headMap(to, false); }
+    NavigableMap<K, V> tailMap(K from) { return tailMap(from, true); }
+    NavigableMap<K, V> reversed() { return descendingMap(); }
+
+    Set<K> keySet() { return navigableKeySet(); }
+    NavigableSet<K> navigableKeySet() { return new TreeKeys<K, V>(this); }
+    NavigableSet<K> descendingKeySet() { return descendingMap().navigableKeySet(); }
+    Set<Map.Entry<K, V>> entrySet() { return new TreeEntries<K, V>(this); }
+    Collection<V> values() { return new TreeValues<K, V>(this); }
+
+    void clear() {
+        for (TreeNode<K, V> node = first(); node != null; node = first()) whole().take(node);
+    }
+    void forEach(BiConsumer<? super K, ? super V> action) {
+        int before = whole().changes;
+        for (TreeNode<K, V> node = first(); node != null; node = after(node)) {
+            action.accept(node.key, node.value);
+            if (whole().changes != before) throw new ConcurrentModificationException();
+        }
+    }
+    void replaceAll(BiFunction<? super K, ? super V, ? extends V> change) {
+        for (TreeNode<K, V> node = first(); node != null; node = after(node)) {
+            node.value = change.apply(node.key, node.value);
+        }
+    }
+
+    // For `computeIfAbsent` and the like, which must notice if the function changes the map.
+    private void unchanged(int before) {
+        if (whole().changes != before) throw new ConcurrentModificationException();
+    }
+    private Nullable<V> store(TreeNode<K, V> node, K key, Nullable<V> value) {
+        if (value == null) {
+            if (node != null) whole().take(node);
+        } else if (node != null) {
+            node.value = (V) value;
+        } else {
+            put(key, (V) value);
+        }
+        return value;
+    }
+    Nullable<V> computeIfAbsent(K key, Function<? super K, ? extends Nullable<V>> make) {
+        TreeNode<K, V> node = find(key);
+        if (node != null && (Nullable<V>) node.value != null) return node.value;
+        int before = whole().changes;
+        Nullable<V> value = make.apply(key);
+        unchanged(before);
+        return value == null ? null : store(node, key, value);
+    }
+    Nullable<V> computeIfPresent(K key, BiFunction<? super K, ? super V, ? extends Nullable<V>> change) {
+        TreeNode<K, V> node = find(key);
+        if (node == null || (Nullable<V>) node.value == null) return null;
+        int before = whole().changes;
+        Nullable<V> value = change.apply(key, node.value);
+        unchanged(before);
+        return store(node, key, value);
+    }
+    Nullable<V> compute(K key, BiFunction<? super K, ? super Nullable<V>, ? extends Nullable<V>> change) {
+        TreeNode<K, V> node = find(key);
+        int before = whole().changes;
+        Nullable<V> value = change.apply(key, node == null ? null : (Nullable<V>) node.value);
+        unchanged(before);
+        return store(node, key, value);
+    }
+    Nullable<V> merge(K key, V value, BiFunction<? super V, ? super V, ? extends Nullable<V>> combine) {
+        TreeNode<K, V> node = find(key);
+        if (node == null || (Nullable<V>) node.value == null) return store(node, key, Objects.requireNonNull(value));
+        int before = whole().changes;
+        Nullable<V> result = combine.apply(node.value, value);
+        unchanged(before);
+        return store(node, key, result);
+    }
+}
+
+/// A map that keeps its keys sorted, either by the order that they have by themselves or by one
+/// of your own.
+//
+// This is a red-black tree: no red node is below another red one, and all ways down from a node
+// pass the same number of black ones. So none of them is more than twice as long as another.
+@Package("java.util") class TreeMap<K, V> extends AnyTree<K, V> {
+    private TreeNode<K, V> root;
+    private int size;
+    /// Counts how often keys were added or removed, so that loops notice it.
+    int changes;
+    private final Comparator<? super K> order;
+
+    TreeMap() { order = null; }
+    TreeMap(Comparator<? super K> order) { this.order = order; }
+    TreeMap(Map<? extends K, ? extends V> others) {
+        order = null;
+        putAll(others);
+    }
+
+    @Inline int compare(K a, K b) { return order == null ? Order.natural(a, b) : order.compare(a, b); }
+    Comparator<? super K> comparator() { return order; }
+    int size() { return size; }
+    boolean isEmpty() { return size == 0; }
+
+    // ----- finding nodes -----
+
+    TreeMap<K, V> whole() { return this; }
+    TreeNode<K, V> first() {
+        TreeNode<K, V> node = root;
+        while (node != null && node.left != null) node = node.left;
+        return node;
+    }
+    TreeNode<K, V> last() {
+        TreeNode<K, V> node = root;
+        while (node != null && node.right != null) node = node.right;
+        return node;
+    }
+    TreeNode<K, V> after(TreeNode<K, V> node) {
+        if (node.right != null) {
+            node = node.right;
+            while (node.left != null) node = node.left;
+            return node;
+        }
+        TreeNode<K, V> above = node.above;
+        while (above != null && node == above.right) {
+            node = above;
+            above = above.above;
+        }
+        return above;
+    }
+    TreeNode<K, V> before(TreeNode<K, V> node) {
+        if (node.left != null) {
+            node = node.left;
+            while (node.right != null) node = node.right;
+            return node;
+        }
+        TreeNode<K, V> above = node.above;
+        while (above != null && node == above.left) {
+            node = above;
+            above = above.above;
+        }
+        return above;
+    }
+    TreeNode<K, V> find(K key) {
+        if (order == null) Objects.requireNonNull(key);
+        TreeNode<K, V> node = root;
+        while (node != null) {
+            int side = compare(key, node.key);
+            if (side == 0) return node;
+            node = side < 0 ? node.left : node.right;
+        }
+        return null;
+    }
+    TreeNode<K, V> near(K key, int side) {
+        if (order == null) Objects.requireNonNull(key);
+        TreeNode<K, V> node = root, best = null;
+        while (node != null) {
+            int way = compare(key, node.key);
+            if (way == 0 && (side == FLOOR || side == CEILING)) return node;
+            boolean goesRight = side == LOWER || side == FLOOR ? way > 0 : way >= 0;
+            if (goesRight == (side <= FLOOR)) best = node;
+            node = goesRight ? node.right : node.left;
+        }
+        return best;
+    }
+
+    // ----- adding -----
+
+    Nullable<V> put(K key, V value) {
+        TreeNode<K, V> node = root, above = null;
+        int side = 0;
+        if (node == null) compare(key, key); // finds out at once if it cannot be compared
+        else if (order == null) Objects.requireNonNull(key);
+        while (node != null) {
+            above = node;
+            side = compare(key, node.key);
+            if (side == 0) {
+                V old = node.value;
+                node.value = value;
+                return old;
+            }
+            node = side < 0 ? node.left : node.right;
+        }
+        node = new TreeNode<K, V>(key, value, above);
+        if (above == null) root = node;
+        else if (side < 0) above.left = node;
+        else above.right = node;
+        size++;
+        changes++;
+        balanceAfterAdding(node);
+        return null;
+    }
+
+    private void turnLeft(TreeNode<K, V> node) {
+        TreeNode<K, V> up = node.right;
+        node.right = up.left;
+        if (up.left != null) up.left.above = node;
+        replaceBelow(node, up);
+        up.left = node;
+        node.above = up;
+    }
+    private void turnRight(TreeNode<K, V> node) {
+        TreeNode<K, V> up = node.left;
+        node.left = up.right;
+        if (up.right != null) up.right.above = node;
+        replaceBelow(node, up);
+        up.right = node;
+        node.above = up;
+    }
+    /// Puts a node where another one is now.
+    private void replaceBelow(TreeNode<K, V> old, TreeNode<K, V> node) {
+        TreeNode<K, V> above = old.above;
+        if (node != null) node.above = above;
+        if (above == null) root = node;
+        else if (above.left == old) above.left = node;
+        else above.right = node;
+    }
+
+    private void balanceAfterAdding(TreeNode<K, V> node) {
+        node.isRed = true;
+        while (node != root && node.above.isRed) {
+            TreeNode<K, V> above = node.above, top = above.above;
+            boolean isLeft = above == top.left;
+            TreeNode<K, V> other = isLeft ? top.right : top.left;
+            if (other != null && other.isRed) {
+                above.isRed = false;
+                other.isRed = false;
+                top.isRed = true;
+                node = top;
+                continue;
+            }
+            if (isLeft) {
+                if (node == above.right) {
+                    turnLeft(above);
+                    above = node;
+                }
+                above.isRed = false;
+                top.isRed = true;
+                turnRight(top);
+            } else {
+                if (node == above.left) {
+                    turnRight(above);
+                    above = node;
+                }
+                above.isRed = false;
+                top.isRed = true;
+                turnLeft(top);
+            }
+            break;
+        }
+        root.isRed = false;
+    }
+
+    // ----- removing -----
+
+    /// Removes a node. No other node changes its key, so loops can go on with the next one.
+    void take(TreeNode<K, V> node) {
+        size--;
+        changes++;
+        TreeNode<K, V> below, above;
+        boolean wasRed = node.isRed;
+        if (node.left == null || node.right == null) {
+            below = node.left != null ? node.left : node.right;
+            above = node.above;
+            replaceBelow(node, below);
+        } else {
+            // The next node takes its place.
+            TreeNode<K, V> next = node.right;
+            while (next.left != null) next = next.left;
+            wasRed = next.isRed;
+            below = next.right;
+            if (next.above == node) {
+                above = next;
+            } else {
+                above = next.above;
+                replaceBelow(next, below);
+                next.right = node.right;
+                next.right.above = next;
+            }
+            replaceBelow(node, next);
+            next.left = node.left;
+            next.left.above = next;
+            next.isRed = node.isRed;
+        }
+        if (!wasRed) balanceAfterRemoving(below, above);
+    }
+
+    private static <K, V> boolean isBlack(TreeNode<K, V> node) { return node == null || !node.isRed; }
+
+    /// The ways through `node`, which may be `null`, have one black node too few.
+    private void balanceAfterRemoving(TreeNode<K, V> node, TreeNode<K, V> above) {
+        while (node != root && isBlack(node)) {
+            if (node == above.left) {
+                TreeNode<K, V> other = above.right;
+                if (other.isRed) {
+                    other.isRed = false;
+                    above.isRed = true;
+                    turnLeft(above);
+                    other = above.right;
+                }
+                if (isBlack(other.left) && isBlack(other.right)) {
+                    other.isRed = true;
+                    node = above;
+                    above = node.above;
+                    continue;
+                }
+                if (isBlack(other.right)) {
+                    other.left.isRed = false;
+                    other.isRed = true;
+                    turnRight(other);
+                    other = above.right;
+                }
+                other.isRed = above.isRed;
+                above.isRed = false;
+                other.right.isRed = false;
+                turnLeft(above);
+            } else {
+                TreeNode<K, V> other = above.left;
+                if (other.isRed) {
+                    other.isRed = false;
+                    above.isRed = true;
+                    turnRight(above);
+                    other = above.left;
+                }
+                if (isBlack(other.left) && isBlack(other.right)) {
+                    other.isRed = true;
+                    node = above;
+                    above = node.above;
+                    continue;
+                }
+                if (isBlack(other.left)) {
+                    other.right.isRed = false;
+                    other.isRed = true;
+                    turnLeft(other);
+                    other = above.left;
+                }
+                other.isRed = above.isRed;
+                above.isRed = false;
+                other.left.isRed = false;
+                turnRight(above);
+            }
+            return;
+        }
+        if (node != null) node.isRed = false;
+    }
+
+    void clear() {
+        root = null;
+        size = 0;
+        changes++;
+    }
+
+    NavigableMap<K, V> part(TreeEnd<K> from, TreeEnd<K> to) {
+        return new TreePart<K, V>(this, from, to, false);
+    }
+    NavigableMap<K, V> descendingMap() { return new TreePart<K, V>(this, null, null, true); }
+    TreeMap<K, V> clone() {
+        TreeMap<K, V> copy = new TreeMap<>(order);
+        copy.putAll(this);
+        return copy;
+    }
+}
+
+/// Where a part of a tree starts or ends.
+@Package("java.util") final class TreeEnd<K> {
+    final K key;
+    final boolean isInside;
+
+    TreeEnd(K key, boolean isInside) {
+        this.key = key;
+        this.isInside = isInside;
+    }
+}
+
+/// A part of a tree, or all of it, forwards or backwards.
+@Package("java.util") final class TreePart<K, V> extends AnyTree<K, V> {
+    private final TreeMap<K, V> tree;
+    /// In the order of the tree, even if this goes backwards. `null` means no limit.
+    private final TreeEnd<K> low, high;
+    private final boolean isBackwards;
+
+    TreePart(TreeMap<K, V> tree, TreeEnd<K> low, TreeEnd<K> high, boolean isBackwards) {
+        if (low != null && high != null) {
+            if (tree.compare(low.key, high.key) > 0) throw new IllegalArgumentException("fromKey > toKey");
+        } else if (low != null) {
+            tree.compare(low.key, low.key);
+        } else if (high != null) {
+            tree.compare(high.key, high.key);
+        }
+        this.tree = tree;
+        this.low = low;
+        this.high = high;
+        this.isBackwards = isBackwards;
+    }
+
+    private boolean isTooLow(K key) {
+        if (low == null) return false;
+        int side = tree.compare(key, low.key);
+        return side < 0 || (side == 0 && !low.isInside);
+    }
+    private boolean isTooHigh(K key) {
+        if (high == null) return false;
+        int side = tree.compare(key, high.key);
+        return side > 0 || (side == 0 && !high.isInside);
+    }
+    private boolean has(K key) { return !isTooLow(key) && !isTooHigh(key); }
+    private TreeNode<K, V> inside(TreeNode<K, V> node) { return node == null || has(node.key) ? node : null; }
+
+    TreeMap<K, V> whole() { return tree; }
+    private TreeNode<K, V> lowest() {
+        return inside(low == null ? tree.first() : tree.near(low.key, low.isInside ? CEILING : HIGHER));
+    }
+    private TreeNode<K, V> highest() {
+        return inside(high == null ? tree.last() : tree.near(high.key, high.isInside ? FLOOR : LOWER));
+    }
+    TreeNode<K, V> first() { return isBackwards ? highest() : lowest(); }
+    TreeNode<K, V> last() { return isBackwards ? lowest() : highest(); }
+    TreeNode<K, V> after(TreeNode<K, V> node) { return inside(isBackwards ? tree.before(node) : tree.after(node)); }
+    TreeNode<K, V> before(TreeNode<K, V> node) { return inside(isBackwards ? tree.after(node) : tree.before(node)); }
+    TreeNode<K, V> find(K key) { return has(key) ? tree.find(key) : null; }
+    TreeNode<K, V> near(K key, int side) {
+        if (isBackwards) side = HIGHER - side;
+        boolean goesDown = side <= FLOOR;
+        if (isTooLow(key)) return goesDown ? null : lowest();
+        if (isTooHigh(key)) return goesDown ? highest() : null;
+        return inside(tree.near(key, side));
+    }
+
+    int size() {
+        if (low == null && high == null) return tree.size();
+        int count = 0;
+        for (TreeNode<K, V> node = first(); node != null; node = after(node)) count++;
+        return count;
+    }
+    boolean isEmpty() { return first() == null; }
+    Comparator<? super K> comparator() {
+        if (!isBackwards) return tree.comparator();
+        return (a, b) -> tree.compare(b, a);
+    }
+    Nullable<V> put(K key, V value) {
+        if (!has(key)) throw new IllegalArgumentException("key out of range");
+        return tree.put(key, value);
+    }
+
+    private void check(TreeEnd<K> end, String name) {
+        // An end that is not inside may be the same as that of this part.
+        if (end == null || has(end.key)) return;
+        boolean isEdge = !end.isInside && ((low != null && tree.compare(end.key, low.key) == 0)
+            || (high != null && tree.compare(end.key, high.key) == 0));
+        if (!isEdge) throw new IllegalArgumentException(name + " out of range");
+    }
+    NavigableMap<K, V> part(TreeEnd<K> from, TreeEnd<K> to) {
+        check(from, "fromKey");
+        check(to, "toKey");
+        if (isBackwards) {
+            TreeEnd<K> swapped = from;
+            from = to;
+            to = swapped;
+        }
+        return new TreePart<K, V>(tree, from == null ? low : from, to == null ? high : to, isBackwards);
+    }
+    NavigableMap<K, V> descendingMap() { return new TreePart<K, V>(tree, low, high, !isBackwards); }
+}
+
+/// Goes through a tree.
+@Package("java.util") abstract class TreeWalk<K, V> {
+    private final AnyTree<K, V> tree;
+    private final TreeMap<K, V> whole;
+    private TreeNode<K, V> next, last;
+    private int changes;
+
+    TreeWalk(AnyTree<K, V> tree) {
+        this.tree = tree;
+        whole = tree.whole();
+        next = tree.first();
+        changes = whole.changes;
+    }
+
+    boolean hasNext() { return next != null; }
+    final TreeNode<K, V> step() {
+        TreeNode<K, V> node = next;
+        if (node == null) throw new NoSuchElementException();
+        if (whole.changes != changes) throw new ConcurrentModificationException();
+        next = tree.after(node);
+        last = node;
+        return node;
+    }
+    void remove() {
+        if (last == null) throw new IllegalStateException();
+        if (whole.changes != changes) throw new ConcurrentModificationException();
+        whole.take(last);
+        last = null;
+        changes = whole.changes;
+    }
+}
+@Package("java.util") final class TreeKeyWalk<K, V> extends TreeWalk<K, V> implements Iterator<K> {
+    K next() { return step().key; }
+}
+@Package("java.util") final class TreeValueWalk<K, V> extends TreeWalk<K, V> implements Iterator<V> {
+    V next() { return step().value; }
+}
+@Package("java.util") final class TreeEntryWalk<K, V> extends TreeWalk<K, V> implements Iterator<Map.Entry<K, V>> {
+    Map.Entry<K, V> next() { return step(); }
+}
+
+@Package("java.util") final class TreeEntries<K, V> extends AbstractSet<Map.Entry<K, V>> {
+    private final AnyTree<K, V> tree;
+    TreeEntries(AnyTree<K, V> tree) { this.tree = tree; }
+
+    int size() { return tree.size(); }
+    boolean isEmpty() { return tree.isEmpty(); }
+    boolean contains(Map.Entry<K, V> e) {
+        TreeNode<K, V> node = tree.find(e.getKey());
+        return node != null && Objects.equals(node.value, e.getValue());
+    }
+    boolean remove(Map.Entry<K, V> e) {
+        if (!contains(e)) return false;
+        tree.remove(e.getKey());
+        return true;
+    }
+    void clear() { tree.clear(); }
+    Iterator<Map.Entry<K, V>> iterator() { return new TreeEntryWalk<K, V>(tree); }
+}
+@Package("java.util") final class TreeValues<K, V> extends AbstractCollection<V> {
+    private final AnyTree<K, V> tree;
+    TreeValues(AnyTree<K, V> tree) { this.tree = tree; }
+
+    int size() { return tree.size(); }
+    boolean isEmpty() { return tree.isEmpty(); }
+    void clear() { tree.clear(); }
+    Iterator<V> iterator() { return new TreeValueWalk<K, V>(tree); }
+}
+
+// ----- sets -----
+
+@Package("java.util") interface SortedSet<T> extends SequencedSet<T> {
+    Comparator<? super T> comparator();
+    T first();
+    T last();
+    /// Parts of the set. Changes of one are changes of the other.
+    SortedSet<T> subSet(T from, T to);
+    SortedSet<T> headSet(T to);
+    SortedSet<T> tailSet(T from);
+}
+
+@Package("java.util") interface NavigableSet<T> extends SortedSet<T> {
+    // The nearest item below, at or below, at or above, and above another one, or `null`.
+    Nullable<T> lower(T item);
+    Nullable<T> floor(T item);
+    Nullable<T> ceiling(T item);
+    Nullable<T> higher(T item);
+    Nullable<T> pollFirst();
+    Nullable<T> pollLast();
+
+    NavigableSet<T> subSet(T from, boolean withFrom, T to, boolean withTo);
+    NavigableSet<T> headSet(T to, boolean withTo);
+    NavigableSet<T> tailSet(T from, boolean withFrom);
+    NavigableSet<T> subSet(T from, T to);
+    NavigableSet<T> headSet(T to);
+    NavigableSet<T> tailSet(T from);
+    NavigableSet<T> descendingSet();
+    Iterator<T> descendingIterator();
+    NavigableSet<T> reversed();
+}
+
+/// The keys of a sorted map, as a sorted set.
+@Package("java.util") class TreeKeys<K, V> extends AbstractSet<K> implements NavigableSet<K> {
+    final AnyTree<K, V> tree;
+
+    TreeKeys(AnyTree<K, V> tree) { this.tree = tree; }
+
+    int size() { return tree.size(); }
+    boolean isEmpty() { return tree.isEmpty(); }
+    boolean contains(K item) { return tree.containsKey(item); }
+    boolean remove(K item) {
+        TreeNode<K, V> node = tree.find(item);
+        if (node != null) tree.whole().take(node);
+        return node != null;
+    }
+    void clear() { tree.clear(); }
+    Iterator<K> iterator() { return new TreeKeyWalk<K, V>(tree); }
+    Iterator<K> descendingIterator() { return descendingSet().iterator(); }
+    Comparator<? super K> comparator() { return tree.comparator(); }
+
+    K first() { return tree.firstKey(); }
+    K last() { return tree.lastKey(); }
+    K getFirst() { return tree.firstKey(); }
+    K getLast() { return tree.lastKey(); }
+    Nullable<K> lower(K item) { return tree.lowerKey(item); }
+    Nullable<K> floor(K item) { return tree.floorKey(item); }
+    Nullable<K> ceiling(K item) { return tree.ceilingKey(item); }
+    Nullable<K> higher(K item) { return tree.higherKey(item); }
+    Nullable<K> pollFirst() {
+        Map.Entry<K, V> e = tree.pollFirstEntry();
+        return e == null ? null : (Nullable<K>) e.getKey();
+    }
+    Nullable<K> pollLast() {
+        Map.Entry<K, V> e = tree.pollLastEntry();
+        return e == null ? null : (Nullable<K>) e.getKey();
+    }
+    K removeFirst() {
+        K item = first();
+        remove(item);
+        return item;
+    }
+    K removeLast() {
+        K item = last();
+        remove(item);
+        return item;
+    }
+    void addFirst(K item) { throw new UnsupportedOperationException(); }
+    void addLast(K item) { throw new UnsupportedOperationException(); }
+
+    NavigableSet<K> subSet(K from, boolean withFrom, K to, boolean withTo) {
+        return tree.subMap(from, withFrom, to, withTo).navigableKeySet();
+    }
+    NavigableSet<K> headSet(K to, boolean withTo) { return tree.headMap(to, withTo).navigableKeySet(); }
+    NavigableSet<K> tailSet(K from, boolean withFrom) { return tree.tailMap(from, withFrom).navigableKeySet(); }
+    NavigableSet<K> subSet(K from, K to) { return subSet(from, true, to, false); }
+    NavigableSet<K> headSet(K to) { return headSet(to, false); }
+    NavigableSet<K> tailSet(K from) { return tailSet(from, true); }
+    NavigableSet<K> descendingSet() { return tree.descendingMap().navigableKeySet(); }
+    NavigableSet<K> reversed() { return descendingSet(); }
+}
+
+/// A set that keeps its items sorted.
+@Package("java.util") class TreeSet<T> extends TreeKeys<T, boolean> {
+    TreeSet() { super(new TreeMap<T, boolean>()); }
+    TreeSet(Comparator<? super T> order) { super(new TreeMap<T, boolean>(order)); }
+    TreeSet(Collection<? extends T> items) {
+        super(new TreeMap<T, boolean>());
+        addAll(items);
+    }
+    /// For a part of another set.
+    private TreeSet(AnyTree<T, boolean> tree, boolean isPart) { super(tree); }
+
+    boolean add(T item) {
+        int before = tree.whole().size();
+        tree.put(item, true);
+        return tree.whole().size() != before;
+    }
+    TreeSet<T> clone() {
+        TreeSet<T> copy = new TreeSet<>(comparator());
+        copy.addAll(this);
+        return copy;
+    }
+
+    NavigableSet<T> subSet(T from, boolean withFrom, T to, boolean withTo) {
+        return new TreeSet<T>((AnyTree<T, boolean>) tree.subMap(from, withFrom, to, withTo), true);
+    }
+    NavigableSet<T> headSet(T to, boolean withTo) {
+        return new TreeSet<T>((AnyTree<T, boolean>) tree.headMap(to, withTo), true);
+    }
+    NavigableSet<T> tailSet(T from, boolean withFrom) {
+        return new TreeSet<T>((AnyTree<T, boolean>) tree.tailMap(from, withFrom), true);
+    }
+    NavigableSet<T> descendingSet() { return new TreeSet<T>((AnyTree<T, boolean>) tree.descendingMap(), true); }
+}

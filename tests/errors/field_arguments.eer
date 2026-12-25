@@ -1,0 +1,18 @@
+// Mistakes when setting fields with `new`, and with several indexes.
+class A {
+    int size;
+    private int hidden;
+    final int fixed = 1;
+    A(int x = 0) { }
+}
+
+void main() {
+    new A(sise = 1);
+    new A(size = "x");
+    new A(hidden = 2);
+    new A(fixed = 3);
+    var m = Matrix.identity(2);
+    print(m[0]);
+    int[][] grid = new int[3][3];
+    print(grid[0, 1]);
+}
