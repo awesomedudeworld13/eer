@@ -1,8 +1,10 @@
 //! Expressions.
 
+use super::access::Place;
+use super::names::Named;
 use super::*;
-use crate::ast::{BinOp, ExprKind as Ast, UnOp as AstUnOp};
-use crate::ir::{Const, Expr, ExprKind, UnOp};
+use crate::ast::{BinOp, ExprKind as Ast, TypeExpr, TypeExprKind, UnOp as AstUnOp};
+use crate::ir::{Const, Expr, ExprKind, Stmt, StmtKind, UnOp};
 use crate::lexer::IntSuffix;
 use crate::parser::strip_parens;
 use crate::types::arithmetic_type;
@@ -14,22 +16,6 @@ impl<'a> Checker<'a> {
         self.coerce(value, to)
     }
 
-    pub(crate) fn condition(&mut self, e: &ast::Expr) -> Expr {
-        if let Ast::Assign { op: None, target, .. } = &strip_parens(e).kind {
-            // `if (x = 5)`; with a boolean variable it is legal, as in Java.
-            let value = self.expr(e, Some(Ty::BOOL));
-            if value.ty != Ty::BOOL && !value.ty.is_error() {
-                self.report(
-                    Diagnostic::error(e.span, "this assigns a value where a condition is expected")
-                        .help(format!("use `==` to compare: `{} == ...`", self.sources.text_of(target.span))),
-                );
-                return Expr::error(e.span);
-            }
-            return value;
-        }
-        self.expr_to(e, Ty::BOOL)
-    }
-
     /// Checks an expression. `want` is the type its surroundings would like it to have, which
     /// decides the type of literals and lambdas; the result may still have another type.
     pub(crate) fn expr(&mut self, e: &ast::Expr, want: Option<Ty>) -> Expr {
@@ -39,6 +25,7 @@ impl<'a> Checker<'a> {
                 self.int_literal(*value, *suffix, *decimal, false, want, span)
             }
             Ast::Float { value, single } => {
+                let want = want.map(|w| self.types.unboxed(w).unwrap_or(w));
                 if *single || want == Some(Ty::FLOAT) {
                     let value = f64::from(*value as f32);
                     return Expr::constant(Const::Float(value), Ty::FLOAT, span);
@@ -50,36 +37,77 @@ impl<'a> Checker<'a> {
             Ast::Bool(b) => Expr::constant(Const::Bool(*b), Ty::BOOL, span),
             Ast::Null => Expr::constant(Const::Null, Ty::NULL, span),
             Ast::Name(name) => self.name(*name, span),
+            Ast::This => match self.this(span) {
+                Some(this) => {
+                    if self.cx().before_super {
+                        self.no_object(Sym::new("this"), span);
+                    }
+                    this
+                }
+                None => {
+                    self.report(
+                        Diagnostic::error(span, "there is no `this` here")
+                            .help("this code is `static`, or outside of any class"),
+                    );
+                    Expr::error(span)
+                }
+            },
+            Ast::Super => {
+                self.error(span, "`super` is only used to call a method: `super.method()`");
+                Expr::error(span)
+            }
             Ast::Paren(inner) => {
                 let mut value = self.expr(inner, want);
                 value.span = span;
                 value
             }
+            Ast::Unary(AstUnOp::Not, _) | Ast::And(..) | Ast::Or(..) | Ast::InstanceOf(..) => {
+                self.condition(e).0
+            }
             Ast::Unary(op, operand) => self.unary(*op, operand, want, span),
             Ast::Binary(op, l, r) => self.binary(*op, l, r, span),
-            Ast::And(l, r) | Ast::Or(l, r) => {
-                let l = self.condition(l);
-                let after_left = self.cx().flow.clone();
-                let r = self.condition(r);
-                // The right side may not run, so nothing it assigns can be relied on.
-                self.cx().flow.unset = after_left.unset;
-                let (l, r) = (Box::new(l), Box::new(r));
-                let is_and = matches!(e.kind, Ast::And(..));
-                Expr::new(if is_and { ExprKind::And(l, r) } else { ExprKind::Or(l, r) }, Ty::BOOL, span)
-            }
             Ast::Ternary(c, a, b) => self.ternary(c, a, b, want, span),
             Ast::Assign { target, op: None, value } => self.assign(target, value, span),
             Ast::Assign { target, op: Some(op), value } => self.op_assign(*op, target, value, span),
             Ast::IncDec { target, inc, prefix } => self.inc_dec(target, *inc, *prefix, span),
-            Ast::Call { callee, type_args, args } => self.call(callee, type_args, args, span),
+            Ast::Call { callee, type_args, args } => self.call(callee, type_args, args, want, span),
+            Ast::Index(base, index) => self.index(base, index, span),
+            Ast::Field { base, name, name_span } => self.field(base, *name, *name_span, span),
             Ast::Cast(ty, operand) => self.cast(ty, operand, span),
-            Ast::ArrayInit(_) => {
-                self.report(
-                    Diagnostic::error(span, "`{ ... }` only makes an array when the type is known")
-                        .help("write `new int[] {1, 2, 3}`"),
-                );
-                Expr::error(span)
+            Ast::New { ty, args, body } => self.new_object(ty, args, body.as_ref(), None, want, span),
+            Ast::InnerNew(outer, new) => {
+                let outer = self.expr(outer, None);
+                let Ast::New { ty, args, body } = &new.kind else {
+                    self.error(new.span, "expected an inner class here");
+                    return Expr::error(span);
+                };
+                if outer.ty.is_error() {
+                    return outer;
+                }
+                self.new_object(ty, args, body.as_ref(), Some(outer), want, span)
             }
+            Ast::NewArray { elem, dims, extra_dims } => {
+                let elem = self.resolve_value_type(elem);
+                self.new_array(elem, dims, *extra_dims, span)
+            }
+            Ast::ArrayLit(ty, items) => {
+                let ty = self.resolve_value_type(ty);
+                self.array_literal(ty, items, span)
+            }
+            Ast::ArrayInit(items) => match want {
+                Some(ty) if self.types.elem(ty).is_some() || ty.is_error() => {
+                    self.array_literal(ty, items, span)
+                }
+                _ => {
+                    self.report(
+                        Diagnostic::error(span, "`{ ... }` only makes an array when the type is known")
+                            .help("write `new int[] {1, 2, 3}`"),
+                    );
+                    Expr::error(span)
+                }
+            },
+            Ast::Lambda(lambda) => self.lambda(lambda, want, span),
+            Ast::MethodRef(r) => self.method_ref(r, want, span),
             _ => {
                 self.error(span, "this is not supported yet");
                 Expr::error(span)
@@ -110,6 +138,7 @@ impl<'a> Checker<'a> {
             let t = ty.int_ty().unwrap();
             !decimal && !negative && v < (1i128 << t.bits)
         };
+        let want = want.map(|w| self.types.unboxed(w).unwrap_or(w));
         if let (IntSuffix::None, Some(want)) = (suffix, want) {
             let like_java = want == Ty::LONG && sets_sign(Ty::INT);
             if want != Ty::CHAR && want.int_ty().is_some_and(|t| t.fits(v)) && !like_java {
@@ -130,44 +159,68 @@ impl<'a> Checker<'a> {
         Expr::constant(Const::Int(t.wrap(v)), natural, span)
     }
 
-    fn name(&mut self, name: Sym, span: Span) -> Expr {
-        if let Some(id) = self.find_local(name) {
-            let cx = self.cx();
-            let ty = cx.locals[id.0 as usize].ty;
-            if cx.flow.live && cx.flow.unset.contains(&id) {
-                // Report it once per variable.
-                cx.flow.unset.remove(&id);
-                self.error(span, format!("`{name}` might not have a value yet"));
-            }
-            return Expr::new(ExprKind::Local(id), ty, span);
+    pub(crate) fn name(&mut self, name: Sym, span: Span) -> Expr {
+        if let Some((value, ty)) = self.local_constant(name) {
+            return Expr::constant(value, ty, span);
         }
-        if let Some(id) = self.find_global(name) {
-            self.check_global(id);
-            let decl = &self.global_decls[id.0 as usize];
-            let g = &self.globals[id.0 as usize];
-            // A `final` variable with a constant value is as good as the value itself.
-            if decl.ast.mods.is_final {
-                if let Some(c) = g.init.as_ref().and_then(|e| e.as_const()) {
-                    return Expr::constant(c.clone(), g.ty, span);
+        match self.find_name(name, span) {
+            Some(Named::Local(id)) => {
+                let cx = self.cx();
+                let ty = cx.locals[id.0 as usize].ty;
+                if let Some(value) = cx.info[id.0 as usize].constant.clone() {
+                    return Expr::constant(value, ty, span);
                 }
+                let is_early = std::mem::take(&mut cx.info[id.0 as usize].is_early);
+                if cx.flow.live && (cx.flow.unset.contains(&id) || is_early) {
+                    // Report it once per variable.
+                    cx.flow.unset.remove(&id);
+                    self.error(span, format!("`{name}` might not have a value yet"));
+                }
+                Expr::new(ExprKind::Local(id), ty, span)
             }
-            return Expr::new(ExprKind::Global(id), g.ty, span);
+            Some(Named::Field(object, owner, i)) => match self.field_constant(owner, i) {
+                Some(value) => {
+                    let ty = self.class(owner).fields[i as usize].ty;
+                    Expr::constant(value, ty, span)
+                }
+                None => self.field_of(object, owner, i, span, span),
+            },
+            Some(Named::Global(id)) => self.global(id, span),
+            Some(Named::NoObject) => {
+                self.no_object(name, span);
+                Expr::error(span)
+            }
+            None => {
+                self.unknown_name(name, span, "variable");
+                Expr::error(span)
+            }
         }
-        self.unknown_name(name, span, "variable");
-        Expr::error(span)
     }
 
     // ----- operators -----
+
+    /// Takes the `int` out of an `Integer`. Other values stay as they are.
+    pub(crate) fn unbox(&mut self, e: Expr) -> Expr {
+        match self.types.unboxed(e.ty) {
+            Some(prim) => {
+                let span = e.span;
+                Expr::new(ExprKind::Unwrap(Box::new(e)), prim, span)
+            }
+            None => e,
+        }
+    }
 
     fn unary(&mut self, op: AstUnOp, operand: &ast::Expr, want: Option<Ty>, span: Span) -> Expr {
         if let (AstUnOp::Neg, Ast::Int { value, suffix, decimal: true }) = (op, &operand.kind) {
             return self.int_literal(*value, *suffix, true, true, want, span);
         }
-        if op == AstUnOp::Not {
-            let value = self.condition(operand);
-            return self.make_unary(UnOp::Not, value, span);
-        }
         let value = self.expr(operand, want.filter(|w| w.is_numeric()));
+        if self.types.class_of(value.ty).is_some() && value.ty != Ty::STRING {
+            if let Some(result) = self.unary_operator(op, value.clone(), span) {
+                return result;
+            }
+        }
+        let value = self.unbox(value);
         let ty = value.ty.promoted();
         match op {
             _ if ty.is_error() => return Expr::error(span),
@@ -201,61 +254,109 @@ impl<'a> Checker<'a> {
 
     /// Checks both operands. A plain number beside a `long` or an unsigned value takes its type,
     /// so that `x * 31` works whatever `x` is.
-    fn operands(&mut self, l: &ast::Expr, r: &ast::Expr) -> (Expr, Expr) {
+    fn operands(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr) -> (Expr, Expr) {
+        if op.is_shift() {
+            // How far to shift says nothing about the number.
+            return (self.expr(l, None), self.expr(r, None));
+        }
         let is_literal = |e: &ast::Expr| {
             matches!(strip_parens(e).kind, Ast::Int { suffix: IntSuffix::None, .. })
         };
-        let adapts = |t: Ty| (t == Ty::LONG || t == Ty::UINT || t == Ty::ULONG).then_some(t);
+        let adapts = |c: &Self, t: Ty| {
+            let t = c.types.unboxed(t).unwrap_or(t);
+            (t == Ty::LONG || t == Ty::UINT || t == Ty::ULONG).then_some(t)
+        };
         if is_literal(l) && !is_literal(r) {
             let r = self.expr(r, None);
-            return (self.expr(l, adapts(r.ty)), r);
+            let want = adapts(self, r.ty);
+            return (self.expr(l, want), r);
         }
         let l = self.expr(l, None);
-        let want = if is_literal(r) { adapts(l.ty) } else { None };
+        let want = if is_literal(r) { adapts(self, l.ty) } else { None };
         let r = self.expr(r, want);
         (l, r)
     }
 
     fn binary(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, span: Span) -> Expr {
-        let (l, r) = self.operands(l, r);
+        let (l, r) = self.operands(op, l, r);
         self.binary_values(op, l, r, span)
     }
 
     pub(crate) fn binary_values(&mut self, op: BinOp, l: Expr, r: Expr, span: Span) -> Expr {
-        let (lt, rt) = (l.ty, r.ty);
-        if lt.is_error() || rt.is_error() {
+        if l.ty.is_error() || r.ty.is_error() {
             return Expr::error(span);
         }
-        if op == BinOp::Add && (lt == Ty::STRING || rt == Ty::STRING) {
+        if op == BinOp::Add && (l.ty == Ty::STRING || r.ty == Ty::STRING) {
             return self.concat(l, r, span);
         }
-        if let Some(ty) = arithmetic_type(lt, rt, op) {
+        let is_object = |c: &Self, t: Ty| c.types.class_of(t).is_some() && t != Ty::STRING;
+        if (is_object(self, l.ty) || is_object(self, r.ty)) && l.ty != Ty::NULL && r.ty != Ty::NULL {
+            if let Some(result) = self.binary_operator(op, &l, &r, span) {
+                return result;
+            }
+        }
+        if matches!(op, BinOp::Eq | BinOp::Ne) {
+            if let Some(result) = self.reference_equality(op, &l, &r, span) {
+                return result;
+            }
+        }
+        let (lt, rt) = (l.ty, r.ty);
+        let (l, r) = (self.unbox(l), self.unbox(r));
+        if let Some(ty) = arithmetic_type(l.ty, r.ty, op) {
             let is_bits = matches!(op, BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor) || op.is_shift();
             if !(is_bits && ty.is_floating()) {
-                let l = self.cast_number(l, ty);
                 // A shift count keeps its own type.
-                let r = if op.is_shift() {
-                    let t = rt.promoted();
-                    self.cast_number(r, t)
-                } else {
-                    self.cast_number(r, ty)
-                };
+                let count = if op.is_shift() { r.ty.promoted() } else { ty };
+                let (l, r) = (self.cast_number(l, ty), self.cast_number(r, count));
                 let result = if op.is_comparison() { Ty::BOOL } else { ty };
                 return self.make_binary(op, l, r, result, span);
             }
         }
-        if lt == Ty::BOOL && rt == Ty::BOOL {
-            if matches!(op, BinOp::Eq | BinOp::Ne | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor) {
-                return self.make_binary(op, l, r, Ty::BOOL, span);
-            }
-        }
-        if matches!(op, BinOp::Eq | BinOp::Ne) && self.types.is_ref(lt) && self.types.is_ref(rt) {
-            if self.converts(lt, rt) || self.converts(rt, lt) {
-                return self.make_binary(op, l, r, Ty::BOOL, span);
-            }
+        let on_bool = matches!(op, BinOp::Eq | BinOp::Ne | BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor);
+        if l.ty == Ty::BOOL && r.ty == Ty::BOOL && on_bool {
+            return self.make_binary(op, l, r, Ty::BOOL, span);
         }
         self.operator_mismatch(op, lt, rt, span);
         Expr::error(span)
+    }
+
+    /// `==` between values that can be `null`. Strings and boxed numbers are equal if their
+    /// contents are; other objects are equal only to themselves.
+    fn reference_equality(&mut self, op: BinOp, l: &Expr, r: &Expr, span: Span) -> Option<Expr> {
+        let (lt, rt) = (l.ty, r.ty);
+        for (value, other) in [(l, r), (r, l)] {
+            // With `T` as `int`, a check for `null` in generic code is simply never true.
+            if value.ty.is_prim() && other.ty == Ty::NULL && self.in_generic_code() {
+                let result = Expr::constant(Const::Bool(op == BinOp::Ne), Ty::BOOL, span);
+                let run = Stmt { kind: StmtKind::Expr(value.clone()), span };
+                return Some(Expr::new(ExprKind::Block(vec![run], Box::new(result)), Ty::BOOL, span));
+            }
+        }
+        if !self.types.is_nullable(lt) || !self.types.is_nullable(rt) {
+            return None;
+        }
+        let boxed = self.types.unboxed(lt).is_some() || self.types.unboxed(rt).is_some();
+        let ty = if lt == rt || rt == Ty::NULL {
+            lt
+        } else if lt == Ty::NULL {
+            rt
+        } else if boxed {
+            return None;
+        } else if self.converts(lt, rt) {
+            rt
+        } else if self.converts(rt, lt) {
+            lt
+        } else {
+            let (a, b) = (self.class_for(lt)?, self.class_for(rt)?);
+            if !self.may_be(a, b) && !self.in_generic_code() {
+                let (a, b) = (self.show(lt), self.show(rt));
+                self.error(span, format!("a `{a}` and a `{b}` can never be the same object"));
+                return Some(Expr::error(span));
+            }
+            Ty::OBJECT
+        };
+        let (l, r) = (self.coerce(l.clone(), ty), self.coerce(r.clone(), ty));
+        Some(self.make_binary(op, l, r, Ty::BOOL, span))
     }
 
     fn operator_mismatch(&mut self, op: BinOp, lt: Ty, rt: Ty, span: Span) {
@@ -267,6 +368,7 @@ impl<'a> Checker<'a> {
         };
         let mut d = Diagnostic::error(span, msg);
         let unsigned = lt == Ty::ULONG || rt == Ty::ULONG;
+        let is_class = |c: &Self, t: Ty| c.types.class_of(t).is_some() && t != Ty::STRING;
         if lt.is_integral() && rt.is_integral() && unsigned {
             d = d.help("one side can be negative and the other cannot; cast one of them");
         } else if lt == Ty::STRING && rt == Ty::STRING && op.is_comparison() {
@@ -274,27 +376,25 @@ impl<'a> Checker<'a> {
         } else if matches!(op, BinOp::BitAnd | BinOp::BitOr) && (lt == Ty::BOOL) != (rt == Ty::BOOL) {
             // `x & 1 == 0` groups as `x & (1 == 0)`, as in Java and C.
             d = d.help(format!("comparisons bind tighter than `{}`; add parentheses", op.text()));
+        } else if is_class(self, lt) && !op.is_comparison() {
+            d = d.help(format!("a class can define it: `{l} operator{}({r} other) {{ ... }}`", op.text()));
         }
         self.report(d);
     }
 
     /// Joins text. `a + b + c` becomes one operation instead of two.
     fn concat(&mut self, l: Expr, r: Expr, span: Span) -> Expr {
-        for side in [&l, &r] {
-            if side.ty == Ty::VOID {
-                self.error(side.span, "this gives no value that could be turned into text");
-                return Expr::error(span);
-            }
+        let (l, r) = (self.text_part(l), self.text_part(r));
+        if l.ty.is_error() || r.ty.is_error() {
+            return Expr::error(span);
         }
         let mut parts = Vec::new();
         // Only a chain that already joins text can be extended; `1 + 2 + "a"` adds first.
-        match l.kind {
-            ExprKind::Concat(inner) => parts.extend(inner),
-            _ => parts.push(l),
-        }
-        match r.kind {
-            ExprKind::Concat(inner) => parts.extend(inner),
-            _ => parts.push(r),
+        for side in [l, r] {
+            match side.kind {
+                ExprKind::Concat(inner) => parts.extend(inner),
+                _ => parts.push(side),
+            }
         }
         // Join neighbouring constants now.
         let mut joined: Vec<Expr> = Vec::new();
@@ -322,17 +422,23 @@ impl<'a> Checker<'a> {
         want: Option<Ty>,
         span: Span,
     ) -> Expr {
-        let c = self.condition(c);
+        let (c, bindings) = self.condition(c);
         let before = self.cx().flow.clone();
-        let a = self.expr(a, want);
+        let a = self.scoped(|s| {
+            s.bind(&bindings.if_true);
+            s.expr(a, want)
+        });
         let after_then = std::mem::replace(&mut self.cx().flow, before);
-        let b = self.expr(b, want);
+        let b = self.scoped(|s| {
+            s.bind(&bindings.if_false);
+            s.expr(b, want)
+        });
         let after_else = std::mem::take(&mut self.cx().flow);
         self.cx().flow = after_then.join(after_else);
-        if a.ty.is_error() || b.ty.is_error() {
+        if a.ty.is_error() || b.ty.is_error() || c.ty.is_error() {
             return Expr::error(span);
         }
-        let Some(ty) = self.common_type(&a, &b) else {
+        let Some(ty) = self.common_type(&a, &b, want) else {
             let (x, y) = (self.show(a.ty), self.show(b.ty));
             self.error(span, format!("the two results have different types: `{x}` and `{y}`"));
             return Expr::error(span);
@@ -345,184 +451,291 @@ impl<'a> Checker<'a> {
     }
 
     /// The type that both values can take, as for the two results of `? :`.
-    pub(crate) fn common_type(&mut self, a: &Expr, b: &Expr) -> Option<Ty> {
+    pub(crate) fn common_type(&mut self, a: &Expr, b: &Expr, want: Option<Ty>) -> Option<Ty> {
         if a.ty == b.ty {
             return Some(a.ty);
         }
-        if a.ty.is_numeric() && b.ty.is_numeric() {
+        if a.ty == Ty::VOID || b.ty == Ty::VOID {
+            return None;
+        }
+        // As in Java, an `Integer` beside an `int` is unboxed.
+        let prim = |c: &Self, t: Ty| c.types.unboxed(t).unwrap_or(t);
+        let (x, y) = (prim(self, a.ty), prim(self, b.ty));
+        if x.is_numeric() && y.is_numeric() {
             // `flag ? 'a' : 98` is a `char`, because the constant fits in one.
-            for (x, y) in [(a, b), (b, a)] {
-                if x.ty.promoted() == Ty::INT && y.ty == Ty::INT && y.as_const().is_some() {
-                    if self.try_coerce(y.clone(), x.ty).is_ok() {
-                        return Some(x.ty);
-                    }
+            for (t, other) in [(x, b), (y, a)] {
+                let is_small = t.promoted() == Ty::INT && other.ty == Ty::INT;
+                if is_small && other.as_const().is_some() && self.can_coerce(other, t) {
+                    return Some(t);
                 }
             }
-            return arithmetic_type(a.ty, b.ty, BinOp::Add);
+            let is_small = |t: Ty| t != Ty::CHAR && t.promoted() != t;
+            return match (is_small(x) && is_small(y), x.widens_to(y), y.widens_to(x)) {
+                _ if x == y => Some(x),
+                (true, true, _) => Some(y),
+                (true, _, true) => Some(x),
+                _ => arithmetic_type(x, y, BinOp::Add),
+            };
         }
-        if self.converts(a.ty, b.ty) {
-            return Some(b.ty);
+        if x == Ty::BOOL && y == Ty::BOOL {
+            return Some(Ty::BOOL);
         }
-        if self.converts(b.ty, a.ty) {
-            return Some(a.ty);
+        // Where an object is expected, both only have to fit there.
+        if let Some(want) = want.filter(|w| self.types.is_nullable(*w)) {
+            if self.can_coerce(a, want) && self.can_coerce(b, want) {
+                return Some(want);
+            }
         }
-        None
+        let (a, b) = (self.types.boxed_if_prim(a.ty), self.types.boxed_if_prim(b.ty));
+        self.common_supertype(a, b)
     }
 
-    fn cast(&mut self, ty: &ast::TypeExpr, operand: &ast::Expr, span: Span) -> Expr {
-        let to = self.resolve_type(ty);
-        let value = self.expr(operand, Some(to));
-        let from = value.ty;
-        if from.is_error() || to.is_error() {
-            return Expr::error(span);
-        }
-        if from.is_numeric() && to.is_numeric() {
-            return Expr { span, ..self.cast_number(value, to) };
-        }
-        match self.try_coerce(value, to) {
-            Ok(v) => Expr { span, ..v },
-            Err(_) => {
-                let (f, t) = (self.show(from), self.show(to));
-                let mut d = Diagnostic::error(span, format!("`{f}` cannot be cast to `{t}`"));
-                if to == Ty::STRING {
-                    d = d.help("write `\"\" + value` to turn it into text");
-                } else if from == Ty::BOOL {
-                    d = d.help("write `value ? 1 : 0`");
+    // ----- casts -----
+
+    fn cast(&mut self, ty: &TypeExpr, operand: &ast::Expr, span: Span) -> Expr {
+        // `(T[]) new Object[n]` is how Java makes an array of a type parameter. Here such an
+        // array has the right type from the start.
+        if let (TypeExprKind::Array(elem), Ast::NewArray { elem: made, dims, extra_dims }) =
+            (&ty.kind, &strip_parens(operand).kind)
+        {
+            let elem = self.resolve_value_type(elem);
+            let made = self.resolve_value_type(made);
+            if self.types.is_ref(made) && !elem.is_error() {
+                let mut base = elem;
+                for _ in 1..dims.len() + extra_dims {
+                    base = self.types.elem(base).unwrap_or(base);
                 }
-                self.report(d);
-                Expr::error(span)
+                return self.new_array(base, dims, *extra_dims, span);
             }
         }
+        let to = self.resolve_type(ty);
+        let value = self.expr(operand, Some(to));
+        if value.ty.is_error() || to.is_error() {
+            return Expr::error(span);
+        }
+        Expr { span, ..self.cast_value(value, to, span) }
+    }
+
+    /// `(to) value`
+    pub(crate) fn cast_value(&mut self, value: Expr, to: Ty, span: Span) -> Expr {
+        let from = value.ty;
+        let target = self.types.unboxed(to).unwrap_or(to);
+        let source = self.types.unboxed(from).unwrap_or(from);
+        if source.is_numeric() && target.is_numeric() && (from == source || to == target) {
+            if source == target {
+                return self.coerce(value, to);
+            }
+            let value = self.unbox(value);
+            let value = self.cast_number(value, target);
+            return self.coerce(value, to);
+        }
+        let value = match self.try_coerce(value, to) {
+            Ok(v) => return v,
+            Err(v) => v,
+        };
+        let is_prim = source.is_prim() || from == Ty::VOID;
+        let class = if target.is_prim() { self.wrapper(target) } else { self.class_for(to) };
+        if let (Some(a), Some(b), false) = (self.class_for(from), class, is_prim) {
+            if self.may_be(a, b) {
+                return self.downcast(value, to);
+            }
+        }
+        let (f, t) = (self.show(from), self.show(to));
+        let mut d = Diagnostic::error(span, format!("`{f}` cannot be cast to `{t}`"));
+        if to == Ty::STRING {
+            d = d.help("write `String.valueOf(value)` to turn it into text");
+        } else if from == Ty::BOOL {
+            d = d.help("write `value ? 1 : 0`");
+        } else if from == Ty::STRING && target.is_numeric() {
+            d = d.help("to read a number from text, write `Integer.parseInt(text)`");
+        }
+        self.report(d);
+        Expr::error(span)
+    }
+
+    // ----- arrays -----
+
+    pub(crate) fn new_array(&mut self, elem: Ty, dims: &[ast::Expr], extra: usize, span: Span) -> Expr {
+        let lengths: Vec<Expr> = dims.iter().map(|d| self.expr_to(d, Ty::INT)).collect();
+        if elem.is_error() {
+            return Expr::error(span);
+        }
+        for l in &lengths {
+            if let Some(Const::Int(v)) = l.as_const() {
+                if *v < 0 {
+                    self.error(l.span, "the length of an array cannot be negative");
+                }
+            }
+        }
+        let mut ty = elem;
+        for _ in 0..dims.len() + extra {
+            ty = self.types.array(ty);
+        }
+        Expr::new(ExprKind::NewArray(lengths), ty, span)
+    }
+
+    fn array_literal(&mut self, ty: Ty, items: &[ast::Expr], span: Span) -> Expr {
+        let Some(elem) = self.types.elem(ty) else {
+            for i in items {
+                self.expr(i, None);
+            }
+            return Expr::error(span);
+        };
+        let items = items.iter().map(|i| self.expr_to(i, elem)).collect();
+        Expr::new(ExprKind::ArrayLit(items), ty, span)
     }
 
     // ----- assignment -----
 
-    /// Checks something that is assigned to, and returns it as a place in memory.
-    /// `reads` is true when the old value is used as well, as in `x += 1`.
-    fn place(&mut self, target: &ast::Expr, reads: bool) -> Expr {
-        let target = strip_parens(target);
-        if let Ast::Name(name) = target.kind {
-            if let Some(id) = self.find_local(name) {
-                if reads {
-                    self.name(name, target.span);
-                }
-                self.assign_local(id, target.span);
-                let ty = self.cx().locals[id.0 as usize].ty;
-                return Expr::new(ExprKind::Local(id), ty, target.span);
-            }
-            if let Some(id) = self.find_global(name) {
-                self.check_global(id);
-                if self.global_decls[id.0 as usize].ast.mods.is_final {
-                    self.cannot_change(name, target.span, self.globals[id.0 as usize].span);
-                }
-                return Expr::new(ExprKind::Global(id), self.globals[id.0 as usize].ty, target.span);
-            }
-        }
-        let place = self.expr(target, None);
-        if !place.ty.is_error() {
-            self.error(target.span, "this cannot be assigned to");
-        }
-        Expr::error(target.span)
-    }
-
-    fn cannot_change(&mut self, name: Sym, span: Span, decl: Span) {
-        self.report(
-            Diagnostic::error(span, format!("`{name}` is `final`, so its value cannot change"))
-                .note(decl, "it is declared here"),
-        );
-    }
-
-    fn assign_local(&mut self, id: LocalId, span: Span) {
-        let cx = self.cx();
-        let info = &cx.info[id.0 as usize];
-        let depth = cx.targets.iter().filter(|t| t.is_loop).count();
-        // A variable declared without a value may be given one later, once.
-        let is_first = cx.flow.unset.contains(&id)
-            && !cx.flow.set.contains(&id)
-            && info.loop_depth == depth;
-        let (is_final, decl) = (info.is_final, info.span);
-        cx.flow.unset.remove(&id);
-        cx.flow.set.insert(id);
-        if !is_first {
-            cx.locals[id.0 as usize].mutated = true;
-            if is_final {
-                let name = cx.locals[id.0 as usize].name;
-                self.cannot_change(name, span, decl);
-            }
-        }
-    }
-
     fn assign(&mut self, target: &ast::Expr, value: &ast::Expr, span: Span) -> Expr {
-        // The value is worked out before the variable counts as assigned: `int x = x + 1;`.
+        // The value is worked out before a variable counts as assigned: `x = x + 1`.
         let want = match &strip_parens(target).kind {
             Ast::Name(name) => self.find_local(*name).map(|id| self.cx().locals[id.0 as usize].ty),
             _ => None,
         };
-        if let Some(want) = want {
-            let value = self.expr(value, Some(want));
-            let place = self.place(target, false);
-            let value = self.coerce(value, place.ty);
-            let ty = place.ty;
-            return Expr::new(ExprKind::Assign(Box::new(place), Box::new(value)), ty, span);
+        let (place, value) = match want {
+            Some(want) => {
+                let value = self.expr(value, Some(want));
+                (self.place(target, false), value)
+            }
+            None => {
+                let place = self.place(target, false);
+                let want = match &place {
+                    Place::At(p) => Some(p.ty),
+                    Place::Operator { ty, .. } => Some(*ty),
+                    Place::Error => None,
+                };
+                let value = self.expr(value, want);
+                (place, value)
+            }
+        };
+        match place {
+            Place::Error => Expr::error(span),
+            Place::At(place) => {
+                let ty = place.ty;
+                let value = self.coerce(value, ty);
+                Expr::new(ExprKind::Assign(Box::new(place), Box::new(value)), ty, span)
+            }
+            Place::Operator { object, index, .. } => {
+                if value.ty.is_error() {
+                    return Expr::error(span);
+                }
+                self.set_element(object, index, value, span)
+            }
         }
-        let place = self.place(target, false);
-        let ty = place.ty;
-        let value = self.expr_to(value, ty);
-        Expr::new(ExprKind::Assign(Box::new(place), Box::new(value)), ty, span)
     }
 
     fn op_assign(&mut self, op: BinOp, target: &ast::Expr, value: &ast::Expr, span: Span) -> Expr {
         let place = self.place(target, true);
-        let ty = place.ty;
-        if ty == Ty::STRING && op == BinOp::Add {
-            let value = self.expr(value, None);
-            if value.ty == Ty::VOID {
-                self.error(value.span, "this gives no value that could be turned into text");
-            }
-            return self.make_op_assign(op, place, value, Ty::STRING, false, span);
-        }
-        let adapts = (ty == Ty::LONG || ty == Ty::UINT || ty == Ty::ULONG) && !op.is_shift();
-        let value = self.expr(value, adapts.then_some(ty));
-        if ty.is_error() || value.ty.is_error() {
-            return Expr::error(span);
-        }
-        let is_bits = matches!(op, BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor);
-        if ty == Ty::BOOL && value.ty == Ty::BOOL && is_bits {
-            return self.make_op_assign(op, place, value, Ty::BOOL, false, span);
-        }
-        let compute = arithmetic_type(ty, value.ty, op)
-            .filter(|t| !(t.is_floating() && (is_bits || op.is_shift())));
-        let Some(compute) = compute else {
-            self.operator_mismatch(op, ty, value.ty, span);
-            return Expr::error(span);
+        let ty = match &place {
+            Place::At(p) => p.ty,
+            Place::Operator { ty, .. } => *ty,
+            Place::Error => Ty::ERROR,
         };
-        // As in Java, the result is cast back to the type of the variable.
-        let value = if op.is_shift() {
-            let t = value.ty.promoted();
-            self.cast_number(value, t)
-        } else {
-            self.cast_number(value, compute)
-        };
-        self.make_op_assign(op, place, value, compute, false, span)
+        let prim = self.types.unboxed(ty).unwrap_or(ty);
+        let adapts = (prim == Ty::LONG || prim == Ty::UINT || prim == Ty::ULONG) && !op.is_shift();
+        let value = self.expr(value, adapts.then_some(prim));
+        self.update(op, place, ty, value, false, span)
     }
 
     fn inc_dec(&mut self, target: &ast::Expr, inc: bool, prefix: bool, span: Span) -> Expr {
         let place = self.place(target, true);
-        let ty = place.ty;
-        if ty.is_error() {
-            return Expr::error(span);
-        }
-        let op = if inc { BinOp::Add } else { BinOp::Sub };
-        if !ty.is_numeric() {
+        let ty = match &place {
+            Place::At(p) => p.ty,
+            Place::Operator { ty, .. } => *ty,
+            Place::Error => return Expr::error(span),
+        };
+        let prim = self.types.unboxed(ty).unwrap_or(ty);
+        if !prim.is_numeric() {
             let t = self.show(ty);
             let sign = if inc { "++" } else { "--" };
             self.error(span, format!("`{sign}` does not work on `{t}`"));
             return Expr::error(span);
         }
-        let compute = ty.promoted();
+        let op = if inc { BinOp::Add } else { BinOp::Sub };
         let one = Expr::constant(Const::Int(1), Ty::INT, span);
-        let one = self.cast_number(one, compute);
-        self.make_op_assign(op, place, one, compute, !prefix, span)
+        let one = self.cast_number(one, prim.promoted());
+        self.update(op, place, ty, one, !prefix, span)
+    }
+
+    /// `place op= value`. With `old`, the result is the value from before.
+    fn update(&mut self, op: BinOp, place: Place, ty: Ty, value: Expr, old: bool, span: Span) -> Expr {
+        if ty.is_error() || value.ty.is_error() {
+            return Expr::error(span);
+        }
+        if let Place::At(at) = &place {
+            // The common case: a number, text or a truth value in a variable.
+            if ty == Ty::STRING && op == BinOp::Add {
+                let value = self.text_part(value);
+                return self.make_op_assign(op, at.clone(), value, Ty::STRING, false, span);
+            }
+            let rhs = self.unbox(value.clone());
+            let is_bits = matches!(op, BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor);
+            if ty == Ty::BOOL && rhs.ty == Ty::BOOL && is_bits {
+                return self.make_op_assign(op, at.clone(), rhs, Ty::BOOL, false, span);
+            }
+            let compute = arithmetic_type(ty, rhs.ty, op)
+                .filter(|t| !(t.is_floating() && (is_bits || op.is_shift())));
+            if let Some(compute) = compute {
+                // As in Java, the result is cast back to the type of the variable.
+                let to = if op.is_shift() { rhs.ty.promoted() } else { compute };
+                let rhs = self.cast_number(rhs, to);
+                return self.make_op_assign(op, at.clone(), rhs, compute, old, span);
+            }
+        }
+        // Everything else is written out as `place = place op value`, with the parts of the
+        // place worked out only once.
+        let mut stmts = Vec::new();
+        let mut once = |c: &mut Self, e: Expr| {
+            let (value, store) = c.once(e);
+            stmts.extend(store);
+            value
+        };
+        let place = match place {
+            Place::At(Expr { kind: ExprKind::Field(object, owner, i), ty, span }) => {
+                let object = Box::new(once(self, *object));
+                Place::At(Expr { kind: ExprKind::Field(object, owner, i), ty, span })
+            }
+            Place::At(Expr { kind: ExprKind::Index(object, index), ty, span }) => {
+                let object = Box::new(once(self, *object));
+                let index = Box::new(once(self, *index));
+                Place::At(Expr { kind: ExprKind::Index(object, index), ty, span })
+            }
+            Place::Operator { object, index, ty } => {
+                let object = once(self, object);
+                let index = once(self, index);
+                Place::Operator { object, index, ty }
+            }
+            other => other,
+        };
+        let before = match &place {
+            Place::At(e) => e.clone(),
+            Place::Operator { object, index, .. } => {
+                self.get_element(object.clone(), index.clone(), span)
+            }
+            Place::Error => return Expr::error(span),
+        };
+        let before = if old { once(self, before) } else { before };
+        let result = self.binary_values(op, before.clone(), value, span);
+        if result.ty.is_error() {
+            return result;
+        }
+        let result = match self.can_coerce(&result, ty) {
+            true => self.coerce(result, ty),
+            false => self.cast_value(result, ty, span),
+        };
+        let result = once(self, result);
+        let set = match place {
+            Place::At(place) => {
+                let ty = place.ty;
+                Expr::new(ExprKind::Assign(Box::new(place), Box::new(result.clone())), ty, span)
+            }
+            Place::Operator { object, index, .. } => self.set_element(object, index, result.clone(), span),
+            Place::Error => return Expr::error(span),
+        };
+        stmts.push(Stmt { kind: StmtKind::Expr(set), span });
+        let value = if old { before } else { result };
+        Expr::new(ExprKind::Block(stmts, Box::new(value)), ty, span)
     }
 
     fn make_op_assign(
@@ -547,7 +760,8 @@ fn constant_text(e: &Expr) -> Option<String> {
         Const::Bool(b) => Some(b.to_string()),
         Const::Int(v) if e.ty == Ty::CHAR => char::from_u32(*v as u32).map(|c| c.to_string()),
         Const::Int(v) => Some(v.to_string()),
+        Const::Null => Some("null".into()),
         // Numbers with a fraction are left to the runtime, which knows how to print them.
-        _ => None,
+        Const::Float(_) => None,
     }
 }

@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <wctype.h>
 
 typedef int8_t i8;
 typedef int16_t i16;
@@ -29,24 +30,98 @@ typedef double f64;
 #define EER_STR(x) EER_STR2(x)
 #define EER_SYMBOL EER_STR(__USER_LABEL_PREFIX__)
 
+/* ----- objects ----- */
+
+enum {
+    EER_KIND_OBJECT,       /* references at the offsets in `refs` */
+    EER_KIND_STRING,       /* no references */
+    EER_KIND_ARRAY,        /* elements without references */
+    EER_KIND_REF_ARRAY,    /* every element is a reference */
+    EER_KIND_STRUCT_ARRAY, /* every element has references at the offsets in `refs` */
+    EER_KIND_CONSERVATIVE, /* any word may be a reference */
+};
+
+/* Every object starts with a pointer to one of these. */
+typedef struct EerType {
+    const char *name;
+    u32 size;        /* bytes of the fixed part, with the pointer to the type */
+    u32 elem_size;   /* arrays: bytes per element */
+    u8 kind;
+    u32 ref_count;   /* length of `refs` */
+    const u32 *refs; /* offsets in the object or, for arrays, in one element */
+    const u32 *is;   /* one bit for each class that the program tests objects for */
+    void (*methods[])(void); /* the version of each virtual method */
+} EerType;
+
+#define EER_TYPE(object) (*(const EerType *const *) (object))
+
+/* Elements begin at offset 16. No Eer type is stored as `long long`, so the C compiler knows
+ * that writing to an element or a field never changes a length, and keeps it in a register. */
+typedef struct EerArray {
+    const EerType *type;
+    long long length;
+} EerArray;
+
+#define EER_DATA(array) ((void *) ((char *) (array) + sizeof(EerArray)))
+#define EER_LENGTH(array) ((i32) ((const EerArray *) (array))->length)
+EER_INLINE i32 eer_len(const void *array) { return EER_LIKELY(array != NULL) ? EER_LENGTH(array) : 0; }
+
+/* An element sits in a struct of its own, which tells the C compiler that it is no field. */
+#define EER_ELEM(T, name) struct E_##name { T v; };
+#define EER_AT(name, array, i) (((struct E_##name *) EER_DATA(array))[(size_t) (u32) (i)].v)
+
+/* Numbers that can be `null`. */
+#define EER_NULLABLE(T)            \
+    typedef struct T##n {          \
+        T value;                   \
+        bool present;              \
+    } T##n;                        \
+    EER_ELEM(T, T)                 \
+    EER_ELEM(T##n, T##n)
+EER_NULLABLE(i8)
+EER_NULLABLE(i16)
+EER_NULLABLE(i32)
+EER_NULLABLE(i64)
+EER_NULLABLE(u8)
+EER_NULLABLE(u16)
+EER_NULLABLE(u32)
+EER_NULLABLE(u64)
+EER_NULLABLE(f32)
+EER_NULLABLE(f64)
+typedef struct booln { bool value, present; } booln;
+EER_ELEM(bool, bool)
+EER_ELEM(booln, booln)
+EER_ELEM(void *, ref)
+
+/* Makes an object of `size` bytes. Everything after the type is zero. */
+void *eer_new(const EerType *type, size_t size);
+/* Makes an array; `length` must not be negative. */
+void *eer_new_array(const EerType *type, i64 length);
+/* The same for `new int[length]`, where the length comes from the program. */
+void *eer_make_array(const EerType *type, i32 length);
+/* `new int[a][b]` */
+void *eer_make_arrays(const EerType *const *types, const i32 *lengths, i32 n);
+/* Tells the garbage collector where global variables are. */
+void eer_gc_add_roots(void *start, void *end);
+
 /* ----- strings ----- */
 
 /* Text is stored as UTF-8 and ends with a zero byte, so C can read it directly. */
 typedef struct EerString {
-    const void *type;
-    /* The number of characters in the upper half, the number of bytes in the lower half.
-     * No Eer type is stored as `long long`, so the C compiler knows that writing to an array
-     * or field never changes it, and keeps it in a register. */
+    const EerType *type;
+    /* The number of characters in the upper half, the number of bytes in the lower half. */
     long long lens;
-    i32 hash;
+    i32 hash; /* 0 if it is not known yet */
     u8 data[];
 } EerString;
+
+extern const EerType eer_string_type; /* in the compiled program */
 
 EER_INLINE i32 eer_string_size(const EerString *s) { return (i32) s->lens; }
 EER_INLINE i32 eer_string_length(const EerString *s) { return (i32) (s->lens >> 32); }
 
 #define EER_LENS(length, size) (((long long) (length) << 32) | (size))
-#define EER_LITERAL(length, size, hash, text) {NULL, EER_LENS(length, size), hash, text}
+#define EER_LITERAL(length, size, hash, text) {&eer_string_type, EER_LENS(length, size), hash, text}
 
 bool eer_string_equals_slow(const EerString *a, const EerString *b);
 
@@ -80,9 +155,19 @@ EerString *eer_concat(const EerPart *parts, i32 n);
 /* `sep` and `end` may be NULL for a space and a line break. */
 void eer_print(const EerPart *parts, i32 n, const EerString *sep, const EerString *end);
 
+/* Writes to the output (1) or the error output (2), with a line break if `line` is true. */
+void eer_write_text(i32 file, const EerString *s, bool line);
+void eer_write_long(i32 file, i64 v, bool line);
+void eer_write_double(i32 file, f64 v, bool line);
+void eer_flush(i32 file);
+
 /* ----- failures ----- */
 
 EER_NORETURN void eer_throw_div_zero(void);
+EER_NORETURN void eer_throw_null(const char *message);
+/* `array` may also be `null`; `what` is its text in the source. */
+EER_NORETURN void eer_throw_index(const void *array, i32 index, const char *what);
+EER_NORETURN void eer_throw_cast(const void *object, const char *to);
 EER_NORETURN void eer_assert_failed(const char *text, const EerString *message);
 
 /* ----- arithmetic that C leaves undefined ----- */
@@ -134,7 +219,60 @@ EER_INLINE u64 eer_f64_to_u64(f64 x) {
     return x > 0 ? UINT64_MAX : 0;
 }
 
+/* ----- functions of the standard library that are written in C ----- */
+
+EerString *eer_Object_className(const void *o);
+EER_INLINE i32 eer_Object_address(const void *o) {
+    u64 a = (u64) (uintptr_t) o >> 3;
+    return (i32) ((a * 0x9E3779B97F4A7C15ull) >> 33);
+}
+
+EER_INLINE i32 eer_String_length(const EerString *s) { return eer_string_length(s); }
+EER_INLINE i32 eer_String_byteSize(const EerString *s) { return eer_string_size(s); }
+EER_INLINE i32 eer_String_byteAt(const EerString *s, i32 i) { return s->data[i]; }
+u32 eer_string_char_at(const EerString *s, i32 i);
+EER_INLINE u32 eer_String_charAt(const EerString *s, i32 i) {
+    if (EER_LIKELY((u32) i < (u32) eer_string_length(s) && eer_string_length(s) == eer_string_size(s))) {
+        return s->data[i];
+    }
+    return eer_string_char_at(s, i);
+}
+i32 eer_String_hashCode(EerString *s);
+EER_INLINE bool eer_String_isEqual(const EerString *a, const EerString *b) { return eer_string_equals(a, b); }
+i32 eer_String_compareTo(const EerString *a, const EerString *b);
+EerString *eer_String_slice(const EerString *s, i32 from, i32 to);
+i32 eer_String_find(const EerString *s, const EerString *part, i32 from);
+i32 eer_String_findLast(const EerString *s, const EerString *part, i32 from);
+bool eer_String_hasAt(const EerString *s, const EerString *part, i32 at);
+bool eer_String_endsWith(const EerString *s, const EerString *end);
+EerString *eer_String_upper(const EerString *s);
+EerString *eer_String_lower(const EerString *s);
+EerString *eer_String_replaceAllText(const EerString *s, const EerString *from, const EerString *to);
+EerString *eer_String_fromBytes(const void *bytes, i32 from, i32 to);
+void eer_String_copyBytes(const EerString *s, void *to, i32 at);
+i32 eer_char_encode(void *to, i32 at, u32 c);
+
+EerString *eer_Text_ofLong(i64 v);
+EerString *eer_Text_ofULong(u64 v);
+EerString *eer_Text_ofDouble(f64 v);
+EerString *eer_Text_ofFloat(f32 v);
+EerString *eer_Text_ofChar(u32 c);
+EerString *eer_Text_inBase(u64 v, i32 base);
+EerString *eer_Text_fixed(f64 v, i32 digits);
+EerString *eer_Text_scientific(f64 v, i32 digits);
+f64n eer_Text_parseDouble(const EerString *s);
+
+EER_INLINE i32 eer_f32_bits(f32 v) { return ((union { f32 f; i32 i; }) {v}).i; }
+EER_INLINE f32 eer_f32_of_bits(i32 v) { return ((union { i32 i; f32 f; }) {v}).f; }
+EER_INLINE i64 eer_f64_bits(f64 v) { return ((union { f64 f; i64 i; }) {v}).i; }
+EER_INLINE f64 eer_f64_of_bits(i64 v) { return ((union { i64 i; f64 f; }) {v}).f; }
+
+void eer_Array_copy(const void *from, i32 at, void *to, i32 to_at, i32 count);
+
+/* The arguments of the program, for `main(String[] args)`. */
+void *eer_program_args(const EerType *type, i32 count, char **args);
+
 /* The compiled program. */
-i32 eer_start(void);
+i32 eer_start(i32 count, char **args);
 
 #endif

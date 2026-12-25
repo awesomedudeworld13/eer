@@ -1,0 +1,40 @@
+// Mistakes with classes and objects.
+abstract class Shape {
+    abstract double area();
+}
+
+class Circle extends Shape {
+    private double radius;
+    final int id = 3;
+    Circle(double radius) { this.radius = radius; }
+    double area() { return 3.14 * radius * radius; }
+    static int count() { return radius > 0 ? 1 : 0; }
+}
+
+class Square extends Shape {
+    double side;
+}
+
+final class Leaf {}
+class Branch extends Leaf {}
+
+interface Named {
+    String name();
+}
+
+class Person implements Named {
+    String name;
+    String name() { return name; }
+    int name() { return 1; }
+}
+
+class Dog {
+    @Override
+    String bark() { return "Woof"; }
+}
+
+class Point {
+    int x, y;
+}
+
+void main() {}

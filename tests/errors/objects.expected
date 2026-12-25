@@ -1,0 +1,144 @@
+error: `Shape` is abstract, so it has no objects of its own
+  --> tests/errors/objects.eer:22:19
+   |
+22 |     Shape s = new Shape();
+   |                   ^^^^^
+   = help: create a class that extends it, or add its methods in braces
+
+error: the argument `radius` of `Circle` is missing
+  --> tests/errors/objects.eer:23:16
+   |
+23 |     Circle c = new Circle();
+   |                ^^^^^^^^^^^^
+   = help: its declaration is `Circle(double radius)`
+
+error: cannot use `String` as `double`
+  --> tests/errors/objects.eer:24:27
+   |
+24 |     Circle d = new Circle("big");
+   |                           ^^^^^ expected `double`, found `String`
+   = help: to read a number from text, write `Double.parseDouble(text)`
+
+error: `radius` is private in `Circle`
+  --> tests/errors/objects.eer:25:7
+   |
+25 |     d.radius = 2;
+   |       ^^^^^^
+note: it is declared here
+ --> tests/errors/objects.eer:7:20
+  |
+7 |     private double radius;
+  |                    ^^^^^^
+
+error: `id` is `final`, so its value cannot change
+  --> tests/errors/objects.eer:26:5
+   |
+26 |     d.id = 4;
+   |     ^^^^
+note: it is declared here
+ --> tests/errors/objects.eer:8:15
+  |
+8 |     final int id = 3;
+  |               ^^
+
+error: `Circle` has no field `colour`
+  --> tests/errors/objects.eer:27:7
+   |
+27 |     d.colour = 5;
+   |       ^^^^^^
+
+error: `Circle` has no method `grow`
+  --> tests/errors/objects.eer:28:7
+   |
+28 |     d.grow();
+   |       ^^^^
+
+error: cannot use `Shape` as `Circle`
+  --> tests/errors/objects.eer:29:16
+   |
+29 |     Circle e = s;
+   |                ^ expected `Circle`, found `Shape`
+   = help: if you know that it is one, write `(Circle) value`
+
+error: cannot use `Circle` as `String`
+  --> tests/errors/objects.eer:30:16
+   |
+30 |     String t = d;
+   |                ^ expected `String`, found `Circle`
+
+error: `int` is never `null`
+  --> tests/errors/objects.eer:31:13
+   |
+31 |     int n = null;
+   |             ^^^^
+   = help: `Integer` can also be `null`
+
+error: `Point` takes 0 arguments, but got 2
+  --> tests/errors/objects.eer:32:25
+   |
+32 |     Point p = new Point(1, 2);
+   |                         ^
+   = help: its declaration is `Point()`
+
+error: `Point` has no method `size`
+  --> tests/errors/objects.eer:33:7
+   |
+33 |     p.size();
+   |       ^^^^
+
+error: there is no type `Persn`
+  --> tests/errors/objects.eer:34:20
+   |
+34 |     Person q = new Persn();
+   |                    ^^^^^
+   = help: did you mean `Person`?
+
+error: a `Circle` can never be a `String`
+  --> tests/errors/objects.eer:35:30
+   |
+35 |     boolean b = d instanceof String;
+   |                              ^^^^^^
+
+error: `null` alone does not say which type the variable has
+  --> tests/errors/objects.eer:36:19
+   |
+36 |     var nothing = null;
+   |                   ^^^^
+   = help: write the type instead of `var`
+
+error: cannot use `double` as `int`
+  --> tests/errors/objects.eer:37:20
+   |
+37 |     int[] xs = {1, 2.5};
+   |                    ^^^ expected `int`, found `double`
+   = help: write `(int) value` to drop the fraction
+
+error: the length of an array cannot change
+  --> tests/errors/objects.eer:38:5
+   |
+38 |     xs.length = 3;
+   |     ^^^^^^^^^
+   = help: a `List` can grow: `new ArrayList<int>()`
+
+error: `int[]` has no method `size`
+  --> tests/errors/objects.eer:39:8
+   |
+39 |     xs.size();
+   |        ^^^^
+   = help: the length of an array is a field: `array.length`
+
+error: there is no `this` here
+  --> tests/errors/objects.eer:40:5
+   |
+40 |     this.x = 1;
+   |     ^^^^
+   = help: this code is `static`, or outside of any class
+
+error: `x` belongs to an object, not to the class
+  --> tests/errors/objects.eer:41:11
+   |
+41 |     Point.x = 3;
+   |           ^
+   = help: get it from an object of the class `Point`
+
+20 errors

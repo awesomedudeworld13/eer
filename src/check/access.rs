@@ -1,0 +1,509 @@
+//! Getting at things inside other things: fields, array elements, `this` and static fields.
+
+use super::names::Named;
+use super::*;
+use crate::ast::ExprKind as Ast;
+use crate::diag::closest;
+use crate::ir::{Callee, Expr, ExprKind};
+use crate::parser::strip_parens;
+
+/// What stands before the dot in `a.b`.
+pub(crate) enum Base {
+    Value(Expr),
+    /// A class, as in `Math.PI`.
+    Class(ClassId),
+    /// `super`: this object, but with the methods of the given parent.
+    Super(Expr, ClassId),
+    /// Something wrong that has been reported.
+    Error,
+}
+
+/// Something that can be assigned to.
+pub(crate) enum Place {
+    /// A variable, field or array element.
+    At(Expr),
+    /// `object[index]`, where a class says what that means. Holds the getter's result, if the
+    /// old value is needed, and what the setter needs.
+    Operator { object: Expr, index: Expr, ty: Ty },
+    Error,
+}
+
+/// The parts of `a.b.c`.
+fn path_of(e: &ast::Expr) -> Option<Vec<Sym>> {
+    match &e.kind {
+        Ast::Name(name) => Some(vec![*name]),
+        Ast::Field { base, name, .. } => {
+            let mut path = path_of(base)?;
+            path.push(*name);
+            Some(path)
+        }
+        _ => None,
+    }
+}
+
+impl<'a> Checker<'a> {
+    pub(crate) fn base(&mut self, e: &ast::Expr) -> Base {
+        let span = e.span;
+        if let Ast::Super = e.kind {
+            return self.super_base(None, span);
+        }
+        if let Ast::Field { base, name, .. } = &e.kind {
+            // `Shape.super.describe()` picks one of several interfaces.
+            if name.as_str() == "super" {
+                return self.super_base(path_of(base), span);
+            }
+        }
+        let Some(path) = path_of(e) else { return self.value_base(e) };
+        if self.find_name(path[0], span).is_some() {
+            return self.value_base(e);
+        }
+        match self.find_type(&path) {
+            Some(TypeName::Class(id, _)) => Base::Class(self.class_templates[id.0 as usize].raw),
+            Some(TypeName::Param(ty)) => match self.class_for(ty) {
+                Some(c) => Base::Class(c),
+                None => Base::Error,
+            },
+            None if path.len() == 1 => {
+                self.unknown_name(path[0], span, "variable");
+                Base::Error
+            }
+            None => self.value_base(e),
+        }
+    }
+
+    fn value_base(&mut self, e: &ast::Expr) -> Base {
+        let value = self.expr(e, None);
+        if value.ty.is_error() {
+            return Base::Error;
+        }
+        if value.ty == Ty::VOID {
+            self.error(e.span, "this gives no value, so it has no members");
+            return Base::Error;
+        }
+        if value.ty == Ty::NULL {
+            self.error(e.span, "`null` has no members");
+            return Base::Error;
+        }
+        Base::Value(value)
+    }
+
+    fn super_base(&mut self, path: Option<Vec<Sym>>, span: Span) -> Base {
+        let Some(this) = self.this(span) else {
+            self.error(span, "there is no `super` here, because this code belongs to no object");
+            return Base::Error;
+        };
+        let class = self.env.class.unwrap();
+        let parent = match path {
+            None => match self.supertypes(class).get(1) {
+                Some(parent) => *parent,
+                None => ClassId::OBJECT,
+            },
+            Some(path) => {
+                let found = match self.find_type(&path) {
+                    Some(TypeName::Class(id, _)) => self.super_instance(class, id),
+                    _ => None,
+                };
+                let Some(found) = found.filter(|c| *c != class) else {
+                    let name = path.last().unwrap();
+                    self.error(span, format!("`{name}` is not a parent of this class"));
+                    return Base::Error;
+                };
+                found
+            }
+        };
+        Base::Super(this, parent)
+    }
+
+    // ----- fields -----
+
+    /// `base.name`
+    pub(crate) fn field(&mut self, base: &ast::Expr, name: Sym, name_span: Span, span: Span) -> Expr {
+        match name.as_str() {
+            "this" => return self.outer_this(base, span),
+            "super" => {
+                self.error(span, "`super` is only used to call a method: `super.method()`");
+                return Expr::error(span);
+            }
+            "class" => {
+                self.error(span, "classes are not objects in Eer, so `.class` is not supported");
+                return Expr::error(span);
+            }
+            _ => {}
+        }
+        match self.base(base) {
+            Base::Error => Expr::error(span),
+            Base::Class(c) => {
+                if let Some(id) = self.find_static(c, name) {
+                    return self.global(id, span);
+                }
+                let class = self.class_template(c).name.clone();
+                if self.find_field(c, name).is_some() {
+                    self.report(
+                        Diagnostic::error(name_span, format!("`{name}` belongs to an object, not to the class"))
+                            .help(format!("get it from an object of the class `{class}`")),
+                    );
+                } else {
+                    self.no_member(c, name, name_span, &class, true);
+                }
+                Expr::error(span)
+            }
+            Base::Super(object, parent) => {
+                let ty = self.class(parent).ty;
+                self.member(Expr { ty, ..object }, name, name_span, span)
+            }
+            Base::Value(value) => self.member(value, name, name_span, span),
+        }
+    }
+
+    /// `Outer.this`
+    fn outer_this(&mut self, base: &ast::Expr, span: Span) -> Expr {
+        let found = path_of(base).and_then(|p| self.find_type(&p));
+        let mut level = self.env.class;
+        while let (Some(TypeName::Class(id, _)), Some(c)) = (found, level) {
+            if self.class(c).template == id {
+                if let Some(object) = self.enclosing(c, span) {
+                    return object;
+                }
+                break;
+            }
+            level = self.class(c).outer;
+        }
+        self.error(span, "there is no object of that class around this code");
+        Expr::error(span)
+    }
+
+    /// The field `name` of a value.
+    pub(crate) fn member(&mut self, value: Expr, name: Sym, name_span: Span, span: Span) -> Expr {
+        if self.types.elem(value.ty).is_some() && name.as_str() == "length" {
+            return Expr::new(ExprKind::ArrayLength(Box::new(value)), Ty::INT, span);
+        }
+        let shown = self.show(value.ty);
+        let Some(c) = self.class_for(value.ty) else {
+            self.error(name_span, format!("`{shown}` has no fields"));
+            return Expr::error(span);
+        };
+        if let Some((owner, i)) = self.find_field(c, name) {
+            return self.field_of(value, owner, i, name_span, span);
+        }
+        if let Some(id) = self.find_static(c, name) {
+            return self.global(id, span);
+        }
+        self.no_member(c, name, name_span, &shown, false);
+        Expr::error(span)
+    }
+
+    pub(crate) fn field_of(
+        &mut self,
+        object: Expr,
+        owner: ClassId,
+        index: u32,
+        name_span: Span,
+        span: Span,
+    ) -> Expr {
+        let field = &self.class(owner).fields[index as usize];
+        let (ty, vis, name, first) = (field.ty, field.vis, field.name, field.span);
+        if !self.may_use(owner, vis) {
+            let class = self.class_template(owner).name.clone();
+            self.report(
+                Diagnostic::error(name_span, format!("`{name}` is private in `{class}`"))
+                    .note(first, "it is declared here"),
+            );
+        }
+        Expr::new(ExprKind::Field(Box::new(object), owner, index), ty, span)
+    }
+
+    fn no_member(&mut self, c: ClassId, name: Sym, span: Span, shown: &str, is_static: bool) {
+        let what = if is_static { "static field" } else { "field" };
+        let mut d = Diagnostic::error(span, format!("`{shown}` has no {what} `{name}`"));
+        if !self.methods_named(c, name).is_empty() {
+            d = d.help(format!("it has a method with that name; call it with `{name}()`"));
+        } else {
+            let mut names: Vec<&str> = Vec::new();
+            for s in self.supertypes(c).iter().copied() {
+                names.extend(self.class_template(s).statics.keys().map(|s| s.as_str()));
+                if !is_static {
+                    names.extend(self.members(s).fields.iter().map(|f| f.name.as_str()));
+                }
+            }
+            if self.types.elem(self.class(c).ty).is_some() {
+                names.push("length");
+            }
+            let instead = match name.as_str() {
+                "size" | "len" | "count" if names.contains(&"length") => Some("length"),
+                n => closest(n, names.into_iter()),
+            };
+            if let Some(n) = instead {
+                d = d.help(format!("did you mean `{n}`?"));
+            }
+        }
+        self.report(d);
+    }
+
+    // ----- global variables and static fields -----
+
+    pub(crate) fn global(&mut self, id: GlobalId, span: Span) -> Expr {
+        self.use_global(id);
+        let decl = self.global_decl(id);
+        let (is_final, class) = (decl.is_final, decl.class);
+        let vis = match &decl.value {
+            statics::Value::Field(f) => f.mods.vis,
+            statics::Value::Constant(..) => ast::Visibility::Public,
+        };
+        let g = &self.globals[id.0 as usize];
+        let (ty, value, first) = (g.ty, g.value.clone(), g.span);
+        if let Some(class) = class {
+            if !self.may_use(self.class_templates[class.0 as usize].raw, vis) {
+                let name = self.globals[id.0 as usize].name.clone();
+                self.report(
+                    Diagnostic::error(span, format!("`{name}` is private"))
+                        .note(first, "it is declared here"),
+                );
+            }
+        }
+        // A `final` variable with a constant value is as good as the value itself.
+        if let (true, Some(value)) = (is_final, value) {
+            return Expr::constant(value, ty, span);
+        }
+        Expr::new(ExprKind::Global(id), ty, span)
+    }
+
+    // ----- elements -----
+
+    /// `base[index]`
+    pub(crate) fn index(&mut self, base: &ast::Expr, index: &ast::Expr, span: Span) -> Expr {
+        match self.index_place(base, index, span) {
+            Place::Error => Expr::error(span),
+            Place::At(e) => e,
+            Place::Operator { object, index, .. } => self.get_element(object, index, span),
+        }
+    }
+
+    fn index_place(&mut self, base: &ast::Expr, index: &ast::Expr, span: Span) -> Place {
+        let object = self.expr(base, None);
+        if object.ty.is_error() {
+            self.expr(index, None);
+            return Place::Error;
+        }
+        if let Some(elem) = self.types.elem(object.ty) {
+            let index = self.expr_to(index, Ty::INT);
+            let e = ExprKind::Index(Box::new(object), Box::new(index));
+            return Place::At(Expr::new(e, elem, span));
+        }
+        let shown = self.show(object.ty);
+        let name = Sym::new("operator[]");
+        let getter = match self.class_for(object.ty) {
+            Some(c) => self.methods_named(c, name).first().copied(),
+            None => None,
+        };
+        let Some(getter) = getter else {
+            self.expr(index, None);
+            self.error(span, format!("`{shown}` has no elements to take with `[ ]`"));
+            return Place::Error;
+        };
+        let sig = self.signature(getter);
+        let index = self.expr_to(index, sig.params[0]);
+        Place::Operator { object, index, ty: sig.ret }
+    }
+
+    pub(crate) fn get_element(&mut self, object: Expr, index: Expr, span: Span) -> Expr {
+        self.call_operator("operator[]", object, vec![index], span)
+    }
+
+    pub(crate) fn set_element(&mut self, object: Expr, index: Expr, value: Expr, span: Span) -> Expr {
+        self.call_operator("operator[]=", object, vec![index, value], span)
+    }
+
+    /// Calls an operator method whose arguments have already been checked.
+    fn call_operator(&mut self, name: &str, object: Expr, args: Vec<Expr>, span: Span) -> Expr {
+        let found = match self.class_for(object.ty) {
+            Some(c) => self.methods_named(c, Sym::new(name)).first().copied(),
+            None => None,
+        };
+        let Some(m) = found else {
+            let shown = self.show(object.ty);
+            self.error(span, format!("the elements of `{shown}` cannot be changed with `[ ]`"));
+            return Expr::error(span);
+        };
+        let sig = self.signature(m);
+        let callee = self.method_callee(m, Vec::new());
+        let mut values = vec![object];
+        for (arg, ty) in args.into_iter().zip(&sig.params) {
+            values.push(self.coerce(arg, *ty));
+        }
+        Expr::new(ExprKind::Call(callee, values), sig.ret, span)
+    }
+
+    // ----- places -----
+
+    /// Checks something that is assigned to. `reads` is true when the old value is used as
+    /// well, as in `x += 1`.
+    pub(crate) fn place(&mut self, target: &ast::Expr, reads: bool) -> Place {
+        let target = strip_parens(target);
+        let span = target.span;
+        match &target.kind {
+            Ast::Name(name) => match self.find_name(*name, span) {
+                Some(Named::Local(id)) => {
+                    if reads {
+                        self.name(*name, span);
+                    }
+                    self.assign_local(id, span);
+                    let ty = self.cx().locals[id.0 as usize].ty;
+                    Place::At(Expr::new(ExprKind::Local(id), ty, span))
+                }
+                Some(Named::Field(object, owner, i)) => {
+                    self.check_final_field(&object, owner, i, span);
+                    Place::At(self.field_of(object, owner, i, span, span))
+                }
+                Some(Named::Global(id)) => self.global_place(id, span),
+                Some(Named::NoObject) => {
+                    self.no_object(*name, span);
+                    Place::Error
+                }
+                None => {
+                    self.unknown_name(*name, span, "variable");
+                    Place::Error
+                }
+            },
+            Ast::Field { base, name, name_span } => {
+                if let Base::Class(c) = self.quiet_base(base) {
+                    if let Some(id) = self.find_static(c, *name) {
+                        return self.global_place(id, span);
+                    }
+                }
+                let e = self.field(base, *name, *name_span, span);
+                match &e.kind {
+                    ExprKind::Field(object, owner, i) => {
+                        let (object, owner, i) = (object.clone(), *owner, *i);
+                        self.check_final_field(&object, owner, i, span);
+                        Place::At(e)
+                    }
+                    ExprKind::Global(id) => self.global_place(*id, span),
+                    ExprKind::ArrayLength(_) => {
+                        self.report(
+                            Diagnostic::error(span, "the length of an array cannot change")
+                                .help("a `List` can grow: `new ArrayList<int>()`"),
+                        );
+                        Place::Error
+                    }
+                    _ if e.ty.is_error() => Place::Error,
+                    _ => {
+                        self.error(span, "this cannot be assigned to");
+                        Place::Error
+                    }
+                }
+            }
+            Ast::Index(base, index) => self.index_place(base, index, span),
+            _ => {
+                let e = self.expr(target, None);
+                if !e.ty.is_error() {
+                    self.error(span, "this cannot be assigned to");
+                }
+                Place::Error
+            }
+        }
+    }
+
+    /// Finds out whether something is a class, without reporting mistakes.
+    fn quiet_base(&mut self, e: &ast::Expr) -> Base {
+        let Some(path) = path_of(e) else { return Base::Error };
+        if self.find_name(path[0], e.span).is_some() {
+            return Base::Error;
+        }
+        match self.find_type(&path) {
+            Some(TypeName::Class(id, _)) => Base::Class(self.class_templates[id.0 as usize].raw),
+            _ => Base::Error,
+        }
+    }
+
+    fn global_place(&mut self, id: GlobalId, span: Span) -> Place {
+        self.use_global(id);
+        let decl = self.global_decl(id);
+        let in_own_init = decl.class.is_some() && self.fns.last().is_some_and(|cx| {
+            cx.constructs.is_some_and(|c| Some(self.class(c).template) == decl.class)
+        });
+        if decl.is_final && !in_own_init {
+            let g = &self.globals[id.0 as usize];
+            let (name, first) = (g.name.clone(), g.span);
+            self.cannot_change(&name, span, first);
+        }
+        Place::At(Expr::new(ExprKind::Global(id), self.globals[id.0 as usize].ty, span))
+    }
+
+    /// A `final` field only gets its value while the object is made.
+    fn check_final_field(&mut self, object: &Expr, owner: ClassId, index: u32, span: Span) {
+        let field = &self.class(owner).fields[index as usize];
+        if !field.is_final {
+            return;
+        }
+        let (name, first) = (field.name, field.span);
+        let is_this = matches!(object.kind, ExprKind::Local(LocalId(0)));
+        if !is_this || self.cx().constructs != Some(owner) || self.cx().is_lambda {
+            self.cannot_change(name.as_str(), span, first);
+        }
+    }
+
+    pub(crate) fn cannot_change(&mut self, name: &str, span: Span, decl: Span) {
+        self.report(
+            Diagnostic::error(span, format!("`{name}` is `final`, so its value cannot change"))
+                .note(decl, "it is declared here"),
+        );
+    }
+
+    fn assign_local(&mut self, id: LocalId, span: Span) {
+        let cx = self.fns.last_mut().unwrap();
+        let info = &cx.info[id.0 as usize];
+        let depth = cx.targets.iter().filter(|t| t.is_loop).count();
+        let is_captured = cx.captures.iter().any(|(_, l)| *l == id);
+        // A variable declared without a value may be given one later, once.
+        let is_first = cx.flow.unset.contains(&id)
+            && !cx.flow.set.contains(&id)
+            && info.loop_depth == depth;
+        let (is_final, decl) = (info.is_final, info.span);
+        cx.flow.unset.remove(&id);
+        cx.flow.set.insert(id);
+        if is_first {
+            return;
+        }
+        let local = &mut cx.locals[id.0 as usize];
+        local.mutated = true;
+        if let Some(cell) = local.cell {
+            self.cells[cell.0 as usize].mutated = true;
+        }
+        let name = local.name;
+        if is_final || (is_captured && self.is_final_outside(id)) {
+            self.cannot_change(name.as_str(), span, decl);
+        }
+    }
+
+    /// Whether a captured variable is `final` in the function that declares it.
+    fn is_final_outside(&self, id: LocalId) -> bool {
+        let cell = self.fns.last().unwrap().locals[id.0 as usize].cell;
+        self.fns.iter().rev().skip(1).any(|cx| {
+            let found = cx.locals.iter().position(|l| l.cell == cell);
+            found.is_some_and(|i| cx.info[i].is_final)
+        })
+    }
+
+    // ----- text -----
+
+    /// Prepares a value for being printed or joined to other text.
+    pub(crate) fn text_part(&mut self, e: Expr) -> Expr {
+        let (ty, span) = (e.ty, e.span);
+        if ty == Ty::VOID {
+            self.error(span, "this gives no value that could be turned into text");
+            return Expr::error(span);
+        }
+        if ty == Ty::STRING || !self.types.is_ref(ty) || ty == Ty::NULL {
+            return e;
+        }
+        let Some(callee) = self.to_string_callee(ty) else { return Expr::error(span) };
+        Expr::new(ExprKind::Text(Box::new(e), callee), Ty::STRING, span)
+    }
+
+    fn to_string_callee(&mut self, ty: Ty) -> Option<Callee> {
+        let c = self.class_for(ty)?;
+        let found = self.methods_named(c, Sym::new("toString"));
+        let m = found.into_iter().find(|m| self.template(*m).ast.params.is_empty())?;
+        Some(self.method_callee(m, Vec::new()))
+    }
+}

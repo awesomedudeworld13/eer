@@ -1,0 +1,473 @@
+//! Lambdas, method references, and turning one kind of function into another.
+//!
+//! A lambda becomes an object of a class of its own, which implements the interface that is
+//! expected and holds the variables that the lambda uses from around it.
+
+use super::call::node;
+use super::class::CapturedVar;
+use super::infer::{known, Bound};
+use super::*;
+use crate::ast::{Arg, ExprKind as Ast, Lambda, LambdaBody, MethodRef, Param, TypeExpr, TypeExprKind};
+use crate::ir::{Expr, ExprKind, New, Stmt, StmtKind};
+
+/// The code of a lambda while its result type is still open.
+struct Code {
+    params: Vec<LocalId>,
+    stmts: Vec<Stmt>,
+    /// The type of what it returns.
+    ret: Ty,
+}
+
+impl<'a> Checker<'a> {
+    pub(crate) fn lambda(&mut self, lambda: &Lambda, want: Option<Ty>, span: Span) -> Expr {
+        let is_function = match want {
+            Some(want) if want.is_error() => return Expr::error(span),
+            Some(want) => self.types.class_of(want).is_some_and(|c| self.function_of(c).is_some()),
+            None => false,
+        };
+        if let (true, Some(want)) = (is_function, want) {
+            return self.lambda_for(lambda, want, &mut [], &[], None, span);
+        }
+        if let Some(want) = want.filter(|w| *w != Ty::OBJECT) {
+            let shown = self.show(want);
+            let mut d = Diagnostic::error(span, format!("a lambda cannot be used as `{shown}`"));
+            if let Some(c) = self.types.class_of(want) {
+                if self.class(c).kind == ClassKind::Interface {
+                    d = d.help("a lambda needs an interface with exactly one method without a body");
+                }
+            }
+            self.report(d);
+            return Expr::error(span);
+        }
+        // With nothing else to go by, the lambda has to say what it takes.
+        let mut types = Vec::new();
+        for p in &lambda.params {
+            types.push(match &p.ty {
+                Some(t) => self.resolve_value_type(t),
+                None => self.unknown_param(p),
+            });
+        }
+        if types.iter().any(|t| t.is_error()) {
+            return Expr::error(span);
+        }
+        let mut code = self.lambda_code(lambda, &types, None, span);
+        if code.ret == Ty::NULL {
+            code.ret = Ty::OBJECT;
+        }
+        let ty = self.function_type(types.clone(), code.ret);
+        self.finish_lambda(ty, types, code, span)
+    }
+
+    fn unknown_param(&mut self, p: &Param) -> Ty {
+        self.report(
+            Diagnostic::error(p.span, format!("the type of `{}` is not known here", p.name))
+                .help(format!("write it before the name: `(int {}) -> ...`", p.name)),
+        );
+        Ty::ERROR
+    }
+
+    /// Checks a lambda for an interface whose type arguments may not all be known yet, and
+    /// adds what it says about them to `bounds`. `hint` is the type of the first parameter if
+    /// nothing else tells.
+    pub(crate) fn lambda_for(
+        &mut self,
+        lambda: &Lambda,
+        target: Ty,
+        bounds: &mut [Bound],
+        fallbacks: &[Ty],
+        hint: Option<Ty>,
+        span: Span,
+    ) -> Expr {
+        let class = self.types.class_of(target);
+        let Some((class, f)) = class.and_then(|c| Some((c, self.function_of(c)?))) else {
+            let want = self.close(target, bounds, fallbacks);
+            let e = self.lambda(lambda, Some(want), span);
+            self.unify(target, e.ty, bounds);
+            return e;
+        };
+        if lambda.params.len() != f.params.len() {
+            let count = |n: usize| if n == 1 { "1 parameter".to_string() } else { format!("{n} parameters") };
+            let (has, needs) = (count(lambda.params.len()), count(f.params.len()));
+            let shown = self.close(target, bounds, fallbacks);
+            let shown = self.show(shown);
+            self.error(span, format!("this lambda has {has}, but `{shown}` needs {needs}"));
+            return Expr::error(span);
+        }
+        let mut types = Vec::new();
+        for (i, p) in lambda.params.iter().enumerate() {
+            let param = f.params[i];
+            let ty = match &p.ty {
+                Some(t) => self.resolve_value_type(t),
+                None => {
+                    let ty = self.subst(param, &known(bounds));
+                    if !self.types.is_open(ty) {
+                        ty
+                    } else if let Some(hint) = hint.filter(|_| i == 0) {
+                        hint
+                    } else {
+                        match self.close(param, bounds, fallbacks) {
+                            Ty::OBJECT if matches!(self.types.kind(param), TyKind::Infer(_)) => {
+                                self.unknown_param(p)
+                            }
+                            ty => ty,
+                        }
+                    }
+                }
+            };
+            if ty.is_error() {
+                return Expr::error(span);
+            }
+            // The body relies on this type, so later arguments cannot change it.
+            self.unify_exactly(param, ty, bounds);
+            types.push(ty);
+        }
+        let want = self.subst(f.ret, &known(bounds));
+        let ret = Some(want).filter(|t| !self.types.is_open(*t));
+        let code = self.lambda_code(lambda, &types, ret, span);
+        if ret.is_none() {
+            let is_plain = self.function_name(self.class(class).template, &self.class(class).args).is_some();
+            if code.ret == Ty::VOID {
+                self.fns.pop();
+                self.error(span, "this lambda has to give a value");
+                return Expr::error(span);
+            }
+            if is_plain && code.ret != Ty::NULL {
+                self.unify_exactly(f.ret, code.ret, bounds);
+            } else {
+                self.unify(f.ret, code.ret, bounds);
+            }
+        }
+        let ty = self.close(target, bounds, fallbacks);
+        // A parameter with a type of its own has to agree with the interface.
+        let f = self.types.class_of(ty).and_then(|c| self.function_of(c)).unwrap();
+        for (i, (have, need)) in types.iter().zip(&f.params).enumerate() {
+            if have != need {
+                let p = &lambda.params[i];
+                let (have, need) = (self.show(*have), self.show(*need));
+                self.error(p.span, format!("`{}` is `{have}` here, but it will get `{need}`", p.name));
+                self.fns.pop();
+                return Expr::error(span);
+            }
+        }
+        self.finish_lambda(ty, types, code, span)
+    }
+
+    /// Checks the body of a lambda. The function stays open until `finish_lambda`, because the
+    /// type of its result may only be known then.
+    fn lambda_code(&mut self, lambda: &Lambda, types: &[Ty], ret: Option<Ty>, span: Span) -> Code {
+        let unsafe_depth = self.fns.last().map_or(0, |cx| cx.unsafe_depth);
+        let has_outer = !self.fns.is_empty();
+        self.enter(ret);
+        self.cx().is_lambda = has_outer;
+        self.cx().unsafe_depth = unsafe_depth;
+        // The object with the captured variables comes first.
+        let object = self.new_local(Sym::new("lambda"), Ty::OBJECT, true, span);
+        let mut params = vec![object];
+        for (p, ty) in lambda.params.iter().zip(types) {
+            params.push(self.declare_local(p.name, *ty, false, p.span));
+        }
+        let names = self.env.names.clone();
+        let (stmts, found) = match &lambda.body {
+            LambdaBody::Expr(e) => {
+                let is_void = ret == Some(Ty::VOID);
+                let value = self.expr(e, ret.filter(|_| !is_void));
+                let found = value.ty;
+                let kind = if is_void || (found == Ty::VOID && ret.is_none()) {
+                    StmtKind::Expr(value)
+                } else {
+                    StmtKind::Return(Some(match ret {
+                        Some(ret) => self.coerce(value, ret),
+                        None => value,
+                    }))
+                };
+                (vec![Stmt { kind, span: e.span }], found)
+            }
+            LambdaBody::Block(b) => {
+                let stmts = self.stmts(&b.stmts);
+                let returns = std::mem::take(&mut self.cx().returns);
+                let mut found = returns.first().copied().unwrap_or(Ty::VOID);
+                for ty in returns.iter().skip(1) {
+                    found = self.join_types(found, *ty);
+                }
+                let result = ret.unwrap_or(found);
+                if self.cx().flow.live && result != Ty::VOID && !result.is_error() {
+                    self.missing_return(result, "this lambda", b.span);
+                }
+                (stmts, found)
+            }
+        };
+        self.env.names = names;
+        Code { params, stmts, ret: ret.unwrap_or(found) }
+    }
+
+    /// The type of a lambda that returns values of both types.
+    fn join_types(&mut self, a: Ty, b: Ty) -> Ty {
+        let value = |ty| Expr::new(ExprKind::Local(LocalId(0)), ty, Span::default());
+        if a == b || b.is_error() {
+            return a;
+        }
+        self.common_type(&value(a), &value(b), None).unwrap_or(a)
+    }
+
+    /// Creates the object for a lambda whose type is now known.
+    fn finish_lambda(&mut self, ty: Ty, types: Vec<Ty>, code: Code, span: Span) -> Expr {
+        let interface = self.types.class_of(ty).expect("an interface");
+        let f = self.function_of(interface).expect("a functional interface");
+        let mut stmts = code.stmts;
+        if code.ret != f.ret && f.ret != Ty::VOID {
+            convert_returns(&mut stmts, &mut |e| self.coerce(e, f.ret));
+        }
+        let cx = self.cx();
+        let captured: Vec<CapturedVar> = cx
+            .captures
+            .iter()
+            .map(|&(cell, local)| {
+                let local = &cx.locals[local.0 as usize];
+                CapturedVar { name: local.name, ty: local.ty, cell, constant: None }
+            })
+            .collect();
+        let body = self.leave(code.params, stmts);
+        let mut params = vec![Ty::OBJECT];
+        params.extend(types);
+        let func = self.add_func(
+            ir::Func {
+                name: "lambda".into(),
+                linkage: ir::Linkage::Eer,
+                params,
+                has_this: false,
+                c_variadic: false,
+                ret: f.ret,
+                body: Some(body),
+                span,
+                is_std: self.sources.is_std(span),
+                inline: false,
+                class: None,
+                class_init: None,
+                has_effects: false,
+            },
+            Origin::Finished,
+        );
+        let class = self.add_lambda_class(interface, func, captured.clone(), span);
+        self.mark_live(class);
+        let captures = captured
+            .iter()
+            .enumerate()
+            .map(|(slot, v)| (class, slot as u32, self.variable(v.cell).expect("it was captured from here")))
+            .collect();
+        let new = New {
+            class,
+            constructor: None,
+            args: Vec::new(),
+            presets: Vec::new(),
+            captures,
+            after: None,
+        };
+        let object = Expr::new(ExprKind::New(Box::new(new)), self.class(class).ty, span);
+        self.upcast(object, ty)
+    }
+
+    // ----- method references -----
+
+    pub(crate) fn method_ref(&mut self, r: &MethodRef, want: Option<Ty>, span: Span) -> Expr {
+        match want {
+            Some(want) if want.is_error() => Expr::error(span),
+            Some(want) => self.method_ref_for(r, want, &mut [], &[], span),
+            None => {
+                self.report(
+                    Diagnostic::error(span, "the type of this method reference is not known here")
+                        .help("give the variable a type: `(int) -> String show = Integer::toString;`"),
+                );
+                Expr::error(span)
+            }
+        }
+    }
+
+    /// `Type::method` is short for a lambda that calls the method.
+    pub(crate) fn method_ref_for(
+        &mut self,
+        r: &MethodRef,
+        target: Ty,
+        bounds: &mut [Bound],
+        fallbacks: &[Ty],
+        span: Span,
+    ) -> Expr {
+        let Some(f) = self.types.class_of(target).and_then(|c| self.function_of(c)) else {
+            let shown = self.close(target, bounds, fallbacks);
+            let shown = self.show(shown);
+            self.error(span, format!("a method reference cannot be used as `{shown}`"));
+            return Expr::error(span);
+        };
+        let count = f.params.len();
+        let names: Vec<Sym> = (0..count).map(|i| Sym::new(&format!("argument {}", i + 1))).collect();
+        let arg = |i: usize| Arg { name: None, value: node(Ast::Name(names[i]), span) };
+        let args: Vec<Arg> = (0..count).map(arg).collect();
+        let call = |base: ast::Expr, args: Vec<Arg>| {
+            let callee = Ast::Field { base: Box::new(base), name: r.name, name_span: span };
+            node(Ast::Call { callee: Box::new(node(callee, span)), type_args: Vec::new(), args }, span)
+        };
+        let params = names.iter().map(|&name| Param { name, span, ty: None, default: None, variadic: false });
+        let mut lambda = |c: &mut Self, body: ast::Expr, hint: Option<Ty>| {
+            let lambda = Lambda { params: params.clone().collect(), body: LambdaBody::Expr(body) };
+            c.lambda_for(&lambda, target, bounds, fallbacks, hint, span)
+        };
+        // `value::method`, unless the name before `::` is a type.
+        let is_type = match &r.base {
+            None => true,
+            Some(base) => r.ty.is_some() && self.is_type_name(base),
+        };
+        if !is_type {
+            let base = r.base.as_ref().unwrap();
+            if matches!(base.kind, Ast::This | Ast::Super) {
+                return lambda(self, call(base.clone(), args), None);
+            }
+            // The object is worked out once, when the reference is made.
+            let object = self.expr(base, None);
+            if object.ty.is_error() {
+                return object;
+            }
+            return self.with_hidden(object, |c, object| lambda(c, call(object, args), None));
+        }
+        let ty = r.ty.as_ref().unwrap();
+        if r.name.as_str() == "new" {
+            let kind = match &ty.kind {
+                // `int[]::new`
+                TypeExprKind::Array(elem) => {
+                    let dims = args.into_iter().map(|a| a.value).collect();
+                    Ast::NewArray { elem: (**elem).clone(), dims, extra_dims: 0 }
+                }
+                // `ArrayList::new` works out the type arguments, like `new ArrayList<>()`.
+                TypeExprKind::Named { path, args: written } if written.is_empty() => {
+                    let is_generic = match self.find_type(path) {
+                        Some(TypeName::Class(id, _)) => {
+                            !self.class_templates[id.0 as usize].ast.type_params.is_empty()
+                        }
+                        _ => false,
+                    };
+                    let kind = match is_generic {
+                        true => TypeExprKind::Diamond { path: path.clone() },
+                        false => ty.kind.clone(),
+                    };
+                    Ast::New { ty: TypeExpr { kind, span: ty.span }, args, body: None }
+                }
+                _ => Ast::New { ty: ty.clone(), args, body: None },
+            };
+            return lambda(self, node(kind, span), None);
+        }
+        let of = self.resolve_type(ty);
+        if of.is_error() {
+            return Expr::error(span);
+        }
+        let Some(class) = self.class_for(of) else {
+            let shown = self.show(of);
+            self.error(span, format!("`{shown}` has no methods"));
+            return Expr::error(span);
+        };
+        let found = self.methods_named(class, r.name);
+        let is_static = found.iter().any(|m| self.template(*m).is_static && self.takes(*m, count));
+        if is_static {
+            let TypeExprKind::Named { path, .. } = &ty.kind else {
+                self.error(span, "this type has no static methods");
+                return Expr::error(span);
+            };
+            let mut base = node(Ast::Name(path[0]), ty.span);
+            for name in &path[1..] {
+                base = node(Ast::Field { base: Box::new(base), name: *name, name_span: ty.span }, ty.span);
+            }
+            return lambda(self, call(base, args), None);
+        }
+        let on_object = |m: &TemplateId| !self.template(*m).is_static && count > 0 && self.takes(*m, count - 1);
+        if !found.iter().any(on_object) {
+            let shown = self.show(of);
+            let msg = format!("`{shown}` has no method `{}` that takes these arguments", r.name);
+            let mut d = Diagnostic::error(span, msg);
+            for m in found.iter().take(3) {
+                let text = self.describe(*m);
+                d = d.help(format!("there is `{text}`"));
+            }
+            self.report(d);
+            return Expr::error(span);
+        }
+        // The first argument is the object that the method is called on.
+        let mut args = args.into_iter();
+        let object = args.next().unwrap().value;
+        lambda(self, call(object, args.collect()), Some(of))
+    }
+
+    /// Whether the text before `::` names a type and not a variable.
+    fn is_type_name(&mut self, e: &ast::Expr) -> bool {
+        let mut path = Vec::new();
+        let mut e = e;
+        loop {
+            match &e.kind {
+                Ast::Name(name) => {
+                    path.push(*name);
+                    break;
+                }
+                Ast::Field { base, name, .. } => {
+                    path.push(*name);
+                    e = base;
+                }
+                _ => return false,
+            }
+        }
+        path.reverse();
+        self.find_name(path[0], e.span).is_none() && self.find_type(&path).is_some()
+    }
+
+    /// Works out a value once and lets `f` refer to it by a name that no program can use.
+    fn with_hidden(&mut self, value: Expr, f: impl FnOnce(&mut Self, ast::Expr) -> Expr) -> Expr {
+        let span = value.span;
+        let name = Sym::new("hidden value");
+        let id = self.new_local(name, value.ty, true, span);
+        let store = Stmt { kind: StmtKind::Let(id, Some(value)), span };
+        let result = self.scoped(|c| {
+            c.cx().scopes.last_mut().unwrap().push((name, id));
+            f(c, node(Ast::Name(name), span))
+        });
+        super::call::after(vec![store], result)
+    }
+
+    // ----- from one kind of function to another -----
+
+    /// Whether a function value can be wrapped to become another kind of function, such as
+    /// `(int) -> int` for `Function<Integer, Integer>`.
+    pub(crate) fn can_adapt(&mut self, class: ClassId, target: ClassId) -> bool {
+        let (Some(from), Some(to)) = (self.function_of(class), self.function_of(target)) else {
+            return false;
+        };
+        let value = |ty| Expr::new(ExprKind::Local(LocalId(0)), ty, Span::default());
+        from.params.len() == to.params.len()
+            && to.params.iter().zip(&from.params).all(|(a, b)| self.can_coerce(&value(*a), *b))
+            && (to.ret == Ty::VOID || self.can_coerce(&value(from.ret), to.ret))
+    }
+
+    pub(crate) fn adapt_function(&mut self, e: Expr, to: Ty) -> Expr {
+        let span = e.span;
+        let class = self.types.class_of(e.ty).unwrap();
+        let from = self.function_of(class).unwrap();
+        let name = self.template(from.method).ast.name;
+        let method = MethodRef { ty: None, base: None, name };
+        self.with_hidden(e, |c, object| {
+            let method = MethodRef { base: Some(object), ..method };
+            c.method_ref_for(&method, to, &mut [], &[], span)
+        })
+    }
+}
+
+/// Changes the value of every `return` in the code of a lambda.
+fn convert_returns(stmts: &mut [Stmt], f: &mut dyn FnMut(Expr) -> Expr) {
+    for s in stmts {
+        match &mut s.kind {
+            StmtKind::Return(Some(e)) => {
+                let value = std::mem::replace(e, Expr::error(e.span));
+                *e = f(value);
+            }
+            StmtKind::If(_, a, b) => {
+                convert_returns(a, f);
+                convert_returns(b, f);
+            }
+            StmtKind::Loop { body, .. } | StmtKind::Block(_, body) => convert_returns(body, f),
+            _ => {}
+        }
+    }
+}

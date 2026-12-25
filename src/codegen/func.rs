@@ -4,10 +4,13 @@
 //! has an effect or can fail becomes a statement of its own, in order. What is left of an
 //! expression is a C expression that only reads values, and can stand anywhere.
 
+use super::classes::Member;
+use super::live::Dispatch;
 use super::{is_atom, names, Gen};
 use crate::ast::BinOp;
 use crate::ir::*;
-use crate::types::Ty;
+use crate::source::Span;
+use crate::types::{ClassId, Ty};
 use std::collections::HashSet;
 use std::fmt::Write;
 
@@ -27,7 +30,9 @@ impl Val {
 
 pub(crate) struct FnGen<'g, 'a> {
     g: &'g mut Gen<'a>,
-    locals: &'g [Local],
+    func: &'a Func,
+    id: FuncId,
+    body: &'a Body,
     out: String,
     indent: usize,
     temps: u32,
@@ -35,33 +40,69 @@ pub(crate) struct FnGen<'g, 'a> {
     used_breaks: HashSet<TargetId>,
     used_continues: HashSet<TargetId>,
     last_line: Option<(usize, u32)>,
+    /// What has already been checked at this point: values that are not `null`, and classes
+    /// whose static fields are ready.
+    checked: HashSet<String>,
 }
 
 impl<'g, 'a> FnGen<'g, 'a> {
-    pub fn new(g: &'g mut Gen<'a>, locals: &'g [Local]) -> Self {
+    pub fn new(g: &'g mut Gen<'a>, id: FuncId, body: &'a Body) -> Self {
+        let func = &g.program.funcs[id.0 as usize];
         FnGen {
             g,
-            locals,
+            func,
+            id,
+            body,
             out: String::new(),
             indent: 1,
             temps: 0,
             used_breaks: HashSet::new(),
             used_continues: HashSet::new(),
             last_line: None,
+            checked: HashSet::new(),
         }
     }
 
-    pub fn function(mut self, body: &Body, _ret: Ty) -> String {
-        self.stmts(&body.code);
+    pub fn function(mut self) -> String {
+        if let Some(init) = self.func.class_init {
+            self.require(init);
+        }
+        for &p in &self.body.params {
+            let local = self.body.local(p);
+            let name = self.local(p);
+            if self.g.is_shared(local) {
+                self.declare(p, Some(&format!("p{}", &name[1..])));
+            } else if self.has_length(p) {
+                self.emit(format!("i32 {} = eer_len({name});", self.length(p)));
+            }
+        }
+        for c in &self.body.captures {
+            self.load_capture(c);
+        }
+        for (i, l) in self.body.locals.iter().enumerate() {
+            if l.hoisted {
+                let id = LocalId(i as u32);
+                let (ty, name) = (self.stored_type(id), self.local(id));
+                self.emit(format!("{ty} {name};"));
+                if self.has_length(id) {
+                    self.emit(format!("i32 {};", self.length(id)));
+                }
+            }
+        }
+        self.stmts(&self.body.code);
         self.out
     }
 
-    /// Code that stores the value of `init` in a global variable.
-    pub fn initializer(mut self, name: &str, init: &Expr) -> String {
-        self.indent = 2;
-        let v = self.expr(init);
-        self.emit(format!("{name} = {};", v.c));
-        self.out
+    /// Gets a variable of an enclosing function from the object that keeps it.
+    fn load_capture(&mut self, c: &Capture) {
+        let holder = self.body.params[0];
+        let class = self.g.capture_class(self.id, self.body.local(holder).ty);
+        let member = self.g.member(&self.local(holder), Member::Capture(class, c.slot as u32));
+        let (ty, name) = (self.stored_type(c.local), self.local(c.local));
+        self.emit(format!("{ty} {name} = {member};"));
+        if self.has_length(c.local) {
+            self.emit(format!("i32 {} = eer_len({name});", self.length(c.local)));
+        }
     }
 
     // ----- output -----
@@ -75,10 +116,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     /// Tells the C compiler which Eer line the next statement comes from.
-    fn line(&mut self, s: &Stmt) {
-        let (line, file) = self.g.position(s.span);
-        if self.last_line != Some((line, s.span.file)) {
-            self.last_line = Some((line, s.span.file));
+    fn line(&mut self, span: Span) {
+        let (line, file) = self.g.position(span);
+        if self.last_line != Some((line, span.file)) {
+            self.last_line = Some((line, span.file));
             let _ = writeln!(self.out, "#line {line} {}", names::c_string(file.as_bytes()));
         }
     }
@@ -90,10 +131,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
         (std::mem::replace(&mut self.out, before), result)
     }
 
-    fn nested(&mut self, f: impl FnOnce(&mut Self)) {
+    /// Emits code that may not run, so what it checks is not certain afterwards.
+    fn nested<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let checked = self.checked.clone();
         self.indent += 1;
-        f(self);
+        let result = f(self);
         self.indent -= 1;
+        self.checked = checked;
+        result
     }
 
     fn new_temp(&mut self) -> String {
@@ -118,8 +163,161 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
     }
 
+    /// Makes a value that can be used several times without working it out again.
+    fn atom(&mut self, v: Val, ty: Ty) -> Val {
+        if is_atom(&v.c) {
+            v
+        } else {
+            self.store(&v.c, ty)
+        }
+    }
+
+    fn zero(&self, ty: Ty) -> String {
+        format!("(({}) {{0}})", self.g.cty(ty))
+    }
+
+    // ----- variables -----
+
     fn local(&self, id: LocalId) -> String {
-        names::local(&self.locals[id.0 as usize], id)
+        names::local(self.body.local(id), id)
+    }
+
+    /// A shared variable is on the heap, and the C variable points there.
+    fn stored_type(&self, id: LocalId) -> String {
+        let l = self.body.local(id);
+        match self.g.is_shared(l) {
+            true => format!("struct {}*", self.g.cell(l.ty)),
+            false => self.g.cty(l.ty),
+        }
+    }
+
+    /// The length of an array is kept next to each variable that refers to it. That way loops
+    /// can check their indexes without reading memory.
+    fn has_length(&self, id: LocalId) -> bool {
+        let l = self.body.local(id);
+        self.g.program.types.elem(l.ty).is_some() && !self.g.is_shared(l)
+    }
+
+    fn length(&self, id: LocalId) -> String {
+        format!("n{}", &self.local(id)[1..])
+    }
+
+    /// Where the value of a variable is.
+    fn variable(&self, id: LocalId) -> String {
+        let shared = self.g.is_shared(self.body.local(id));
+        format!("{}{}", self.local(id), if shared { "->v" } else { "" })
+    }
+
+    fn declare(&mut self, id: LocalId, init: Option<&str>) {
+        let l = self.body.local(id);
+        let (ty, name) = (self.stored_type(id), self.local(id));
+        let ty = if l.hoisted { String::new() } else { format!("{ty} ") };
+        if self.g.is_shared(l) {
+            let cell = self.g.cell(l.ty);
+            self.emit(format!("{ty}{name} = eer_new(&T_{cell}, sizeof(struct {cell}));"));
+            if let Some(v) = init {
+                self.emit(format!("{name}->v = {v};"));
+            }
+            return;
+        }
+        let has_length = self.has_length(id);
+        let int = if l.hoisted { "" } else { "i32 " };
+        match init {
+            Some(v) => {
+                self.emit(format!("{ty}{name} = {v};"));
+                if has_length {
+                    self.emit(format!("{int}{} = eer_len({name});", self.length(id)));
+                }
+            }
+            None if !l.hoisted => {
+                self.emit(format!("{ty}{name};"));
+                if has_length {
+                    self.emit(format!("{int}{};", self.length(id)));
+                }
+            }
+            None => {}
+        }
+    }
+
+    // ----- checks -----
+
+    /// Makes sure that the static fields of a class have their values.
+    fn require(&mut self, init: InitId) {
+        let is_own = self.g.program.inits[init.0 as usize].func == self.id;
+        if !is_own && self.g.inits.lazy.contains(&init) {
+            let ready = format!("ready_{}", init.0);
+            if self.checked.insert(ready.clone()) {
+                self.emit(format!("if (EER_UNLIKELY(!{ready})) init_{}();", init.0));
+            }
+        }
+    }
+
+    fn never_null(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::New(_)
+            | ExprKind::NewArray(_)
+            | ExprKind::ArrayLit(_)
+            | ExprKind::Concat(_)
+            | ExprKind::StackBox(_)
+            | ExprKind::Const(Const::Str(_)) => true,
+            ExprKind::Box(inner) => inner.ty.is_prim(),
+            ExprKind::Upcast(inner) => self.never_null(inner),
+            ExprKind::Block(_, value) => self.never_null(value),
+            ExprKind::Local(id) => self.body.local(*id).name.as_str() == "this",
+            _ => false,
+        }
+    }
+
+    /// Stops the program if a value is `null`. `action` says what would not work.
+    fn not_null(&mut self, v: Val, e: &Expr, action: &str) -> Val {
+        let v = self.atom(v, e.ty);
+        if self.never_null(e) || (v.stable && self.checked.contains(&v.c)) {
+            return v;
+        }
+        let what = names::c_string(format!("{action} because {} is null", self.quote(e.span)).as_bytes());
+        self.emit(format!("if (EER_UNLIKELY(!{})) eer_throw_null({what});", v.c));
+        if v.stable {
+            self.checked.insert(v.c.clone());
+        }
+        v
+    }
+
+    /// Part of the source, short enough for a message.
+    fn quote(&self, span: Span) -> String {
+        let text = self.g.sources.text_of(span);
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if text.is_empty() || text.chars().count() > 50 {
+            return "the value".into();
+        }
+        format!("`{text}`")
+    }
+
+    /// Stops the program if `index` is not a position in the array.
+    fn check_index(&mut self, array: (&Expr, Val), index: (&Expr, Val)) -> (Val, Val) {
+        let (e, a) = array;
+        let length = match &e.kind {
+            ExprKind::Local(id) if self.has_length(*id) => Some(self.length(*id)),
+            _ => None,
+        };
+        let a = self.atom(a, e.ty);
+        let i = self.atom(index.1, index.0.ty);
+        let length = length.unwrap_or_else(|| {
+            let is_checked = self.never_null(e) || self.checked.contains(&a.c);
+            format!("{}({})", if is_checked { "EER_LENGTH" } else { "eer_len" }, a.c)
+        });
+        let what = names::c_string(self.quote(e.span).as_bytes());
+        let (ac, ic) = (&a.c, &i.c);
+        self.emit(format!(
+            "if (EER_UNLIKELY((u32) {ic} >= (u32) {length})) eer_throw_index({ac}, {ic}, {what});"
+        ));
+        if a.stable {
+            self.checked.insert(a.c.clone());
+        }
+        (a, i)
+    }
+
+    fn element(&self, elem: Ty, array: &str, index: &str) -> String {
+        format!("EER_AT({}, {array}, {index})", self.g.elem_name(elem))
     }
 
     // ----- statements -----
@@ -135,18 +333,22 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     fn stmt(&mut self, s: &Stmt) {
-        self.line(s);
+        self.line(s.span);
         match &s.kind {
             StmtKind::Expr(e) => self.effect(e),
             StmtKind::Let(id, init) => {
-                let ty = self.g.cty(self.locals[id.0 as usize].ty);
-                let name = self.local(*id);
-                match init {
-                    Some(e) => {
-                        let v = self.expr(e);
-                        self.emit(format!("{ty} {name} = {};", v.c));
-                    }
-                    None => self.emit(format!("{ty} {name};")),
+                if init.is_some() && self.g.is_shared(self.body.local(*id)) {
+                    // The value can be a lambda that uses the variable already.
+                    self.declare(*id, None);
+                    let v = self.expr(init.as_ref().unwrap()).c;
+                    self.emit(format!("{}->v = {v};", self.local(*id)));
+                    return;
+                }
+                let v = init.as_ref().map(|e| self.expr(e).c);
+                self.declare(*id, v.as_deref());
+                let is_stable = !self.body.local(*id).mutated && !self.g.is_shared(self.body.local(*id));
+                if is_stable && init.as_ref().is_some_and(|e| self.never_null(e)) {
+                    self.checked.insert(self.local(*id));
                 }
             }
             StmtKind::If(cond, then, els) => {
@@ -159,8 +361,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
                 self.emit("}");
             }
-            StmtKind::Loop { target, cond, test_first, step, body, .. } => {
-                self.loop_stmt(*target, cond.as_ref(), *test_first, step, body);
+            StmtKind::Loop { target, cond, test_first, step, body, fresh } => {
+                let checked = self.checked.clone();
+                self.loop_stmt(*target, cond.as_ref(), *test_first, step, body, fresh);
+                self.checked = checked;
             }
             StmtKind::Block(target, body) => {
                 self.emit("{");
@@ -207,31 +411,50 @@ impl<'g, 'a> FnGen<'g, 'a> {
         test_first: bool,
         step: &[Expr],
         body: &[Stmt],
+        fresh: &[LocalId],
     ) {
+        let checked = self.checked.clone();
         self.indent += 1;
-        let (before_cond, cond) = self.capture(|g| cond.map_or(Val::stable("true"), |c| g.expr(c)));
+        let (before_cond, value) = self.capture(|g| cond.map_or(Val::stable("true"), |c| g.expr(c)));
         self.indent -= 1;
         if test_first && before_cond.is_empty() {
-            self.emit(format!("while ({}) {{", cond.c));
+            self.emit(format!("while ({}) {{", value.c));
         } else {
             self.emit("for (;;) {");
         }
-        if test_first && !before_cond.is_empty() {
+        if !test_first {
+            self.checked = checked;
+        } else if !before_cond.is_empty() {
             self.out.push_str(&before_cond);
-            self.nested(|g| g.emit(format!("if (!({})) break;", cond.c)));
+            self.nested(|g| g.emit(format!("if (!({})) break;", value.c)));
         }
         self.block(body);
         if self.used_continues.contains(&target) {
             self.emit(format!("continue_{}:;", target.0));
         }
         self.nested(|g| {
+            // A lambda made in this round keeps the variables as they were in it.
+            for id in fresh {
+                if !g.g.is_shared(g.body.local(*id)) {
+                    continue;
+                }
+                let (name, cell) = (g.local(*id), g.g.cell(g.body.local(*id).ty));
+                let next = g.new_temp();
+                g.emit(format!("struct {cell} *{next} = eer_new(&T_{cell}, sizeof(struct {cell}));"));
+                g.emit(format!("{next}->v = {name}->v;"));
+                g.emit(format!("{name} = {next};"));
+            }
             for e in step {
+                g.line(e.span);
                 g.effect(e);
             }
         });
         if !test_first {
+            if let Some(cond) = cond {
+                self.line(cond.span);
+            }
             self.out.push_str(&before_cond);
-            self.nested(|g| g.emit(format!("if (!({})) break;", cond.c)));
+            self.nested(|g| g.emit(format!("if (!({})) break;", value.c)));
         }
         self.emit("}");
         self.break_label(target);
@@ -249,7 +472,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn effect(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Call(callee, args) => {
-                let c = self.call(callee, args);
+                let c = self.call(callee, args, e.ty);
                 self.emit(format!("{c};"));
             }
             ExprKind::Assign(place, value) => {
@@ -277,6 +500,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.stmts(stmts);
                 self.effect(value);
             }
+            ExprKind::Upcast(value) => self.effect(value),
             ExprKind::Print(parts, sep, end) => self.print(parts, sep.as_deref(), end.as_deref()),
             _ => {
                 self.expr(e);
@@ -289,10 +513,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
         match &e.kind {
             ExprKind::Const(c) => Val::stable(self.g.constant(c, e.ty)),
             ExprKind::Local(id) => {
-                let stable = !self.locals[id.0 as usize].mutated;
-                Val { c: self.local(*id), stable }
+                let l = self.body.local(*id);
+                let stable = !l.mutated && !self.g.is_shared(l);
+                Val { c: self.variable(*id), stable }
             }
-            ExprKind::Global(id) => Val { c: self.g.global_name(*id), stable: false },
+            ExprKind::Global(id) => {
+                self.ready(*id);
+                Val { c: self.g.global_name(*id), stable: false }
+            }
             ExprKind::Unary(op, a) => {
                 let a = self.expr(a);
                 let c = match op {
@@ -305,15 +533,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Binary(op, a, b) => {
                 let ty = a.ty;
                 let divisor = b.as_const().cloned();
+                if let (Some(_), BinOp::Eq | BinOp::Ne) = (self.g.program.types.unboxed(ty), op) {
+                    return self.boxed_equality(*op, a, b);
+                }
                 let [a, b] = self.operands([a, b]);
                 self.binary(*op, a, b, ty, divisor.as_ref())
             }
             ExprKind::And(a, b) | ExprKind::Or(a, b) => {
                 let is_and = matches!(e.kind, ExprKind::And(..));
                 let a = self.expr(a);
-                self.indent += 1;
-                let (before, b) = self.capture(|g| g.expr(b));
-                self.indent -= 1;
+                let (before, b) = self.capture(|g| g.nested(|g| g.expr(b)));
                 if before.is_empty() {
                     let op = if is_and { "&&" } else { "||" };
                     let stable = a.stable && b.stable;
@@ -330,10 +559,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Cond(c, a, b) => {
                 let c = self.expr(c);
-                self.indent += 1;
-                let (before_a, a) = self.capture(|g| g.expr(a));
-                let (before_b, b) = self.capture(|g| g.expr(b));
-                self.indent -= 1;
+                let (before_a, a) = self.capture(|g| g.nested(|g| g.expr(a)));
+                let (before_b, b) = self.capture(|g| g.nested(|g| g.expr(b)));
                 if before_a.is_empty() && before_b.is_empty() {
                     let stable = c.stable && a.stable && b.stable;
                     return Val { c: format!("({} ? {} : {})", c.c, a.c, b.c), stable };
@@ -356,12 +583,113 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 Val { c: self.cast(&a.c, from, e.ty), stable: a.stable }
             }
             ExprKind::Upcast(a) => self.expr(a),
+            ExprKind::Downcast(a) => {
+                let v = self.expr(a);
+                let v = self.atom(v, a.ty);
+                let Some(class) = self.g.program.class_for(e.ty) else { return v };
+                let test = self.g.test(&v.c, class);
+                let name = names::c_string(self.g.type_name(e.ty).as_bytes());
+                self.emit(format!(
+                    "if (EER_UNLIKELY({} && !{test})) eer_throw_cast({}, {name});",
+                    v.c, v.c
+                ));
+                v
+            }
+            ExprKind::InstanceOf(a, class) => {
+                let v = self.expr(a);
+                let v = self.atom(v, a.ty);
+                let test = self.g.test(&v.c, *class);
+                let c = match self.never_null(a) {
+                    true => test,
+                    false => format!("({} && {test})", v.c),
+                };
+                Val { c, stable: v.stable }
+            }
+            ExprKind::Bind(id, value) => {
+                let v = self.expr(value);
+                self.declare(*id, Some(&v.c));
+                Val::stable("true")
+            }
+            ExprKind::Wrap(a) => {
+                let v = self.expr(a);
+                Val { c: format!("(({}) {{{}, true}})", self.g.cty(e.ty), v.c), stable: v.stable }
+            }
+            ExprKind::Unwrap(a) => {
+                let v = self.expr(a);
+                let v = self.atom(v, a.ty);
+                let what = format!("cannot use {} as a number because it is null", self.quote(a.span));
+                let what = names::c_string(what.as_bytes());
+                self.emit(format!("if (EER_UNLIKELY(!{}.present)) eer_throw_null({what});", v.c));
+                Val { c: format!("{}.value", v.c), stable: v.stable }
+            }
+            ExprKind::Box(a) => self.make_box(a, e.ty),
+            ExprKind::Unbox(a) => {
+                let v = self.expr(a);
+                let v = self.atom(v, a.ty);
+                let class = self.g.program.types.class_of(a.ty).expect("a wrapper class");
+                let value = self.g.member(&v.c, Member::Field(class, 0));
+                let c = format!("({0} ? ({1}) {{{value}, true}} : ({1}) {{0}})", v.c, self.g.cty(e.ty));
+                self.store(&c, e.ty)
+            }
+            ExprKind::StackBox(a) => {
+                let v = self.expr(a);
+                let class = self.g.program.types.class_of(e.ty).expect("a wrapper class");
+                let (s, d) = (self.g.struct_name(class), self.g.descriptor(e.ty));
+                let t = self.new_temp();
+                self.emit(format!("struct {s} {t} = {{&{d}, {}}};", v.c));
+                Val::stable(format!("((void*) &{t})"))
+            }
+            ExprKind::Text(a, callee) => {
+                let v = self.expr(a);
+                let v = self.atom(v, a.ty);
+                if self.never_null(a) {
+                    let c = self.call_text(callee, &[v.c], Ty::STRING);
+                    return self.store(&c, Ty::STRING);
+                }
+                let t = self.new_temp();
+                self.emit(format!("EerString* {t} = NULL;"));
+                self.emit(format!("if ({}) {{", v.c));
+                self.nested(|g| {
+                    let c = g.call_text(callee, &[v.c], Ty::STRING);
+                    g.emit(format!("{t} = {c};"));
+                });
+                self.emit("}");
+                Val::stable(t)
+            }
+            ExprKind::Field(object, class, i) => {
+                let v = self.expr(object);
+                let field = &self.g.class(*class).fields[*i as usize];
+                let v = self.not_null(v, object, &format!("cannot read `{}`", field.name));
+                let c = self.g.member(&v.c, Member::Field(*class, *i));
+                if field.is_volatile {
+                    return self.store(&c, e.ty);
+                }
+                Val { c, stable: false }
+            }
+            ExprKind::Index(a, i) => {
+                let [av, iv] = self.operands([a, i]);
+                let (av, iv) = self.check_index((a, av), (i, iv));
+                Val { c: self.element(e.ty, &av.c, &iv.c), stable: false }
+            }
+            ExprKind::ArrayLength(a) => {
+                let v = self.expr(a);
+                let v = self.not_null(v, a, "cannot read `length`");
+                match &a.kind {
+                    ExprKind::Local(id) if self.has_length(*id) => {
+                        Val { c: self.length(*id), stable: v.stable }
+                    }
+                    _ => Val { c: format!("EER_LENGTH({})", v.c), stable: v.stable },
+                }
+            }
+            ExprKind::New(new) => self.new_object(new),
+            ExprKind::NewArray(lengths) => self.new_array(e.ty, lengths),
+            ExprKind::ArrayLit(items) => self.array_literal(e.ty, items),
             ExprKind::Assign(place, value) => self.assign(place, value),
             ExprKind::OpAssign { op, place, value, compute, old } => {
                 self.op_assign(*op, place, value, *compute, *old)
             }
             ExprKind::Call(callee, args) => {
-                let c = self.call(callee, args);
+                let c = self.call(callee, args, e.ty);
                 if e.ty == Ty::VOID {
                     self.emit(format!("{c};"));
                     return Val::stable("");
@@ -381,6 +709,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.stmts(stmts);
                 self.expr(value)
             }
+        }
+    }
+
+    /// Makes sure that a static field has its value.
+    fn ready(&mut self, id: GlobalId) {
+        let Some(init) = self.g.program.globals[id.0 as usize].init else { return };
+        // Code of the class itself only runs once its fields are being set.
+        let class = self.g.program.inits[init.0 as usize].class;
+        if class.is_none() || class != self.func.class {
+            self.require(init);
         }
     }
 
@@ -409,7 +747,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let stable = a.stable && b.stable;
         let (l, r) = (&a.c, &b.c);
         let text = |op: &str| Val { c: format!("({l} {op} {r})"), stable };
-        if ty == Ty::STRING && matches!(op, BinOp::Eq | BinOp::Ne) {
+        if ty == Ty::STRING && matches!(op, BinOp::Eq | BinOp::Ne) && l != "NULL" && r != "NULL" {
             let not = if op == BinOp::Ne { "!" } else { "" };
             return Val { c: format!("{not}eer_string_equals({l}, {r})"), stable };
         }
@@ -445,6 +783,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
     }
 
+    /// Two numbers that can be `null` are equal if both are `null` or both are the same number.
+    fn boxed_equality(&mut self, op: BinOp, a: &Expr, b: &Expr) -> Val {
+        let not = if op == BinOp::Ne { "!" } else { "" };
+        for (value, other) in [(a, b), (b, a)] {
+            if other.as_const() == Some(&Const::Null) {
+                let v = self.expr(value);
+                let v = self.atom(v, value.ty);
+                let not = if op == BinOp::Eq { "!" } else { "" };
+                return Val { c: format!("({not}{}.present)", v.c), stable: v.stable };
+            }
+        }
+        let [x, y] = self.operands([a, b]);
+        let (x, y) = (self.atom(x, a.ty), self.atom(y, b.ty));
+        let c = format!(
+            "{not}({0}.present == {1}.present && (!{0}.present || {0}.value == {1}.value))",
+            x.c, y.c
+        );
+        Val { c: format!("({c})"), stable: x.stable && y.stable }
+    }
+
     /// Converts between number types.
     fn cast(&mut self, c: &str, from: Ty, to: Ty) -> String {
         if from.is_floating() {
@@ -463,32 +821,203 @@ impl<'g, 'a> FnGen<'g, 'a> {
         format!("(({}) {c})", self.g.cty(to))
     }
 
-    fn call(&mut self, callee: &Callee, args: &[Expr]) -> String {
-        let Callee::Func(f) = callee;
-        let args: Vec<&Expr> = args.iter().collect();
-        let args: Vec<String> = self.list(&args).into_iter().map(|v| v.c).collect();
-        format!("{}({})", self.g.func_name(*f), args.join(", "))
+    // ----- calls -----
+
+    fn call(&mut self, callee: &Callee, args: &[Expr], ret: Ty) -> String {
+        let exprs: Vec<&Expr> = args.iter().collect();
+        let mut vals = self.list(&exprs);
+        let (Callee::Func(f) | Callee::Virtual(f)) = callee;
+        let f = &self.g.program.funcs[f.0 as usize];
+        if f.has_this {
+            let name = f.name.rsplit('.').next().unwrap_or(&f.name);
+            let action = format!("cannot call `{name}`");
+            vals[0] = self.not_null(vals[0].clone(), &args[0], &action);
+        }
+        let vals: Vec<String> = vals.into_iter().map(|v| v.c).collect();
+        self.call_text(callee, &vals, ret)
+    }
+
+    /// The C code of a call whose object is not `null`.
+    fn call_text(&mut self, callee: &Callee, args: &[String], ret: Ty) -> String {
+        let list = args.join(", ");
+        let f = match callee {
+            Callee::Func(f) => *f,
+            Callee::Virtual(f) => match self.g.live.dispatch.get(f) {
+                Some(Dispatch::One(version)) => *version,
+                Some(Dispatch::Slot(slot)) => {
+                    let func = &self.g.program.funcs[f.0 as usize];
+                    let params: Vec<String> = func.params.iter().map(|p| self.g.cty(*p)).collect();
+                    let (ret, params) = (self.g.cty(ret), params.join(", "));
+                    let method = format!("EER_TYPE({})->methods[{slot}]", args[0]);
+                    return format!("(({ret} (*)({params})) {method})({list})");
+                }
+                Some(Dispatch::Never) | None => {
+                    self.emit("__builtin_unreachable();");
+                    return if ret == Ty::VOID { "(void) 0".into() } else { self.zero(ret) };
+                }
+            },
+        };
+        format!("{}({list})", self.g.func_name(f))
+    }
+
+    // ----- objects -----
+
+    fn new_object(&mut self, new: &New) -> Val {
+        let class = self.g.class(new.class);
+        if class.lambda.is_some() && class.captures.is_empty() {
+            // It holds nothing, so one object is enough.
+            return Val::stable(self.g.singleton(new.class));
+        }
+        let mut exprs: Vec<&Expr> = new.presets.iter().map(|(_, _, e)| e).collect();
+        exprs.extend(&new.args);
+        let vals = self.list(&exprs);
+        let (s, d) = (self.g.struct_name(new.class), self.g.descriptor(class.ty));
+        let t = self.store(&format!("eer_new(&{d}, sizeof(struct {s}))"), class.ty);
+        for ((class, field, _), v) in new.presets.iter().zip(&vals) {
+            let field = self.g.member(&t.c, Member::Field(*class, *field));
+            self.emit(format!("{field} = {};", v.c));
+        }
+        for (class, slot, local) in &new.captures {
+            let field = self.g.member(&t.c, Member::Capture(*class, *slot));
+            self.emit(format!("{field} = {};", self.local(*local)));
+        }
+        if let Some(f) = new.constructor {
+            let mut args = vec![t.c.clone()];
+            args.extend(vals[new.presets.len()..].iter().map(|v| v.c.clone()));
+            let call = self.call_text(&Callee::Func(f), &args, Ty::VOID);
+            self.emit(format!("{call};"));
+        }
+        if let Some(f) = new.after {
+            let call = self.call_text(&Callee::Func(f), &[t.c.clone()], Ty::VOID);
+            self.emit(format!("{call};"));
+        }
+        t
+    }
+
+    /// Puts a number into an object.
+    fn make_box(&mut self, a: &Expr, to: Ty) -> Val {
+        let v = self.expr(a);
+        let class = self.g.program.types.class_of(to).expect("a wrapper class");
+        let (s, d) = (self.g.struct_name(class), self.g.descriptor(to));
+        let object = format!("eer_new(&{d}, sizeof(struct {s}))");
+        if a.ty.is_prim() {
+            let v = self.atom(v, a.ty);
+            let t = self.store(&object, to);
+            let field = self.g.member(&t.c, Member::Field(class, 0));
+            self.emit(format!("{field} = {};", v.c));
+            return t;
+        }
+        let v = self.atom(v, a.ty);
+        let t = self.store("NULL", to);
+        self.emit(format!("if ({}.present) {{", v.c));
+        self.nested(|g| {
+            g.emit(format!("{} = {object};", t.c));
+            let field = g.g.member(&t.c, Member::Field(class, 0));
+            g.emit(format!("{field} = {}.value;", v.c));
+        });
+        self.emit("}");
+        t
+    }
+
+    fn new_array(&mut self, ty: Ty, lengths: &[Expr]) -> Val {
+        let exprs: Vec<&Expr> = lengths.iter().collect();
+        let vals = self.list(&exprs);
+        if let [n] = &vals[..] {
+            let d = self.g.descriptor(ty);
+            return self.store(&format!("eer_make_array(&{d}, {})", n.c), ty);
+        }
+        let mut types = Vec::new();
+        let mut level = ty;
+        for _ in lengths {
+            types.push(format!("&{}", self.g.descriptor(level)));
+            level = self.g.program.types.elem(level).unwrap_or(level);
+        }
+        let n = vals.len();
+        let vals: Vec<String> = vals.into_iter().map(|v| v.c).collect();
+        let (types, vals) = (types.join(", "), vals.join(", "));
+        let call = format!("eer_make_arrays((const EerType*[]) {{{types}}}, (i32[]) {{{vals}}}, {n})");
+        self.store(&call, ty)
+    }
+
+    fn array_literal(&mut self, ty: Ty, items: &[Expr]) -> Val {
+        let elem = self.g.program.types.elem(ty).expect("an array type");
+        let (d, n) = (self.g.descriptor(ty), items.len());
+        let exprs: Vec<&Expr> = items.iter().collect();
+        let vals = self.list(&exprs);
+        let t = self.store(&format!("eer_new_array(&{d}, {n})"), ty);
+        if n >= 8 && elem.is_prim() && items.iter().all(|e| e.as_const().is_some()) {
+            let vals: Vec<String> = vals.into_iter().map(|v| v.c).collect();
+            let table = self.g.table(elem, &vals);
+            self.emit(format!("__builtin_memcpy(EER_DATA({}), {table}, sizeof {table});", t.c));
+            return t;
+        }
+        for (i, v) in vals.iter().enumerate() {
+            let place = self.element(elem, &t.c, &i.to_string());
+            self.emit(format!("{place} = {};", v.c));
+        }
+        t
     }
 
     // ----- assignment -----
 
+    /// Stores a value, and keeps the length of an array next to its variable.
+    fn write(&mut self, place: &Expr, text: &str, value: &str) {
+        self.emit(format!("{text} = {value};"));
+        if let ExprKind::Local(id) = place.kind {
+            if self.has_length(id) {
+                self.emit(format!("{} = eer_len({text});", self.length(id)));
+            }
+        }
+    }
+
     /// Works out where a value is stored. What is returned can be read and written many times.
     fn place(&mut self, e: &Expr) -> String {
         match &e.kind {
-            ExprKind::Local(id) => self.local(*id),
-            ExprKind::Global(id) => self.g.global_name(*id),
+            ExprKind::Local(id) => self.variable(*id),
+            ExprKind::Global(id) => {
+                self.ready(*id);
+                self.g.global_name(*id)
+            }
+            ExprKind::Field(object, class, i) => {
+                let v = self.expr(object);
+                let name = self.g.class(*class).fields[*i as usize].name;
+                let v = self.not_null(v, object, &format!("cannot change `{name}`"));
+                let v = self.keep(v, object.ty);
+                self.g.member(&v.c, Member::Field(*class, *i))
+            }
+            ExprKind::Index(a, i) => {
+                let [av, iv] = self.operands([a, i]);
+                let (av, iv) = self.check_index((a, av), (i, iv));
+                let (av, iv) = (self.keep(av, a.ty), self.keep(iv, i.ty));
+                self.element(e.ty, &av.c, &iv.c)
+            }
             other => unreachable!("not a place: {other:?}"),
         }
     }
 
     fn assign(&mut self, place: &Expr, value: &Expr) -> Val {
-        let p = self.place(place);
-        let v = self.expr(value);
+        let (p, v) = match &place.kind {
+            // The object and the index are worked out before the value, but checked after it.
+            ExprKind::Field(object, class, i) => {
+                let [o, v] = self.operands([object, value]);
+                let name = self.g.class(*class).fields[*i as usize].name;
+                let o = self.not_null(o, object, &format!("cannot change `{name}`"));
+                (self.g.member(&o.c, Member::Field(*class, *i)), v)
+            }
+            ExprKind::Index(a, i) => {
+                let [av, iv, v] = self.operands([a, i, value]);
+                let (av, iv) = self.check_index((a, av), (i, iv));
+                (self.element(place.ty, &av.c, &iv.c), v)
+            }
+            _ => {
+                let p = self.place(place);
+                (p, self.expr(value))
+            }
+        };
+        self.write(place, &p, &v.c);
         if v.stable && is_atom(&v.c) {
-            self.emit(format!("{p} = {};", v.c));
             return v;
         }
-        self.emit(format!("{p} = {};", v.c));
         Val { c: p, stable: false }
     }
 
@@ -532,10 +1061,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
         all.extend(sep);
         all.extend(end);
         let mut vals = self.list(&all).into_iter();
-        let list: Vec<String> = parts.iter().map(|p| {
+        let mut list = Vec::new();
+        for p in parts {
             let v = vals.next().unwrap();
-            self.part_of(&v.c, p.ty)
-        }).collect();
+            list.push(self.part_of(&v.c, p.ty));
+        }
         let sep = if sep.is_some() { vals.next().unwrap().c } else { "NULL".into() };
         let end = if end.is_some() { vals.next().unwrap().c } else { "NULL".into() };
         let n = list.len();
@@ -550,8 +1080,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn parts(&mut self, parts: &[Expr]) -> String {
         let exprs: Vec<&Expr> = parts.iter().collect();
         let vals = self.list(&exprs);
-        let list: Vec<String> =
-            vals.iter().zip(parts).map(|(v, p)| self.part_of(&v.c, p.ty)).collect();
+        let mut list = Vec::new();
+        for (v, p) in vals.iter().zip(parts) {
+            list.push(self.part_of(&v.c, p.ty));
+        }
         list.join(", ")
     }
 
@@ -562,6 +1094,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// Wraps a value so that the runtime knows how to print it.
     fn part_of(&mut self, c: &str, ty: Ty) -> String {
+        if let Some(prim) = self.g.program.types.unboxed(ty) {
+            let v = self.atom(Val::stable(c), ty);
+            let value = self.part_of(&format!("{}.value", v.c), prim);
+            return format!("({}.present ? (EerPart) {value} : (EerPart) EER_PART_STRING(NULL))", v.c);
+        }
         let kind = match ty {
             Ty::BOOL => "BOOL",
             Ty::CHAR => "CHAR",
@@ -572,5 +1109,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
             _ => "STRING",
         };
         format!("EER_PART_{kind}({c})")
+    }
+}
+
+impl Gen<'_> {
+    /// The class whose objects keep the captured variables of a function. For a lambda that is
+    /// the class made for it; for a method it is the class of `this`.
+    fn capture_class(&self, f: FuncId, this: Ty) -> ClassId {
+        self.lambda_classes.get(&f).copied().or_else(|| self.program.types.class_of(this)).unwrap()
     }
 }

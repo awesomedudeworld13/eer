@@ -1,0 +1,126 @@
+// Generic classes, interfaces, inner classes, statics.
+interface Visitor<R> {
+    R visit(Node n);
+}
+
+class Node {
+    int value;
+    Node left, right;
+    Node(int value) { this.value = value; }
+    <R> R accept(Visitor<R> v) { return v.visit(this); }
+}
+
+class Tree {
+    private Node root;
+    private int size;
+
+    void add(int value) {
+        size++;
+        if (root == null) {
+            root = new Node(value);
+            return;
+        }
+        Node n = root;
+        while (true) {
+            if (value < n.value) {
+                if (n.left == null) { n.left = new Node(value); return; }
+                n = n.left;
+            } else {
+                if (n.right == null) { n.right = new Node(value); return; }
+                n = n.right;
+            }
+        }
+    }
+
+    int sum() {
+        return sum(root);
+    }
+    private int sum(Node n) { return n == null ? 0 : n.value + sum(n.left) + sum(n.right); }
+
+    int depth() {
+        return root == null ? 0 : root.accept(new Visitor<Integer>() {
+            public Integer visit(Node n) {
+                int l = n.left == null ? 0 : n.left.accept(this);
+                int r = n.right == null ? 0 : n.right.accept(this);
+                return 1 + Math.max(l, r);
+            }
+        });
+    }
+}
+
+class Stack<T> implements Iterable<T> {
+    private T[] items = new T[2];
+    private int size;
+
+    void push(T item) {
+        if (size == items.length) {
+            T[] larger = new T[size * 2];
+            for (int i = 0; i < size; i++) larger[i] = items[i];
+            items = larger;
+        }
+        items[size++] = item;
+    }
+    T pop() { return items[--size]; }
+    boolean isEmpty() { return size == 0; }
+
+    class Walk implements Iterator<T> {
+        int at = size;
+        public boolean hasNext() { return at > 0; }
+        public T next() { return items[--at]; }
+    }
+    public Iterator<T> iterator() { return new Walk(); }
+
+    <R> Stack<R> map((T) -> R f) {
+        Stack<R> out = new Stack<>();
+        for (int i = 0; i < size; i++) out.push(f(items[i]));
+        return out;
+    }
+}
+
+class Vec {
+    final double x, y;
+    Vec(double x, double y) { this.x = x; this.y = y; }
+    Vec operator+(Vec o) { return new Vec(x + o.x, y + o.y); }
+    Vec operator*(double k) { return new Vec(x * k, y * k); }
+    Vec operator-() { return new Vec(-x, -y); }
+    boolean equals(Object o) { return o instanceof Vec v && v.x == x && v.y == y; }
+    String toString() { return "(" + x + ", " + y + ")"; }
+}
+
+(int) -> int adder(int n) {
+    return x -> x + n;
+}
+
+int apply(int times, (int) -> int f, int start) {
+    for (int i = 0; i < times; i++) start = f(start);
+    return start;
+}
+
+void main() {
+    Tree t = new Tree();
+    for (int v : new int[] {5, 2, 8, 1, 9, 3}) t.add(v);
+    print(t.sum(), t.depth());
+
+    Stack<int> s = new Stack<>();
+    for (int i = 0; i < 10; i++) s.push(i * i);
+    print(s.pop(), s.pop());
+    for (int x : s) print(x, end = " ");
+    print();
+    Stack<String> words = s.map(x -> "n" + x);
+    for (String w : words) print(w, end = " ");
+    print();
+
+    print(new Vec(1, 2) + new Vec(3, 4) * 2, -new Vec(1, 1));
+    print(adder(5)(10), apply(3, x -> x * 2, 1), apply(2, adder(100), 1));
+
+    int counter = 0;
+    Runnable r = () -> counter++;
+    r.run();
+    r.run();
+    print(counter);
+
+    (int) -> int fact = n -> n <= 1 ? 1 : n * fact(n - 1);
+    print(fact(10));
+    (double) -> double f = Math::sqrt;
+    print(f.andThen(x -> x + 1)(16), f.compose((double x) -> x * x)(3));
+}

@@ -1,0 +1,103 @@
+error: cannot use `int` as `String`
+  --> tests/errors/generics.eer:17:31
+   |
+17 |     Box<String> a = new Box<>(5);
+   |                               ^ expected `String`, found `int`
+   = help: write `String.valueOf(value)` to turn it into text
+
+error: cannot use `String` as `int`
+  --> tests/errors/generics.eer:18:31
+   |
+18 |     Box<int> b = new Box<int>("x");
+   |                               ^^^ expected `int`, found `String`
+   = help: to read a number from text, write `Integer.parseInt(text)`
+
+error: cannot use `int` as `String`
+  --> tests/errors/generics.eer:19:16
+   |
+19 |     String s = b.get();
+   |                ^^^^^^^ expected `String`, found `int`
+   = help: write `String.valueOf(value)` to turn it into text
+
+error: `Box` takes 1 type argument, but got 2
+  --> tests/errors/generics.eer:20:5
+   |
+20 |     Box<int, int> c = null;
+   |     ^^^^^^^^^^^^^
+
+error: cannot use `String` as `int`
+  --> tests/errors/generics.eer:22:22
+   |
+22 |     print(twice(x -> "a", 3));
+   |                      ^^^ expected `int`, found `String`
+   = help: to read a number from text, write `Integer.parseInt(text)`
+
+error: this lambda has 2 parameters, but `(int) -> int` needs 1 parameter
+  --> tests/errors/generics.eer:23:17
+   |
+23 |     print(twice((x, y) -> x, 3));
+   |                 ^^^^^^^^^^^
+
+error: there is no variable called `y`
+  --> tests/errors/generics.eer:24:22
+   |
+24 |     print(twice(x -> y, 3));
+   |                      ^
+
+error: cannot use `int` as `(int) -> int`
+  --> tests/errors/generics.eer:25:17
+   |
+25 |     print(twice(5, 3));
+   |                 ^ expected `(int) -> int`, found `int`
+
+error: `x` is already declared
+  --> tests/errors/generics.eer:27:17
+   |
+27 |     print(twice(x -> x, 3));
+   |                 ^
+note: the first declaration is here
+  --> tests/errors/generics.eer:26:9
+   |
+26 |     int x = 1;
+   |         ^
+
+error: this lambda can end without returning a value
+  --> tests/errors/generics.eer:28:39
+   |
+28 |     (int) -> int f = v -> { print(v); };
+   |                                       ^
+   = help: every path must return a value of type `int`
+
+error: cannot use `String` as `int`
+  --> tests/errors/generics.eer:29:7
+   |
+29 |     f("text");
+   |       ^^^^^^ expected `int`, found `String`
+   = help: to read a number from text, write `Integer.parseInt(text)`
+
+error: `f` takes 1 argument, but got 2
+  --> tests/errors/generics.eer:30:10
+   |
+30 |     f(1, 2);
+   |          ^
+   = help: its type is `(int) -> int`
+
+error: the type of `v` is not known here
+  --> tests/errors/generics.eer:31:13
+   |
+31 |     var g = v -> v;
+   |             ^
+   = help: write it before the name: `(int v) -> ...`
+
+error: `Plain` does not implement `Comparable<Plain>`, which `T` requires
+  --> tests/errors/generics.eer:21:11
+   |
+21 |     print(largest(new Plain(), new Plain()));
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: it is required here
+ --> tests/errors/generics.eer:8:2
+  |
+8 | <T extends Comparable<T>> T largest(T a, T b) {
+  |  ^
+
+14 errors

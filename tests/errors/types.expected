@@ -10,7 +10,7 @@ error: cannot use `String` as `int`
   |
 4 |     int x = "five";
   |             ^^^^^^ expected `int`, found `String`
-  = help: a string is not a number, even if it holds digits
+  = help: to read a number from text, write `Integer.parseInt(text)`
 
 error: cannot use `double` as `int`
  --> tests/errors/types.eer:5:13
@@ -31,7 +31,7 @@ error: cannot use `int` as `String`
   |
 7 |     String s = 5;
   |                ^ expected `String`, found `int`
-  = help: write `"" + value` to turn it into text
+  = help: write `String.valueOf(value)` to turn it into text
 
 error: cannot use `int` as `boolean`
  --> tests/errors/types.eer:8:20
@@ -94,20 +94,21 @@ error: `int` is never `null`
    |
 16 |     int n = null;
    |             ^^^^
+   = help: `Integer` can also be `null`
 
-error: `var` cannot take its type from `null`
+error: `null` alone does not say which type the variable has
   --> tests/errors/types.eer:17:13
    |
 17 |     var v = null;
    |             ^^^^
-   = help: write the type of the variable
+   = help: write the type instead of `var`
 
-error: `var` cannot take its type from `void`
+error: this gives no value, so it cannot be stored
   --> tests/errors/types.eer:18:19
    |
 18 |     var nothing = print("x");
    |                   ^^^^^^^^^^
-   = help: write the type of the variable
+   = help: write the type instead of `var`
 
 error: `-` does not work on `boolean`
   --> tests/errors/types.eer:19:11

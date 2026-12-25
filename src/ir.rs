@@ -20,23 +20,52 @@ pub struct LocalId(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TargetId(pub u32);
 
+/// A variable that lambdas or local classes use as well as the function that declares it.
+/// All of them refer to it by the same `CellId`, whatever its `LocalId` is there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CellId(pub u32);
+
+#[derive(Debug, Default)]
+pub struct Cell {
+    /// The variable changes, so it lives on the heap where everyone sees the new value.
+    /// Otherwise each function has a copy of its own.
+    pub mutated: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct Local {
     pub name: Sym,
     pub ty: Ty,
-    /// A lambda uses this variable.
-    pub captured: bool,
+    pub cell: Option<CellId>,
     /// The variable is assigned after its declaration.
     pub mutated: bool,
     /// Assigned inside a `try`, so its value must survive an exception.
     pub in_try: bool,
+    /// Declared inside an expression, as in `x instanceof Point p`.
+    pub hoisted: bool,
+}
+
+/// A variable of an enclosing function, seen from inside a lambda or local class.
+#[derive(Debug, Clone, Copy)]
+pub struct Capture {
+    pub local: LocalId,
+    /// Its position among the variables that the object of the lambda or class holds. That
+    /// object is always the first parameter.
+    pub slot: usize,
 }
 
 #[derive(Debug, Default)]
 pub struct Body {
     pub locals: Vec<Local>,
     pub params: Vec<LocalId>,
+    pub captures: Vec<Capture>,
     pub code: Vec<Stmt>,
+}
+
+impl Body {
+    pub fn local(&self, id: LocalId) -> &Local {
+        &self.locals[id.0 as usize]
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -108,6 +137,31 @@ pub enum ExprKind {
     Cast(Box<Expr>),
     /// Treats a reference as another reference type that it is known to have.
     Upcast(Box<Expr>),
+    /// Checks that a reference has the type, and fails if it does not. `null` always passes.
+    Downcast(Box<Expr>),
+    /// Whether an object belongs to a class. If that is a generic class without type
+    /// arguments, any arguments will do.
+    InstanceOf(Box<Expr>, ClassId),
+    /// Stores a value in a local variable, and is always true.
+    Bind(LocalId, Box<Expr>),
+    /// From a primitive value to its nullable type, and back, which fails on `null`.
+    Wrap(Box<Expr>),
+    Unwrap(Box<Expr>),
+    /// From a primitive value or its nullable type to an object, and back.
+    Box(Box<Expr>),
+    Unbox(Box<Expr>),
+    /// The same, but the object only lives until the end of the statement.
+    StackBox(Box<Expr>),
+    /// The text of an object: the result of the given `toString`, or `null`.
+    Text(Box<Expr>, Callee),
+    /// A field of an object, with the class that declares it and its position there.
+    Field(Box<Expr>, ClassId, u32),
+    Index(Box<Expr>, Box<Expr>),
+    ArrayLength(Box<Expr>),
+    New(Box<New>),
+    /// An array of zeros. More than one length makes arrays of arrays.
+    NewArray(Vec<Expr>),
+    ArrayLit(Vec<Expr>),
     /// The value is the one that was stored.
     Assign(Box<Expr>, Box<Expr>),
     /// `place op= value`: computes in the type of `value` and converts back.
@@ -122,9 +176,24 @@ pub enum ExprKind {
     Block(Vec<Stmt>, Box<Expr>),
 }
 
+#[derive(Debug, Clone)]
+pub struct New {
+    pub class: ClassId,
+    pub constructor: Option<FuncId>,
+    pub args: Vec<Expr>,
+    /// Fields that are set before the constructor runs.
+    pub presets: Vec<(ClassId, u32, Expr)>,
+    /// Variables of enclosing functions that the class and its parents use, by position.
+    pub captures: Vec<(ClassId, u32, LocalId)>,
+    /// Sets the fields of an anonymous class after the constructor of its parent.
+    pub after: Option<FuncId>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Callee {
     Func(FuncId),
+    /// Calls the version of the method that belongs to the class of the first argument.
+    Virtual(FuncId),
 }
 
 /// Where a function comes from decides how it is named and declared in C.
@@ -132,6 +201,8 @@ pub enum Callee {
 pub enum Linkage {
     /// Compiled from Eer.
     Eer,
+    /// Compiled from Eer, and called by the runtime under this name.
+    Exported(String),
     /// Part of the runtime, which already declares it.
     Runtime(String),
     /// A C function that the program declared with `native`.
@@ -144,6 +215,8 @@ pub struct Func {
     pub name: String,
     pub linkage: Linkage,
     pub params: Vec<Ty>,
+    /// The first parameter is an object, which must not be `null`.
+    pub has_this: bool,
     pub c_variadic: bool,
     pub ret: Ty,
     pub body: Option<Body>,
@@ -151,15 +224,37 @@ pub struct Func {
     /// From the standard library, so left out of stack traces.
     pub is_std: bool,
     pub inline: bool,
+    /// The class it belongs to, whose code can rely on its static fields.
+    pub class: Option<u32>,
+    /// Sets those fields. Calling this function makes sure that it has run.
+    pub class_init: Option<InitId>,
+    /// Does something that shows, such as writing a file. Only for native functions; what the
+    /// others do is clear from their code.
+    pub has_effects: bool,
+}
+
+/// Code that sets static fields or a global variable, once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct InitId(pub u32);
+
+#[derive(Debug)]
+pub struct Init {
+    /// The class, unless this sets a variable outside of one.
+    pub class: Option<u32>,
+    pub name: String,
+    pub func: FuncId,
+    /// The class that this one extends goes first.
+    pub parent: Option<InitId>,
 }
 
 #[derive(Debug)]
 pub struct Global {
     pub name: String,
     pub ty: Ty,
-    pub init: Option<Expr>,
-    /// Variables used by `init`.
-    pub init_locals: Vec<Local>,
+    /// The value, if it is known without running the program.
+    pub value: Option<Const>,
+    /// The code that sets it otherwise.
+    pub init: Option<InitId>,
     pub span: Span,
 }
 
@@ -190,8 +285,26 @@ pub fn visit_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
     f(e);
     match &e.kind {
         ExprKind::Const(_) | ExprKind::Local(_) | ExprKind::Global(_) => {}
-        ExprKind::Unary(_, a) | ExprKind::Cast(a) | ExprKind::Upcast(a) => visit_expr(a, f),
+        ExprKind::Unary(_, a)
+        | ExprKind::Cast(a)
+        | ExprKind::Upcast(a)
+        | ExprKind::Downcast(a)
+        | ExprKind::InstanceOf(a, _)
+        | ExprKind::Bind(_, a)
+        | ExprKind::Wrap(a)
+        | ExprKind::Unwrap(a)
+        | ExprKind::Box(a)
+        | ExprKind::Unbox(a)
+        | ExprKind::StackBox(a)
+        | ExprKind::Text(a, _)
+        | ExprKind::Field(a, ..)
+        | ExprKind::ArrayLength(a) => visit_expr(a, f),
+        ExprKind::New(new) => {
+            let presets = new.presets.iter().map(|(_, _, e)| e);
+            new.args.iter().chain(presets).for_each(|e| visit_expr(e, f));
+        }
         ExprKind::Binary(_, a, b)
+        | ExprKind::Index(a, b)
         | ExprKind::And(a, b)
         | ExprKind::Or(a, b)
         | ExprKind::Assign(a, b)
@@ -204,7 +317,10 @@ pub fn visit_expr(e: &Expr, f: &mut dyn FnMut(&Expr)) {
             visit_expr(b, f);
             visit_expr(c, f);
         }
-        ExprKind::Call(_, args) | ExprKind::Concat(args) => {
+        ExprKind::Call(_, args)
+        | ExprKind::Concat(args)
+        | ExprKind::NewArray(args)
+        | ExprKind::ArrayLit(args) => {
             args.iter().for_each(|a| visit_expr(a, f));
         }
         ExprKind::Print(parts, sep, end) => {
@@ -240,34 +356,5 @@ pub fn visit_stmts(stmts: &[Stmt], f: &mut dyn FnMut(&Expr)) {
                 message.iter().for_each(|e| visit_expr(e, f));
             }
         }
-    }
-}
-
-/// The global variables and functions that code refers to.
-#[derive(Default)]
-pub struct Uses {
-    pub globals: Vec<GlobalId>,
-    pub funcs: Vec<FuncId>,
-}
-
-impl Uses {
-    pub fn add(&mut self, e: &Expr) {
-        match &e.kind {
-            ExprKind::Global(g) => self.globals.push(*g),
-            ExprKind::Call(Callee::Func(func), _) => self.funcs.push(*func),
-            _ => {}
-        }
-    }
-
-    pub fn of_expr(e: &Expr) -> Uses {
-        let mut uses = Uses::default();
-        visit_expr(e, &mut |e| uses.add(e));
-        uses
-    }
-
-    pub fn of_stmts(stmts: &[Stmt]) -> Uses {
-        let mut uses = Uses::default();
-        visit_stmts(stmts, &mut |e| uses.add(e));
-        uses
     }
 }
