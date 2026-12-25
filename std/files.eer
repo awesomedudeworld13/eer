@@ -1,0 +1,833 @@
+// Files, and reading and writing text and bytes.
+
+/// What the operating system does. Results below 0 stand for errors.
+final class Disk {
+    static final int READ = 0, WRITE = 1, APPEND = 2, CREATE = 3;
+
+    static native int open(String path, int how);
+    static native int read(int file, byte[] bytes, int from, int count);
+    static native int write(int file, byte[] bytes, int from, int count);
+    static native int close(int file);
+    /// 0 for nothing, 1 for a file, 2 for a directory, 3 for anything else.
+    static native int kind(String path);
+    static native long size(String path);
+    static native long modified(String path);
+    static native int remove(String path);
+    static native int makeDirectory(String path);
+    static native int rename(String from, String to);
+    private static native int list(String path, String[] names);
+    /// The names of what is in a directory, or `null` if it cannot be read.
+    static String[] list(String path) {
+        String[] names = {};
+        while (true) {
+            int count = list(path, names);
+            if (count < 0) return null;
+            if (count <= names.length) return Arrays.copyOf(names, count);
+            names = new String[count];
+        }
+    }
+    static native String reason(int error);
+    static native String current();
+
+    static int check(int result, String path) {
+        if (result >= 0) return result;
+        String why = reason(result);
+        if (why.equals("No such file or directory")) throw new NoSuchFileException(path);
+        if (why.equals("File exists")) throw new FileAlreadyExistsException(path);
+        if (why.equals("Directory not empty")) throw new DirectoryNotEmptyException(path);
+        if (why.equals("Permission denied")) throw new AccessDeniedException(path);
+        throw new FileSystemException(path + ": " + why);
+    }
+    /// The older classes describe errors in another way.
+    static int openOld(String path, int how) {
+        int file = kind(path) == 2 ? -21 : open(path, how);
+        if (file < 0) throw new FileNotFoundException(path + " (" + reason(file) + ")");
+        return file;
+    }
+}
+
+@Package("java.nio.file") class FileSystemException extends IOException {}
+@Package("java.nio.file") class NoSuchFileException extends FileSystemException {}
+@Package("java.nio.file") class FileAlreadyExistsException extends FileSystemException {}
+@Package("java.nio.file") class DirectoryNotEmptyException extends FileSystemException {}
+@Package("java.nio.file") class AccessDeniedException extends FileSystemException {}
+
+// ----- paths -----
+
+/// Where a file is.
+@Package("java.nio.file") final class Path implements Comparable<Path> {
+    private final String path;
+    private Path(String path) { this.path = path; }
+
+    static Path of(String first, String... more) {
+        StringBuilder all = new StringBuilder(first);
+        for (String part : more) {
+            if (part.isEmpty()) continue;
+            if (all.length() > 0) all.append('/');
+            all.append(part);
+        }
+        String path = all.toString().replaceAll("/+", "/");
+        if (path.length() > 1 && path.endsWith("/")) path = path.substring(0, path.length() - 1);
+        return new Path(path);
+    }
+
+    boolean isAbsolute() { return path.startsWith("/"); }
+    Path resolve(Path other) { return other.isAbsolute() || path.isEmpty() ? other : other.path.isEmpty() ? this : of(path, other.path); }
+    Path resolve(String other) { return resolve(of(other)); }
+    Path resolveSibling(String other) {
+        Path parent = getParent();
+        return parent == null ? of(other) : parent.resolve(other);
+    }
+    Path getFileName() { return path.equals("/") ? null : new Path(path.substring(path.lastIndexOf('/') + 1)); }
+    Path getParent() {
+        int end = path.lastIndexOf('/');
+        if (end < 0 || path.equals("/")) return null;
+        return new Path(end == 0 ? "/" : path.substring(0, end));
+    }
+    Path toAbsolutePath() { return isAbsolute() ? this : of(Disk.current(), path); }
+    /// Without `.` and `..` where possible.
+    Path normalize() {
+        List<String> parts = new ArrayList<>();
+        for (String part : path.split("/")) {
+            if (part.isEmpty() || part.equals(".")) continue;
+            if (part.equals("..") && !parts.isEmpty() && !parts.getLast().equals("..")) parts.removeLast();
+            else if (!part.equals("..") || !isAbsolute()) parts.add(part);
+        }
+        return new Path((isAbsolute() ? "/" : "") + String.join("/", parts));
+    }
+    int getNameCount() { return path.equals("/") ? 0 : path.split("/").length - (isAbsolute() ? 1 : 0); }
+    boolean startsWith(String other) { return path.equals(other) || path.startsWith(other.endsWith("/") ? other : other + "/"); }
+    boolean endsWith(String other) { return path.equals(other) || path.endsWith("/" + other); }
+    File toFile() { return new File(path); }
+
+    int compareTo(Path other) { return path.compareTo(other.path); }
+    boolean equals(Object other) { return other instanceof Path p && p.path.equals(path); }
+    int hashCode() { return path.hashCode(); }
+    String toString() { return path; }
+}
+@Package("java.nio.file") final class Paths {
+    static Path get(String first, String... more) { return Path.of(first, more); }
+}
+
+@Package("java.nio.file") enum StandardOpenOption { READ, WRITE, APPEND, TRUNCATE_EXISTING, CREATE, CREATE_NEW }
+
+/// Reads, writes and changes whole files. A path may also be given as text.
+@Package("java.nio.file") final class Files {
+    static boolean exists(Path path) { return exists(path.toString()); }
+    static boolean exists(String path) { return Disk.kind(path) != 0; }
+    static boolean notExists(Path path) { return !exists(path); }
+    static boolean isDirectory(Path path) { return Disk.kind(path.toString()) == 2; }
+    static boolean isRegularFile(Path path) { return Disk.kind(path.toString()) == 1; }
+    static long size(Path path) {
+        long size = Disk.size(path.toString());
+        if (size < 0) Disk.check((int) size, path.toString());
+        return size;
+    }
+
+    static byte[] readAllBytes(Path path) { return readAllBytes(path.toString()); }
+    static byte[] readAllBytes(String path) {
+        int file = Disk.check(Disk.open(path, Disk.READ), path);
+        byte[] bytes = new byte[(int) Math.min(Math.max(Disk.size(path), 0) + 1, Integer.MAX_VALUE - 8)];
+        int size = 0;
+        try {
+            while (true) {
+                int count = Disk.check(Disk.read(file, bytes, size, bytes.length - size), path);
+                if (count == 0) break;
+                size += count;
+                if (size == bytes.length) bytes = Arrays.copyOf(bytes, Arrays.larger(size, size + 1));
+            }
+        } finally {
+            Disk.close(file);
+        }
+        return Arrays.copyOf(bytes, size);
+    }
+    static String readString(Path path) { return readString(path.toString()); }
+    static String readString(String path) { return new String(readAllBytes(path)); }
+    static List<String> readAllLines(Path path) { return readAllLines(path.toString()); }
+    static List<String> readAllLines(String path) {
+        List<String> lines = new ArrayList<>();
+        BufferedReader in = newBufferedReader(path);
+        try {
+            for (String line = in.readLine(); line != null; line = in.readLine()) lines.add(line);
+        } finally {
+            in.close();
+        }
+        return lines;
+    }
+    static Stream<String> lines(Path path) { return lines(path.toString()); }
+    static Stream<String> lines(String path) { return newBufferedReader(path).lines(); }
+
+    private static int how(StandardOpenOption[] options) {
+        int how = Disk.WRITE;
+        for (var o : options) {
+            if (o == StandardOpenOption.APPEND) how = Disk.APPEND;
+            if (o == StandardOpenOption.CREATE_NEW) how = Disk.CREATE;
+        }
+        return how;
+    }
+    static Path write(Path path, byte[] bytes, StandardOpenOption... options) {
+        String name = path.toString();
+        FileOutputStream out = new FileOutputStream(Disk.check(Disk.open(name, how(options)), name));
+        try {
+            out.write(bytes);
+        } finally {
+            out.close();
+        }
+        return path;
+    }
+    static Path write(Path path, Iterable<? extends CharSequence> lines, StandardOpenOption... options) {
+        StringBuilder all = new StringBuilder();
+        for (CharSequence line : lines) all.append(line.toString()).append('\n');
+        return writeString(path, all, options);
+    }
+    static Path writeString(Path path, CharSequence text, StandardOpenOption... options) {
+        return write(path, text.toString().getBytes(), options);
+    }
+    static Path writeString(String path, CharSequence text, StandardOpenOption... options) {
+        return writeString(Path.of(path), text, options);
+    }
+
+    static BufferedReader newBufferedReader(Path path) { return newBufferedReader(path.toString()); }
+    static BufferedReader newBufferedReader(String path) {
+        return new BufferedReader(new InputStreamReader(new FileInputStream(Disk.check(Disk.open(path, Disk.READ), path))));
+    }
+    static BufferedWriter newBufferedWriter(Path path, StandardOpenOption... options) {
+        String name = path.toString();
+        return new BufferedWriter(new OutputStreamWriter(new FileOutputStream(Disk.check(Disk.open(name, how(options)), name))));
+    }
+
+    static void delete(Path path) { Disk.check(Disk.remove(path.toString()), path.toString()); }
+    static boolean deleteIfExists(Path path) {
+        if (!exists(path)) return false;
+        delete(path);
+        return true;
+    }
+    static Path createFile(Path path) { return write(path, new byte[0], StandardOpenOption.CREATE_NEW); }
+    static Path createDirectory(Path path) {
+        Disk.check(Disk.makeDirectory(path.toString()), path.toString());
+        return path;
+    }
+    static Path createDirectories(Path path) {
+        if (isDirectory(path) || path.toString().isEmpty()) return path;
+        Path parent = path.getParent();
+        if (parent != null) createDirectories(parent);
+        return createDirectory(path);
+    }
+    static Path move(Path from, Path to) {
+        Disk.check(Disk.rename(from.toString(), to.toString()), from.toString());
+        return to;
+    }
+    static Path copy(Path from, Path to) { return write(to, readAllBytes(from), StandardOpenOption.CREATE_NEW); }
+    /// What is in a directory, in the order of the names.
+    static Stream<Path> list(Path path) {
+        String[] names = Disk.list(path.toString());
+        if (names == null) throw new NotDirectoryException(path.toString());
+        Arrays.sort(names);
+        return Arrays.stream(names).map(name -> path.resolve(name));
+    }
+}
+@Package("java.nio.file") class NotDirectoryException extends FileSystemException {}
+
+/// The older way to work with files.
+@Package("java.io") class File implements Comparable<File> {
+    static final String separator = "/";
+    private final Path path;
+
+    File(String path) { this.path = Path.of(path); }
+    File(String parent, String name) { this(parent + "/" + name); }
+    File(File parent, String name) { this(parent.getPath(), name); }
+
+    String getName() { return path.getFileName() == null ? "" : path.getFileName().toString(); }
+    String getPath() { return path.toString(); }
+    String getAbsolutePath() { return path.toAbsolutePath().toString(); }
+    String getParent() { return path.getParent() == null ? null : path.getParent().toString(); }
+    Path toPath() { return path; }
+    boolean exists() { return Files.exists(path); }
+    boolean isFile() { return Files.isRegularFile(path); }
+    boolean isDirectory() { return Files.isDirectory(path); }
+    long length() { return Math.max(Disk.size(getPath()), 0); }
+    long lastModified() { return Disk.modified(getPath()); }
+    boolean delete() { return Disk.remove(getPath()) >= 0; }
+    boolean mkdir() { return Disk.makeDirectory(getPath()) >= 0; }
+    boolean mkdirs() {
+        if (exists()) return false;
+        Files.createDirectories(path);
+        return true;
+    }
+    boolean createNewFile() {
+        if (exists()) return false;
+        Files.createFile(path);
+        return true;
+    }
+    boolean renameTo(File to) { return Disk.rename(getPath(), to.getPath()) >= 0; }
+    String[] list() { return Disk.list(getPath()); }
+    File[] listFiles() {
+        String[] names = list();
+        if (names == null) return null;
+        File[] files = new File[names.length];
+        for (int i = 0; i < names.length; i++) files[i] = new File(this, names[i]);
+        return files;
+    }
+    int compareTo(File other) { return path.compareTo(other.path); }
+    boolean equals(Object other) { return other instanceof File f && f.path.equals(path); }
+    int hashCode() { return path.hashCode(); }
+    String toString() { return path.toString(); }
+}
+
+// ----- bytes -----
+
+@Package("java.io") abstract class InputStream implements Closeable {
+    /// The next byte, or -1 at the end.
+    abstract int read();
+    int read(byte[] bytes) { return read(bytes, 0, bytes.length); }
+    /// Reads at most `count` bytes and tells how many there were, or -1 at the end.
+    int read(byte[] bytes, int from, int count) {
+        Objects.checkFromIndexSize(from, count, bytes.length);
+        for (int i = 0; i < count; i++) {
+            int b = read();
+            if (b < 0) return i == 0 ? -1 : i;
+            bytes[from + i] = (byte) b;
+        }
+        return count;
+    }
+    byte[] readAllBytes() {
+        byte[] bytes = new byte[8192];
+        int size = 0;
+        while (true) {
+            int count = read(bytes, size, bytes.length - size);
+            if (count < 0) return Arrays.copyOf(bytes, size);
+            size += count;
+            if (size == bytes.length) bytes = Arrays.copyOf(bytes, size * 2);
+        }
+    }
+    int available() { return 0; }
+    void close() {}
+}
+@Package("java.io") class ByteArrayInputStream extends InputStream {
+    private final byte[] bytes;
+    private int at;
+    ByteArrayInputStream(byte[] bytes) { this.bytes = bytes; }
+    int read() { return at < bytes.length ? bytes[at++] & 255 : -1; }
+    int available() { return bytes.length - at; }
+}
+@Package("java.io") class FileInputStream extends InputStream {
+    private int file;
+    private final byte[] buffer = new byte[8192];
+    private int at, end;
+
+    FileInputStream(int file) { this.file = file; }
+    FileInputStream(String path) { this(Disk.openOld(path, Disk.READ)); }
+    FileInputStream(File path) { this(path.getPath()); }
+
+    private boolean fill() {
+        if (file < 0) throw new IOException("Stream Closed");
+        // Whoever sits in front of the program should see the question before the answer is read.
+        if (file == 0) System.out.flush();
+        int count = Disk.read(file, buffer, 0, buffer.length);
+        if (count < 0) throw new IOException(Disk.reason(count));
+        at = 0;
+        end = count;
+        return count > 0;
+    }
+    int read() { return at < end || fill() ? buffer[at++] & 255 : -1; }
+    int read(byte[] bytes, int from, int count) {
+        Objects.checkFromIndexSize(from, count, bytes.length);
+        if (count == 0) return 0;
+        if (at == end && !fill()) return -1;
+        count = Math.min(count, end - at);
+        System.arraycopy(buffer, at, bytes, from, count);
+        at += count;
+        return count;
+    }
+    int available() { return end - at; }
+    void close() {
+        if (file > 0) Disk.close(file);
+        file = -1;
+    }
+}
+/// Every stream of a file has a buffer already, so this only passes everything on.
+@Package("java.io") class BufferedInputStream extends InputStream {
+    private final InputStream in;
+    BufferedInputStream(InputStream in) { this.in = in; }
+    BufferedInputStream(InputStream in, int size) { this(in); }
+    int read() { return in.read(); }
+    int read(byte[] bytes, int from, int count) { return in.read(bytes, from, count); }
+    int available() { return in.available(); }
+    void close() { in.close(); }
+}
+
+@Package("java.io") abstract class OutputStream implements Closeable {
+    abstract void write(int b);
+    void write(byte[] bytes) { write(bytes, 0, bytes.length); }
+    void write(byte[] bytes, int from, int count) {
+        Objects.checkFromIndexSize(from, count, bytes.length);
+        for (int i = 0; i < count; i++) write(bytes[from + i]);
+    }
+    void flush() {}
+    void close() { flush(); }
+}
+@Package("java.io") class ByteArrayOutputStream extends OutputStream {
+    private byte[] bytes = new byte[32];
+    private int size;
+    ByteArrayOutputStream() {}
+    ByteArrayOutputStream(int size) {}
+    void write(int b) {
+        if (size == bytes.length) bytes = Arrays.copyOf(bytes, size * 2);
+        bytes[size++] = (byte) b;
+    }
+    void write(byte[] more, int from, int count) {
+        Objects.checkFromIndexSize(from, count, more.length);
+        if (size + count > bytes.length) bytes = Arrays.copyOf(bytes, Arrays.larger(bytes.length, size + count));
+        System.arraycopy(more, from, bytes, size, count);
+        size += count;
+    }
+    int size() { return size; }
+    void reset() { size = 0; }
+    byte[] toByteArray() { return Arrays.copyOf(bytes, size); }
+    String toString() { return new String(bytes, 0, size); }
+}
+@Package("java.io") class FileOutputStream extends OutputStream {
+    private int file;
+    private final byte[] buffer = new byte[8192];
+    private int size;
+
+    FileOutputStream(int file) { this.file = file; }
+    FileOutputStream(String path) { this(path, false); }
+    FileOutputStream(String path, boolean append) { this(Disk.openOld(path, append ? Disk.APPEND : Disk.WRITE)); }
+    FileOutputStream(File path) { this(path.getPath(), false); }
+    FileOutputStream(File path, boolean append) { this(path.getPath(), append); }
+
+    private void writeNow(byte[] bytes, int from, int count) {
+        if (file < 0) throw new IOException("Stream Closed");
+        int result = Disk.write(file, bytes, from, count);
+        if (result < 0) throw new IOException(Disk.reason(result));
+    }
+    void write(int b) {
+        if (size == buffer.length) flush();
+        buffer[size++] = (byte) b;
+    }
+    void write(byte[] bytes, int from, int count) {
+        Objects.checkFromIndexSize(from, count, bytes.length);
+        if (count > buffer.length - size) flush();
+        if (count > buffer.length) {
+            writeNow(bytes, from, count);
+            return;
+        }
+        System.arraycopy(bytes, from, buffer, size, count);
+        size += count;
+    }
+    void flush() {
+        int count = size;
+        size = 0;
+        if (count > 0) writeNow(buffer, 0, count);
+    }
+    void close() {
+        if (file < 0) return;
+        try {
+            flush();
+        } finally {
+            if (file > 2) Disk.close(file);
+            file = -1;
+        }
+    }
+}
+@Package("java.io") class BufferedOutputStream extends OutputStream {
+    private final OutputStream out;
+    BufferedOutputStream(OutputStream out) { this.out = out; }
+    BufferedOutputStream(OutputStream out, int size) { this(out); }
+    void write(int b) { out.write(b); }
+    void write(byte[] bytes, int from, int count) { out.write(bytes, from, count); }
+    void flush() { out.flush(); }
+    void close() { out.close(); }
+}
+
+// ----- reading text -----
+
+@Package("java.io") abstract class Reader implements Closeable {
+    /// The next character as a number, or -1 at the end.
+    abstract int read();
+    int read(char[] chars) { return read(chars, 0, chars.length); }
+    int read(char[] chars, int from, int count) {
+        Objects.checkFromIndexSize(from, count, chars.length);
+        for (int i = 0; i < count; i++) {
+            int c = read();
+            if (c < 0) return i == 0 ? -1 : i;
+            chars[from + i] = (char) c;
+        }
+        return count;
+    }
+    boolean ready() { return true; }
+    void close() {}
+
+    /// The next line without what ends it, or `null` at the end.
+    protected String nextLine() {
+        int c = read();
+        if (c < 0) return null;
+        StringBuilder line = new StringBuilder();
+        for (; c >= 0 && c != '\n' && c != '\r'; c = read()) line.append((char) c);
+        if (c == '\r') skipNewline();
+        return line.toString();
+    }
+    protected void skipNewline() {}
+}
+@Package("java.io") class StringReader extends Reader {
+    private final char[] chars;
+    private int at;
+    StringReader(String text) { chars = text.toCharArray(); }
+    int read() { return at < chars.length ? (int) chars[at++] : -1; }
+    protected void skipNewline() { if (at < chars.length && chars[at] == '\n') at++; }
+}
+@Package("java.io") class InputStreamReader extends Reader {
+    private final InputStream in;
+    private byte[] bytes = new byte[8192];
+    private int at, end;
+    /// The last line ended with `\r`, so a `\n` that follows belongs to it.
+    private boolean skip;
+
+    InputStreamReader(InputStream in) { this.in = in; }
+    InputStreamReader(InputStream in, Charset charset) { this(in); }
+    InputStreamReader(InputStream in, String charset) { this(in); }
+
+    /// Reads more bytes behind those that are still needed.
+    private boolean fill() {
+        if (at > 0) {
+            System.arraycopy(bytes, at, bytes, 0, end - at);
+            end -= at;
+            at = 0;
+        }
+        if (end == bytes.length) bytes = Arrays.copyOf(bytes, end * 2);
+        int count = in.read(bytes, end, bytes.length - end);
+        if (count <= 0) return false;
+        end += count;
+        return true;
+    }
+    int read() {
+        if (at == end && !fill()) return -1;
+        int first = bytes[at] & 255;
+        if (skip && first == '\n') {
+            skip = false;
+            at++;
+            return read();
+        }
+        skip = false;
+        if (first < 128) {
+            at++;
+            return first;
+        }
+        int count = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : first >= 0xC0 ? 2 : 1;
+        while (end - at < count && fill()) {}
+        count = Math.min(count, end - at);
+        String c = new String(bytes, at, count);
+        if (c.length() > 1) {
+            at++;
+            return 0xFFFD;
+        }
+        at += count;
+        return c.charAt(0);
+    }
+    protected String nextLine() {
+        if (at == end && !fill()) return null;
+        if (skip && bytes[at] == '\n') {
+            at++;
+            skip = false;
+            if (at == end && !fill()) return null;
+        }
+        skip = false;
+        int done = 0;
+        while (true) {
+            int stop = at + done;
+            while (stop < end && bytes[stop] != '\n' && bytes[stop] != '\r') stop++;
+            done = stop - at;
+            if (stop < end) {
+                skip = bytes[stop] == '\r';
+                String line = new String(bytes, at, done);
+                at = stop + 1;
+                return line;
+            }
+            if (!fill()) {
+                String line = new String(bytes, at, done);
+                at = end;
+                return line;
+            }
+        }
+    }
+    protected void skipNewline() { skip = true; }
+    boolean ready() { return at < end || in.available() > 0; }
+    void close() { in.close(); }
+}
+@Package("java.io") class FileReader extends InputStreamReader {
+    FileReader(String path) { super(new FileInputStream(path)); }
+    FileReader(File path) { super(new FileInputStream(path)); }
+}
+/// Reads whole lines. The other readers have buffers of their own, so this one needs none.
+@Package("java.io") class BufferedReader extends Reader {
+    private final Reader in;
+    BufferedReader(Reader in) { this.in = in; }
+    BufferedReader(Reader in, int size) { this(in); }
+
+    int read() { return in.read(); }
+    /// The next line without what ends it, or `null` at the end.
+    String readLine() { return in.nextLine(); }
+    protected String nextLine() { return in.nextLine(); }
+    protected void skipNewline() { in.skipNewline(); }
+    Stream<String> lines() { return new Stream<String>(new LineSource(this)); }
+    boolean ready() { return in.ready(); }
+    void close() { in.close(); }
+}
+final class LineSource extends Source<String> {
+    private final BufferedReader in;
+    LineSource(BufferedReader in) { this.in = in; }
+    boolean next() {
+        value = in.readLine();
+        return value != null;
+    }
+}
+
+// ----- writing text -----
+
+@Package("java.io") abstract class Writer implements Closeable {
+    abstract void write(String text);
+    void write(int c) { write(String.valueOf((char) c)); }
+    void write(char[] chars) { write(String.valueOf(chars)); }
+    void write(char[] chars, int from, int count) { write(String.valueOf(chars, from, count)); }
+    void write(String text, int from, int count) { write(text.substring(from, from + count)); }
+    Writer append(CharSequence text) {
+        write(String.valueOf(text));
+        return this;
+    }
+    Writer append(char c) {
+        write(c);
+        return this;
+    }
+    void flush() {}
+    void close() { flush(); }
+}
+@Package("java.io") class StringWriter extends Writer {
+    private final StringBuilder text = new StringBuilder();
+    void write(String more) { text.append(more); }
+    void write(int c) { text.append((char) c); }
+    String toString() { return text.toString(); }
+}
+@Package("java.io") class OutputStreamWriter extends Writer {
+    private final OutputStream out;
+    OutputStreamWriter(OutputStream out) { this.out = out; }
+    OutputStreamWriter(OutputStream out, Charset charset) { this(out); }
+    OutputStreamWriter(OutputStream out, String charset) { this(out); }
+    void write(String text) { out.write(text.getBytes()); }
+    void flush() { out.flush(); }
+    void close() { out.close(); }
+}
+@Package("java.io") class FileWriter extends OutputStreamWriter {
+    FileWriter(String path) { super(new FileOutputStream(path)); }
+    FileWriter(String path, boolean append) { super(new FileOutputStream(path, append)); }
+    FileWriter(File path) { super(new FileOutputStream(path)); }
+    FileWriter(File path, boolean append) { super(new FileOutputStream(path, append)); }
+}
+@Package("java.io") class BufferedWriter extends Writer {
+    private final Writer out;
+    BufferedWriter(Writer out) { this.out = out; }
+    BufferedWriter(Writer out, int size) { this(out); }
+    void write(String text) { out.write(text); }
+    void newLine() { out.write("\n"); }
+    void flush() { out.flush(); }
+    void close() { out.close(); }
+}
+/// Writes values of all kinds as text.
+@Package("java.io") class PrintWriter extends Writer {
+    private final Writer out;
+    private final boolean flushes;
+
+    PrintWriter(Writer out) { this(out, false); }
+    PrintWriter(Writer out, boolean autoFlush) {
+        this.out = out;
+        flushes = autoFlush;
+    }
+    PrintWriter(OutputStream out) { this(new OutputStreamWriter(out), false); }
+    PrintWriter(OutputStream out, boolean autoFlush) { this(new OutputStreamWriter(out), autoFlush); }
+    PrintWriter(String path) { this(new FileWriter(path), false); }
+    PrintWriter(File path) { this(new FileWriter(path), false); }
+
+    void write(String text) { out.write(text); }
+    void flush() { out.flush(); }
+    void close() { out.close(); }
+    boolean checkError() { return false; }
+
+    void println() {
+        out.write("\n");
+        if (flushes) out.flush();
+    }
+    void println(String value) { line(String.valueOf(value)); }
+    void println(Object value) { line(String.valueOf(value)); }
+    void println(boolean value) { line(String.valueOf(value)); }
+    void println(char value) { line(String.valueOf(value)); }
+    void println(int value) { line(String.valueOf(value)); }
+    void println(long value) { line(String.valueOf(value)); }
+    void println(float value) { line(String.valueOf(value)); }
+    void println(double value) { line(String.valueOf(value)); }
+    void println(char[] value) { line(String.valueOf(value)); }
+    private void line(String text) {
+        out.write(text);
+        println();
+    }
+
+    void print(String value) { out.write(String.valueOf(value)); }
+    void print(Object value) { out.write(String.valueOf(value)); }
+    void print(boolean value) { out.write(String.valueOf(value)); }
+    void print(char value) { out.write(String.valueOf(value)); }
+    void print(int value) { out.write(String.valueOf(value)); }
+    void print(long value) { out.write(String.valueOf(value)); }
+    void print(float value) { out.write(String.valueOf(value)); }
+    void print(double value) { out.write(String.valueOf(value)); }
+    void print(char[] value) { out.write(String.valueOf(value)); }
+
+    PrintWriter printf(String format, Object... args) { return format(format, args); }
+    PrintWriter printf(Locale locale, String format, Object... args) { return format(locale, format, args); }
+    PrintWriter format(String format, Object... args) {
+        out.write(String.format(format, args));
+        return this;
+    }
+    PrintWriter format(Locale locale, String format, Object... args) {
+        out.write(String.format(locale, format, args));
+        return this;
+    }
+}
+
+// ----- words and numbers -----
+
+/// Takes words, numbers and lines out of a text: `new Scanner(System.in)`.
+@Package("java.util") final class Scanner implements Iterator<String>, Closeable {
+    private final Reader in;
+    /// What was read but not used yet.
+    private final StringBuilder ahead = new StringBuilder();
+    private int at;
+    private boolean isEnded, isClosed;
+    private Pattern between;
+
+    Scanner(String text) { in = new StringReader(text); }
+    Scanner(InputStream stream) { in = new InputStreamReader(stream); }
+    Scanner(Reader reader) { in = reader; }
+    Scanner(File file) { in = new FileReader(file); }
+    Scanner(Path file) { in = Files.newBufferedReader(file); }
+
+    Scanner useDelimiter(String pattern) { return useDelimiter(Pattern.compile(pattern)); }
+    Scanner useDelimiter(Pattern pattern) {
+        between = pattern;
+        return this;
+    }
+    Scanner useLocale(Locale locale) { return this; }
+
+    private void checkOpen() { if (isClosed) throw new IllegalStateException("Scanner closed"); }
+    /// Makes sure that there is a character at some position.
+    private boolean has(int position) {
+        while (position >= ahead.length()) {
+            if (isEnded) return false;
+            if (at > 4096) {
+                ahead.delete(0, at);
+                position -= at;
+                at = 0;
+            }
+            int c = in.read();
+            if (c < 0) {
+                isEnded = true;
+                return false;
+            }
+            ahead.append((char) c);
+        }
+        return true;
+    }
+    /// Where the next word starts and ends, seen from `at`. Without one, the start is negative.
+    private int start() {
+        int i = 0;
+        if (between == null) {
+            while (has(at + i)) {
+                if (!Character.isWhitespace(ahead.charAt(at + i))) return i;
+                i++;
+            }
+            return -1;
+        }
+        while (has(at + i)) i++;
+        Matcher m = between.matcher(ahead.substring(at));
+        int start = m.lookingAt() ? m.end() : 0;
+        return start < i ? start : -1;
+    }
+    private int end(int start) {
+        if (between == null) {
+            while (has(at + start) && !Character.isWhitespace(ahead.charAt(at + start))) start++;
+            return start;
+        }
+        String rest = ahead.substring(at + start);
+        Matcher m = between.matcher(rest);
+        while (m.find()) if (m.end() > m.start()) return start + m.start();
+        return start + rest.length();
+    }
+    /// The next word, or `null`. It stays there.
+    private String peek() {
+        checkOpen();
+        int start = start();
+        if (start < 0) return null;
+        int end = end(start);
+        return ahead.substring(at + start, at + end);
+    }
+    private void skip() { at += end(start()); }
+
+    boolean hasNext() { return peek() != null; }
+    String next() {
+        String word = peek();
+        if (word == null) throw new NoSuchElementException();
+        skip();
+        return word;
+    }
+    boolean hasNext(String pattern) {
+        String word = peek();
+        return word != null && word.matches(pattern);
+    }
+    boolean hasNextLine() {
+        checkOpen();
+        return has(at);
+    }
+    String nextLine() {
+        checkOpen();
+        if (!has(at)) throw new NoSuchElementException("No line found");
+        int count = 0;
+        while (has(at + count) && ahead.charAt(at + count) != '\n' && ahead.charAt(at + count) != '\r') count++;
+        String line = ahead.substring(at, at + count);
+        boolean isWindows = has(at + count) && ahead.charAt(at + count) == '\r' && has(at + count + 1) && ahead.charAt(at + count + 1) == '\n';
+        at = Math.min(at + count + (isWindows ? 2 : 1), ahead.length());
+        return line;
+    }
+
+    private <T> Nullable<T> as((String) -> T read) {
+        String word = peek();
+        if (word == null) return null;
+        try {
+            return read(word);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+    private <T> T take(Nullable<T> value) {
+        if (value == null) {
+            String word = peek();
+            if (word == null) throw new NoSuchElementException();
+            throw new InputMismatchException("For input string: \"" + word + "\"");
+        }
+        skip();
+        return (T) value;
+    }
+    boolean hasNextInt() { return as(w -> Integer.parseInt(w)) != null; }
+    boolean hasNextLong() { return as(w -> Long.parseLong(w)) != null; }
+    boolean hasNextDouble() { return as(w -> Double.parseDouble(w)) != null; }
+    boolean hasNextBoolean() {
+        String word = peek();
+        return word != null && (word.equalsIgnoreCase("true") || word.equalsIgnoreCase("false"));
+    }
+    int nextInt() { return take(as(w -> Integer.parseInt(w))); }
+    long nextLong() { return take(as(w -> Long.parseLong(w))); }
+    double nextDouble() { return take(as(w -> Double.parseDouble(w))); }
+    float nextFloat() { return (float) nextDouble(); }
+    boolean nextBoolean() { return take(hasNextBoolean() ? peek().equalsIgnoreCase("true") : null); }
+    void close() {
+        isClosed = true;
+        in.close();
+    }
+}

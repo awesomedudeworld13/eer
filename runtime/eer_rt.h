@@ -339,6 +339,23 @@ i32 eer_double_encode(void *to, i32 at, f64 v);
 i32 eer_float_encode(void *to, i32 at, f32 v);
 i32 eer_String_countChars(const void *bytes, i32 from, i32 to);
 void eer_write_bytes(i32 file, const void *bytes, i32 size);
+void eer_write_part(i32 file, const void *bytes, i32 from, i32 size);
+
+/* ----- class Disk ----- */
+
+i32 eer_Disk_open(EerString *path, i32 how);
+i32 eer_Disk_read(i32 file, void *bytes, i32 from, i32 count);
+i32 eer_Disk_write(i32 file, void *bytes, i32 from, i32 count);
+i32 eer_Disk_close(i32 file);
+i32 eer_Disk_kind(EerString *path);
+i64 eer_Disk_size(EerString *path);
+i64 eer_Disk_modified(EerString *path);
+i32 eer_Disk_remove(EerString *path);
+i32 eer_Disk_makeDirectory(EerString *path);
+i32 eer_Disk_rename(EerString *from, EerString *to);
+i32 eer_Disk_list(EerString *path, void *names);
+EerString *eer_Disk_reason(i32 error);
+EerString *eer_Disk_current(void);
 
 i32 eer_char_type(u32 c);
 i32 eer_char_flags(u32 c);

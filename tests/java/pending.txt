@@ -5,5 +5,3 @@
 09_lambdas/parser_combinators.java
 10_collections/arraylist_basics.java
 10_collections/optional_values.java
-10_collections/scanner_and_tokenizer.java
-10_collections/sequenced_collections.java

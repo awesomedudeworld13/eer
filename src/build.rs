@@ -24,6 +24,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("eer_rt.c", include_str!("../runtime/eer_rt.c")),
     ("eer_rt.h", include_str!("../runtime/eer_rt.h")),
     ("fdlibm.c", include_str!("../runtime/fdlibm.c")),
+    ("files.c", include_str!("../runtime/files.c")),
     ("format.c", include_str!("../runtime/format.c")),
     ("hardware.c", include_str!("../runtime/hardware.c")),
     ("hardware.h", include_str!("../runtime/hardware.h")),

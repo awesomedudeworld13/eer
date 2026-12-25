@@ -585,6 +585,10 @@ void eer_write_bytes(i32 file, const void *bytes, i32 size) {
     fwrite(EER_DATA(bytes), 1, (size_t) size, file == 2 ? stderr : stdout);
 }
 
+void eer_write_part(i32 file, const void *bytes, i32 from, i32 size) {
+    fwrite((const char *) EER_DATA(bytes) + from, 1, (size_t) size, file == 2 ? stderr : stdout);
+}
+
 /* ----- numbers as text ----- */
 
 EerString *eer_Text_ofLong(i64 v) {
