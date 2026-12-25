@@ -25,7 +25,7 @@ mod synth;
 mod unsafe_code;
 pub(crate) use unsafe_code::is_volatile;
 
-pub use class::{Class, Field};
+pub use class::Class;
 
 use crate::ast::{self, ClassKind};
 use crate::diag::Diagnostic;

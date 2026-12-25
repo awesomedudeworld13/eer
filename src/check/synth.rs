@@ -281,8 +281,3 @@ fn same_type(a: &TypeExpr, b: &TypeExpr) -> bool {
         _ => false,
     }
 }
-
-/// The hidden array with all constants of an enum.
-pub(crate) fn values_field() -> Sym {
-    Sym::new("$VALUES")
-}
