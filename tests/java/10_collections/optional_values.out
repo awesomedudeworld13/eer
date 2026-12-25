@@ -1,0 +1,18 @@
+true false false true
+text text other null
+Optional[text] Optional.empty Optional[5] Optional.empty Optional[[1]]
+1 expensive 2
+Optional[4] Optional.empty Optional.empty TEXT!
+Optional[text] Optional.empty Optional.empty
+Optional[21] Optional.empty Optional[12] Optional[13]
+have text, again text, nothing
+Ann: Rome, no street, 30
+Bob: unknown, no street, -1
+Zoe: unknown, no street, -1
+text text
+No value present
+own exception
+of does not take null
+true true false false
+sum 13
+7 false 0.5 OptionalInt[7] OptionalDouble.empty

@@ -1,0 +1,31 @@
+  2  A arrives with 2 items             line 1
+  2  A goes to counter 0                line 0
+  6  B arrives with 6 items             line 1
+  6  B goes to counter 1                line 0
+ 10  A leaves counter 0                 line 0
+ 11  C arrives with 2 items             line 1
+ 11  C goes to counter 0                line 0
+ 15  D arrives with 1 items             line 1
+ 16  E arrives with 2 items             line 2
+ 17  F arrives with 4 items             line 3
+ 19  C leaves counter 0                 line 3
+ 19  D goes to counter 0                line 2
+ 21  G arrives with 5 items             line 3
+ 22  H arrives with 5 items             line 4
+ 24  I sees the line and leaves         line 4
+ 24  D leaves counter 0                 line 4
+ 24  E goes to counter 0                line 3
+ 26  B leaves counter 1                 line 3
+ 26  F goes to counter 1                line 2
+ 32  E leaves counter 0                 line 2
+ 32  G goes to counter 0                line 1
+ 40  F leaves counter 1                 line 1
+ 40  H goes to counter 1                line 0
+ 49  G leaves counter 0                 line 0
+ 57  H leaves counter 1                 line 0
+end 57, served 8, left 1, longest line 4, wait 6.25 on average, 8 in the middle, 18 at most, busy 80% 89%
+1 counters: end 2113, served 178, left 322, longest line 4, wait 42.56 on average, 43 in the middle, 68 at most, busy 99%
+2 counters: end 2092, served 338, left 162, longest line 4, wait 18.44 on average, 19 in the middle, 35 at most, busy 99% 99%
+3 counters: end 2077, served 468, left 32, longest line 4, wait 5.87 on average, 5 in the middle, 24 at most, busy 95% 93% 88%
+4 counters: end 2072, served 497, left 3, longest line 4, wait 1.18 on average, 0 in the middle, 14 at most, busy 83% 81% 69% 60%
+tick5 tick10 bell tick15 late tick20 at 20

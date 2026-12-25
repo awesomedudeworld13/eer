@@ -1,0 +1,16 @@
+caesar 3: Dwwdfn dw Gdzq, abc! true
+caesar 13: Nggnpx ng Qnja, klm! true
+caesar 26: Attack at Dawn, xyz! true
+caesar -1: Zsszbj zs Czvm, wxy! true
+caesar 29: Dwwdfn dw Gdzq, abc! true
+vigenere: Lxfopv ef Rnhr, jmm! > Attack at Dawn, xyz!
+atbash: Zggzxp zg Wzdm, cba! true
+rails 1: WEAREDISCOVERED WEAREDISCOVERED
+rails 2: WAEICVRDERDSOEE WEAREDISCOVERED
+rails 3: WECRERDSOEEAIVD WEAREDISCOVERED
+rails 4: WIREDSEEAECVDRO WEAREDISCOVERED
+xor: 18001a19000d secret
+square: playf irexm bcdgh knoqs tuvwz
+playfair: bmodzbxdnabekudmuixmmouvif hidethegoldinthetrexestump
+crack: 7 24 0
+morse: ... --- ... / .-- . / ... .. -. -.-

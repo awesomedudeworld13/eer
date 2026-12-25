@@ -3,6 +3,7 @@
 //! - `tests/run/*.eer`: the output of the program is in `*.expected`.
 //! - `tests/errors/*.eer`: programs with mistakes; the compiler's messages are in `*.expected`.
 //! - `tests/java/**/*.java`: valid Java programs; `*.out` holds what the real Java printed.
+//!   `tests/java/pending.txt` lists the ones that Eer cannot run yet.
 //!
 //! `EER_BLESS=1 cargo test` writes the expected files anew. `EER_TEST=text` runs only the
 //! programs whose path contains that text. `EER_CC=gcc` tests with another C compiler.
@@ -57,6 +58,31 @@ fn eer(args: &[&str], file: &Path) -> Output {
     }
 }
 
+/// Runs `test` on each file, several at a time, and collects what it reports.
+fn for_all(files: &[PathBuf], test: impl Fn(&Path) -> Option<String> + Sync) -> Vec<String> {
+    let next = AtomicUsize::new(0);
+    let reports = Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if let Some(report) = test(file) {
+                        reports.lock().unwrap().push(report);
+                    }
+                }
+            });
+        }
+    });
+    let mut reports = reports.into_inner().unwrap();
+    reports.sort();
+    reports
+}
+
+fn relative(file: &Path) -> String {
+    file.strip_prefix(root()).unwrap().display().to_string()
+}
+
 /// The first lines that differ, for a message that shows the problem at a glance.
 fn difference(expected: &str, actual: &str) -> String {
     let (e, a): (Vec<&str>, Vec<&str>) = (expected.lines().collect(), actual.lines().collect());
@@ -65,42 +91,28 @@ fn difference(expected: &str, actual: &str) -> String {
     format!("line {}:\n    expected: {}\n    actual:   {}", line + 1, show(&e), show(&a))
 }
 
-/// Runs `test` on each file, several at a time, and fails with a list of what went wrong.
-fn check_all(files: Vec<PathBuf>, expected: &str, test: impl Fn(&Path) -> String + Sync) {
+/// Compares what `test` returns for each file with the file next to it.
+fn check_all(files: Vec<PathBuf>, test: impl Fn(&Path) -> String + Sync) {
     let bless = std::env::var_os("EER_BLESS").is_some();
-    let next = AtomicUsize::new(0);
-    let failures = Mutex::new(Vec::new());
-    let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
-    std::thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|| {
-                while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let actual = test(file);
-                    let expected = file.with_extension(expected);
-                    let want = std::fs::read_to_string(&expected).unwrap_or_default();
-                    if want == actual {
-                        continue;
-                    }
-                    if bless && !file.to_string_lossy().ends_with(".java") {
-                        std::fs::write(&expected, &actual).unwrap();
-                        continue;
-                    }
-                    let name = file.strip_prefix(root()).unwrap().display();
-                    let text = format!("{name}: {}", difference(&want, &actual));
-                    failures.lock().unwrap().push(text);
-                }
-            });
+    let failures = for_all(&files, |file| {
+        let actual = test(file);
+        let expected = file.with_extension("expected");
+        let want = std::fs::read_to_string(&expected).unwrap_or_default();
+        if want == actual {
+            return None;
         }
+        if bless {
+            std::fs::write(&expected, &actual).unwrap();
+            return None;
+        }
+        Some(format!("{}: {}", relative(file), difference(&want, &actual)))
     });
-    let mut failures = failures.into_inner().unwrap();
-    failures.sort();
-    assert!(
-        failures.is_empty(),
-        "{} of {} programs failed\n\n{}\n",
-        failures.len(),
-        files.len(),
-        failures.join("\n")
-    );
+    fail_with(&failures, files.len());
+}
+
+fn fail_with(failures: &[String], total: usize) {
+    let count = failures.len();
+    assert!(count == 0, "{count} of {total} programs failed\n\n{}\n", failures.join("\n"));
 }
 
 /// What a program printed, with messages and the exit code if it failed.
@@ -118,12 +130,46 @@ fn transcript(file: &Path) -> String {
 
 #[test]
 fn programs() {
-    check_all(files(&root().join("tests/run"), "eer"), "expected", transcript);
+    check_all(files(&root().join("tests/run"), "eer"), transcript);
 }
 
 #[test]
 fn mistakes() {
-    check_all(files(&root().join("tests/errors"), "eer"), "expected", |file| {
-        eer(&["check"], file).stderr
+    check_all(files(&root().join("tests/errors"), "eer"), |file| eer(&["check"], file).stderr);
+}
+
+/// Java programs print the same as with the real Java, unless they are on the list of those that
+/// do not work yet. One that works has to leave the list, so that it stays that way.
+#[test]
+fn java() {
+    let folder = root().join("tests/java");
+    let list = folder.join("pending.txt");
+    let pending = std::fs::read_to_string(&list).unwrap_or_default();
+    let is_pending = |name: &str| pending.lines().any(|line| line == name);
+    let files = files(&folder, "java");
+    let name_of = |file: &Path| file.strip_prefix(&folder).unwrap().display().to_string();
+    let run = |file: &Path| {
+        let want = std::fs::read_to_string(file.with_extension("out")).unwrap_or_default();
+        let got = eer(&["run"], file);
+        let works = got.stdout == want && got.code == Some(0);
+        (works, want, got)
+    };
+    if std::env::var_os("EER_BLESS").is_some() {
+        let names = for_all(&files, |file| (!run(file).0).then(|| name_of(file) + "\n"));
+        std::fs::write(&list, names.concat()).unwrap();
+        return;
+    }
+    let failures = for_all(&files, |file| {
+        let name = name_of(file);
+        let (works, want, got) = run(file);
+        match (works, is_pending(&name)) {
+            (true, false) | (false, true) => None,
+            (true, true) => Some(format!("{name} works now: take it off tests/java/pending.txt")),
+            (false, false) => {
+                let errors: String = got.stderr.lines().take(5).map(|l| format!("\n    {l}")).collect();
+                Some(format!("{name}: {}{errors}", difference(&want, &got.stdout)))
+            }
+        }
     });
+    fail_with(&failures, files.len());
 }

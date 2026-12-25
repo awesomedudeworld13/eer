@@ -1,0 +1,57 @@
+int max 2147483647
+int min -2147483648
+max + 1 = -2147483648
+min - 1 = 2147483647
+-min = -2147483648
+abs(min) = -2147483648
+max + max = -2
+max * 2 = -2
+max * max = 1
+min * min = 0
+min * -1 = -2147483648
+65536 * 65536 = 0
+46341 * 46341 = -2147479015
+max + 1 > max: false
+7 + 1 > 7: true
+long max + 1 > max: false
+max as long + 1 > max: true
+doublings until negative: 31
+steps until negative: 5
+steps down until positive: 3
+wrong = -727379968
+right = 1000000000000
+seconds per century, in int: -1141367296
+seconds per century, in long: 3153600000
+11! = 39916800 or 39916800
+12! = 479001600 or 479001600
+13! = 1932053504 or 6227020800
+14! = 1278945280 or 87178291200
+15! = 2004310016 or 1307674368000
+16! = 2004189184 or 20922789888000
+17! = -288522240 or 355687428096000
+18! = -898433024 or 6402373705728000
+20! = 2432902008176640000
+21! = -4249290049419214848
+long max 9223372036854775807
+long min -9223372036854775808
+lmax + 1 = -9223372036854775808
+lmin - 1 = 9223372036854775807
+-lmin = -9223372036854775808
+abs(lmin) = -9223372036854775808
+lmax * 3 = 9223372036854775805
+max + 1L = 2147483648
+byte 127 ++ = -128
+and back = 127
+short -32768 -- = 32767
+int max ++ = -2147483648
+-- long min = 9223372036854775807
+(low + high) / 2 = -97483648
+(low + high) >>> 1 = 2050000000
+low + (high - low) / 2 = 2050000000
+hash of overflow: 1836153558
+hash of empty: 7
+random step 0: -740551042
+random step 1: -1492899873
+random step 2: -698016724
+random step 3: 229283573
+random step 4: -1038148470

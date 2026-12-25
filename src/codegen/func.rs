@@ -11,7 +11,7 @@ use crate::ast::BinOp;
 use crate::ir::*;
 use crate::source::Span;
 use crate::types::{ClassId, Ty};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 
 /// A C expression without side effects.
@@ -366,6 +366,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.loop_stmt(*target, cond.as_ref(), *test_first, step, body, fresh);
                 self.checked = checked;
             }
+            StmtKind::Switch(s) => self.switch(s),
             StmtKind::Block(target, body) => {
                 self.emit("{");
                 self.block(body);
@@ -458,6 +459,87 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         self.emit("}");
         self.break_label(target);
+    }
+
+    fn switch(&mut self, s: &Switch) {
+        if let Some(e) = &s.required {
+            let v = self.expr(e);
+            self.not_null(v, e, "this `switch` cannot choose a case");
+        }
+        let t = s.target.0;
+        // What one test finds out does not hold in a group that an earlier one leads to.
+        let checked = self.checked.clone();
+        let mut tests = s.tests.iter().peekable();
+        while let Some((test, group)) = tests.next() {
+            match test {
+                Test::If(e) => {
+                    self.line(e.span);
+                    let v = self.expr(e);
+                    self.emit(format!("if ({}) goto case_{t}_{group};", v.c));
+                }
+                Test::Is(first) => {
+                    let mut constants = vec![(first, *group)];
+                    while let Some((Test::Is(c), group)) = tests.peek() {
+                        constants.push((c, *group));
+                        tests.next();
+                    }
+                    self.compare(s, &constants);
+                }
+            }
+        }
+        if let Some(group) = s.default {
+            self.emit(format!("goto case_{t}_{group};"));
+        } else if s.is_complete {
+            self.emit("__builtin_unreachable();");
+        } else {
+            self.used_breaks.insert(s.target);
+            self.emit(format!("goto break_{t};"));
+        }
+        self.emit("{");
+        for (i, group) in s.groups.iter().enumerate() {
+            self.checked = checked.clone();
+            self.emit(format!("case_{t}_{i}:;"));
+            self.block(group);
+        }
+        self.emit("}");
+        self.checked = checked;
+        self.break_label(s.target);
+    }
+
+    /// Goes to the group that belongs to the value of a `switch`, if it is one of these.
+    fn compare(&mut self, s: &Switch, constants: &[(&Const, usize)]) {
+        let (t, ty) = (s.target.0, s.subject.ty);
+        let v = self.expr(&s.subject);
+        let v = self.atom(v, ty).c;
+        if ty == Ty::STRING {
+            let mut by_hash: BTreeMap<i32, Vec<String>> = BTreeMap::new();
+            for (c, group) in constants {
+                let Const::Str(text) = c else { continue };
+                let test = format!("if (eer_string_equals({v}, {})) goto case_{t}_{group};", self.g.constant(c, ty));
+                by_hash.entry(names::java_hash(text)).or_default().push(test);
+            }
+            if constants.len() < 5 {
+                by_hash.values().flatten().for_each(|test| self.emit(test));
+                return;
+            }
+            self.emit(format!("switch (eer_String_hashCode({v})) {{"));
+            for (hash, tests) in by_hash {
+                self.emit(format!("case {}: {} break;", names::int(hash.into(), Ty::INT), tests.join(" ")));
+            }
+        } else if ty.is_floating() {
+            for (c, group) in constants {
+                let c = self.g.constant(c, ty);
+                self.emit(format!("if ({v} == {c}) goto case_{t}_{group};"));
+            }
+            return;
+        } else {
+            self.emit(format!("switch ({v}) {{"));
+            for (c, group) in constants {
+                let c = self.g.constant(c, ty);
+                self.emit(format!("case {c}: goto case_{t}_{group};"));
+            }
+        }
+        self.emit("}");
     }
 
     fn break_label(&mut self, t: TargetId) {
@@ -808,11 +890,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
         if from.is_floating() {
             if let Some(int) = to.int_ty() {
                 // Out-of-range values are undefined in C but defined in Java.
-                let sign = if int.signed { "i" } else { "u" };
+                // Small types and `char` go through `int`.
+                let through_int = int.bits < 32 || to == Ty::CHAR;
+                let sign = if int.signed || through_int { "i" } else { "u" };
                 let wide = if int.bits == 64 { 64 } else { 32 };
-                let sign = if int.bits < 32 { "i" } else { sign };
                 let value = format!("eer_f64_to_{sign}{wide}({c})");
-                if int.bits < 32 {
+                if through_int {
                     return format!("(({}) {value})", self.g.cty(to));
                 }
                 return value;

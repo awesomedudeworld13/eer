@@ -1,7 +1,7 @@
 //! Classes: their parents, fields and methods, and which version of a method an object has.
 
 use super::*;
-use crate::ast::{FuncDecl, FuncKind, Init, StmtKind, Visibility};
+use crate::ast::{FuncDecl, FuncKind, Init, StmtKind, TypeExprKind, Visibility};
 use crate::diag::closest;
 use crate::ir::{Callee, Expr, ExprKind, InitId, Stmt};
 
@@ -782,6 +782,40 @@ impl<'a> Checker<'a> {
         if !ast.mods.is_abstract && !matches!(ast.kind, ClassKind::Interface | ClassKind::Struct) {
             self.check_complete(c, &ast);
         }
+        self.check_sealed(c);
+    }
+
+    /// A sealed class lists the classes that extend it, or has them all in its own file.
+    fn check_sealed(&mut self, c: ClassId) {
+        self.supertypes(c);
+        let class = self.class(c);
+        let (template, span) = (class.template, class.span);
+        let parents: Vec<ClassId> = class.parent.iter().chain(&class.interfaces).copied().collect();
+        for p in parents {
+            let t = self.class_template(p);
+            if !t.ast.mods.is_sealed {
+                continue;
+            }
+            let (ast, env) = (t.ast.clone(), self.class_env(p));
+            let is_permitted = if ast.permits.is_empty() {
+                env.file == self.class_template(c).env.file && self.class_template(c).base.is_none()
+            } else {
+                ast.permits.iter().any(|t| {
+                    let TypeExprKind::Named { path, .. } = &t.kind else { return false };
+                    let found = self.in_env(env.clone(), |s| s.find_type(path));
+                    matches!(found, Some(TypeName::Class(id, _)) if id == template)
+                })
+            };
+            if !is_permitted {
+                let (name, parent) = (self.class(c).name.clone(), self.class(p).name.clone());
+                let mut d = Diagnostic::error(span, format!("`{parent}` is sealed and does not allow `{name}`"));
+                d = d.help(match ast.permits.is_empty() {
+                    true => "without `permits`, only named classes in the same file can extend it",
+                    false => "add the class to the `permits` list",
+                });
+                self.report(d);
+            }
+        }
     }
 
     /// A class without `abstract` must have a body for every method.
@@ -848,6 +882,11 @@ impl<'a> Checker<'a> {
             }
         }
         let Some(o) = overridden else {
+            // `@Override` also marks the accessor of a record.
+            let components = &self.class_template(c).ast.components;
+            if ast.params.is_empty() && components.iter().any(|p| p.name == ast.name) {
+                return;
+            }
             if let Some(attr) = ast.mods.attr("Override") {
                 let msg = format!("`{}` does not override anything", ast.name);
                 let mut d = Diagnostic::error(attr.span, msg);

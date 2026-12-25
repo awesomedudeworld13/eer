@@ -1,0 +1,24 @@
+abracadabra: (a((cd)(br)))
+  {a=0, b=110, c=100, d=101, r=111}
+  23 of 88 bits, 01101110100010101101110 [7, 110, -118, -36]
+  true true
+  entropy 2.0404, average length 2.0909
+aaaa: a
+  {a=0}
+  4 of 32 bits, 0000 [4, 0]
+  true true
+  entropy 0.0000, average length 1.0000
+mississippi river: ((s(pr))((( e)(mv))i))
+  { =1000, e=1001, i=11, m=1010, p=010, r=011, s=00, v=1011}
+  46 of 136 bits,  [6, -84, 48, -46, -31, -9, 44]
+  true true
+  entropy 2.6987, average length 2.7059
+she sells sea shells by the sea shore: ((((ya)h)s)((l((bo)(rt)))( e)))
+  { =110, a=0001, b=10100, e=111, h=001, l=100, o=10101, r=10110, s=01, t=10111, y=0000}
+  114 of 296 bits,  [2, 79, -49, -111, -49, 28, -97, 35, -88, 26, -25, -25, -114, 77, 109, -64]
+  true true
+  entropy 3.0121, average length 3.0811
+nothing to encode
+[116, 111, 98, 101, 111, 114, 110, 111, 116, 128, 130, 132, 137, 131, 133, 135] true
+[97, 128, 129, 97] true
+[120] true

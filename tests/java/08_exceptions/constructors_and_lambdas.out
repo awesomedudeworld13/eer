@@ -1,0 +1,16 @@
+size -1, part still 1, made 2
+[Parent, part 7, Child]
+parent failed [Parent] true
+the field was made first: [part 1]
+now the field fails first: size -1
+content of a
+name is missing
+content of b
+wrapped: name is missing
+12 -1 none
+true false [/ by zero]
+three after [1, 2]
+3 is odd, n 3
+[fine, cleanup, handled bad, cleanup, cleanup, outside worse]
+no value for k, size 0
+empty word

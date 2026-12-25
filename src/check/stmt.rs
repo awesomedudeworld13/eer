@@ -36,7 +36,7 @@ impl<'a> Checker<'a> {
 
     /// Checks the body of an `if` or a loop, which has its own scope even without braces.
     /// `names` come from patterns in the condition.
-    fn body(&mut self, s: &ast::Stmt, names: &[(Sym, LocalId)]) -> Vec<Stmt> {
+    pub(crate) fn body(&mut self, s: &ast::Stmt, names: &[(Sym, LocalId)]) -> Vec<Stmt> {
         self.scoped(|c| {
             c.bind(names);
             let mut out = Vec::new();
@@ -177,6 +177,8 @@ impl<'a> Checker<'a> {
                 StmtKind::Assert { cond, text, message }
             }
             Ast::ForEach(f) => StmtKind::Block(None, self.for_each(f, label, span)),
+            Ast::Switch(s) => StmtKind::Block(None, self.switch_stmt(s)),
+            Ast::Yield(e) => return self.give(e, out),
             Ast::Class(decl) => return self.local_class(decl),
             _ => {
                 self.error(span, "this statement is not supported yet");
@@ -187,7 +189,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks an expression whose value nobody sees.
-    fn effect(&mut self, e: &ast::Expr) -> Expr {
+    pub(crate) fn effect(&mut self, e: &ast::Expr) -> Expr {
         let mut value = self.expr(e, None);
         // Then `i++` can work like `++i`.
         if let ExprKind::OpAssign { old, .. } = &mut value.kind {
@@ -358,10 +360,10 @@ impl<'a> Checker<'a> {
 
     // ----- jumps and loops -----
 
-    fn push_target(&mut self, label: Option<Sym>, is_loop: bool) -> TargetId {
+    pub(crate) fn push_target(&mut self, label: Option<Sym>, is_loop: bool) -> TargetId {
         let id = TargetId(self.next_target);
         self.next_target += 1;
-        self.cx().targets.push(Target { id, label, is_loop, breaks: None, continues: None });
+        self.cx().targets.push(Target { id, label, is_loop, breaks: None, continues: None, result: None });
         id
     }
 
@@ -388,7 +390,13 @@ impl<'a> Checker<'a> {
         };
     }
 
-    fn jump(&mut self, label: Option<(Sym, Span)>, is_break: bool, span: Span, out: &mut Vec<Stmt>) {
+    pub(crate) fn jump(
+        &mut self,
+        label: Option<(Sym, Span)>,
+        is_break: bool,
+        span: Span,
+        out: &mut Vec<Stmt>,
+    ) {
         let word = if is_break { "break" } else { "continue" };
         let cx = self.cx();
         let found = cx.targets.iter().rposition(|t| match label {
@@ -396,6 +404,9 @@ impl<'a> Checker<'a> {
             // Only a named `break` leaves a plain block.
             None => t.is_loop || (is_break && t.label.is_none()),
         });
+        if cx.targets[found.unwrap_or(0)..].iter().any(|t| t.result.is_some()) {
+            return self.leaves_value(word, span);
+        }
         let Some(i) = found else {
             match label {
                 Some((label, at)) => self.error(at, format!("there is no label `{label}` around this")),
@@ -407,6 +418,20 @@ impl<'a> Checker<'a> {
             self.error(span, "`continue` needs the label of a loop");
             return;
         }
+        self.jump_to(i, is_break, span, out);
+    }
+
+    fn leaves_value(&mut self, word: &str, span: Span) {
+        self.report(
+            Diagnostic::error(span, format!("`{word}` cannot leave a `switch` that gives a value"))
+                .help("write `yield value;` to end the case"),
+        );
+        self.cx().flow.live = false;
+    }
+
+    /// Leaves or repeats a target, given by its position.
+    pub(crate) fn jump_to(&mut self, i: usize, is_break: bool, span: Span, out: &mut Vec<Stmt>) {
+        let cx = self.cx();
         let flow = cx.flow.clone();
         cx.flow.live = false;
         let target = &mut cx.targets[i];
@@ -421,6 +446,9 @@ impl<'a> Checker<'a> {
     }
 
     fn return_stmt(&mut self, value: Option<&ast::Expr>, span: Span) -> StmtKind {
+        if self.cx().targets.iter().any(|t| t.result.is_some()) {
+            self.leaves_value("return", span);
+        }
         let Some(ret) = self.cx().ret else {
             // A lambda whose result type depends on what it returns.
             let value = value.map(|e| self.expr(e, None));

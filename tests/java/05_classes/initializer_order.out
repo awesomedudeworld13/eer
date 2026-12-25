@@ -1,0 +1,37 @@
+1. static field of the main class
+2. static block of the main class
+3. main starts
+4. Parent static field
+5. Parent static block, a = 4
+6. Child static block
+7. Child static field
+8. Parent field b
+9. Parent block, b = 8
+10. Parent field c
+11. Parent constructor, c = 10
+12. Child field e
+13. Child block
+14. Child(String) default, e = 12
+15. Child()
+16. second object
+17. Parent field b
+18. Parent block, b = 17
+19. Parent field c
+20. Parent constructor, c = 19
+21. Child field e
+22. Child block
+23. Child(String) again, e = 21
+24. only a parent
+25. Parent field b
+26. Parent block, b = 25
+27. Parent field c
+28. Parent constructor, c = 27
+d = 7, a = 4, first = 1
+0 5 50
+0 7 7
+3 13
+2187 abcd 3280
+29. part left
+30. part middle
+31. Whole constructor
+32. part right

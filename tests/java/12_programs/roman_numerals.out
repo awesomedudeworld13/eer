@@ -1,0 +1,23 @@
+1=I 4=IV 9=IX 14=XIV 40=XL 90=XC 400=CD 444=CDXLIV 1666=MDCLXVI 1994=MCMXCIV 2024=MMXXIV 3999=MMMCMXCIX 
+wrong 0, different 3999, longest 3888 MMMDCCCLXXXVIII, letters 30000
+XIV true, IIII false, IC false, VX false,  false, MMMCMXCIX true, MMMM false, ABC false, iv false, 
+XX + II = XXII
+M - I = CMXCIX
+XII * XII = CXLIV
+C / III = XXXIII
+I - I: 0 cannot be written
+X ^ II: operator ^
+X + Q: not a numeral: Q
+MMM + MMM: 6000 cannot be written
+[George II, George V, Louis IV, Louis VIII, Louis IX, Louis XIV]
+0 zero
+13 thirteen
+21 twenty-one
+80 eighty
+100 one hundred
+342 three hundred and forty-two
+1000 one thousand
+12345 twelve thousand three hundred and forty-five
+1000001 one million one
+2147483647 two billion one hundred and forty-seven million four hundred and eighty-three thousand six hundred and forty-seven
+-7 minus seven

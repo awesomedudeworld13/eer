@@ -17,6 +17,7 @@ mod pattern;
 mod resolve;
 mod statics;
 mod stmt;
+mod switch;
 mod synth;
 
 pub use class::{Class, Field};
@@ -152,6 +153,8 @@ pub(crate) struct Target {
     /// The state after all `break`s out of this target.
     pub breaks: Option<Flow>,
     pub continues: Option<Flow>,
+    /// For a `switch` that gives a value: where `yield` puts it.
+    pub result: Option<switch::Outcome>,
 }
 
 pub(crate) struct LocalInfo {

@@ -311,6 +311,11 @@ impl Parser {
                 Tok::Kw(Kw::Default) => m.is_default = true,
                 Tok::Kw(Kw::Volatile) => m.is_volatile = true,
                 Tok::Kw(Kw::Transient | Kw::Synchronized) => {}
+                Tok::Ident(s) if s.as_str() == "sealed" && self.is_modifier(1) => m.is_sealed = true,
+                Tok::Ident(s) if s.as_str() == "non" && self.is_non_sealed() => {
+                    self.bump();
+                    self.bump();
+                }
                 Tok::Kw(Kw::Unsafe) if *self.tok_at(1) != Tok::P(P::LBrace) => m.is_unsafe = true,
                 Tok::Kw(Kw::Const) => {
                     let d = Diagnostic::error(self.span(), "`const` is not used in Eer")
@@ -338,6 +343,21 @@ impl Parser {
             }
             self.bump();
         }
+    }
+
+    /// Whether a word like `sealed`, which can also be a name, is followed by a declaration.
+    fn is_modifier(&self, next: usize) -> bool {
+        match self.tok_at(next) {
+            Tok::Kw(_) => true,
+            Tok::Ident(s) => matches!(s.as_str(), "record" | "sealed"),
+            _ => false,
+        }
+    }
+
+    fn is_non_sealed(&self) -> bool {
+        *self.tok_at(1) == Tok::P(P::Minus)
+            && matches!(self.tok_at(2), Tok::Ident(s) if s.as_str() == "sealed")
+            && self.is_modifier(3)
     }
 
     /// Parses one declaration. `class` is the name of the class it is in, if any.
@@ -668,6 +688,7 @@ impl Parser {
         let components = if kind == ClassKind::Record { self.params(false)? } else { Vec::new() };
         let mut parent = None;
         let mut interfaces = Vec::new();
+        let mut permits = Vec::new();
         loop {
             if self.eat_kw(Kw::Extends) {
                 if kind == ClassKind::Interface {
@@ -688,6 +709,12 @@ impl Parser {
                 while self.eat(P::Comma) {
                     interfaces.push(self.ty()?);
                 }
+            } else if self.at_name("permits") {
+                self.bump();
+                permits.push(self.ty()?);
+                while self.eat(P::Comma) {
+                    permits.push(self.ty()?);
+                }
             } else if self.eat(P::Colon) {
                 let d = Diagnostic::error(self.prev_span(), "expected `extends` or `implements`")
                     .help("for example `class Dog extends Animal`");
@@ -703,6 +730,7 @@ impl Parser {
             type_params,
             parent,
             interfaces,
+            permits,
             fields: Vec::new(),
             methods: Vec::new(),
             inits: Vec::new(),
@@ -1010,6 +1038,14 @@ impl Parser {
                     "asm" if *self.tok_at(1) == Tok::P(P::LParen) => return self.asm(),
                     "record" if self.at_class_start() => {
                         return Ok(StmtKind::Class(self.class(Modifiers::default())?));
+                    }
+                    "sealed" if self.is_modifier(1) => {
+                        let mods = self.modifiers()?;
+                        return Ok(StmtKind::Class(self.class(mods)?));
+                    }
+                    "non" if self.is_non_sealed() => {
+                        let mods = self.modifiers()?;
+                        return Ok(StmtKind::Class(self.class(mods)?));
                     }
                     _ => {}
                 }

@@ -1,0 +1,15 @@
+1 6 null {}
+7 3 {b=7, c=3}
+100 100 1 null false
+8 null null {b=8, d=100}
+16 1 null null {b=16, n=1}
+{3=[the], 2=[and], 1=[bird, cat, dog]}
+{a=dd, b=d, c=t, d=g, t=eee}
+{a=and, b=bird, c=cat, d=dog, t=the}
+{bolts=-7, nails=100, nuts=104} 881
+{nails=100, nuts=104}
+{nails=100}
+{a=1} true true
+155117520 with 225 calls
+{dutch=[cid], english=[ann, cid], french=[ann, bob, cid]}
+369 147 258

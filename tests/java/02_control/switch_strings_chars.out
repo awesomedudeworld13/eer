@@ -1,0 +1,31 @@
+[start] starting
+[stop] stopping
+[halt] stopping
+[] empty
+[Start] capital start
+[STOP] unknown STOP
+[starts] unknown starts
+[ start] unknown  start
+built at run time: starting
+from a builder: stopping
+from a substring: starting
+lower case: stopping
+AaAa 2031744 -> 1
+BBBB 2031744 -> 2
+AaBB 2031744 -> 3
+BBAa 2031744 -> 4
+Aa 2112 -> 5
+BB 2112 -> 6
+C# 2112 -> 0
+AaA 65537 -> 0
+cba ba a ?z z
+3 1 1 10 0 100 0 4 2 0 1 -2 3 3 1 3 3 -1 total 132
+17 + 5 = 22
+17 - 5 = 12
+17 * 5 = 85
+17 / 5 = 3
+17 % 5 = 2
+17 ? 5 = -1
+vowels 6, letters 14, spaces 3
+red green yellow red green yellow red 
+starts with t

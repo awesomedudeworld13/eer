@@ -1,0 +1,48 @@
+a,b,c -> 3: [a] [b] [c]
+abc -> 1: [abc]
+(empty) -> 1: []
+, -> 0:
+,,, -> 0:
+,a -> 2: [] [a]
+a, -> 1: [a]
+a,b,, -> 2: [a] [b]
+,,a,,b,, -> 5: [] [] [a] [] [b]
+limit 2 -> 2: [a] [b,c]
+limit 1 -> 1: [a,b,c]
+limit 10 -> 5: [a] [b] [c] [] []
+limit -1 -> 4: [a] [b] [] []
+limit 0 -> 2: [a] [b]
+limit 3 -> 3: [] [] [,,]
+space -> 4: [one] [two] [] [three]
+spaces -> 3: [one] [two] [three]
+leading space -> 4: [] [one] [two] [three]
+trimmed -> 3: [one] [two] [three]
+only spaces -> 0:
+dot -> 4: [192] [168] [0] [1]
+pipe -> 3: [a] [b] [c]
+plus -> 3: [1] [2] [3]
+two characters -> 3: [a] [b] [c,d]
+word -> 3: [1] [2] [3]
+arrow -> 3: [x] [y] [z]
+semicolon -> 2: [k=v] [q=w]
+letter -> 3: [b] [n] [n]
+tab -> 4: [a] [b] [] [c]
+newline -> 4: [l1] [l2] [] [l4]
+every letter -> 3: [a] [b] [c]
+a,b,c
+ab
+alone
+[]
+a-null-
+usr/lib
+from a list
+|
+1.2.3
+{}
+{x, y, z} 9
+nothing
+name=Ann age=30 city=Oslo (3 without a limit)
+name=Bob age=? city=Rome (3 without a limit)
+name=Cid age=25 city=? (2 without a limit)
+fox brown quick The|4
+124

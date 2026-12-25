@@ -1,0 +1,7 @@
+Base[base init]
+Base[child init 0,null,false,no array,0,9,fixed,0] Child[5,text,true,3,88,9,fixed,8]
+now 5,text,true,3,88,9,fixed,8
+Base[grandchild init 0 child init 0,null,false,no array,0,9,fixed,0] Child[5,text,true,3,88,9,fixed,8] Grandchild[3]
+area 0.0, real area 9.0
+registry;null;x;
+nodes 5, length 5, ids 43

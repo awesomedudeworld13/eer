@@ -1,0 +1,15 @@
+one: +a use-a -a
+three: +a +b +c use-b use-a -c -b -a finally
+body fails: +a +b use-a -b -a catch-body finally
+opening fails: +a broken-b -a catch-opening b
+closing fails: +a use-a -a [closing a]
+both fail: +a +b +c -c -b -a [body + closing c + closing a]
+two closes fail: +a +b use-a -b -a [closing b + closing a]
+null: body with null
+existing variables: +outside +other use-outside -other -outside
+returned after 9
+return: +r use-r -r finally
+loop: +0 use-0 -0 end0 +1 -1 +2 -2
+checked: body checked close
+lambda: body lambda closed
+nested: +outer +inner -inner inner-finally -outer deep

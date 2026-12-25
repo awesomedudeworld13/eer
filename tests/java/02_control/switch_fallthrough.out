@@ -1,0 +1,35 @@
+fall 0: default end
+fall 1: one two end
+fall 2: two end
+fall 3: three five default end
+fall 4: five default end
+fall 5: five default end
+fall 6: default end
+middle 0: default two three 
+middle 1: one 
+middle 2: two three 
+middle 3: three 
+middle 4: four 
+middle 5: default two three 
+days 31 28 29 28 29 30
+shared 10 21 30
+1 is low
+10 is high
+20 is double high
+-1 is minus one
+65 is letter A
+256 is 256
+2147483647 is max
+-2147483648 is min
+0 is none
+2 is none
+one, calls 1
+only a default
+calls 2
+minus five
+three hundred
+boxed answer
+inner 0 ten after inner switch i = 1
+twenty after inner switch i = 2
+default i = 3
+sum 87701
