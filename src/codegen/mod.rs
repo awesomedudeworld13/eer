@@ -99,7 +99,7 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
     data.push_str(&g.data);
     data.push_str(&globals);
     for id in &g.inits.lazy {
-        let _ = writeln!(data, "static bool ready_{};", id.0);
+        let _ = writeln!(data, "static EerClassState class_{};", id.0);
     }
     let mut inits = String::new();
     g.lazy_inits(&mut inits);
@@ -205,7 +205,8 @@ impl<'a> Gen<'a> {
         let mut values = String::new();
         for id in self.live.globals.clone() {
             let global = &self.program.globals[id.0 as usize];
-            let ty = self.cty(global.ty);
+            let volatile = if global.is_volatile { " volatile" } else { "" };
+            let ty = format!("{}{volatile}", self.cty(global.ty));
             let name = format!("g{}_{}", id.0, names::sanitize(&global.name));
             if self.has_refs(global.ty) {
                 let _ = writeln!(refs, "    {ty} {name};");
@@ -384,11 +385,19 @@ impl<'a> Gen<'a> {
         for id in &self.inits.lazy {
             let init = &self.program.inits[id.0 as usize];
             let _ = writeln!(out, "static EER_COLD void init_{}(void) {{", id.0);
-            let _ = writeln!(out, "    if (ready_{0}) return;\n    ready_{0} = true;", id.0);
+            let _ = writeln!(out, "    if (!eer_class_begin(&class_{})) return;", id.0);
             if let Some(parent) = init.parent.filter(|p| self.inits.lazy.contains(p)) {
                 let _ = writeln!(out, "    init_{}();", parent.0);
             }
-            let _ = writeln!(out, "    {}();\n}}", self.func_name(init.func));
+            // Even if something is thrown, other threads must not wait forever.
+            let _ = writeln!(
+                out,
+                "    EerTry t;\n    eer_begin_try(&t);\n    if (!eer_save_registers(t.registers)) {{\n        \
+                 {}();\n        eer_end_try(&t);\n        eer_class_end(&class_{1});\n    }} else {{\n        \
+                 eer_class_end(&class_{1});\n        eer_throw(t.exception);\n    }}\n}}",
+                self.func_name(init.func),
+                id.0
+            );
         }
     }
 

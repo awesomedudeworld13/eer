@@ -82,6 +82,7 @@ void eer_throw(void *exception) {
         if (!is_ending) {
             is_ending = true;
             eer_uncaught(exception);
+            eer_wait_for_threads();
         }
         eer_System_exit(1);
     }
@@ -92,7 +93,7 @@ void eer_throw(void *exception) {
 
 void eer_System_exit(i32 code) {
     fflush(stdout);
-    exit(code);
+    _exit(code); /* other threads may still run, and use what `exit` would clean up */
 }
 
 /* ----- failures that the runtime and compiled programs notice ----- */

@@ -38,8 +38,8 @@ impl<'a> Gen<'a> {
         match m {
             Member::Field(c, i) => {
                 let f = &self.class(c).fields[i as usize];
-                let volatile = if f.is_volatile { "volatile " } else { "" };
-                (format!("{volatile}{}", self.cty(f.ty)), f.ty)
+                let volatile = if f.is_volatile { " volatile" } else { "" };
+                (format!("{}{volatile}", self.cty(f.ty)), f.ty)
             }
             Member::Capture(c, i) => {
                 let v = &self.class(c).captures[i as usize];

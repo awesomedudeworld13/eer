@@ -1,0 +1,15 @@
+error: a `int` cannot be a lock
+ --> tests/errors/synchronized.eer:5:19
+  |
+5 |     synchronized (count) { count++; }
+  |                   ^^^^^
+  = help: use an object that all threads share, for example a field `final Object lock = new Object();`
+
+error: a `null` cannot be a lock
+ --> tests/errors/synchronized.eer:6:19
+  |
+6 |     synchronized (null) { count++; }
+  |                   ^^^^
+  = help: use an object that all threads share, for example a field `final Object lock = new Object();`
+
+2 errors

@@ -14,6 +14,7 @@
 #include "throw.c"
 #include "files.c"
 #include "hardware.c"
+#include "threads.c"
 
 /* ----- objects and arrays ----- */
 
@@ -73,6 +74,7 @@ static __attribute__((noinline)) void run_program(void *p) {
     Program *program = p;
     eer_gc_register_thread(__builtin_frame_address(0));
     program->code = eer_start(program->count, program->args);
+    eer_wait_for_threads();
 }
 
 int main(int count, char **args) {
@@ -83,5 +85,5 @@ int main(int count, char **args) {
     Program program = {count, args};
     if (!eer_run_on_stack(run_program, &program, MAIN_STACK)) run_program(&program);
     fflush(stdout);
-    return program.code;
+    _exit(program.code); /* threads may still run, and use what `exit` would clean up */
 }

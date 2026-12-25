@@ -486,7 +486,8 @@ impl<'a> Checker<'a> {
         }
         let mut exported = Vec::new();
         for i in 0..self.templates.len() {
-            if self.templates[i].ast.mods.attr("Export").is_some() {
+            let mods = &self.templates[i].ast.mods;
+            if mods.attr("Export").is_some() && mods.attr("With").is_none() {
                 exported.push(self.instance(TemplateId(i as u32), Vec::new()));
             }
         }
@@ -510,6 +511,16 @@ impl<'a> Checker<'a> {
             self.check_duplicates(id, &same_name);
             if self.signature(id).fallbacks.is_empty() {
                 self.instance(id, Vec::new());
+            }
+        }
+        self.drain_queue();
+        // `@With("f")`: only needed if the program uses `f`.
+        for i in 0..self.templates.len() {
+            let t = &self.templates[i];
+            let Some(other) = t.ast.mods.text("With").map(Sym::new) else { continue };
+            let is_other = |o: &Template| o.owner == t.owner && o.ast.name == other;
+            if self.templates.iter().any(|o| is_other(o) && !o.insts.is_empty()) {
+                exported.push(self.instance(TemplateId(i as u32), Vec::new()));
             }
         }
         self.drain_queue();
@@ -796,6 +807,10 @@ impl<'a> Checker<'a> {
             // A function's body shares the scope of its parameters, as in Java.
             let code = if is_constructor {
                 c.constructor_body(owner.unwrap(), &ast, body)
+            } else if ast.mods.is_synchronized {
+                let this = call::node(ast::ExprKind::This, ast.name_span);
+                let kind = c.synchronized((!is_static).then_some(&this), body, ast.name_span);
+                vec![ir::Stmt { kind, span: body.span }]
             } else {
                 c.stmts(&body.stmts)
             };

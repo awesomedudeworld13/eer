@@ -1463,8 +1463,6 @@ pub(crate) fn returns_value(stmts: &[ast::Stmt]) -> bool {
     let one = |s: &ast::Stmt| returns_value(std::slice::from_ref(s));
     stmts.iter().any(|s| match &s.kind {
         AstStmt::Return(value) => value.is_some(),
-        // A lambda that only throws fits any type of result.
-        AstStmt::Throw(_) if stmts.len() == 1 => true,
         AstStmt::If { then, els, .. } => one(then) || els.as_ref().is_some_and(|e| one(e)),
         AstStmt::While { body, .. } | AstStmt::DoWhile { body, .. } | AstStmt::For { body, .. } => one(body),
         AstStmt::ForEach(f) => one(&f.body),

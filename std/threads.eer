@@ -1,0 +1,983 @@
+// Threads, and what they need to share data safely.
+
+/// The object `X.class` for any class.
+@Package("eer") interface Named { String getName(); }
+
+/// The locks behind `synchronized`, `wait` and `notify`. Any object can be one.
+@Package("eer") final class Locks {
+    /// `X.class` makes a new object each time, but all of them are the same lock.
+    static Object of(Object lock) { return lock instanceof Named c ? ofClass(c.getName()) : lock; }
+    @Symbol("eer_monitor_of_class") private static native Object ofClass(String name);
+
+    static void enter(Object lock) { enterWithin(lock, -1, false); }
+    static void exit(Object lock) {
+        if (!leave(lock)) throw new IllegalMonitorStateException("current thread is not owner");
+    }
+    /// Waits for `ns` nanoseconds at most, or for any time if that is below 0. The result is 1 with the
+    /// lock, 0 without it, and -1 after an interrupt.
+    @Symbol("eer_monitor_enter") static native int enterWithin(Object lock, long ns, boolean canInterrupt);
+    @Symbol("eer_monitor_exit") static native boolean leave(Object lock);
+    /// How many times this thread has entered.
+    @Symbol("eer_monitor_count") static native int count(Object lock);
+    @Symbol("eer_monitor_is_locked") static native boolean isLocked(Object lock);
+
+    /// Gives the lock away until there is a signal for `condition`. The result is false if the time is over.
+    static boolean await(Object lock, Object condition, long ns, boolean canInterrupt = true) {
+        int result = waitFor(lock, condition, ns, canInterrupt);
+        if (result == -1) throw new InterruptedException();
+        if (result == -2) throw new IllegalMonitorStateException("current thread is not owner");
+        return result == 1;
+    }
+    static void signal(Object lock, Object condition, boolean all) {
+        if (!wake(lock, condition, all)) throw new IllegalMonitorStateException("current thread is not owner");
+    }
+    @Symbol("eer_monitor_wait") private static native int waitFor(Object lock, Object condition, long ns, boolean canInterrupt);
+    @Symbol("eer_monitor_notify") private static native boolean wake(Object lock, Object condition, boolean all);
+}
+
+// ----- threads -----
+
+/// Something that runs at the same time as the rest of the program.
+class Thread implements Runnable {
+    static final int MIN_PRIORITY = 1, NORM_PRIORITY = 5, MAX_PRIORITY = 10;
+    enum State { NEW, RUNNABLE, BLOCKED, WAITING, TIMED_WAITING, TERMINATED }
+    interface UncaughtExceptionHandler { void uncaughtException(Thread thread, Throwable exception); }
+
+    private static final AtomicInteger names = new AtomicInteger();
+    private static final AtomicLong ids = new AtomicLong(1);
+    private static volatile UncaughtExceptionHandler defaultHandler;
+
+    private final Runnable target;
+    private final long id, stackSize;
+    private volatile String name;
+    private boolean isDaemon;
+    private int priority = NORM_PRIORITY;
+    private volatile int state; // 0: new, 1: running, 2: ended
+    /// How the runtime knows it.
+    private volatile long number;
+    private volatile UncaughtExceptionHandler handler;
+    /// The values of `ThreadLocal` variables.
+    Object[] locals = new Object[0];
+
+    Thread() { this(null, null, null, 0); }
+    Thread(Runnable target) { this(null, target, null, 0); }
+    Thread(String name) { this(null, null, name, 0); }
+    Thread(Runnable target, String name) { this(null, target, name, 0); }
+    /// `stackSize` is the number of bytes for calls inside of calls. It only matters if it is large.
+    Thread(ThreadGroup group, Runnable target, String name, long stackSize) {
+        this.target = target;
+        this.stackSize = stackSize;
+        this.name = name == null ? "Thread-" + names.getAndIncrement() : name;
+        id = ids.incrementAndGet();
+        isDaemon = currentThread().isDaemon;
+    }
+    /// The thread that runs `main`.
+    private Thread(boolean isMain) {
+        name = "main";
+        id = 1;
+        state = 1;
+    }
+
+    static Thread currentThread() {
+        Thread thread = running();
+        if (thread == null) {
+            thread = new Thread(true);
+            thread.number = adopt(thread);
+        }
+        return thread;
+    }
+
+    void run() {
+        if (target != null) target.run();
+    }
+
+    void start() {
+        synchronized (this) {
+            if (state != 0) throw new IllegalThreadStateException();
+            state = 1;
+        }
+        long number = begin(this, isDaemon, stackSize);
+        if (number == 0) {
+            state = 2;
+            throw new OutOfMemoryError("unable to create a new thread");
+        }
+        this.number = number;
+    }
+
+    /// What the new thread does.
+    @Export("eer_thread_main") @With("begin") private static void live(Thread thread) {
+        try {
+            thread.number = adopt(thread);
+            thread.run();
+        } catch (Throwable e) {
+            thread.fail(e);
+        } finally {
+            synchronized (thread) {
+                thread.state = 2;
+                thread.notifyAll();
+            }
+        }
+    }
+
+    private void fail(Throwable e) {
+        UncaughtExceptionHandler handler = getUncaughtExceptionHandler();
+        if (handler == null) handler = defaultHandler;
+        if (handler != null) {
+            handler.uncaughtException(this, e);
+            return;
+        }
+        System.err.print("Exception in thread \"" + name + "\" ");
+        e.printStackTrace();
+    }
+
+    /// Waits until this thread has ended.
+    final void join() { join(0); }
+    final synchronized void join(long millis) {
+        if (millis == 0) {
+            while (state == 1) wait();
+            return;
+        }
+        long end = System.nanoTime() + millis * 1000000;
+        while (state == 1) {
+            long left = end - System.nanoTime();
+            if (left <= 0) return;
+            Locks.await(this, this, left);
+        }
+    }
+    final boolean isAlive() { return state == 1; }
+    State getState() { return state == 0 ? State.NEW : state == 1 ? State.RUNNABLE : State.TERMINATED; }
+
+    /// Asks this thread to stop what it is doing. If it is waiting or sleeping, it gets an
+    /// `InterruptedException`.
+    void interrupt() { signal(this, number); }
+    boolean isInterrupted() { return isMarked(this, number); }
+    /// Tells whether somebody has called `interrupt` for this thread, and forgets it.
+    static native boolean interrupted();
+
+    static void sleep(long millis) {
+        if (millis < 0) throw new IllegalArgumentException("timeout value is negative");
+        sleepNanos(millis * 1000000);
+    }
+    static void sleep(long millis, int nanos) { sleepNanos(millis * 1000000 + nanos); }
+    static void sleepNanos(long nanos) {
+        if (!pause(Math.max(nanos, 0L))) throw new InterruptedException("sleep interrupted");
+    }
+    static native void yield();
+    static void onSpinWait() { Cpu.pause(); }
+    static boolean holdsLock(Object lock) { return Locks.count(Locks.of(lock)) > 0; }
+
+    final String getName() { return name; }
+    final void setName(String name) { this.name = Objects.requireNonNull(name); }
+    long getId() { return id; }
+    final long threadId() { return id; }
+    final int getPriority() { return priority; }
+    /// The system decides how much each thread runs, so this changes nothing.
+    final void setPriority(int priority) {
+        if (priority < MIN_PRIORITY || priority > MAX_PRIORITY) throw new IllegalArgumentException();
+        this.priority = priority;
+    }
+    final boolean isDaemon() { return isDaemon; }
+    /// The program does not wait for daemon threads at its end.
+    final void setDaemon(boolean isDaemon) {
+        if (state != 0) throw new IllegalThreadStateException();
+        this.isDaemon = isDaemon;
+    }
+    final boolean isVirtual() { return false; }
+
+    UncaughtExceptionHandler getUncaughtExceptionHandler() { return handler; }
+    void setUncaughtExceptionHandler(UncaughtExceptionHandler handler) { this.handler = handler; }
+    static UncaughtExceptionHandler getDefaultUncaughtExceptionHandler() { return defaultHandler; }
+    static void setDefaultUncaughtExceptionHandler(UncaughtExceptionHandler handler) { defaultHandler = handler; }
+
+    String toString() { return "Thread[#" + id + "," + name + "," + priority + ",main]"; }
+
+    // Java's virtual threads are for programs with very many of them. Here they are the same as others.
+    static Builder ofPlatform() { return new Builder(false); }
+    static Builder ofVirtual() { return new Builder(true); }
+    static Thread startVirtualThread(Runnable task) { return ofVirtual().start(task); }
+
+    static final class Builder {
+        private String name;
+        private long next = -1;
+        private boolean isDaemon;
+
+        Builder(boolean isDaemon) { this.isDaemon = isDaemon; }
+        Builder name(String name) {
+            this.name = name;
+            return this;
+        }
+        /// Names like `worker-0`, `worker-1`.
+        Builder name(String start, long next) {
+            name = start;
+            this.next = next;
+            return this;
+        }
+        Builder daemon() { return daemon(true); }
+        Builder daemon(boolean isDaemon) {
+            this.isDaemon = isDaemon;
+            return this;
+        }
+        Thread unstarted(Runnable task) {
+            String full = name;
+            if (next >= 0) full += next++;
+            Thread thread = new Thread(task, full);
+            thread.isDaemon = isDaemon;
+            return thread;
+        }
+        Thread start(Runnable task) {
+            Thread thread = unstarted(task);
+            thread.start();
+            return thread;
+        }
+        ThreadFactory factory() { return task -> unstarted(task); }
+    }
+
+    private static native long begin(Object thread, boolean isDaemon, long stackSize);
+    private static native Thread running();
+    private static native long adopt(Object thread);
+    private static native void signal(Object thread, long number);
+    static native void permit(Object thread, long number);
+    private static native boolean isMarked(Object thread, long number);
+    private static native boolean pause(long ns);
+    static native void park(long ns);
+    /// Lets the next `park` of this thread return.
+    void unpark() { permit(this, number); }
+}
+
+class ThreadGroup {
+    private final String name;
+    ThreadGroup(String name) { this.name = name; }
+    String getName() { return name; }
+}
+
+@Package("java.util.concurrent") interface ThreadFactory { Thread newThread(Runnable task); }
+
+/// A variable of which each thread has its own copy.
+class ThreadLocal<T> {
+    private static final AtomicInteger count = new AtomicInteger();
+    private final int index = count.getAndIncrement();
+    private Supplier<? extends T> first;
+
+    static <T> ThreadLocal<T> withInitial(Supplier<? extends T> first) {
+        ThreadLocal<T> local = new ThreadLocal<T>();
+        local.first = first;
+        return local;
+    }
+
+    private static final class Slot<T> {
+        T value;
+    }
+
+    protected Nullable<T> initialValue() { return first == null ? null : (Nullable<T>) first.get(); }
+
+    private Slot<T> slot() {
+        Object[] all = Thread.currentThread().locals;
+        return index < all.length ? (Slot<T>) all[index] : null;
+    }
+    T get() {
+        Slot<T> slot = slot();
+        if (slot == null) {
+            T value = (T) initialValue();
+            set(value);
+            return value;
+        }
+        return slot.value;
+    }
+    void set(T value) {
+        Thread thread = Thread.currentThread();
+        if (index >= thread.locals.length) thread.locals = Arrays.copyOf(thread.locals, index * 2 + 2);
+        Slot<T> slot = (Slot<T>) thread.locals[index];
+        if (slot == null) {
+            slot = new Slot<T>();
+            thread.locals[index] = slot;
+        }
+        slot.value = value;
+    }
+    void remove() {
+        if (slot() != null) Thread.currentThread().locals[index] = null;
+    }
+}
+
+@Package("java.util.concurrent") enum TimeUnit {
+    NANOSECONDS(1), MICROSECONDS(1000), MILLISECONDS(1000000), SECONDS(1000000000L), MINUTES(60000000000L),
+    HOURS(3600000000000L), DAYS(86400000000000L);
+
+    private final long nanos;
+    TimeUnit(long nanos) { this.nanos = nanos; }
+
+    /// Times that do not fit become the largest number.
+    private long to(long time, long unit) {
+        if (nanos <= unit) return time / (unit / nanos);
+        long factor = nanos / unit, most = Long.MAX_VALUE / factor;
+        return time > most ? Long.MAX_VALUE : time < -most ? Long.MIN_VALUE : time * factor;
+    }
+    long toNanos(long time) { return to(time, 1); }
+    long toMicros(long time) { return to(time, 1000); }
+    long toMillis(long time) { return to(time, 1000000); }
+    long toSeconds(long time) { return to(time, 1000000000L); }
+    long toMinutes(long time) { return to(time, 60000000000L); }
+    long toHours(long time) { return to(time, 3600000000000L); }
+    long toDays(long time) { return to(time, 86400000000000L); }
+    long convert(long time, TimeUnit unit) { return unit.to(time, nanos); }
+    void sleep(long time) { Thread.sleepNanos(toNanos(time)); }
+}
+
+// ----- numbers and references that threads change together -----
+
+@Package("java.util.concurrent.atomic") class AtomicInteger extends Number {
+    private volatile int value;
+
+    AtomicInteger() {}
+    AtomicInteger(int value) { this.value = value; }
+
+    @Inline final int get() { return value; }
+    @Inline final void set(int value) { this.value = value; }
+    final void lazySet(int value) { this.value = value; }
+    final int getPlain() { return value; }
+    final int getAcquire() { return value; }
+    final void setRelease(int value) { this.value = value; }
+    @Inline final int getAndSet(int value) { unsafe { return Atomic.swap((int*) &this.value, value); } }
+    @Inline final int getAndAdd(int by) { unsafe { return Atomic.add((int*) &value, by); } }
+    @Inline final int addAndGet(int by) { return getAndAdd(by) + by; }
+    @Inline final int getAndIncrement() { return getAndAdd(1); }
+    @Inline final int getAndDecrement() { return getAndAdd(-1); }
+    @Inline final int incrementAndGet() { return getAndAdd(1) + 1; }
+    @Inline final int decrementAndGet() { return getAndAdd(-1) - 1; }
+    /// Sets a new value if the old one is `expected`, and tells whether it was.
+    @Inline final boolean compareAndSet(int expected, int value) {
+        unsafe { return Atomic.compareAndSet((int*) &this.value, expected, value); }
+    }
+    final boolean weakCompareAndSet(int expected, int value) { return compareAndSet(expected, value); }
+
+    final int getAndUpdate(IntUnaryOperator change) {
+        while (true) {
+            int old = value;
+            if (compareAndSet(old, change.applyAsInt(old))) return old;
+        }
+    }
+    final int updateAndGet(IntUnaryOperator change) {
+        while (true) {
+            int old = value, changed = change.applyAsInt(old);
+            if (compareAndSet(old, changed)) return changed;
+        }
+    }
+    final int getAndAccumulate(int by, IntBinaryOperator combine) { return getAndUpdate(old -> combine.applyAsInt(old, by)); }
+    final int accumulateAndGet(int by, IntBinaryOperator combine) { return updateAndGet(old -> combine.applyAsInt(old, by)); }
+
+    int intValue() { return value; }
+    long longValue() { return value; }
+    float floatValue() { return value; }
+    double doubleValue() { return value; }
+    String toString() { return Integer.toString(value); }
+}
+
+@Package("java.util.concurrent.atomic") class AtomicLong extends Number {
+    private volatile long value;
+
+    AtomicLong() {}
+    AtomicLong(long value) { this.value = value; }
+
+    @Inline final long get() { return value; }
+    @Inline final void set(long value) { this.value = value; }
+    final void lazySet(long value) { this.value = value; }
+    final long getPlain() { return value; }
+    final long getAcquire() { return value; }
+    final void setRelease(long value) { this.value = value; }
+    @Inline final long getAndSet(long value) { unsafe { return Atomic.swap((long*) &this.value, value); } }
+    @Inline final long getAndAdd(long by) { unsafe { return Atomic.add((long*) &value, by); } }
+    @Inline final long addAndGet(long by) { return getAndAdd(by) + by; }
+    @Inline final long getAndIncrement() { return getAndAdd(1); }
+    @Inline final long getAndDecrement() { return getAndAdd(-1); }
+    @Inline final long incrementAndGet() { return getAndAdd(1) + 1; }
+    @Inline final long decrementAndGet() { return getAndAdd(-1) - 1; }
+    @Inline final boolean compareAndSet(long expected, long value) {
+        unsafe { return Atomic.compareAndSet((long*) &this.value, expected, value); }
+    }
+    final boolean weakCompareAndSet(long expected, long value) { return compareAndSet(expected, value); }
+
+    final long getAndUpdate(LongUnaryOperator change) {
+        while (true) {
+            long old = value;
+            if (compareAndSet(old, change.applyAsLong(old))) return old;
+        }
+    }
+    final long updateAndGet(LongUnaryOperator change) {
+        while (true) {
+            long old = value, changed = change.applyAsLong(old);
+            if (compareAndSet(old, changed)) return changed;
+        }
+    }
+    final long getAndAccumulate(long by, LongBinaryOperator combine) { return getAndUpdate(old -> combine.applyAsLong(old, by)); }
+    final long accumulateAndGet(long by, LongBinaryOperator combine) { return updateAndGet(old -> combine.applyAsLong(old, by)); }
+
+    int intValue() { return (int) value; }
+    long longValue() { return value; }
+    float floatValue() { return value; }
+    double doubleValue() { return value; }
+    String toString() { return Long.toString(value); }
+}
+
+@Package("java.util.concurrent.atomic") class AtomicBoolean {
+    private final AtomicInteger value;
+
+    AtomicBoolean() { this(false); }
+    AtomicBoolean(boolean value) { this.value = new AtomicInteger(value ? 1 : 0); }
+
+    final boolean get() { return value.get() != 0; }
+    final void set(boolean value) { this.value.set(value ? 1 : 0); }
+    final void lazySet(boolean value) { set(value); }
+    final boolean getAndSet(boolean value) { return this.value.getAndSet(value ? 1 : 0) != 0; }
+    final boolean compareAndSet(boolean expected, boolean value) {
+        return this.value.compareAndSet(expected ? 1 : 0, value ? 1 : 0);
+    }
+    final boolean weakCompareAndSet(boolean expected, boolean value) { return compareAndSet(expected, value); }
+    String toString() { return String.valueOf(get()); }
+}
+
+/// Values of any size cannot change in one step, so a thread keeps others away for that moment.
+@Package("java.util.concurrent.atomic") class AtomicReference<T> {
+    private T value;
+    private int isBusy;
+
+    AtomicReference() {}
+    AtomicReference(T value) { this.value = value; }
+
+    private void enter() {
+        for (int tries = 1; true; tries++) {
+            unsafe {
+                if (Atomic.swap(&isBusy, 1) == 0) return;
+            }
+            if (tries % 100 == 0) Thread.yield();
+            else Cpu.pause();
+        }
+    }
+    private void exit() { unsafe { Atomic.store(&isBusy, 0); } }
+
+    final T get() {
+        enter();
+        T value = this.value;
+        exit();
+        return value;
+    }
+    final void set(T value) {
+        enter();
+        this.value = value;
+        exit();
+    }
+    final void lazySet(T value) { set(value); }
+    final T getPlain() { return get(); }
+    final T getAcquire() { return get(); }
+    final void setRelease(T value) { set(value); }
+    final T getAndSet(T value) {
+        enter();
+        T old = this.value;
+        this.value = value;
+        exit();
+        return old;
+    }
+    /// Sets a new value if the old one is `expected`, and tells whether it was.
+    final boolean compareAndSet(T expected, T value) {
+        enter();
+        boolean isEqual = this.value == expected;
+        if (isEqual) this.value = value;
+        exit();
+        return isEqual;
+    }
+    final boolean weakCompareAndSet(T expected, T value) { return compareAndSet(expected, value); }
+
+    final T getAndUpdate(UnaryOperator<T> change) {
+        while (true) {
+            T old = get();
+            if (compareAndSet(old, change.apply(old))) return old;
+        }
+    }
+    final T updateAndGet(UnaryOperator<T> change) {
+        while (true) {
+            T old = get(), changed = change.apply(old);
+            if (compareAndSet(old, changed)) return changed;
+        }
+    }
+    final T getAndAccumulate(T by, BinaryOperator<T> combine) { return getAndUpdate(old -> combine.apply(old, by)); }
+    final T accumulateAndGet(T by, BinaryOperator<T> combine) { return updateAndGet(old -> combine.apply(old, by)); }
+    String toString() { return String.valueOf(get()); }
+}
+
+@Package("java.util.concurrent.atomic") class AtomicIntegerArray {
+    private final int[] values;
+
+    AtomicIntegerArray(int length) { values = new int[length]; }
+    AtomicIntegerArray(int[] values) { this.values = values.clone(); }
+
+    final int length() { return values.length; }
+    final int get(int i) { unsafe { return Atomic.load(&values[i]); } }
+    final void set(int i, int value) { unsafe { Atomic.store(&values[i], value); } }
+    final void lazySet(int i, int value) { set(i, value); }
+    final int getAndSet(int i, int value) { unsafe { return Atomic.swap(&values[i], value); } }
+    final int getAndAdd(int i, int by) { unsafe { return Atomic.add(&values[i], by); } }
+    final int addAndGet(int i, int by) { return getAndAdd(i, by) + by; }
+    final int getAndIncrement(int i) { return getAndAdd(i, 1); }
+    final int getAndDecrement(int i) { return getAndAdd(i, -1); }
+    final int incrementAndGet(int i) { return getAndAdd(i, 1) + 1; }
+    final int decrementAndGet(int i) { return getAndAdd(i, -1) - 1; }
+    final boolean compareAndSet(int i, int expected, int value) {
+        unsafe { return Atomic.compareAndSet(&values[i], expected, value); }
+    }
+    final int updateAndGet(int i, IntUnaryOperator change) {
+        while (true) {
+            int old = get(i), changed = change.applyAsInt(old);
+            if (compareAndSet(i, old, changed)) return changed;
+        }
+    }
+    final int getAndUpdate(int i, IntUnaryOperator change) {
+        while (true) {
+            int old = get(i);
+            if (compareAndSet(i, old, change.applyAsInt(old))) return old;
+        }
+    }
+    final int accumulateAndGet(int i, int by, IntBinaryOperator combine) {
+        return updateAndGet(i, old -> combine.applyAsInt(old, by));
+    }
+    String toString() { return Arrays.toString(values); }
+}
+
+@Package("java.util.concurrent.atomic") class AtomicLongArray {
+    private final long[] values;
+
+    AtomicLongArray(int length) { values = new long[length]; }
+    AtomicLongArray(long[] values) { this.values = values.clone(); }
+
+    final int length() { return values.length; }
+    final long get(int i) { unsafe { return Atomic.load(&values[i]); } }
+    final void set(int i, long value) { unsafe { Atomic.store(&values[i], value); } }
+    final void lazySet(int i, long value) { set(i, value); }
+    final long getAndSet(int i, long value) { unsafe { return Atomic.swap(&values[i], value); } }
+    final long getAndAdd(int i, long by) { unsafe { return Atomic.add(&values[i], by); } }
+    final long addAndGet(int i, long by) { return getAndAdd(i, by) + by; }
+    final long getAndIncrement(int i) { return getAndAdd(i, 1); }
+    final long getAndDecrement(int i) { return getAndAdd(i, -1); }
+    final long incrementAndGet(int i) { return getAndAdd(i, 1) + 1; }
+    final long decrementAndGet(int i) { return getAndAdd(i, -1) - 1; }
+    final boolean compareAndSet(int i, long expected, long value) {
+        unsafe { return Atomic.compareAndSet(&values[i], expected, value); }
+    }
+    final long updateAndGet(int i, LongUnaryOperator change) {
+        while (true) {
+            long old = get(i), changed = change.applyAsLong(old);
+            if (compareAndSet(i, old, changed)) return changed;
+        }
+    }
+    final long accumulateAndGet(int i, long by, LongBinaryOperator combine) {
+        return updateAndGet(i, old -> combine.applyAsLong(old, by));
+    }
+    String toString() { return Arrays.toString(values); }
+}
+
+/// A sum that many threads add to. Each one mostly has its own part of it, so they do not have to
+/// wait for each other.
+@Package("java.util.concurrent.atomic") class LongAdder extends Number {
+    private static final int PARTS = 16;
+    /// The parts lie 128 bytes apart, because processors share memory in pieces of that size.
+    private final long[] parts = new long[PARTS * 16 + 16];
+
+    private static int own() { return (int) (Thread.currentThread().threadId() % PARTS) * 16 + 8; }
+
+    void add(long value) { unsafe { Atomic.add(&parts[own()], value); } }
+    void increment() { add(1); }
+    void decrement() { add(-1); }
+    long sum() {
+        long sum = 0;
+        for (int i = 0; i < PARTS; i++) unsafe { sum += Atomic.load(&parts[i * 16 + 8]); }
+        return sum;
+    }
+    void reset() {
+        for (int i = 0; i < PARTS; i++) unsafe { Atomic.store(&parts[i * 16 + 8], 0L); }
+    }
+    long sumThenReset() {
+        long sum = 0;
+        for (int i = 0; i < PARTS; i++) unsafe { sum += Atomic.swap(&parts[i * 16 + 8], 0L); }
+        return sum;
+    }
+    int intValue() { return (int) sum(); }
+    long longValue() { return sum(); }
+    float floatValue() { return sum(); }
+    double doubleValue() { return sum(); }
+    String toString() { return Long.toString(sum()); }
+}
+
+@Package("java.util.concurrent.atomic") class DoubleAdder extends Number {
+    private final AtomicLong bits = new AtomicLong();
+
+    void add(double value) {
+        bits.updateAndGet(old -> Double.doubleToRawLongBits(Double.longBitsToDouble(old) + value));
+    }
+    double sum() { return Double.longBitsToDouble(bits.get()); }
+    void reset() { bits.set(0); }
+    double sumThenReset() { return Double.longBitsToDouble(bits.getAndSet(0)); }
+    int intValue() { return (int) sum(); }
+    long longValue() { return (long) sum(); }
+    float floatValue() { return (float) sum(); }
+    double doubleValue() { return sum(); }
+    String toString() { return Double.toString(sum()); }
+}
+
+@Package("java.util.concurrent.atomic") class LongAccumulator extends Number {
+    private final LongBinaryOperator combine;
+    private final long start;
+    private final AtomicLong value;
+
+    LongAccumulator(LongBinaryOperator combine, long start) {
+        this.combine = combine;
+        this.start = start;
+        value = new AtomicLong(start);
+    }
+    void accumulate(long by) { value.accumulateAndGet(by, combine); }
+    long get() { return value.get(); }
+    void reset() { value.set(start); }
+    long getThenReset() { return value.getAndSet(start); }
+    int intValue() { return (int) get(); }
+    long longValue() { return get(); }
+    float floatValue() { return get(); }
+    double doubleValue() { return get(); }
+    String toString() { return Long.toString(get()); }
+}
+
+// ----- locks as objects -----
+
+@Package("java.util.concurrent.locks") interface Lock {
+    void lock();
+    void unlock();
+    boolean tryLock();
+    boolean tryLock(long time, TimeUnit unit);
+    void lockInterruptibly();
+    Condition newCondition();
+}
+
+/// What threads wait for while they do not have a lock.
+@Package("java.util.concurrent.locks") interface Condition {
+    void await();
+    boolean await(long time, TimeUnit unit);
+    /// Returns how much of the time is left.
+    long awaitNanos(long nanos);
+    void awaitUninterruptibly();
+    void signal();
+    void signalAll();
+}
+
+@Package("java.util.concurrent.locks") class ReentrantLock implements Lock {
+    private final boolean isFair;
+
+    ReentrantLock() { this(false); }
+    /// Threads get the lock roughly in the order in which they asked for it, whether it is `isFair` or not.
+    ReentrantLock(boolean isFair) { this.isFair = isFair; }
+
+    void lock() { Locks.enterWithin(this, -1, false); }
+    void unlock() {
+        if (!Locks.leave(this)) throw new IllegalMonitorStateException();
+    }
+    boolean tryLock() { return Locks.enterWithin(this, 0, false) == 1; }
+    boolean tryLock(long time, TimeUnit unit) { return check(Locks.enterWithin(this, Math.max(0L, unit.toNanos(time)), true)); }
+    void lockInterruptibly() {
+        if (Thread.interrupted()) throw new InterruptedException();
+        check(Locks.enterWithin(this, -1, true));
+    }
+    private static boolean check(int result) {
+        if (result < 0) throw new InterruptedException();
+        return result == 1;
+    }
+    Condition newCondition() { return new LockCondition(this); }
+
+    boolean isLocked() { return Locks.isLocked(this); }
+    boolean isHeldByCurrentThread() { return Locks.count(this) > 0; }
+    int getHoldCount() { return Locks.count(this); }
+    final boolean isFair() { return isFair; }
+}
+
+@Package("java.util.concurrent.locks") final class LockCondition implements Condition {
+    private final Object lock;
+    LockCondition(Object lock) { this.lock = lock; }
+
+    void await() { Locks.await(lock, this, -1); }
+    boolean await(long time, TimeUnit unit) { return Locks.await(lock, this, Math.max(0L, unit.toNanos(time))); }
+    long awaitNanos(long nanos) {
+        long end = System.nanoTime() + nanos;
+        Locks.await(lock, this, Math.max(0L, nanos));
+        return end - System.nanoTime();
+    }
+    void awaitUninterruptibly() { Locks.await(lock, this, -1, false); }
+    void signal() { Locks.signal(lock, this, false); }
+    void signalAll() { Locks.signal(lock, this, true); }
+}
+
+@Package("java.util.concurrent.locks") interface ReadWriteLock {
+    Lock readLock();
+    Lock writeLock();
+}
+
+/// Many threads can read at the same time, but only one can write, and only while nobody reads.
+@Package("java.util.concurrent.locks") class ReentrantReadWriteLock implements ReadWriteLock {
+    /// How many times each thread is reading.
+    private final HashMap<Thread, Integer> readers = new HashMap<>();
+    private Thread writer;
+    private int writes, waitingWriters;
+
+    ReentrantReadWriteLock() {}
+    ReentrantReadWriteLock(boolean isFair) {}
+
+    ReadLock readLock() { return new ReadLock(this); }
+    WriteLock writeLock() { return new WriteLock(this); }
+
+    int getReadLockCount() {
+        synchronized (readers) {
+            int count = 0;
+            for (int n : readers.values()) count += n;
+            return count;
+        }
+    }
+    int getReadHoldCount() { synchronized (readers) { return readers.getOrDefault(Thread.currentThread(), 0); } }
+    int getWriteHoldCount() { synchronized (readers) { return isWriteLockedByCurrentThread() ? writes : 0; } }
+    boolean isWriteLocked() { synchronized (readers) { return writer != null; } }
+    boolean isWriteLockedByCurrentThread() { synchronized (readers) { return writer == Thread.currentThread(); } }
+
+    /// Repeats `attempt` until it works or the time is over.
+    private boolean enter(BooleanSupplier attempt, long ns, boolean canInterrupt) {
+        long end = ns < 0 ? 0 : System.nanoTime() + ns;
+        while (!attempt.getAsBoolean()) {
+            long left = ns < 0 ? -1 : end - System.nanoTime();
+            if (ns >= 0 && left <= 0) return false;
+            Locks.await(readers, readers, left, canInterrupt);
+        }
+        return true;
+    }
+    boolean read(long ns, boolean canInterrupt) {
+        Thread self = Thread.currentThread();
+        synchronized (readers) {
+            // Writers that wait come first, but a thread that reads already must not wait for them.
+            return enter(() -> {
+                boolean mayRead = writer == self || writer == null && (waitingWriters == 0 || ns == 0 || readers.containsKey(self));
+                if (mayRead) readers.merge(self, 1, Integer::sum);
+                return mayRead;
+            }, ns, canInterrupt);
+        }
+    }
+    void endRead() {
+        Thread self = Thread.currentThread();
+        synchronized (readers) {
+            if (!readers.containsKey(self)) {
+                throw new IllegalMonitorStateException("attempt to unlock read lock, not locked by current thread");
+            }
+            readers.computeIfPresent(self, (t, n) -> n == 1 ? null : n - 1);
+            if (readers.isEmpty()) readers.notifyAll();
+        }
+    }
+    boolean write(long ns, boolean canInterrupt) {
+        Thread self = Thread.currentThread();
+        synchronized (readers) {
+            waitingWriters++;
+            try {
+                return enter(() -> {
+                    if (writer != self && (writer != null || !readers.isEmpty())) return false;
+                    writer = self;
+                    writes++;
+                    return true;
+                }, ns, canInterrupt);
+            } finally {
+                waitingWriters--;
+                if (writer != self) readers.notifyAll();
+            }
+        }
+    }
+    void endWrite() {
+        synchronized (readers) {
+            if (writer != Thread.currentThread()) throw new IllegalMonitorStateException();
+            if (--writes == 0) {
+                writer = null;
+                readers.notifyAll();
+            }
+        }
+    }
+
+    static final class ReadLock implements Lock {
+        private final ReentrantReadWriteLock of;
+        ReadLock(ReentrantReadWriteLock of) { this.of = of; }
+        void lock() { of.read(-1, false); }
+        void unlock() { of.endRead(); }
+        boolean tryLock() { return of.read(0, false); }
+        boolean tryLock(long time, TimeUnit unit) { return of.read(Math.max(0L, unit.toNanos(time)), true); }
+        void lockInterruptibly() { of.read(-1, true); }
+        Condition newCondition() { throw new UnsupportedOperationException(); }
+    }
+    static final class WriteLock implements Lock {
+        private final ReentrantReadWriteLock of;
+        WriteLock(ReentrantReadWriteLock of) { this.of = of; }
+        void lock() { of.write(-1, false); }
+        void unlock() { of.endWrite(); }
+        boolean tryLock() { return of.write(0, false); }
+        boolean tryLock(long time, TimeUnit unit) { return of.write(Math.max(0L, unit.toNanos(time)), true); }
+        void lockInterruptibly() { of.write(-1, true); }
+        Condition newCondition() { throw new UnsupportedOperationException(); }
+        boolean isHeldByCurrentThread() { return of.isWriteLockedByCurrentThread(); }
+        int getHoldCount() { return of.getWriteHoldCount(); }
+    }
+}
+
+@Package("java.util.concurrent.locks") final class LockSupport {
+    /// Stops this thread until somebody calls `unpark` for it, which may have happened already.
+    static void park() { Thread.park(-1); }
+    static void park(Object why) { Thread.park(-1); }
+    static void parkNanos(long nanos) {
+        if (nanos > 0) Thread.park(nanos);
+    }
+    static void parkNanos(Object why, long nanos) { parkNanos(nanos); }
+    static void unpark(Thread thread) {
+        if (thread != null) thread.unpark();
+    }
+}
+
+// ----- meeting points -----
+
+/// Lets threads wait until something has happened a number of times.
+@Package("java.util.concurrent") class CountDownLatch {
+    private long count;
+
+    CountDownLatch(int count) {
+        if (count < 0) throw new IllegalArgumentException("count < 0");
+        this.count = count;
+    }
+    synchronized void countDown() {
+        if (count > 0 && --count == 0) notifyAll();
+    }
+    synchronized long getCount() { return count; }
+    synchronized void await() {
+        while (count > 0) wait();
+    }
+    /// Returns false if the time is over first.
+    synchronized boolean await(long time, TimeUnit unit) {
+        long end = System.nanoTime() + unit.toNanos(time);
+        while (count > 0) {
+            long left = end - System.nanoTime();
+            if (left <= 0) return false;
+            Locks.await(this, this, left);
+        }
+        return true;
+    }
+    String toString() { return super.toString() + "[Count = " + getCount() + "]"; }
+}
+
+@Package("java.util.concurrent") class BrokenBarrierException extends Exception {}
+
+/// Lets a number of threads wait for each other, again and again.
+@Package("java.util.concurrent") class CyclicBarrier {
+    private final int parties;
+    private final Runnable action;
+    private int waiting, round;
+    private boolean isBroken;
+
+    CyclicBarrier(int parties) { this(parties, null); }
+    /// The last thread runs `action` before all of them go on.
+    CyclicBarrier(int parties, Runnable action) {
+        if (parties <= 0) throw new IllegalArgumentException();
+        this.parties = parties;
+        this.action = action;
+    }
+
+    int await() { return meet(-1); }
+    int await(long time, TimeUnit unit) { return meet(Math.max(0L, unit.toNanos(time))); }
+
+    private synchronized int meet(long ns) {
+        if (isBroken) throw new BrokenBarrierException();
+        int index = parties - ++waiting, round = this.round;
+        if (index == 0) {
+            boolean isDone = false;
+            try {
+                if (action != null) action.run();
+                isDone = true;
+            } finally {
+                if (!isDone) isBroken = true;
+                next();
+            }
+            return 0;
+        }
+        long end = System.nanoTime() + ns;
+        while (round == this.round && !isBroken) {
+            long left = ns < 0 ? -1 : end - System.nanoTime();
+            if (ns >= 0 && left <= 0) {
+                breakBarrier();
+                throw new TimeoutException();
+            }
+            try {
+                Locks.await(this, this, left);
+            } catch (InterruptedException e) {
+                if (round == this.round) breakBarrier();
+                throw e;
+            }
+        }
+        if (isBroken) throw new BrokenBarrierException();
+        return index;
+    }
+    private void next() {
+        round++;
+        waiting = 0;
+        notifyAll();
+    }
+    private void breakBarrier() {
+        isBroken = true;
+        waiting = 0;
+        notifyAll();
+    }
+    int getParties() { return parties; }
+    synchronized int getNumberWaiting() { return waiting; }
+    synchronized boolean isBroken() { return isBroken; }
+    synchronized void reset() {
+        if (waiting > 0) breakBarrier();
+        next();
+        isBroken = false;
+    }
+}
+
+/// A number of permits. Threads that want more of them than there are have to wait.
+@Package("java.util.concurrent") class Semaphore {
+    private int permits;
+
+    Semaphore(int permits) { this.permits = permits; }
+    Semaphore(int permits, boolean isFair) { this(permits); }
+
+    void acquire() { acquire(1); }
+    synchronized void acquire(int count) {
+        if (count < 0) throw new IllegalArgumentException();
+        while (permits < count) wait();
+        permits -= count;
+    }
+    synchronized void acquireUninterruptibly(int count = 1) {
+        while (permits < count) Locks.await(this, this, -1, false);
+        permits -= count;
+    }
+    boolean tryAcquire() { return tryAcquire(1); }
+    synchronized boolean tryAcquire(int count) {
+        if (permits < count) return false;
+        permits -= count;
+        return true;
+    }
+    boolean tryAcquire(long time, TimeUnit unit) { return tryAcquire(1, time, unit); }
+    synchronized boolean tryAcquire(int count, long time, TimeUnit unit) {
+        long end = System.nanoTime() + unit.toNanos(time);
+        while (permits < count) {
+            long left = end - System.nanoTime();
+            if (left <= 0) return false;
+            Locks.await(this, this, left);
+        }
+        permits -= count;
+        return true;
+    }
+    void release() { release(1); }
+    synchronized void release(int count) {
+        if (count < 0) throw new IllegalArgumentException();
+        permits += count;
+        notifyAll();
+    }
+    synchronized int availablePermits() { return permits; }
+    synchronized int drainPermits() {
+        int all = permits;
+        permits = 0;
+        return all;
+    }
+}

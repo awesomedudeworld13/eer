@@ -318,6 +318,7 @@ pub struct Global {
     pub value: Option<Const>,
     /// The code that sets it otherwise.
     pub init: Option<InitId>,
+    pub is_volatile: bool,
     pub span: Span,
 }
 

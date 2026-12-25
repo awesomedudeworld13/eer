@@ -20,6 +20,7 @@ pub(crate) struct Special {
     pub iterable: Option<ClassTemplateId>,
     pub iterator: Option<ClassTemplateId>,
     pub throwable: Option<ClassTemplateId>,
+    pub locks: Option<ClassTemplateId>,
     pub closeable: Option<ClassTemplateId>,
     /// `(A, B) -> R` is short for the interface `Fn2<A, B, R>`. This lists them by the number
     /// of their parameters.
@@ -54,6 +55,7 @@ impl<'a> Checker<'a> {
         self.special.enumeration = find(self, "Enum");
         self.special.iterable = find(self, "Iterable");
         self.special.iterator = find(self, "Iterator");
+        self.special.locks = find(self, "Locks");
         self.special.throwable = find(self, "Throwable");
         self.special.closeable = find(self, "AutoCloseable");
         for n in 0..10 {

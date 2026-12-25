@@ -1,0 +1,8 @@
+// Only objects can be locks.
+int count = 0;
+
+void main() {
+    synchronized (count) { count++; }
+    synchronized (null) { count++; }
+    synchronized ("text") { count++; }
+}

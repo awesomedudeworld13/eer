@@ -184,10 +184,7 @@ impl<'a> Checker<'a> {
             Ast::Throw(e) => self.throw(e),
             Ast::Try(t) => self.try_stmt(t, span),
             Ast::Asm(asm) => StmtKind::Block(None, self.asm(asm, span)),
-            Ast::Synchronized(..) => {
-                self.error(span, "this statement is not supported yet");
-                return;
-            }
+            Ast::Synchronized(lock, block) => self.synchronized(Some(lock), block, span),
         };
         out.push(Stmt { kind, span });
     }

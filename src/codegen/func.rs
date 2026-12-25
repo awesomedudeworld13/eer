@@ -310,9 +310,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn require(&mut self, init: InitId) {
         let is_own = self.g.program.inits[init.0 as usize].func == self.id;
         if !is_own && self.g.inits.lazy.contains(&init) {
-            let ready = format!("ready_{}", init.0);
-            if self.checked.insert(ready.clone()) {
-                self.emit(format!("if (EER_UNLIKELY(!{ready})) init_{}();", init.0));
+            let class = format!("class_{}", init.0);
+            if self.checked.insert(class.clone()) {
+                self.emit(format!("if (EER_UNLIKELY(!eer_class_ready(&{class}))) init_{}();", init.0));
             }
         }
     }
@@ -750,7 +750,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Global(id) => {
                 self.ready(*id);
-                Val { c: self.g.global_name(*id), stable: false }
+                let c = self.g.global_name(*id);
+                match self.is_volatile(e) {
+                    true => self.read_volatile(&c, e),
+                    false => Val { c, stable: false },
+                }
             }
             ExprKind::Unary(op, a) => {
                 let a = self.expr(a);
@@ -898,7 +902,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     (self.g.member(&v.c, member), false)
                 };
                 if self.is_volatile(e) {
-                    return self.store(&c, e.ty);
+                    return self.read_volatile(&c, e);
                 }
                 Val { c, stable }
             }
@@ -1251,6 +1255,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// Stores a value, and keeps the length of an array next to its variable.
     fn write(&mut self, place: &Expr, text: &str, value: &str) {
+        if self.is_atomic(place) {
+            return self.emit(format!("EER_VOLATILE_SET({text}, {value});"));
+        }
         self.emit(format!("{text} = {value};"));
         if let ExprKind::Local(id) = place.kind {
             if self.has_length(id) {
@@ -1353,13 +1360,35 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// Whether each access to a place has to happen exactly as it is written.
     fn is_volatile(&self, place: &Expr) -> bool {
-        crate::check::is_volatile(place, &self.g.program.classes, &self.g.program.types)
+        crate::check::is_volatile(place, &self.g.program.classes, &self.g.program.globals, &self.g.program.types)
+    }
+
+    /// Whether other threads must never see an access to a place half done, and see it in the same
+    /// order as other ones: a `volatile` field of a class, unless it holds a struct.
+    fn is_atomic(&self, place: &Expr) -> bool {
+        let types = &self.g.program.types;
+        let is_shared = match &place.kind {
+            ExprKind::Field(object, ..) => !types.is_struct(object.ty),
+            ExprKind::Global(_) => true,
+            _ => false,
+        };
+        is_shared && self.is_volatile(place) && !matches!(types.kind(place.ty), crate::types::TyKind::Struct(_) | crate::types::TyKind::Boxed(_))
+    }
+
+    fn read_volatile(&mut self, c: &str, place: &Expr) -> Val {
+        match self.is_atomic(place) {
+            true => self.store(&format!("EER_VOLATILE_GET({c})"), place.ty),
+            false => self.store(c, place.ty),
+        }
     }
 
     fn op_assign(&mut self, op: BinOp, place: &Expr, value: &Expr, compute: Ty, old: bool) -> Val {
         let ty = place.ty;
         let p = self.place(place, "change");
-        let before = Val { c: p.clone(), stable: false };
+        let before = match self.is_atomic(place) {
+            true => self.read_volatile(&p, place),
+            false => Val { c: p.clone(), stable: false },
+        };
         let (statements, v) = self.capture(|g| g.expr(value));
         // The old value is read before the right side runs: `x += x++`.
         let mut before = if statements.is_empty() { before } else { self.keep(before, ty) };
