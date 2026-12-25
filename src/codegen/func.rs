@@ -46,7 +46,8 @@ pub(crate) struct FnGen<'g, 'a> {
     pub(super) depths: HashMap<TargetId, usize>,
     /// Variables that have a copy for `try`.
     pub(super) copies: BTreeSet<LocalId>,
-    last_line: Option<(usize, u32)>,
+    /// The Eer code that the next C lines stand for.
+    at: Span,
     /// What has already been checked at this point: values that are not `null`, and classes
     /// whose static fields are ready.
     pub(super) checked: HashSet<String>,
@@ -68,12 +69,16 @@ impl<'g, 'a> FnGen<'g, 'a> {
             tries: Vec::new(),
             depths: HashMap::new(),
             copies: BTreeSet::new(),
-            last_line: None,
+            at: func.span,
             checked: HashSet::new(),
         }
     }
 
-    pub fn function(mut self) -> String {
+    /// The whole function, which starts with `header`.
+    pub fn function(mut self, header: &str) -> String {
+        self.indent = 0;
+        self.emit(format!("{header} {{"));
+        self.indent = 1;
         if let Some(init) = self.func.class_init {
             self.require(init);
         }
@@ -101,7 +106,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         self.find_saved();
         self.stmts(&self.body.code);
-        self.out
+        self.with_lines() + "}\n"
     }
 
     /// Gets a variable of an enclosing function from the object that keeps it.
@@ -118,7 +123,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     // ----- output -----
 
+    /// Adds a line of C, after a note about where it comes from.
     pub(super) fn emit(&mut self, line: impl AsRef<str>) {
+        let _ = write!(self.out, "{} {}\x01", self.g.sources.line_of(self.at), self.at.file);
         for _ in 0..self.indent {
             self.out.push_str("    ");
         }
@@ -126,13 +133,42 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.out.push('\n');
     }
 
-    /// Tells the C compiler which Eer line the next statement comes from.
-    fn line(&mut self, span: Span) {
-        let (line, file) = self.g.position(span);
-        if self.last_line != Some((line, span.file)) {
-            self.last_line = Some((line, span.file));
-            let _ = writeln!(self.out, "#line {line} {}", names::c_string(file.as_bytes()));
+    /// Turns the notes of `emit` into `#line` directives where they are needed: by itself, the
+    /// C compiler gives each line the number after the one before it.
+    fn with_lines(&self) -> String {
+        let mut out = String::new();
+        let mut next = (0, u32::MAX);
+        for l in self.out.lines() {
+            let (note, code) = l.split_once('\x01').expect("a note");
+            let (line, file) = note.split_once(' ').expect("two numbers");
+            let at: (usize, u32) = (line.parse().unwrap(), file.parse().unwrap());
+            if at.1 != next.1 {
+                let name = &self.g.sources.file(at.1).name;
+                let _ = writeln!(out, "#line {line} {}", names::c_string(name.as_bytes()));
+            } else if at != next {
+                let _ = writeln!(out, "#line {line}");
+            }
+            out.push_str(code);
+            out.push('\n');
+            next = (at.0 + 1, at.1);
         }
+        out
+    }
+
+    /// Where an expression does its own work: `a\n.b(c)` calls `b` in the second line.
+    fn place_of(&self, e: &Expr) -> Span {
+        let first = match &e.kind {
+            ExprKind::Call(_, args) => args.first(),
+            ExprKind::Field(a, ..) | ExprKind::Index(a, _) | ExprKind::Binary(_, a, _) => Some(&**a),
+            _ => None,
+        };
+        let Some(first) = first.map(|a| a.span) else { return e.span };
+        if (first.file, first.lo) != (e.span.file, e.span.lo) || first.hi >= e.span.hi {
+            return e.span;
+        }
+        let rest = self.g.sources.text_of(Span { lo: first.hi, ..e.span });
+        let space = rest.len() - rest.trim_start().len();
+        Span { lo: first.hi + space as u32, ..e.span }
     }
 
     /// Runs `f` and returns the statements it emitted separately.
@@ -353,7 +389,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     fn stmt(&mut self, s: &Stmt) {
-        self.line(s.span);
+        self.at = s.span;
         match &s.kind {
             StmtKind::Expr(e) => self.effect(e),
             StmtKind::Let(id, init) => {
@@ -468,13 +504,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 g.emit(format!("{name} = {next};"));
             }
             for e in step {
-                g.line(e.span);
+                g.at = e.span;
                 g.effect(e);
             }
         });
         if !test_first {
             if let Some(cond) = cond {
-                self.line(cond.span);
+                self.at = cond.span;
             }
             self.out.push_str(&before_cond);
             self.nested(|g| g.emit(format!("if (!({})) break;", value.c)));
@@ -495,7 +531,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         while let Some((test, group)) = tests.next() {
             match test {
                 Test::If(e) => {
-                    self.line(e.span);
+                    self.at = e.span;
                     let v = self.expr(e);
                     self.emit(format!("if ({}) goto case_{t}_{group};", v.c));
                 }
@@ -574,6 +610,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// Runs an expression whose value nobody needs.
     fn effect(&mut self, e: &Expr) {
+        let place = self.place_of(e);
+        let outside = std::mem::replace(&mut self.at, place);
+        self.effect_here(e);
+        self.at = outside;
+    }
+
+    fn effect_here(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Call(callee, args) => {
                 let c = self.call(callee, args, e.ty);
@@ -614,6 +657,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// Emits the statements an expression needs and returns its value.
     pub fn expr(&mut self, e: &Expr) -> Val {
+        let place = self.place_of(e);
+        let outside = std::mem::replace(&mut self.at, place);
+        let v = self.expr_here(e);
+        self.at = outside;
+        v
+    }
+
+    fn expr_here(&mut self, e: &Expr) -> Val {
         match &e.kind {
             ExprKind::Const(c) => Val::stable(self.g.constant(c, e.ty)),
             ExprKind::Local(id) => {

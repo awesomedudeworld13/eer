@@ -23,7 +23,12 @@ typedef double f64;
 #define EER_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #define EER_INLINE static inline __attribute__((always_inline, unused))
 #define EER_COLD __attribute__((cold, noinline))
+/* Equal calls stay apart, because each has a line of its own. gcc has flags for this. */
+#if defined(__has_attribute) && __has_attribute(nomerge)
+#define EER_NORETURN __attribute__((cold, noinline, noreturn, nomerge))
+#else
 #define EER_NORETURN __attribute__((cold, noinline, noreturn))
+#endif
 
 /* C names have a leading underscore on some systems. */
 #define EER_STR2(x) #x
@@ -215,7 +220,14 @@ EER_NORETURN void eer_fail_size(i32 length);
 EER_NORETURN void eer_fail_assertion(EerString *message);
 EER_NORETURN void eer_fail_copy(void *from, i32 at, i32 length, void *to, i32 to_at, i32 to_length, i32 count);
 EER_NORETURN void eer_fail_copy_type(void *from, void *to);
+EER_NORETURN void eer_fail_stack(void);
 void eer_uncaught(void *exception);
+
+/* Where a new exception was made, as an array of return addresses with the type of `like`. */
+void *eer_Trace_calls(void *like);
+/* What they stand for: a line `name \t file \t line` for each call that is worth showing. */
+EerString *eer_Trace_describe(void *calls);
+extern const char eer_function_names[]; /* in the compiled program */
 
 EER_NORETURN void eer_System_exit(i32 code);
 

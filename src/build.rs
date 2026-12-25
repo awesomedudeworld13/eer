@@ -27,8 +27,12 @@ const RUNTIME: &[(&str, &str)] = &[
     ("memory.c", include_str!("../runtime/memory.c")),
     ("number.c", include_str!("../runtime/number.c")),
     ("pow10.h", include_str!("../runtime/pow10.h")),
+    ("stack.c", include_str!("../runtime/stack.c")),
+    ("stack.h", include_str!("../runtime/stack.h")),
     ("string.c", include_str!("../runtime/string.c")),
     ("throw.c", include_str!("../runtime/throw.c")),
+    ("trace.c", include_str!("../runtime/trace.c")),
+    ("trace.h", include_str!("../runtime/trace.h")),
 ];
 
 fn hash(value: impl Hash) -> String {
@@ -41,7 +45,13 @@ fn hash(value: impl Hash) -> String {
 pub fn binary(code: &str, options: &Options) -> Result<PathBuf, String> {
     let cc = compiler()?;
     let cache = cache_dir()?;
-    let flags = flags(options);
+    let mut flags = flags(options);
+    if !is_clang(&cc) {
+        // Otherwise gcc makes one out of equal functions or calls, and two out of one function,
+        // and traces show that.
+        let more = ["-fno-ipa-icf", "-fno-tree-tail-merge", "-fno-crossjumping", "-fno-partial-inlining"];
+        flags.extend(more.map(String::from));
+    }
     let runtime_key = hash((RUNTIME, &cc, &flags));
     let binary = cache.join(format!("{}.bin", hash((code, &runtime_key))));
     if binary.exists() {
@@ -73,7 +83,15 @@ fn flags(options: &Options) -> Vec<String> {
     let mut flags: Vec<String> = [
         "-std=gnu11",
         "-w",
+        // Stack traces need to know the line of each call, and where its caller is. They read
+        // this version of the debug information.
         "-g1",
+        "-gdwarf-4",
+        "-fno-omit-frame-pointer",
+        // A call at the end of a function stays a call, so endless recursion is noticed.
+        "-fno-optimize-sibling-calls",
+        // Large variables cannot jump over the guard at the end of the stack.
+        "-fstack-clash-protection",
         // Whole numbers wrap around, and floating point follows the source exactly.
         "-fwrapv",
         "-ffp-contract=off",
@@ -103,6 +121,11 @@ fn compiler() -> Result<String, String> {
          Install one, or set EER_CC to the path of yours."
             .into()
     })
+}
+
+fn is_clang(cc: &str) -> bool {
+    let macros = Command::new(cc).args(["-dM", "-E", "-xc", "/dev/null"]).output();
+    macros.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("__clang__"))
 }
 
 fn cache_dir() -> Result<PathBuf, String> {

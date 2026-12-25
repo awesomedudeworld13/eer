@@ -9,14 +9,22 @@ class Throwable {
     private String message;
     private Throwable cause;
     private Throwable[] suppressed = new Throwable[0];
+    /// Where this was made. It only becomes readable when somebody asks, because that is slow.
+    private long[] calls;
+    private StackTraceElement[] trace;
 
-    Throwable() {}
-    Throwable(String message) { this.message = message; }
+    Throwable() { fillInStackTrace(); }
+    Throwable(String message) {
+        fillInStackTrace();
+        this.message = message;
+    }
     Throwable(String message, Throwable cause) {
+        fillInStackTrace();
         this.message = message;
         this.cause = cause;
     }
     Throwable(Throwable cause) {
+        fillInStackTrace();
         this.cause = cause;
         if (cause != null) message = cause.toString();
     }
@@ -45,18 +53,122 @@ class Throwable {
         return text == null ? name : name + ": " + text;
     }
 
+    /// Remembers the current place. An exception that is thrown very often gets cheaper if its
+    /// class replaces this by a method that does nothing.
+    Throwable fillInStackTrace() {
+        calls = Trace.calls(new long[0]);
+        trace = null;
+        return this;
+    }
+
+    /// The calls that led here, the last one first. Those inside of the library are left out.
+    StackTraceElement[] getStackTrace() { return places().clone(); }
+    void setStackTrace(StackTraceElement[] trace) { this.trace = trace.clone(); }
+
+    private StackTraceElement[] places() {
+        if (trace == null) trace = calls == null ? new StackTraceElement[0] : Trace.read(Trace.describe(calls));
+        return trace;
+    }
+
     void printStackTrace() {
-        System.err.println(report());
+        System.err.println(report(new StackTraceElement[0]));
     }
 
     /// The text for someone who has to find out what happened.
-    private String report() {
+    private String report(StackTraceElement[] outer) {
         // The full name of the class would only make it longer.
         String text = toString(), name = getClass().getName();
         if (text.startsWith(name)) text = getClass().getSimpleName() + text.substring(name.length());
-        for (Throwable other : suppressed) text += "\nSuppressed: " + other.report();
-        if (cause != null && cause != this) text += "\nCaused by: " + cause.report();
+        StackTraceElement[] own = places();
+        text += Trace.show(own, outer);
+        for (Throwable other : suppressed) text += "\nSuppressed: " + other.report(own);
+        if (cause != null && cause != this) text += "\nCaused by: " + cause.report(own);
         return text;
+    }
+}
+
+/// One call in a stack trace.
+final class StackTraceElement {
+    private final String name, file;
+    private final int line;
+
+    StackTraceElement(String className, String method, String file, int line) {
+        this(className.isEmpty() ? method : className + "." + method, file, line);
+    }
+    StackTraceElement(String name, String file, int line) {
+        this.name = name;
+        this.file = file;
+        this.line = line;
+    }
+
+    String getClassName() { return name.substring(0, Math.max(name.lastIndexOf('.'), 0)); }
+    String getMethodName() {
+        String method = name.substring(name.lastIndexOf('.') + 1);
+        return method.equals("new") ? "<init>" : method;
+    }
+    String getFileName() { return file; }
+    /// 0 inside of the library.
+    int getLineNumber() { return line; }
+
+    boolean equals(Object other) {
+        return other instanceof StackTraceElement e && line == e.line && name.equals(e.name) && file.equals(e.file);
+    }
+    int hashCode() { return name.hashCode() * 31 + line; }
+    String toString() {
+        String call = name.endsWith(".new") ? "new " + getClassName() : name;
+        return line > 0 ? call + "(" + file + ":" + line + ")" : call;
+    }
+}
+
+/// Makes stack traces readable.
+final class Trace {
+    @Pure native static long[] calls(long[] like);
+    @Pure native static String describe(long[] calls);
+
+    /// Reads the text that `describe` returns.
+    static StackTraceElement[] read(String text) {
+        int count = 0;
+        for (int at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) count++;
+        StackTraceElement[] all = new StackTraceElement[count];
+        int start = 0;
+        for (int i = 0; i < count; i++) {
+            int file = text.indexOf('\t', start), line = text.indexOf('\t', file + 1), end = text.indexOf('\n', line);
+            all[i] = new StackTraceElement(text.substring(start, file), text.substring(file + 1, line),
+                Integer.parseInt(text.substring(line + 1, end)));
+            start = end + 1;
+        }
+        return all;
+    }
+
+    /// The calls as lines of text, except for those that `outer` ends with as well. Calls that
+    /// repeat, as in an endless recursion, are shown once.
+    static String show(StackTraceElement[] calls, StackTraceElement[] outer) {
+        int end = calls.length, same = 0;
+        while (same < end && same < outer.length && calls[end - 1 - same].equals(outer[outer.length - 1 - same])) same++;
+        end -= same;
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < end;) {
+            int size = 1, times = 1;
+            for (int n = 1; n <= 8 && times == 1; n++) {
+                size = n;
+                times = repeated(calls, i, end, n);
+            }
+            if (times * size < 6 || times < 3) size = times = 1;
+            for (int k = i; k < i + size; k++) text.append("\n    at ").append(calls[k].toString());
+            if (times > 1) {
+                String what = size == 1 ? "this call" : "these " + size + " calls";
+                text.append("\n    ... " + what + " " + (times - 1) + " more times");
+            }
+            i += size * times;
+        }
+        if (same > 0) text.append("\n    ... " + same + " more");
+        return text.toString();
+    }
+
+    private static int repeated(StackTraceElement[] calls, int start, int end, int size) {
+        int at = start + size;
+        while (at < end && calls[at].equals(calls[at - size])) at++;
+        return (at - start) / size;
     }
 }
 
@@ -197,6 +309,9 @@ final class Failure {
 
     @Export("eer_fail_assertion")
     static void assertion(String message) { throw new AssertionError(message); }
+
+    @Export("eer_fail_stack")
+    static void stack() { throw new StackOverflowError(); }
 
     /// Nobody caught this exception, so the program ends.
     @Export("eer_uncaught")
