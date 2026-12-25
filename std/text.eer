@@ -85,7 +85,7 @@
     }
 }
 
-/// An older name for `StringBuilder`.
+/// A `StringBuilder` that several threads can use.
 final class StringBuffer implements CharSequence, Comparable<StringBuffer> {
     private final StringBuilder text;
 
@@ -94,51 +94,51 @@ final class StringBuffer implements CharSequence, Comparable<StringBuffer> {
     StringBuffer(String start) { text = new StringBuilder(start); }
     StringBuffer(CharSequence start) { text = new StringBuilder(start); }
 
-    int length() { return text.length(); }
-    int capacity() { return text.capacity(); }
-    void ensureCapacity(int capacity) { text.ensureCapacity(capacity); }
-    void trimToSize() { text.trimToSize(); }
-    char charAt(int index) { return text.charAt(index); }
-    int codePointAt(int index) { return text.codePointAt(index); }
-    void getChars(int from, int to, char[] target, int at) { text.getChars(from, to, target, at); }
-    String toString() { return text.toString(); }
-    String substring(int from) { return text.substring(from); }
-    String substring(int from, int to) { return text.substring(from, to); }
-    String subSequence(int from, int to) { return text.substring(from, to); }
-    int indexOf(String part) { return text.indexOf(part); }
-    int indexOf(String part, int from) { return text.indexOf(part, from); }
-    int lastIndexOf(String part) { return text.lastIndexOf(part); }
-    int lastIndexOf(String part, int from) { return text.lastIndexOf(part, from); }
-    int compareTo(StringBuffer other) { return text.compareTo(other.text); }
-    void setLength(int length) { text.setLength(length); }
-    void setCharAt(int index, char c) { text.setCharAt(index, c); }
+    synchronized int length() { return text.length(); }
+    synchronized int capacity() { return text.capacity(); }
+    synchronized void ensureCapacity(int capacity) { text.ensureCapacity(capacity); }
+    synchronized void trimToSize() { text.trimToSize(); }
+    synchronized char charAt(int index) { return text.charAt(index); }
+    synchronized int codePointAt(int index) { return text.codePointAt(index); }
+    synchronized void getChars(int from, int to, char[] target, int at) { text.getChars(from, to, target, at); }
+    synchronized String toString() { return text.toString(); }
+    synchronized String substring(int from) { return text.substring(from); }
+    synchronized String substring(int from, int to) { return text.substring(from, to); }
+    synchronized String subSequence(int from, int to) { return text.substring(from, to); }
+    synchronized int indexOf(String part) { return text.indexOf(part); }
+    synchronized int indexOf(String part, int from) { return text.indexOf(part, from); }
+    synchronized int lastIndexOf(String part) { return text.lastIndexOf(part); }
+    synchronized int lastIndexOf(String part, int from) { return text.lastIndexOf(part, from); }
+    synchronized int compareTo(StringBuffer other) { return text.compareTo(other.text); }
+    synchronized void setLength(int length) { text.setLength(length); }
+    synchronized void setCharAt(int index, char c) { text.setCharAt(index, c); }
 
     private StringBuffer done(StringBuilder text) { return this; }
-    StringBuffer append(String value) { return done(text.append(value)); }
-    StringBuffer append(Object value) { return done(text.append(value)); }
-    StringBuffer append(CharSequence value) { return done(text.append(value)); }
-    StringBuffer append(char value) { return done(text.append(value)); }
-    StringBuffer append(boolean value) { return done(text.append(value)); }
-    StringBuffer append(int value) { return done(text.append(value)); }
-    StringBuffer append(long value) { return done(text.append(value)); }
-    StringBuffer append(float value) { return done(text.append(value)); }
-    StringBuffer append(double value) { return done(text.append(value)); }
-    StringBuffer append(char[] chars) { return done(text.append(chars)); }
-    StringBuffer append(char[] chars, int offset, int count) { return done(text.append(chars, offset, count)); }
-    StringBuffer append(CharSequence part, int from, int to) { return done(text.append(part, from, to)); }
-    StringBuffer appendCodePoint(int code) { return done(text.appendCodePoint(code)); }
-    StringBuffer insert(int at, String value) { return done(text.insert(at, value)); }
-    StringBuffer insert(int at, Object value) { return done(text.insert(at, value)); }
-    StringBuffer insert(int at, char value) { return done(text.insert(at, value)); }
-    StringBuffer insert(int at, boolean value) { return done(text.insert(at, value)); }
-    StringBuffer insert(int at, int value) { return done(text.insert(at, value)); }
-    StringBuffer insert(int at, long value) { return done(text.insert(at, value)); }
-    StringBuffer insert(int at, double value) { return done(text.insert(at, value)); }
-    StringBuffer insert(int at, char[] value) { return done(text.insert(at, value)); }
-    StringBuffer delete(int from, int to) { return done(text.delete(from, to)); }
-    StringBuffer deleteCharAt(int index) { return done(text.deleteCharAt(index)); }
-    StringBuffer replace(int from, int to, String with) { return done(text.replace(from, to, with)); }
-    StringBuffer reverse() { return done(text.reverse()); }
+    synchronized StringBuffer append(String value) { return done(text.append(value)); }
+    synchronized StringBuffer append(Object value) { return done(text.append(value)); }
+    synchronized StringBuffer append(CharSequence value) { return done(text.append(value)); }
+    synchronized StringBuffer append(char value) { return done(text.append(value)); }
+    synchronized StringBuffer append(boolean value) { return done(text.append(value)); }
+    synchronized StringBuffer append(int value) { return done(text.append(value)); }
+    synchronized StringBuffer append(long value) { return done(text.append(value)); }
+    synchronized StringBuffer append(float value) { return done(text.append(value)); }
+    synchronized StringBuffer append(double value) { return done(text.append(value)); }
+    synchronized StringBuffer append(char[] chars) { return done(text.append(chars)); }
+    synchronized StringBuffer append(char[] chars, int offset, int count) { return done(text.append(chars, offset, count)); }
+    synchronized StringBuffer append(CharSequence part, int from, int to) { return done(text.append(part, from, to)); }
+    synchronized StringBuffer appendCodePoint(int code) { return done(text.appendCodePoint(code)); }
+    synchronized StringBuffer insert(int at, String value) { return done(text.insert(at, value)); }
+    synchronized StringBuffer insert(int at, Object value) { return done(text.insert(at, value)); }
+    synchronized StringBuffer insert(int at, char value) { return done(text.insert(at, value)); }
+    synchronized StringBuffer insert(int at, boolean value) { return done(text.insert(at, value)); }
+    synchronized StringBuffer insert(int at, int value) { return done(text.insert(at, value)); }
+    synchronized StringBuffer insert(int at, long value) { return done(text.insert(at, value)); }
+    synchronized StringBuffer insert(int at, double value) { return done(text.insert(at, value)); }
+    synchronized StringBuffer insert(int at, char[] value) { return done(text.insert(at, value)); }
+    synchronized StringBuffer delete(int from, int to) { return done(text.delete(from, to)); }
+    synchronized StringBuffer deleteCharAt(int index) { return done(text.deleteCharAt(index)); }
+    synchronized StringBuffer replace(int from, int to, String with) { return done(text.replace(from, to, with)); }
+    synchronized StringBuffer reverse() { return done(text.reverse()); }
 }
 
 /// A way to store text as bytes.

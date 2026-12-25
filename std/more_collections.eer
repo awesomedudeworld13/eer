@@ -141,12 +141,31 @@
     void remove() { all.remove(); }
 }
 
-/// An older name for `ArrayList`.
+/// An `ArrayList` that several threads can use, but not while one of them goes through it with an iterator.
 @Package("java.util") class Vector<T> extends ArrayList<T> {
+    synchronized int size() { return super.size(); }
+    synchronized boolean isEmpty() { return super.isEmpty(); }
+    synchronized T get(int index) { return super.get(index); }
+    synchronized T set(int index, T item) { return super.set(index, item); }
+    synchronized boolean add(T item) { return super.add(item); }
+    synchronized void add(int index, T item) { super.add(index, item); }
+    synchronized boolean addAll(Collection<? extends T> items) { return super.addAll(items); }
+    synchronized boolean addAll(int index, Collection<? extends T> items) { return super.addAll(index, items); }
+    synchronized T remove(int index) { return super.remove(index); }
+    synchronized boolean remove(T item) { return super.remove(item); }
+    synchronized boolean removeIf(Predicate<? super T> test) { return super.removeIf(test); }
+    synchronized void clear() { super.clear(); }
+    synchronized int indexOf(T item) { return super.indexOf(item); }
+    synchronized boolean contains(T item) { return super.contains(item); }
+    synchronized void forEach(Consumer<? super T> action) { super.forEach(action); }
+    synchronized void replaceAll(UnaryOperator<T> change) { super.replaceAll(change); }
+    synchronized void sort(Comparator<? super T> order) { super.sort(order); }
+    synchronized String toString() { return super.toString(); }
+
     void addElement(T item) { add(item); }
     T elementAt(int index) { return get(index); }
-    T firstElement() { return getFirst(); }
-    T lastElement() { return getLast(); }
+    synchronized T firstElement() { return getFirst(); }
+    synchronized T lastElement() { return getLast(); }
     void insertElementAt(T item, int index) { add(index, item); }
     void setElementAt(T item, int index) { set(index, item); }
     boolean removeElement(T item) { return remove(item); }
@@ -161,12 +180,12 @@
         add(item);
         return item;
     }
-    T pop() {
+    synchronized T pop() {
         T item = peek();
         remove(size() - 1);
         return item;
     }
-    T peek() {
+    synchronized T peek() {
         if (isEmpty()) throw new EmptyStackException();
         return get(size() - 1);
     }
@@ -178,12 +197,26 @@
     }
 }
 
-/// An older name for `HashMap`, without `null`.
+/// A `HashMap` without `null` that several threads can use, but not while one of them goes through it.
 @Package("java.util") class Hashtable<K, V> extends HashMap<K, V> {
-    Nullable<V> put(K key, V value) {
+    synchronized int size() { return super.size(); }
+    synchronized boolean isEmpty() { return super.isEmpty(); }
+    synchronized boolean containsKey(K key) { return super.containsKey(key); }
+    synchronized Nullable<V> get(K key) { return super.get(key); }
+    synchronized V getOrDefault(K key, V instead) { return super.getOrDefault(key, instead); }
+    synchronized Nullable<V> put(K key, V value) {
         Objects.requireNonNull(key);
         return super.put(key, Objects.requireNonNull(value));
     }
+    synchronized Nullable<V> putIfAbsent(K key, V value) { return super.putIfAbsent(key, Objects.requireNonNull(value)); }
+    synchronized Nullable<V> remove(K key) { return super.remove(key); }
+    synchronized void clear() { super.clear(); }
+    synchronized Nullable<V> computeIfAbsent(K key, Function<? super K, ? extends Nullable<V>> make) { return super.computeIfAbsent(key, make); }
+    synchronized Nullable<V> computeIfPresent(K key, BiFunction<? super K, ? super V, ? extends Nullable<V>> change) { return super.computeIfPresent(key, change); }
+    synchronized Nullable<V> compute(K key, BiFunction<? super K, ? super Nullable<V>, ? extends Nullable<V>> change) { return super.compute(key, change); }
+    synchronized Nullable<V> merge(K key, V value, BiFunction<? super V, ? super V, ? extends Nullable<V>> combine) { return super.merge(key, value, combine); }
+    synchronized void forEach(BiConsumer<? super K, ? super V> action) { super.forEach(action); }
+    synchronized String toString() { return super.toString(); }
 }
 
 /// A map that compares its keys with `==`, not with `equals`.

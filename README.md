@@ -7,7 +7,7 @@ Eer is a Java-like programming language that compiles to native code. If you kno
 - **Better lambdas.** Functions have their own types, lambdas can do more than in Java, and every part of model training accepts one.
 - **`print()`.** It takes any number of values, as in Python.
 
-> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions with stack traces, collections, streams, files, regular expressions, garbage collection, hardware access and machine learning work today. Threads are still missing. The [roadmap](#roadmap) shows how far along Eer is.
+> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions with stack traces, collections, streams, files, regular expressions, garbage collection, hardware access, threads and machine learning work today. The [roadmap](#roadmap) shows how far along Eer is.
 
 ## Try it
 
@@ -95,7 +95,7 @@ class CautiousBoost extends XGBoost {
 }
 ```
 
-There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost. The [guide](docs/machine-learning.md) shows how to use and change them.
+There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost. The [guide](docs/machine-learning.md) shows how to use and change them. Training uses all processors, and the [threads guide](docs/threads.md) shows how your own code can.
 
 Hardware access goes in an `unsafe` block:
 
@@ -173,4 +173,5 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 5. Lambdas and the standard library: collections, streams, strings, math, files
 - [x] 6. Machine learning: matrices, trees, `RandomForest`, `GradientBoost`, `XGBoost`
 - [x] 7. Speed: over 22 [benchmarks](bench/README.md#results), Eer takes 0.87 times as long as Java
-- [ ] 8. Threads and `synchronized`, wildcard types such as `List<?>`, `BigInteger`
+- [x] 8. Threads: `synchronized`, pools, futures, concurrent collections, and training on all processors
+- [ ] 9. Wildcard types such as `List<?>`, `BigInteger`, `BigDecimal`
