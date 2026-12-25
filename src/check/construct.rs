@@ -270,6 +270,7 @@ impl<'a> Checker<'a> {
         }
         let m = self.match_call(constructors, &name, &[], args, None, None, span)?;
         let ast = self.template(m.id).ast.clone();
+        self.check_unsafe_call(&ast, span);
         if !self.may_use(class, ast.mods.vis) {
             self.report(
                 Diagnostic::error(span, format!("this constructor of `{name}` is private"))
@@ -328,7 +329,12 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        self.mark_live(class);
+        if self.class(class).kind == ClassKind::Struct {
+            // It is no object until something needs one.
+            self.check_declaration(class);
+        } else {
+            self.mark_live(class);
+        }
         let after = match self.class_template(class).base {
             Some(_) => self.field_init(class),
             None => None,
@@ -350,8 +356,7 @@ impl<'a> Checker<'a> {
         let constructors = self.constructors(class);
         let m = self.match_constructor(class, &constructors, args, span)??;
         let this = self.this(span)?;
-        let ty = self.this_type(class);
-        let mut values = vec![self.upcast(this, ty)];
+        let mut values = vec![self.receiver(this, class)];
         let f = self.instance(m.id, m.type_args.clone());
         values.extend(self.with_defaults(m.id, &m.type_args, m.values));
         let call = Expr::new(ExprKind::Call(Callee::Func(f), values), Ty::VOID, span);

@@ -47,6 +47,7 @@ impl<'a> Checker<'a> {
 
     fn stmt(&mut self, s: &ast::Stmt, label: Option<Sym>, out: &mut Vec<Stmt>) {
         let span = s.span;
+        self.cx().reported_unsafe = false;
         let kind = match &s.kind {
             Ast::Empty => return,
             Ast::Expr(e) => StmtKind::Expr(self.effect(e)),
@@ -359,10 +360,9 @@ impl<'a> Checker<'a> {
         let Some(m) = found.into_iter().find(|m| self.template(*m).ast.params.len() == args.len()) else {
             return Expr::error(span);
         };
-        let (ret, owner) = (self.signature(m).ret, self.template(m).owner.unwrap());
-        let callee = self.method_callee(m, Vec::new());
-        let ty = self.this_type(owner);
-        let mut all = vec![self.upcast(object, ty)];
+        let ret = self.signature(m).ret;
+        let (callee, object) = self.callee_on(object, m, Vec::new());
+        let mut all = vec![object];
         all.extend(args);
         Expr::new(ExprKind::Call(callee, all), ret, span)
     }

@@ -31,6 +31,8 @@ pub(crate) struct Live {
     pub tables: HashMap<ClassId, Vec<Option<FuncId>>>,
     /// The number of each class that objects are tested for, unless a comparison is enough.
     pub tests: BTreeMap<ClassId, usize>,
+    /// Some code uses memory as another type than the one it has.
+    pub reinterprets: bool,
 }
 
 /// Everything that one piece of code refers to.
@@ -44,6 +46,7 @@ pub(crate) struct Uses {
     pub assigned: Vec<GlobalId>,
     pub tests: Vec<ClassId>,
     pub prints: bool,
+    pub reinterprets: bool,
 }
 
 impl Uses {
@@ -52,6 +55,11 @@ impl Uses {
         walk(code, &mut |n| {
             if let Node::Expr(e) = n {
                 uses.add(program, e);
+            }
+        });
+        changed_places(code, &program.funcs, &program.types, &mut |place, _| {
+            if let ExprKind::Global(id) = place.kind {
+                uses.assigned.push(id);
             }
         });
         uses
@@ -65,16 +73,23 @@ impl Uses {
     }
 
     fn add(&mut self, program: &Program, e: &Expr) {
+        // Two pointers of different types may lead to the same memory if one of them comes from
+        // a cast, from an object, or from C.
+        self.reinterprets |= program.types.is_ptr(e.ty)
+            && match &e.kind {
+                ExprKind::Cast(_) | ExprKind::Unbox(_) | ExprKind::Const(Const::Int(_)) => true,
+                ExprKind::Call(Callee::Func(f), _) => {
+                    matches!(program.funcs[f.0 as usize].linkage, Linkage::C(_))
+                }
+                _ => false,
+            };
         match &e.kind {
             ExprKind::Call(callee, _) | ExprKind::Text(_, callee) => self.call(callee),
             ExprKind::Global(id) => self.globals.push(*id),
-            ExprKind::Assign(place, _) | ExprKind::OpAssign { place, .. } => {
-                if let ExprKind::Global(id) = place.kind {
-                    self.assigned.push(id);
-                }
-            }
             ExprKind::New(new) => {
-                self.classes.push(new.class);
+                if !program.types.is_struct(e.ty) {
+                    self.classes.push(new.class);
+                }
                 self.funcs.extend(new.constructor.iter().chain(&new.after));
             }
             ExprKind::Box(_) | ExprKind::StackBox(_) => {
@@ -134,6 +149,7 @@ impl Live {
                         live.arrays.insert(ty);
                     }
                     tests.extend(uses.tests);
+                    live.reinterprets |= uses.reinterprets;
                     for g in uses.globals {
                         globals.insert(g);
                         inits.extend(program.globals[g.0 as usize].init);

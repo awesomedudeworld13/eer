@@ -9,7 +9,7 @@ use super::live::{Live, Uses};
 use crate::ast::ClassKind;
 use crate::check::Program;
 use crate::ir::*;
-use crate::types::Ty;
+use crate::types::{ClassId, Ty, TyKind};
 use std::collections::{BTreeSet, HashSet};
 
 #[derive(Default)]
@@ -126,10 +126,12 @@ impl Walk<'_> {
 
     /// True for types whose objects always stay the same.
     fn never_changes(&self, ty: Ty) -> bool {
-        if ty == Ty::STRING || !self.program.types.is_ref(ty) {
-            return true;
+        let class = |c: ClassId| &self.program.classes[c.0 as usize];
+        match *self.program.types.kind(ty) {
+            TyKind::Struct(c) => class(c).fields.iter().all(|f| self.never_changes(f.ty)),
+            TyKind::Boxed(value) => self.never_changes(value),
+            TyKind::Class(c) => ty == Ty::STRING || class(c).kind == ClassKind::Enum,
+            _ => !self.program.types.is_ref(ty),
         }
-        let class = self.program.types.class_of(ty);
-        class.is_some_and(|c| self.program.classes[c.0 as usize].kind == ClassKind::Enum)
     }
 }

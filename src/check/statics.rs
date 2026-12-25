@@ -72,7 +72,7 @@ impl<'a> Checker<'a> {
             Value::Field(f) => {
                 let ty = f.ty.as_ref().map(|t| self.in_env(env.clone(), |c| c.resolve_value_type(t)));
                 self.globals[id.0 as usize].ty = ty.unwrap_or(Ty::ERROR);
-                let is_simple = ty.is_some_and(|t| t.is_prim() || t == Ty::STRING);
+                let is_simple = ty.is_some_and(|t| t.is_prim() || t == Ty::STRING || self.types.is_ptr(t));
                 match &f.init {
                     None if ty.is_none() => {
                         self.report(
@@ -84,7 +84,7 @@ impl<'a> Checker<'a> {
                         let value = self.in_env(env, |c| {
                             c.enter(Some(Ty::VOID));
                             let value = match ty {
-                                Some(ty) => c.expr_to(init, ty),
+                                Some(ty) => c.first_value(&f, init, ty),
                                 None => c.initial_value(init),
                             };
                             c.leave(Vec::new(), Vec::new());
@@ -146,6 +146,7 @@ impl<'a> Checker<'a> {
             linkage: ir::Linkage::Eer,
             params: Vec::new(),
             has_this: false,
+            changes_this: false,
             c_variadic: false,
             ret: Ty::VOID,
             body: None,
@@ -214,7 +215,7 @@ impl<'a> Checker<'a> {
         let ty = self.globals[id.0 as usize].ty;
         let body = self.in_env(env, |c| {
             c.enter(Some(Ty::VOID));
-            let value = c.expr_to(init, ty);
+            let value = c.first_value(&f, init, ty);
             let code = vec![set_global(id, value)];
             c.leave(Vec::new(), code)
         });
@@ -244,7 +245,7 @@ impl<'a> Checker<'a> {
                         c.check_global(global);
                         if c.globals[global.0 as usize].value.is_none() {
                             let ty = c.globals[global.0 as usize].ty;
-                            let value = c.expr_to(init, ty);
+                            let value = c.first_value(f, init, ty);
                             code.push(set_global(global, value));
                         }
                     }

@@ -1,0 +1,53 @@
+struct Point {
+    double x, y;
+    final int id = 1;
+    void move() { x++; }
+    () -> void later() { return () -> move(); }
+    () -> void now() { return () -> { x = 1; }; }
+    Runnable inner() {
+        return new Runnable() { public void run() { y = 2; } };
+    }
+}
+
+struct Tree { int value; Tree left; }
+struct Child extends Point { }
+class Other extends Point { }
+
+interface Shape { double area(); }
+struct Square implements Shape { double side; }
+struct Mine { int x; Mine(int x) { this.x = x; } }
+
+class Box<T> {
+    T value;
+    T get() { return value; }
+    T operator[](int i) { return value; }
+}
+
+Point make() { return new Point(1, 2); }
+
+void copies() {
+    make().x = 1;
+    make().x++;
+    Box<Point> box = new Box<>();
+    box.get().y = 2;
+    box[0].y += 2;
+}
+
+void main() {
+    Point p = new Point(1, 2);
+    p.id = 5;
+    p = null;
+    print(p == null);
+    Point q;
+    q.x = 1;
+    Mine m = new Mine();
+    Point r = new Point(1, 2, 3);
+    Object o = p;
+    Point s = o;
+    Square t = (Square) p;
+    print(p + p, p < p);
+    new Point(1, 2) { };
+    final Point f = p;
+    f.x = 2;
+    f = p;
+}

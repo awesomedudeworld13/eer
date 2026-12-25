@@ -48,6 +48,10 @@ pub(crate) struct FnGen<'g, 'a> {
     pub(super) copies: BTreeSet<LocalId>,
     /// The Eer code that the next C lines stand for.
     at: Span,
+    /// Variables that have to stay in memory for `try`.
+    pub(super) pinned: BTreeSet<LocalId>,
+    /// Variables that may be changed through a pointer.
+    pub(super) addressed: HashSet<LocalId>,
     /// What has already been checked at this point: values that are not `null`, and classes
     /// whose static fields are ready.
     pub(super) checked: HashSet<String>,
@@ -56,6 +60,12 @@ pub(crate) struct FnGen<'g, 'a> {
 impl<'g, 'a> FnGen<'g, 'a> {
     pub fn new(g: &'g mut Gen<'a>, id: FuncId, body: &'a Body) -> Self {
         let func = &g.program.funcs[id.0 as usize];
+        let mut addressed = HashSet::new();
+        changed_places(&body.code, &g.program.funcs, &g.program.types, &mut |place, by_address| {
+            if let (ExprKind::Local(id), true) = (&place.kind, by_address) {
+                addressed.insert(*id);
+            }
+        });
         FnGen {
             g,
             func,
@@ -70,6 +80,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
             depths: HashMap::new(),
             copies: BTreeSet::new(),
             at: func.span,
+            pinned: BTreeSet::new(),
+            addressed,
             checked: HashSet::new(),
         }
     }
@@ -242,7 +254,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// can check their indexes without reading memory.
     pub(super) fn has_length(&self, id: LocalId) -> bool {
         let l = self.body.local(id);
-        self.g.program.types.elem(l.ty).is_some() && !self.g.is_shared(l)
+        self.g.program.types.elem(l.ty).is_some() && !self.g.is_shared(l) && !self.addressed.contains(&id)
     }
 
     pub(super) fn length(&self, id: LocalId) -> String {
@@ -275,6 +287,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if has_length {
                     self.emit(format!("{int}{} = eer_len({name});", self.length(id)));
                 }
+                if !l.hoisted {
+                    self.pin(id);
+                }
             }
             None if !l.hoisted => {
                 // A `try` further down may copy it before it has a value.
@@ -283,6 +298,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 if has_length {
                     self.emit(format!("{int}{};", self.length(id)));
                 }
+                self.pin(id);
             }
             None => {}
         }
@@ -308,8 +324,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
             | ExprKind::ArrayLit(_)
             | ExprKind::Concat(_)
             | ExprKind::StackBox(_)
+            | ExprKind::AddrOf(_)
             | ExprKind::Const(Const::Str(_)) => true,
-            ExprKind::Box(inner) => inner.ty.is_prim(),
+            ExprKind::Box(inner) => self.g.program.types.is_value(inner.ty),
             ExprKind::Upcast(inner) => self.never_null(inner),
             ExprKind::Block(_, value) => self.never_null(value),
             ExprKind::Local(id) => self.body.local(*id).name.as_str() == "this",
@@ -692,6 +709,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     fn expr_here(&mut self, e: &Expr) -> Val {
+        let types = &self.g.program.types;
+        if e.whole(types).is_some() && e.is_place(types) && self.is_volatile(e) {
+            // Only this part of the whole is read, and only once.
+            let place = self.place(e, "read");
+            return self.store(&place, e.ty);
+        }
         match &e.kind {
             ExprKind::Const(c) => Val::stable(self.g.constant(c, e.ty)),
             ExprKind::Local(id) => {
@@ -799,26 +822,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Unwrap(a) => {
                 let v = self.expr(a);
                 let v = self.atom(v, a.ty);
-                let what = format!("cannot use {} as a number because it is null", self.quote(a.span));
-                let what = names::c_string(what.as_bytes());
-                self.emit(format!("if (EER_UNLIKELY(!{}.present)) eer_throw_null({what});", v.c));
-                Val { c: format!("{}.value", v.c), stable: v.stable }
+                Val { c: self.unwrap(&v.c, a, e.ty), stable: v.stable }
             }
             ExprKind::Box(a) => self.make_box(a, e.ty),
             ExprKind::Unbox(a) => {
                 let v = self.expr(a);
                 let v = self.atom(v, a.ty);
                 let class = self.g.program.types.class_of(a.ty).expect("a wrapper class");
-                let value = self.g.member(&v.c, Member::Field(class, 0));
+                let value = self.g.held(&v.c, class);
+                if self.g.program.types.is_ptr(e.ty) {
+                    return Val { c: format!("({} ? {value} : NULL)", v.c), stable: v.stable };
+                }
                 let c = format!("({0} ? ({1}) {{{value}, true}} : ({1}) {{0}})", v.c, self.g.cty(e.ty));
                 self.store(&c, e.ty)
             }
             ExprKind::StackBox(a) => {
                 let v = self.expr(a);
                 let class = self.g.program.types.class_of(e.ty).expect("a wrapper class");
-                let (s, d) = (self.g.struct_name(class), self.g.descriptor(e.ty));
+                let (s, d) = (self.g.object_type(class), self.g.descriptor(e.ty));
                 let t = self.new_temp();
-                self.emit(format!("struct {s} {t} = {{&{d}, {}}};", v.c));
+                self.emit(format!("{s} {t} = {{&{d}, {}}};", v.c));
                 Val::stable(format!("((void*) &{t})"))
             }
             ExprKind::Text(a, callee) => {
@@ -840,13 +863,32 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Field(object, class, i) => {
                 let v = self.expr(object);
-                let field = &self.g.class(*class).fields[*i as usize];
-                let v = self.not_null(v, object, &format!("cannot read `{}`", field.name));
-                let c = self.g.member(&v.c, Member::Field(*class, *i));
-                if field.is_volatile {
+                let name = self.g.class(*class).fields[*i as usize].name;
+                let member = Member::Field(*class, *i);
+                let (c, stable) = if self.g.program.types.is_struct(object.ty) {
+                    (self.g.part(&v.c, member), v.stable)
+                } else {
+                    let v = self.not_null(v, object, &format!("cannot read `{name}`"));
+                    (self.g.member(&v.c, member), false)
+                };
+                if self.is_volatile(e) {
                     return self.store(&c, e.ty);
                 }
-                Val { c, stable: false }
+                Val { c, stable }
+            }
+            ExprKind::Deref(p) => {
+                let ty = p.ty;
+                let p = self.expr(p);
+                let c = self.g.pointee(&p.c, ty);
+                match self.is_volatile(e) {
+                    true => self.store(&c, e.ty),
+                    false => Val { c, stable: false },
+                }
+            }
+            ExprKind::AddrOf(place) => self.address(place),
+            ExprKind::Copy(value) => {
+                let v = self.expr(value);
+                self.keep(v, value.ty)
             }
             ExprKind::Index(a, i) => {
                 let [av, iv] = self.operands([a, i]);
@@ -1014,7 +1056,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
         // The runtime relies on getting objects.
         let is_runtime = matches!(f.linkage, Linkage::Runtime(_));
         for i in 0..args.len() {
-            if (i == 0 && f.has_this) || (is_runtime && self.g.program.types.is_ref(f.params[i])) {
+            let is_struct = self.g.program.types.is_ptr(f.params[i.min(f.params.len() - 1)]);
+            if (i == 0 && f.has_this && !is_struct) || (is_runtime && self.g.program.types.is_ref(f.params[i])) {
                 let name = f.name.rsplit('.').next().unwrap_or(&f.name);
                 let action = format!("cannot call `{name}`");
                 vals[i] = self.not_null(vals[i].clone(), &args[i], &action);
@@ -1026,11 +1069,18 @@ impl<'g, 'a> FnGen<'g, 'a> {
 
     /// The C code of a call whose object is not `null`.
     fn call_text(&mut self, callee: &Callee, args: &[String], ret: Ty) -> String {
-        let list = args.join(", ");
+        let mut list = args.join(", ");
         let f = match callee {
             Callee::Func(f) => *f,
             Callee::Virtual(f) => match self.g.live.dispatch.get(f) {
-                Some(Dispatch::One(version)) => *version,
+                Some(Dispatch::One(version)) => {
+                    if let Some(c) = self.g.struct_of_method(*version) {
+                        // The object holds the struct that the method works on.
+                        let this = format!("&{}", self.g.held(&args[0], c));
+                        list = [&[this], &args[1..]].concat().join(", ");
+                    }
+                    *version
+                }
                 Some(Dispatch::Slot(slot)) => {
                     let func = &self.g.program.funcs[f.0 as usize];
                     let params: Vec<String> = func.params.iter().map(|p| self.g.cty(*p)).collect();
@@ -1058,6 +1108,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let mut exprs: Vec<&Expr> = new.presets.iter().map(|(_, _, e)| e).collect();
         exprs.extend(&new.args);
         let vals = self.list(&exprs);
+        if self.g.program.types.is_struct(class.ty) {
+            return self.new_struct(new, class.ty, vals);
+        }
         let (s, d) = (self.g.struct_name(new.class), self.g.descriptor(class.ty));
         let t = self.store(&format!("eer_new(&{d}, sizeof(struct {s}))"), class.ty);
         for ((class, field, _), v) in new.presets.iter().zip(&vals) {
@@ -1066,7 +1119,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         for (class, slot, local) in &new.captures {
             let field = self.g.member(&t.c, Member::Capture(*class, *slot));
-            self.emit(format!("{field} = {};", self.local(*local)));
+            // A method of a struct only has the address of `this`.
+            let types = &self.g.program.types;
+            let captured = self.g.class(*class).captures[*slot as usize].ty;
+            let is_address = types.is_struct(captured) && types.is_ptr(self.body.local(*local).ty);
+            self.emit(format!("{field} = {}{};", if is_address { "*" } else { "" }, self.local(*local)));
         }
         if let Some(f) = new.constructor {
             let mut args = vec![t.c.clone()];
@@ -1081,26 +1138,41 @@ impl<'g, 'a> FnGen<'g, 'a> {
         t
     }
 
-    /// Puts a number into an object.
+    /// A struct starts with zeros, and then its constructor runs.
+    fn new_struct(&mut self, new: &New, ty: Ty, vals: Vec<Val>) -> Val {
+        let t = self.new_temp();
+        self.emit(format!("{} {t} = {{0}};", self.g.cty(ty)));
+        if let Some(f) = new.constructor {
+            let mut args = vec![format!("&{t}")];
+            args.extend(vals.into_iter().map(|v| v.c));
+            let call = self.call_text(&Callee::Func(f), &args, Ty::VOID);
+            self.emit(format!("{call};"));
+        }
+        Val::stable(t)
+    }
+
+    /// Puts a number or a struct into an object.
     fn make_box(&mut self, a: &Expr, to: Ty) -> Val {
         let v = self.expr(a);
         let class = self.g.program.types.class_of(to).expect("a wrapper class");
-        let (s, d) = (self.g.struct_name(class), self.g.descriptor(to));
-        let object = format!("eer_new(&{d}, sizeof(struct {s}))");
-        if a.ty.is_prim() {
+        let (s, d) = (self.g.object_type(class), self.g.descriptor(to));
+        let object = format!("eer_new(&{d}, sizeof({s}))");
+        if self.g.program.types.is_value(a.ty) {
             let v = self.atom(v, a.ty);
             let t = self.store(&object, to);
-            let field = self.g.member(&t.c, Member::Field(class, 0));
-            self.emit(format!("{field} = {};", v.c));
+            self.emit(format!("{} = {};", self.g.held(&t.c, class), v.c));
             return t;
         }
         let v = self.atom(v, a.ty);
         let t = self.store("NULL", to);
-        self.emit(format!("if ({}.present) {{", v.c));
+        let (exists, value) = match self.g.program.types.is_ptr(a.ty) {
+            true => (v.c.clone(), v.c),
+            false => (format!("{}.present", v.c), format!("{}.value", v.c)),
+        };
+        self.emit(format!("if ({exists}) {{"));
         self.nested(|g| {
             g.emit(format!("{} = {object};", t.c));
-            let field = g.g.member(&t.c, Member::Field(class, 0));
-            g.emit(format!("{field} = {}.value;", v.c));
+            g.emit(format!("{} = {value};", g.g.held(&t.c, class)));
         });
         self.emit("}");
         t
@@ -1163,8 +1235,22 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     /// Works out where a value is stored. What is returned can be read and written many times.
-    fn place(&mut self, e: &Expr) -> String {
+    /// `purpose` is for the message if there is no object there.
+    fn place(&mut self, e: &Expr, purpose: &str) -> String {
         match &e.kind {
+            ExprKind::Field(object, class, i) if self.g.program.types.is_struct(object.ty) => {
+                let object = self.place(object, purpose);
+                self.g.part(&object, Member::Field(*class, *i))
+            }
+            ExprKind::Deref(p) => {
+                let v = self.expr(p);
+                let v = self.keep(v, p.ty);
+                self.g.pointee(&v.c, p.ty)
+            }
+            ExprKind::Unwrap(a) => {
+                let place = self.place(a, purpose);
+                self.unwrap(&place, a, e.ty)
+            }
             ExprKind::Local(id) => self.variable(*id),
             ExprKind::Global(id) => {
                 self.ready(*id);
@@ -1173,7 +1259,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Field(object, class, i) => {
                 let v = self.expr(object);
                 let name = self.g.class(*class).fields[*i as usize].name;
-                let v = self.not_null(v, object, &format!("cannot change `{name}`"));
+                let v = self.not_null(v, object, &format!("cannot {purpose} `{name}`"));
                 let v = self.keep(v, object.ty);
                 self.g.member(&v.c, Member::Field(*class, *i))
             }
@@ -1187,25 +1273,51 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
     }
 
+    /// The address of a place, or of a copy of any other value.
+    fn address(&mut self, e: &Expr) -> Val {
+        if let ExprKind::Deref(p) = &e.kind {
+            return self.expr(p);
+        }
+        if e.is_place(&self.g.program.types) {
+            let place = self.place(e, "use");
+            return Val::stable(format!("(&{place})"));
+        }
+        let v = self.expr(e);
+        // The caller may change what is there.
+        let t = self.store(&v.c, e.ty);
+        Val::stable(format!("(&{})", t.c))
+    }
+
+    /// The value in something that can be `null`, which stops the program if it is that.
+    fn unwrap(&mut self, c: &str, e: &Expr, to: Ty) -> String {
+        let purpose = if to.is_prim() { " as a number" } else { "" };
+        let what = format!("cannot use {}{purpose} because it is null", self.quote(e.span));
+        let what = names::c_string(what.as_bytes());
+        self.emit(format!("if (EER_UNLIKELY(!{c}.present)) eer_throw_null({what});"));
+        format!("{c}.value")
+    }
+
     fn assign(&mut self, place: &Expr, value: &Expr) -> Val {
+        let types = &self.g.program.types;
         let (p, v) = match &place.kind {
             // The object and the index are worked out before the value, but checked after it.
-            ExprKind::Field(object, class, i) => {
+            ExprKind::Field(object, class, i) if !types.is_struct(object.ty) => {
                 let [o, v] = self.operands([object, value]);
                 let name = self.g.class(*class).fields[*i as usize].name;
                 let o = self.not_null(o, object, &format!("cannot change `{name}`"));
                 (self.g.member(&o.c, Member::Field(*class, *i)), v)
             }
-            ExprKind::Index(a, i) => {
+            ExprKind::Index(a, i) if types.elem(a.ty).is_some() => {
                 let [av, iv, v] = self.operands([a, i, value]);
                 let (av, iv) = self.check_index((a, av), (i, iv));
                 (self.element(place.ty, &av.c, &iv.c), v)
             }
             _ => {
-                let p = self.place(place);
+                let p = self.place(place, "change");
                 (p, self.expr(value))
             }
         };
+        let v = if self.is_volatile(place) { self.keep(v, place.ty) } else { v };
         self.write(place, &p, &v.c);
         if v.stable && is_atom(&v.c) {
             return v;
@@ -1213,9 +1325,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
         Val { c: p, stable: false }
     }
 
+    /// Whether each access to a place has to happen exactly as it is written.
+    fn is_volatile(&self, place: &Expr) -> bool {
+        crate::check::is_volatile(place, &self.g.program.classes, &self.g.program.types)
+    }
+
     fn op_assign(&mut self, op: BinOp, place: &Expr, value: &Expr, compute: Ty, old: bool) -> Val {
         let ty = place.ty;
-        let p = self.place(place);
+        let p = self.place(place, "change");
         let before = Val { c: p.clone(), stable: false };
         let (statements, v) = self.capture(|g| g.expr(value));
         // The old value is read before the right side runs: `x += x++`.
@@ -1238,9 +1355,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 Val { c: self.cast(&r.c, compute, ty), ..r }
             }
         };
+        let result = if self.is_volatile(place) { self.store(&result.c, ty) } else { Val { stable: false, ..result } };
         self.write(place, &p, &result.c);
         if old {
             before
+        } else if result.stable {
+            result
         } else {
             Val { c: p, stable: false }
         }
