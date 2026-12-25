@@ -1,0 +1,45 @@
+[deep(stack_trace.eer:14)] true
+[tail(stack_trace.eer:15)] true
+[ping(stack_trace.eer:16), pong(stack_trace.eer:17)] true
+main
+--- stderr
+ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3
+    at Shop.sell(stack_trace.eer:9)
+    at lambda(stack_trace.eer:39)
+    at ArrayList.forEach
+    at lambda(stack_trace.eer:35)
+    at attempt(stack_trace.eer:19)
+    at main(stack_trace.eer:35)
+IllegalArgumentException: n
+    at new Shop(stack_trace.eer:6)
+    at lambda(stack_trace.eer:41)
+    at attempt(stack_trace.eer:19)
+    at main(stack_trace.eer:41)
+ArithmeticException: / by zero
+    at new Broken(stack_trace.eer:12)
+    at lambda(stack_trace.eer:42)
+    at attempt(stack_trace.eer:19)
+    at main(stack_trace.eer:42)
+MyError: mine
+    at lambda(stack_trace.eer:43)
+    at attempt(stack_trace.eer:19)
+    at main(stack_trace.eer:43)
+IndexOutOfBoundsException: Index 9 out of bounds for length 2
+    at ArrayList.get
+    at lambda(stack_trace.eer:47)
+    at attempt(stack_trace.eer:19)
+    at main(stack_trace.eer:47)
+IllegalStateException: outer
+    at lambda(stack_trace.eer:48)
+    at attempt(stack_trace.eer:19)
+    at main(stack_trace.eer:48)
+Caused by: ArrayIndexOutOfBoundsException: Index 9 out of bounds for length 3
+    at Shop.sell(stack_trace.eer:9)
+    ... 3 more
+NullPointerException: cannot call `length` because `t` is null
+    at lambda(stack_trace.eer:51)
+    at attempt(stack_trace.eer:19)
+    at main(stack_trace.eer:50)
+ClassCastException: a String is not an Integer
+    at main(stack_trace.eer:54)
+--- exit code 1

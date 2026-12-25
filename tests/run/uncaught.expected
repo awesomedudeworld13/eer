@@ -2,5 +2,10 @@ start
 `finally` still runs
 --- stderr
 ConfigError: cannot load settings
+    at load(uncaught.eer:8)
+    at main(uncaught.eer:15)
 Caused by: NumberFormatException: For input string: "settings"
+    at Integer.parseInt(lang.eer:586)
+    at load(uncaught.eer:6)
+    ... 1 more
 --- exit code 1

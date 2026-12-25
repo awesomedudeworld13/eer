@@ -9,7 +9,7 @@ mod tries;
 
 use crate::check::{Class, Program};
 use crate::ir::{self, Const, FuncId, GlobalId, Linkage};
-use crate::source::{SourceMap, Span};
+use crate::source::SourceMap;
 use crate::types::{ClassId, Ty, TyKind};
 use func::FnGen;
 use inits::Inits;
@@ -63,8 +63,8 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
         let f = &program.funcs[id.0 as usize];
         if let Some(body) = &f.body {
             let header = g.header(id, Some(body));
-            let text = FnGen::new(&mut g, id, body).function();
-            let _ = write!(code, "\n{header} {{\n{text}}}\n");
+            code.push('\n');
+            code.push_str(&FnGen::new(&mut g, id, body).function(&header));
         }
     }
     let start = g.start_function();
@@ -91,6 +91,7 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
     g.lazy_inits(&mut out);
     out.push_str(&code);
     out.push_str(&start);
+    g.function_names(&mut out);
     out
 }
 
@@ -295,7 +296,8 @@ impl<'a> Gen<'a> {
     /// `eer_start` sets the global variables and calls `main`.
     fn start_function(&mut self) -> String {
         let main = &self.program.funcs[self.program.main.0 as usize];
-        let mut out = String::from("\ni32 eer_start(i32 count, char **args) {\n");
+        // Nothing after this comes from an Eer file.
+        let mut out = String::from("\n#line 1 \"start.c\"\ni32 eer_start(i32 count, char **args) {\n");
         if self.live.globals.iter().any(|g| self.program.types.is_ref(self.program.globals[g.0 as usize].ty)) {
             out.push_str("    eer_gc_add_roots(&G, &G + 1);\n");
         }
@@ -334,11 +336,35 @@ impl<'a> Gen<'a> {
         }
     }
 
-    /// A `#line` directive, so that debuggers and stack traces show the Eer source.
-    pub(crate) fn position(&self, span: Span) -> (usize, &'a str) {
-        (self.sources.line_of(span), &self.sources.file(span.file).name)
+    /// A text with the name of each function, for stack traces. The sign between the number and
+    /// the name says how to show it; see `throw.c`.
+    fn function_names(&self, out: &mut String) {
+        out.push_str("const char eer_function_names[] =");
+        let throwable = self.program.classes.iter().position(|c| c.name == "Throwable");
+        let fields: BTreeSet<FuncId> =
+            self.program.classes.iter().filter_map(|c| c.field_init.flatten()).collect();
+        for &id in &self.live.funcs {
+            let f = &self.program.funcs[id.0 as usize];
+            if f.linkage != Linkage::Eer {
+                continue;
+            }
+            let makes_exception = f.name.ends_with(".new") && {
+                let mut class = f.params.first().and_then(|t| self.program.types.class_of(*t));
+                while class.is_some_and(|c| Some(c.0 as usize) != throwable) {
+                    class = self.class(class.unwrap()).parent;
+                }
+                class.is_some()
+            };
+            let sign = match () {
+                _ if makes_exception || f.name == "Throwable.fillInStackTrace" => '!',
+                _ if fields.contains(&id) => '~',
+                _ if f.is_std => '+',
+                _ => ' ',
+            };
+            let _ = write!(out, "\n    {}", names::c_string(format!("{}{sign}{}\n", id.0, f.name).as_bytes()));
+        }
+        out.push_str("\n    \"\";\n");
     }
-
 }
 
 /// True if using the value twice costs nothing and needs no parentheses.

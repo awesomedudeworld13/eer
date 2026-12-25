@@ -6,6 +6,8 @@
 #include "memory.c"
 #include "number.c"
 #include "string.c"
+#include "trace.c"
+#include "stack.c"
 #include "throw.c"
 
 /* ----- objects and arrays ----- */
@@ -45,6 +47,9 @@ void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count) {
 
 /* ----- start ----- */
 
+/* Only what a program really uses takes up memory. */
+#define MAIN_STACK ((size_t) 256 << 20)
+
 void *eer_program_args(const EerType *type, i32 count, char **args) {
     /* The first one is the name of the program. */
     i32 n = count > 0 ? count - 1 : 0;
@@ -53,11 +58,23 @@ void *eer_program_args(const EerType *type, i32 count, char **args) {
     return array;
 }
 
+typedef struct Program {
+    i32 count;
+    char **args;
+    i32 code;
+} Program;
+
+static void run_program(void *p) {
+    Program *program = p;
+    program->code = eer_start(program->count, program->args);
+}
+
 int main(int count, char **args) {
     static char buffer[1 << 16];
     /* On a terminal every line shows at once; otherwise text is written in larger pieces. */
     setvbuf(stdout, buffer, isatty(1) ? _IOLBF : _IOFBF, sizeof buffer);
-    i32 code = eer_start(count, args);
+    Program program = {count, args};
+    if (!eer_run_on_stack(run_program, &program, MAIN_STACK)) run_program(&program);
     fflush(stdout);
-    return code;
+    return program.code;
 }

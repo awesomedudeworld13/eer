@@ -1,3 +1,4 @@
 --- stderr
 AssertionError: x is 2
+    at main(assert.eer:6)
 --- exit code 1

@@ -1,5 +1,8 @@
 /* Throwing exceptions, and what happens to those that nobody catches. */
 
+#include "stack.h"
+#include "trace.h"
+
 _Thread_local EerTry *eer_tries;
 
 /* Saving and restoring registers takes a few instructions here. The functions of the C library
@@ -111,4 +114,108 @@ void eer_throw_cast(const void *object, const char *to) {
 
 void eer_assert_failed(const char *text, const EerString *message) {
     eer_fail_assertion(message ? (EerString *) message : eer_string_from(text));
+}
+
+void eer_throw_stack_overflow(void) { eer_fail_stack(); }
+
+/* ----- stack traces ----- */
+
+#define MAX_CALLS 1024
+
+void *eer_Trace_calls(void *like) {
+    void *calls[MAX_CALLS];
+    i32 n = eer_trace_capture(calls, MAX_CALLS, eer_stack_low, eer_stack_high);
+    void *array = eer_new_array(EER_TYPE(like), n);
+    memcpy(EER_DATA(array), calls, (size_t) n * sizeof *calls);
+    return array;
+}
+
+/* Finds the entry of a function in `eer_function_names`: a sign and its name, up to the line break. */
+static const char *function_entry(const char *function) {
+    char start[16] = "\n";
+    size_t n = 1;
+    if (!function || *function++ != 'f') return NULL;
+    while (*function >= '0' && *function <= '9' && n < sizeof start - 1) start[n++] = *function++;
+    if (n == 1 || *function != '_') return NULL;
+    for (const char *at = eer_function_names; *at; at = strchr(at, '\n') + 1) {
+        if (strncmp(at, start + 1, n - 1) == 0 && (at[n - 1] < '0' || at[n - 1] > '9')) return at + n - 1;
+    }
+    return NULL;
+}
+
+/* Leaves out what does not help: how the exception was made, and what happens inside of the library.
+ * The signs in `eer_function_names` say what is what:
+ *   ' ' a function of the program
+ *   '+' one of the library, only shown if the program called it
+ *   '!' makes an exception
+ *   '~' sets the fields of a new object, and is a part of the constructor that calls it */
+typedef struct TraceText {
+    FILE *out;
+    bool is_inside;        /* there was a call that is not a part of making the exception */
+    const char *part;      /* the entry of a function whose caller is the same function */
+    const char *library;   /* the last call inside of the library, which may be shown */
+    EerPlace library_place;
+} TraceText;
+
+static void describe_call(TraceText *t, const char *entry, EerPlace place) {
+    i32 length = (i32) (strchr(entry, '\n') - entry) - 1;
+    if (place.directory) fprintf(t->out, "%.*s\t%s/%s\t%d\n", length, entry + 1, place.directory, place.file, place.line);
+    else fprintf(t->out, "%.*s\t%s\t%d\n", length, entry + 1, place.file, place.line);
+}
+
+static void describe_place(TraceText *t, EerPlace place) {
+    const char *end = strrchr(place.file, '.');
+    if (end && (strcmp(end, ".c") == 0 || strcmp(end, ".h") == 0)) return;
+    const char *entry = function_entry(place.function);
+    if (!entry) { /* one of those that report failures */
+        t->is_inside = true;
+        return;
+    }
+    if (*entry == '!' && !t->is_inside) return;
+    t->is_inside = true;
+    if (t->part) {
+        size_t length = (size_t) (strchr(entry, '\n') - entry);
+        bool is_same = strncmp(t->part + 1, entry + 1, length) == 0;
+        t->part = NULL;
+        if (is_same) return;
+    }
+    if (*entry == '~') t->part = entry;
+    if (*entry == '+') {
+        t->library = entry;
+        t->library_place = place;
+        t->library_place.line = 0; /* means nothing to users */
+        return;
+    }
+    if (t->library) describe_call(t, t->library, t->library_place);
+    t->library = NULL;
+    describe_call(t, entry, place);
+}
+
+EerString *eer_Trace_describe(void *calls) {
+    void *const *all = EER_DATA(calls);
+    i32 n = EER_LENGTH(calls), different = 0;
+    /* In a recursion, the same few addresses return again and again. */
+    void *addresses[MAX_CALLS];
+    i32 which[MAX_CALLS];
+    for (i32 i = 0; i < n; i++) {
+        i32 k = 0;
+        while (k < different && addresses[k] != all[i]) k++;
+        if (k == different) addresses[different++] = all[i];
+        which[i] = k;
+    }
+    char *text = NULL;
+    size_t size = 0;
+    EerPlaces *places = malloc((size_t) different * sizeof *places + 1);
+    TraceText t = {.out = open_memstream(&text, &size)};
+    if (places && t.out) {
+        eer_trace_find(addresses, different, places);
+        for (i32 i = 0, shown = 0; i < n && shown < MAX_CALLS; i++) {
+            for (const EerPlace *p = places[which[i]]; p->file; p++, shown++) describe_place(&t, *p);
+        }
+    }
+    if (t.out) fclose(t.out);
+    free(places);
+    EerString *result = eer_string_of(text ? text : "", (i32) size);
+    free(text);
+    return result;
 }

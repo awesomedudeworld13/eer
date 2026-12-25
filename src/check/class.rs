@@ -65,7 +65,7 @@ pub struct Class {
     is_live: bool,
     is_checked: bool,
     /// Runs the field initialisers, once it is known whether there are any.
-    field_init: Option<Option<FuncId>>,
+    pub field_init: Option<Option<FuncId>>,
     /// The only abstract method, if there is exactly one.
     function: Option<Option<Rc<Function>>>,
 }
