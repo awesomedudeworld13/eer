@@ -7,7 +7,7 @@
 @Package("eer") final class Locks {
     /// `X.class` makes a new object each time, but all of them are the same lock.
     static Object of(Object lock) { return lock instanceof Named c ? ofClass(c.getName()) : lock; }
-    @Symbol("eer_monitor_of_class") private static native Object ofClass(String name);
+    @Symbol("eer_monitor_of_class") static native Object ofClass(String name);
 
     static void enter(Object lock) { enterWithin(lock, -1, false); }
     static void exit(Object lock) {

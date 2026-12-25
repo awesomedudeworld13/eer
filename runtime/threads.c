@@ -4,8 +4,11 @@
  * raises that number and wakes it up. The thread reads the number before it looks at what it waits
  * for, so nothing that happens in between gets lost.
  *
- * Any object can be a lock, but few ever are. So objects have no room for one. Instead a table finds
- * the lock by the address of its object, which never moves, and only while a thread needs it. */
+ * Any object can be a lock, but few ever are. So objects have no room for one. Instead there is a table
+ * in which the address of an object, which never moves, leads to a bucket. Mostly nobody has to wait.
+ * Then a single number in the bucket is enough: the address of the object together with who has locked
+ * it, and how often. Only when a thread has to wait, or two objects need the same bucket, does it get
+ * `Monitor`s with lists. It keeps those until nobody needs any of them. */
 
 #include "stack.h"
 #include <errno.h>
@@ -20,6 +23,7 @@ typedef struct Peer {
     _Atomic bool is_interrupted;
     _Atomic bool has_permit;    /* for `unpark` */
     u32 held;                   /* the number of locks it has */
+    u32 index;                  /* its place in `peers`, or 0 if there was none left */
     const void *_Atomic object; /* the `Thread`, as long as it runs */
     struct Peer *next;          /* the next unused one */
 } Peer;
@@ -29,6 +33,7 @@ typedef struct Waiter {
     const void *condition;
     struct Waiter *next;
     bool is_notified;
+    bool is_called;       /* it has been woken up, but has not looked yet */
 } Waiter;
 
 typedef struct Monitor {
@@ -41,14 +46,25 @@ typedef struct Monitor {
 } Monitor;
 
 typedef struct Bucket {
-    _Alignas(64) _Atomic u32 lock;
+    /* 0 if nothing is locked, HAS_MONITORS, or from the upper to the lower bits: the address of the
+     * object without its last 3 bits, which are 0, the index of the owner in 14 bits, how many more
+     * times it has entered in 4 bits, and a 0 */
+    _Alignas(64) _Atomic u64 word;
+    _Atomic u32 lock; /* for everything else */
     Monitor *first, *unused;
 } Bucket;
 
-#define BUCKETS 256
+#define HAS_MONITORS ((u64) 1)
+#define MAX_PEERS (1 << 14)
+#define COUNT_ONE ((u64) 2)
+#define COUNT_MASK ((u64) 0x1E)
+
+#define BUCKETS 1024
 static Bucket buckets[BUCKETS];
 
-static Peer main_peer;
+static Peer main_peer = {.index = 1};
+static Peer *peers[MAX_PEERS] = {[1] = &main_peer};
+static u32 peer_count = 2;
 static _Thread_local Peer *peer = &main_peer;
 static _Thread_local void *current_thread;
 static _Atomic u32 peers_lock;
@@ -89,8 +105,12 @@ static bool take_interrupt(void) {
 
 static Bucket *bucket_of(const void *key) {
     uintptr_t h = (uintptr_t) key >> 3;
-    return &buckets[(h ^ h >> 8 ^ h >> 16) % BUCKETS];
+    return &buckets[(h ^ h >> 10 ^ h >> 20) % BUCKETS];
 }
+
+/* The number in the bucket of an object that this thread has locked once. */
+static u64 own_word(const void *key) { return (u64) (uintptr_t) key << 16 | (u64) peer->index << 5; }
+static bool is_own(u64 word, u64 own) { return (word & ~COUNT_MASK) == own; }
 
 static Monitor *find_monitor(const Bucket *b, const void *key) {
     Monitor *m = b->first;
@@ -117,13 +137,49 @@ static void own(Monitor *m, u32 count) {
 }
 
 static void leave(Bucket *b, Monitor *m) {
-    if (!m->owner && m->entering) wake(&m->entering->peer->signal);
+    if (!m->owner && m->entering && !m->entering->is_called) {
+        m->entering->is_called = true;
+        wake(&m->entering->peer->signal);
+    }
     if (--m->users) return;
     Monitor **link = &b->first;
     while (*link != m) link = &(*link)->next;
     *link = m->next;
     m->next = b->unused;
     b->unused = m;
+    if (!b->first) atomic_store(&b->word, 0);
+}
+
+static Monitor *add_monitor(Bucket *b, const void *key) {
+    Monitor *m = b->unused;
+    if (m) b->unused = m->next;
+    else if (!(m = malloc(sizeof *m))) {
+        unlock(&b->lock);
+        eer_throw_out_of_memory();
+    }
+    *m = (Monitor) {.key = key, .users = 1, .next = b->first};
+    b->first = m;
+    return m;
+}
+
+/* Makes sure that the bucket has monitors. If something is locked, its owner will notice. */
+static void use_monitors(Bucket *b) {
+    u64 word = atomic_load(&b->word);
+    Monitor *m = NULL;
+    while (word != HAS_MONITORS) {
+        if (word && !m) m = add_monitor(b, NULL);
+        if (!atomic_compare_exchange_weak(&b->word, &word, HAS_MONITORS)) continue;
+        if (word) {
+            m->key = (const void *) (uintptr_t) (word >> 19 << 3);
+            m->owner = peers[word >> 5 & (MAX_PEERS - 1)];
+            m->count = (u32) ((word & COUNT_MASK) / COUNT_ONE) + 1;
+        } else if (m) {
+            b->first = m->next;
+            m->next = b->unused;
+            b->unused = m;
+        }
+        return;
+    }
 }
 
 /* Waits until nobody has the lock. Returns 1 when this thread has got it, 0 when it is too late,
@@ -157,7 +213,28 @@ static i32 enter_slowly(Bucket *b, Monitor *m, u32 count, i64 until, bool can_in
         unlock(&b->lock);
         sleep_on(&peer->signal, signal, until);
         lock(&b->lock);
+        w.is_called = false;
     }
+}
+
+/* Tries to do with the number in the bucket. */
+static bool enter_quickly(Bucket *b, u64 own, bool can_wait) {
+    /* Most locks are free again very soon. */
+    for (i32 tries = 0; tries < (can_wait ? 30 : 1); tries++) {
+        u64 word = atomic_load_explicit(&b->word, memory_order_relaxed);
+        if (word == 0) {
+            if (atomic_compare_exchange_strong(&b->word, &word, own)) {
+                peer->held++;
+                return true;
+            }
+        } else if (is_own(word, own)) {
+            if ((word & COUNT_MASK) == COUNT_MASK) return false;
+            return atomic_compare_exchange_strong(&b->word, &word, word + COUNT_ONE);
+        }
+        if (word == HAS_MONITORS) return false;
+        for (i32 i = 0; can_wait && i < 1 << (tries < 16 ? tries / 2 : 8); i++) eer_Cpu_pause();
+    }
+    return false;
 }
 
 /* `ns` is how long to wait at most, or below 0 for any time. */
@@ -165,18 +242,13 @@ i32 eer_monitor_enter(const void *key, i64 ns, bool can_interrupt) {
     if (EER_UNLIKELY(!key)) eer_throw_null("cannot lock `null`");
     eer_stack_probe();
     Bucket *b = bucket_of(key);
+    if (peer->index && enter_quickly(b, own_word(key), ns != 0)) return 1;
     lock(&b->lock);
+    use_monitors(b);
     Monitor *m = find_monitor(b, key);
     i32 result = 1;
     if (!m) {
-        m = b->unused;
-        if (m) b->unused = m->next;
-        else if (!(m = malloc(sizeof *m))) {
-            unlock(&b->lock);
-            eer_throw_out_of_memory();
-        }
-        *m = (Monitor) {.key = key, .users = 1, .next = b->first};
-        b->first = m;
+        m = add_monitor(b, key);
         own(m, 1);
     } else if (m->owner == peer) {
         m->count++;
@@ -197,6 +269,14 @@ i32 eer_monitor_enter(const void *key, i64 ns, bool can_interrupt) {
 /* Returns false if this thread does not have the lock. */
 bool eer_monitor_exit(const void *key) {
     Bucket *b = bucket_of(key);
+    u64 own = own_word(key), word = atomic_load_explicit(&b->word, memory_order_relaxed);
+    if (is_own(word, own)) {
+        bool is_last = word == own;
+        if (atomic_compare_exchange_strong(&b->word, &word, is_last ? 0 : word - COUNT_ONE)) {
+            peer->held -= is_last;
+            return true;
+        }
+    }
     lock(&b->lock);
     Monitor *m = find_monitor(b, key);
     bool is_owner = m && m->owner == peer;
@@ -212,6 +292,8 @@ bool eer_monitor_exit(const void *key) {
 /* How many times this thread has entered. */
 i32 eer_monitor_count(const void *key) {
     Bucket *b = bucket_of(key);
+    u64 word = atomic_load(&b->word);
+    if (is_own(word, own_word(key))) return (i32) ((word & COUNT_MASK) / COUNT_ONE) + 1;
     lock(&b->lock);
     const Monitor *m = find_monitor(b, key);
     i32 count = m && m->owner == peer ? (i32) m->count : 0;
@@ -221,6 +303,7 @@ i32 eer_monitor_count(const void *key) {
 
 bool eer_monitor_is_locked(const void *key) {
     Bucket *b = bucket_of(key);
+    if (atomic_load(&b->word) >> 19 << 3 == (u64) (uintptr_t) key) return true;
     lock(&b->lock);
     const Monitor *m = find_monitor(b, key);
     bool is_locked = m && m->owner;
@@ -236,8 +319,10 @@ i32 eer_monitor_wait(const void *key, const void *condition, i64 ns, bool can_in
     i64 until = deadline(ns);
     Bucket *b = bucket_of(key);
     lock(&b->lock);
+    use_monitors(b);
     Monitor *m = find_monitor(b, key);
     if (!m || m->owner != peer) {
+        if (!b->first) atomic_store(&b->word, 0);
         unlock(&b->lock);
         return -2;
     }
@@ -269,6 +354,7 @@ i32 eer_monitor_wait(const void *key, const void *condition, i64 ns, bool can_in
 /* Returns false if this thread does not have the lock. */
 bool eer_monitor_notify(const void *key, const void *condition, bool all) {
     Bucket *b = bucket_of(key);
+    if (is_own(atomic_load(&b->word), own_word(key))) return true; /* nobody waits */
     lock(&b->lock);
     Monitor *m = find_monitor(b, key);
     bool is_owner = m && m->owner == peer;
@@ -346,8 +432,12 @@ static Peer *new_peer(void) {
     lock(&peers_lock);
     Peer *p = unused_peers;
     if (p) unused_peers = p->next;
+    else if ((p = calloc(1, sizeof *p)) && peer_count < MAX_PEERS) {
+        p->index = peer_count++;
+        peers[p->index] = p;
+    }
     unlock(&peers_lock);
-    if (!p) return calloc(1, sizeof *p);
+    if (!p) return NULL;
     p->is_interrupted = p->has_permit = false;
     return p;
 }

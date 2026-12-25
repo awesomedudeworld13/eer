@@ -339,6 +339,12 @@ final class Order {
 
 /// Helpers for lists and other collections.
 @Package("java.util") final class Collections {
+    // For collections that several threads use. Only one of them gets in at a time.
+    static <T> Collection<T> synchronizedCollection(Collection<T> items) { return new SynchronizedCollection<T>(items, null); }
+    static <T> List<T> synchronizedList(List<T> list) { return new SynchronizedList<T>(list); }
+    static <T> Set<T> synchronizedSet(Set<T> set) { return new SynchronizedSet<T>(set); }
+    static <K, V> Map<K, V> synchronizedMap(Map<K, V> map) { return new SynchronizedMap<K, V>(map); }
+
     static <T extends Comparable<? super T>> void sort(List<T> list) { list.sort(null); }
     static <T> void sort(List<T> list, Comparator<? super T> order) { list.sort(order); }
     static <T extends Comparable<? super T>> Comparator<T> reverseOrder() { return Comparator.reverseOrder(); }

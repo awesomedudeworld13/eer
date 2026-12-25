@@ -1,0 +1,29 @@
+285
+aa bb cc 
+same
+java.lang.IllegalStateException: broken | broken
+timeout
+true true true
+cancelled
+true true 100
+rejected
+[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+true 0
+0
+true
+true
+true
+answer 42
+java.util.concurrent.CompletionException: java.lang.IllegalArgumentException: bad
+-1
+failed: java.lang.IllegalArgumentException: bad
+join: java.lang.IllegalArgumentException: bad
+get: java.lang.IllegalArgumentException: bad
+6.5
+380
+6!
+false not yet true false now
+late
+99 [first, second]
+true
+true
