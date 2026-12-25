@@ -1,0 +1,37 @@
+// Operands run from left to right, and values are read when it is their turn.
+
+int calls = 0;
+
+int next(String name) {
+    print(name, end=" ");
+    return ++calls;
+}
+
+boolean yes(String name) {
+    print(name, end=" ");
+    return true;
+}
+
+void main() {
+    int i = 5;
+    print(i + i++ + i + ++i);
+    print(i, i++, i, (i = 1), i);
+    i = 10;
+    i += i++ + i;
+    print(i);
+    i = 3;
+    i = i++ * 2 + i;
+    print(i);
+    print(next("a") - next("b") * next("c"));
+    int before = calls;
+    print(calls + next("d") + calls);
+    print(yes("1") || yes("2"), !yes("3") && yes("4"), yes("5") ^ yes("6"));
+    int x = yes("7") ? next("then") : next("else");
+    print(x, before);
+    String s = "s";
+    s += s + (s = "t") + s;
+    print(s);
+    int d = 0;
+    if (d != 0 && 10 / d > 1) print("never");
+    print((d = 4) + d * (d = 5) + d);
+}

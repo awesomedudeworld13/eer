@@ -1,0 +1,53 @@
+// Variables, constants and conversions between number types.
+
+int count = 3;
+final double HALF = 0.5;
+var text = "count is " + count;
+long later = square(first) + 1;     // uses variables that are declared further down
+int first = 7;
+
+long square(long x) -> x * x;
+
+void main() {
+    int a = 1, b = 2;
+    var c = a + b * 10L;
+    final int limit;
+    limit = a > 0 ? 100 : 200;
+    print(text, later, first, c, limit);
+
+    byte small = 127;
+    small++;
+    print("byte:", small);
+    short s = (short) 70000;
+    ubyte u = 200;
+    u += 100;
+    ushort us = 65535;
+    us++;
+    print("short:", s, "ubyte:", u, "ushort:", us);
+    uint big = 4000000000u;
+    big += 500_000_000;
+    ulong huge = 0xFFFFFFFFFFFFFFFFUL;
+    print("uint:", big, "ulong:", huge, huge / 10, (long) huge);
+    print("mixed:", big - 1, a - big, huge >> 60, -1 >>> 28, -1L >>> 60);
+
+    char letter = 'a';
+    letter += 2;
+    letter++;
+    print("char:", letter, letter + 1, (char) (letter + 1), (int) letter);
+    float f = 0.1;
+    double d = f;
+    print("float:", f, d, f + 0.2f, f * 3, HALF * 3);
+    print("casts:", (int) 3.99, (int) -3.99, (int) 1e20, (long) -1e30, (byte) 300, (int) (0.0 / 0));
+    print("casts:", (char) 960, (float) 0.1, (ubyte) -1, (uint) -1, (ulong) -1, (byte) 1000.7);
+    print("hex:", 0xFF, 0xFFFFFFFF, 0b1010, 017, 1_000_000, 0x7FFFFFFFFFFFFFFFL);
+
+    boolean yes = true, no = !yes;
+    print("boolean:", yes & no, yes | no, yes ^ no, yes && !no, no || yes);
+    int x = 10;
+    x -= 3; x *= 2; x /= 4; x <<= 4; x |= 1; x ^= 3; x %= 32; x >>= 1;
+    print("compound:", x);
+    int y = x = 4;
+    print("chained:", x, y, (x = 9) + x, x++ + ++x, x-- - --x);
+    count += 0.7;
+    print("implicit cast:", count);
+}

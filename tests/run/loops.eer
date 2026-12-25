@@ -1,0 +1,62 @@
+void main() {
+    for (int i = 0; i < 5; i++) print(i, end=" ");
+    for (int i = 10, j = 0; i > j; i -= 2, j++) print(i, j, sep="/", end=" ");
+    print();
+
+    int n = 27, steps = 0;
+    while (n != 1) {
+        n = n % 2 == 0 ? n / 2 : 3 * n + 1;
+        steps++;
+    }
+    print("collatz:", steps);
+
+    int k = 0;
+    do k += 7; while (k < 30);
+    print("do:", k);
+
+    int skipped = 0;
+    for (int i = 0; i < 10; i++) {
+        if (i % 3 == 0) {
+            skipped++;
+            continue;
+        }
+        if (i == 8) break;
+        print(i, end=",");
+    }
+    print(" skipped", skipped);
+
+    search:
+    for (int i = 2; ; i++) {
+        for (int j = 2; j < i; j++) {
+            if (i * j == 221) {
+                print("found", j, "*", i);
+                break search;
+            }
+            if (j > 50) continue search;
+        }
+    }
+
+    block: {
+        print("in the block");
+        if (k > 0) break block;
+        print("never printed");
+    }
+
+    int i = 0;
+    while (true) {
+        if (i++ > 3) break;
+    }
+    print("i:", i);
+
+    // `continue` in a `do` goes to the condition.
+    int tries = 0;
+    do {
+        tries++;
+        if (tries < 5) continue;
+        print("tries:", tries);
+    } while (tries < 5);
+
+    long sum = 0;
+    for (int a = 0; a < 1000; a++) for (int b = a; b < 1000; b += 100) sum += a * b;
+    print("sum:", sum);
+}

@@ -1,0 +1,139 @@
+error: cannot use `double` as `int`
+ --> tests/errors/types.eer:1:23
+  |
+1 | int lost(double d) -> d;
+  |                       ^ expected `int`, found `double`
+  = help: write `(int) value` to drop the fraction
+
+error: cannot use `String` as `int`
+ --> tests/errors/types.eer:4:13
+  |
+4 |     int x = "five";
+  |             ^^^^^^ expected `int`, found `String`
+  = help: a string is not a number, even if it holds digits
+
+error: cannot use `double` as `int`
+ --> tests/errors/types.eer:5:13
+  |
+5 |     int y = 3.7;
+  |             ^^^ expected `int`, found `double`
+  = help: write `(int) value` to drop the fraction
+
+error: `300` does not fit in `byte`
+ --> tests/errors/types.eer:6:14
+  |
+6 |     byte b = 300;
+  |              ^^^
+  = help: `byte` holds -128 to 127
+
+error: cannot use `int` as `String`
+ --> tests/errors/types.eer:7:16
+  |
+7 |     String s = 5;
+  |                ^ expected `String`, found `int`
+  = help: write `"" + value` to turn it into text
+
+error: cannot use `int` as `boolean`
+ --> tests/errors/types.eer:8:20
+  |
+8 |     boolean flag = 1;
+  |                    ^ expected `boolean`, found `int`
+  = help: compare it with a number: `value != 0`
+
+error: this number is too large for `int`
+ --> tests/errors/types.eer:9:15
+  |
+9 |     int big = 3000000000;
+  |               ^^^^^^^^^^
+  = help: add `L` to make it a `long`
+
+error: `-1` does not fit in `char`
+  --> tests/errors/types.eer:10:14
+   |
+10 |     char c = -1;
+   |              ^^
+   = help: `char` holds 0 to 1114111
+
+error: cannot use `double` as `float`
+  --> tests/errors/types.eer:11:15
+   |
+11 |     float f = 1e10 * x;
+   |               ^^^^^^^^ expected `float`, found `double`
+   = help: write `(float) value` if losing digits is fine
+
+error: cannot use `float` as `long`
+  --> tests/errors/types.eer:12:14
+   |
+12 |     long l = 1.5f;
+   |              ^^^^ expected `long`, found `float`
+   = help: write `(long) value` to drop the fraction
+
+error: cannot use `int` as `boolean`
+  --> tests/errors/types.eer:13:9
+   |
+13 |     if (x) print("no");
+   |         ^ expected `boolean`, found `int`
+   = help: compare it with a number: `value != 0`
+
+error: this assigns a value where a condition is expected
+  --> tests/errors/types.eer:14:9
+   |
+14 |     if (x = 3) print("no");
+   |         ^^^^^
+   = help: use `==` to compare: `x == ...`
+
+error: cannot use `int` as `boolean`
+  --> tests/errors/types.eer:15:12
+   |
+15 |     while (1) { }
+   |            ^ expected `boolean`, found `int`
+   = help: compare it with a number: `value != 0`
+
+error: `int` is never `null`
+  --> tests/errors/types.eer:16:13
+   |
+16 |     int n = null;
+   |             ^^^^
+
+error: `var` cannot take its type from `null`
+  --> tests/errors/types.eer:17:13
+   |
+17 |     var v = null;
+   |             ^^^^
+   = help: write the type of the variable
+
+error: `var` cannot take its type from `void`
+  --> tests/errors/types.eer:18:19
+   |
+18 |     var nothing = print("x");
+   |                   ^^^^^^^^^^
+   = help: write the type of the variable
+
+error: `-` does not work on `boolean`
+  --> tests/errors/types.eer:19:11
+   |
+19 |     print(-true, !5, "a" - 1, "a" < "b", x & 1 == 0, 1.5 << 2);
+   |           ^^^^^
+
+error: cannot use `int` as `boolean`
+  --> tests/errors/types.eer:19:19
+   |
+19 |     print(-true, !5, "a" - 1, "a" < "b", x & 1 == 0, 1.5 << 2);
+   |                   ^ expected `boolean`, found `int`
+   = help: compare it with a number: `value != 0`
+
+error: `-` does not work on `String` and `int`
+  --> tests/errors/types.eer:19:22
+   |
+19 |     print(-true, !5, "a" - 1, "a" < "b", x & 1 == 0, 1.5 << 2);
+   |                      ^^^^^^^
+
+error: `<` does not work on `String`
+  --> tests/errors/types.eer:19:31
+   |
+19 |     print(-true, !5, "a" - 1, "a" < "b", x & 1 == 0, 1.5 << 2);
+   |                               ^^^^^^^^^
+   = help: write `a.compareTo(b) < 0`
+
+... and 5 more
+25 errors

@@ -7,7 +7,18 @@ Eer is a Java-like programming language that compiles to native code. If you kno
 - **Better lambdas.** Functions have their own types, lambdas can do more than in Java, and every part of model training accepts one.
 - **`print()`.** It takes any number of values, as in Python.
 
-> **Status: design.** Nothing runs yet. The code below is the target, and the [roadmap](#roadmap) shows what works today.
+> **Status: early.** Functions, variables, loops and text work today. Classes come next. The code below shows the goal, and the [roadmap](#roadmap) shows how far along it is.
+
+## Try it
+
+You need [Rust](https://rustup.rs) and clang or gcc.
+
+```sh
+cargo build --release
+./target/release/eer run examples/hello.eer
+```
+
+`eer build` makes an executable, `eer check` only looks for mistakes, and `eer emit-c` shows the generated C.
 
 ## What it looks like
 
@@ -126,7 +137,7 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 ## Roadmap
 
 - [x] 1. Design
-- [ ] 2. Compiler core: hello world, variables, loops, functions
+- [x] 2. Compiler core: hello world, variables, loops, functions
 - [ ] 3. Classes: inheritance, interfaces, generics, garbage collection
 - [ ] 4. Hardware access: structs, pointers, assembly, C calls
 - [ ] 5. Lambdas and the standard library: collections, strings, math, files

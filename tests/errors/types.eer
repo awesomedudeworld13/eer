@@ -1,0 +1,24 @@
+int lost(double d) -> d;
+
+void main() {
+    int x = "five";
+    int y = 3.7;
+    byte b = 300;
+    String s = 5;
+    boolean flag = 1;
+    int big = 3000000000;
+    char c = -1;
+    float f = 1e10 * x;
+    long l = 1.5f;
+    if (x) print("no");
+    if (x = 3) print("no");
+    while (1) { }
+    int n = null;
+    var v = null;
+    var nothing = print("x");
+    print(-true, !5, "a" - 1, "a" < "b", x & 1 == 0, 1.5 << 2);
+    ulong u = 5;
+    print(u + x);
+    x = x + 0.5;
+    int i = 10L;
+}

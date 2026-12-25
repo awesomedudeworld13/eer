@@ -1,0 +1,100 @@
+error: `missing` can end without returning a value
+ --> tests/errors/flow.eer:3:1
+  |
+3 | }
+  | ^
+  = help: every path must return a value of type `int`
+
+error: this can never run
+  --> tests/errors/flow.eer:16:5
+   |
+16 |     print("never");
+   |     ^^^^^^^^^^^^^^^
+   = help: the code before it always leaves this block
+
+error: this function returns nothing
+  --> tests/errors/flow.eer:20:12
+   |
+20 |     return 5;
+   |            ^
+   = help: change its return type from `void`, or remove the value
+
+error: `a` might not have a value yet
+  --> tests/errors/flow.eer:25:11
+   |
+25 |     print(a);
+   |           ^
+
+error: `b` might not have a value yet
+  --> tests/errors/flow.eer:28:11
+   |
+28 |     print(b);
+   |           ^
+
+error: `d` might not have a value yet
+  --> tests/errors/flow.eer:34:11
+   |
+34 |     print(d);
+   |           ^
+
+error: `e` is `final`, so its value cannot change
+  --> tests/errors/flow.eer:36:5
+   |
+36 |     e = 2;
+   |     ^
+note: it is declared here
+  --> tests/errors/flow.eer:35:15
+   |
+35 |     final int e = 1;
+   |               ^
+
+error: `e` is `final`, so its value cannot change
+  --> tests/errors/flow.eer:37:5
+   |
+37 |     e++;
+   |     ^
+note: it is declared here
+  --> tests/errors/flow.eer:35:15
+   |
+35 |     final int e = 1;
+   |               ^
+
+error: `f` might not have a value yet
+  --> tests/errors/flow.eer:38:13
+   |
+38 |     int f = f + 1;
+   |             ^
+
+error: `break` is outside a loop
+  --> tests/errors/flow.eer:39:5
+   |
+39 |     break;
+   |     ^^^^^^
+
+error: `continue` is outside a loop
+  --> tests/errors/flow.eer:40:5
+   |
+40 |     continue;
+   |     ^^^^^^^^^
+
+error: there is no label `missing` around this
+  --> tests/errors/flow.eer:42:15
+   |
+42 |         break missing;
+   |               ^^^^^^^
+
+error: this can never run
+  --> tests/errors/flow.eer:44:5
+   |
+44 |     while (true) {
+   |     ^^^^^^^^^^^^^^
+   = help: the code before it always leaves this block
+
+error: this can never run
+  --> tests/errors/flow.eer:46:9
+   |
+46 |         print("never");
+   |         ^^^^^^^^^^^^^^^
+   = help: the code before it always leaves this block
+
+14 errors
