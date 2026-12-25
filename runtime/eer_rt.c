@@ -12,6 +12,7 @@
 #include "format.c"
 #include "fdlibm.c"
 #include "throw.c"
+#include "files.c"
 #include "hardware.c"
 
 /* ----- objects and arrays ----- */

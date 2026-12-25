@@ -1469,6 +1469,31 @@
         if (e != null) remove(e.getKey());
         return e;
     }
+
+    /// Adds a key at the start, or moves it there.
+    Nullable<V> putFirst(K key, V value) {
+        Nullable<V> old = remove(key);
+        LinkedHashMap<K, V> others = new LinkedHashMap<K, V>(this);
+        clear();
+        put(key, value);
+        for (var e : others.entrySet()) put(e.getKey(), e.getValue());
+        return old;
+    }
+    /// Adds a key at the end, or moves it there.
+    Nullable<V> putLast(K key, V value) {
+        Nullable<V> old = remove(key);
+        put(key, value);
+        return old;
+    }
+    /// A copy in the opposite order.
+    LinkedHashMap<K, V> reversed() {
+        LinkedHashMap<K, V> turned = new LinkedHashMap<>();
+        for (var e : new ArrayList<Map.Entry<K, V>>(entrySet()).reversed()) turned.put(e.getKey(), e.getValue());
+        return turned;
+    }
+    LinkedHashSet<K> sequencedKeySet() { return new LinkedHashSet<K>(keySet()); }
+    List<V> sequencedValues() { return new ArrayList<V>(values()); }
+    LinkedHashSet<Map.Entry<K, V>> sequencedEntrySet() { return new LinkedHashSet<Map.Entry<K, V>>(entrySet()); }
 }
 
 // ----- queues -----

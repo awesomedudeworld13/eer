@@ -1477,6 +1477,24 @@ final class Double extends Number implements Comparable<Double> {
 
 /// Helpers for values that may be `null`.
 final class Objects {
+    static int checkIndex(int index, int length) {
+        if (index < 0 || index >= length) {
+            throw new IndexOutOfBoundsException("Index " + index + " out of bounds for length " + length);
+        }
+        return index;
+    }
+    static int checkFromIndexSize(int from, int size, int length) {
+        if ((from | size) < 0 || size > length - from) {
+            throw new IndexOutOfBoundsException("Range [" + from + ", " + from + " + " + size + ") out of bounds for length " + length);
+        }
+        return from;
+    }
+    static int checkFromToIndex(int from, int to, int length) {
+        if (from < 0 || from > to || to > length) {
+            throw new IndexOutOfBoundsException("Range [" + from + ", " + to + ") out of bounds for length " + length);
+        }
+        return from;
+    }
     static <T> boolean equals(T a, T b) {
         if (a == null) return b == null;
         return a.equals(b);
@@ -1503,10 +1521,6 @@ final class Objects {
     }
     static <T> T requireNonNullElseGet(T value, Supplier<? extends T> instead) {
         return value != null ? value : requireNonNull(instead.get(), "supplier.get()");
-    }
-    static int checkIndex(int index, int length) {
-        if (index < 0 || index >= length) throw new IndexOutOfBoundsException(Failure.outside(index, length));
-        return index;
     }
     static <T> int compare(T a, T b, Comparator<? super T> order) { return a == b ? 0 : order.compare(a, b); }
     static int hash(Object... values) {
@@ -1730,7 +1744,7 @@ class Math {
 }
 
 /// Where text can be written: `System.out` and `System.err`.
-final class PrintStream {
+@Package("java.io") final class PrintStream extends OutputStream {
     private final int file;
 
     PrintStream(int file) { this.file = file; }
@@ -1771,6 +1785,12 @@ final class PrintStream {
     }
 
     void flush() { flushFile(file); }
+    void write(int b) { write(new byte[] {(byte) b}, 0, 1); }
+    void write(byte[] bytes, int from, int count) {
+        Objects.checkFromIndexSize(from, count, bytes.length);
+        writePart(file, bytes, from, count);
+    }
+    @Symbol("eer_write_part") private static native void writePart(int file, byte[] bytes, int from, int count);
 
     /// Writes UTF-8 text.
     void write(ubyte[] bytes, int size) { writeBytes(file, bytes, size); }
@@ -1783,6 +1803,7 @@ final class PrintStream {
 
 final class System {
     static final PrintStream out = new PrintStream(1), err = new PrintStream(2);
+    @Separate static final InputStream in = new FileInputStream(0);
 
     /// Copies elements from one array to another, or within one.
     static void arraycopy(Object from, int at, Object to, int toAt, int count) { copy(from, at, to, toAt, count); }
@@ -1797,6 +1818,24 @@ final class System {
 
     static int identityHashCode(Object o) { return o == null ? 0 : o.identity(); }
     static String lineSeparator() { return "\n"; }
+    /// Facts about the system, for the names that Java programs ask for most.
+    static String getProperty(String name) {
+        return switch (name) {
+            case "line.separator" -> "\n";
+            case "file.separator" -> "/";
+            case "path.separator" -> ":";
+            case "java.io.tmpdir" -> "/tmp";
+            case "user.dir" -> Disk.current();
+            case "user.home" -> getenv("HOME");
+            case "user.name" -> getenv("USER");
+            case "os.name" -> "Linux";
+            default -> null;
+        };
+    }
+    static String getProperty(String name, String instead) {
+        String value = getProperty(name);
+        return value == null ? instead : value;
+    }
 
     /// Ends the program at once. 0 means that all went well.
     static native void exit(int code);
