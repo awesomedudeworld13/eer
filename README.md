@@ -2,8 +2,8 @@
 
 Eer is a Java-like programming language that compiles to native code. If you know Java, you already know most of it. It adds four things:
 
-- **Hardware access.** Inside an `unsafe` block you get raw pointers, inline assembly and direct calls into C, as in C and C++.
-- **Built-in AI.** `RandomForest`, `GradientBoost`, `XGBoost` and friends are part of the language, as easy to use as in Python. You extend them by subclassing.
+- **Hardware access.** Inside an `unsafe` block you get raw pointers, inline assembly and direct calls into C.
+- **Built-in AI.** `RandomForest`, `GradientBoost`, `XGBoost` and others are part of the language. One can extend them by subclassing.
 - **Better lambdas.** Functions have their own types, lambdas can do more than in Java, and every part of model training accepts one.
 - **`print()`.** It takes any number of values, as in Python.
 
