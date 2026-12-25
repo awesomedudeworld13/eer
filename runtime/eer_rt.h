@@ -6,7 +6,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <wctype.h>
 
 typedef int8_t i8;
 typedef int16_t i16;
@@ -121,6 +120,8 @@ extern const EerType eer_string_type; /* in the compiled program */
 EER_INLINE i32 eer_string_size(const EerString *s) { return (i32) s->lens; }
 EER_INLINE i32 eer_string_length(const EerString *s) { return (i32) (s->lens >> 32); }
 
+/* How many zero bytes follow a text that is not ASCII. */
+#define EER_MARK_SIZE 16
 #define EER_LENS(length, size) (((long long) (length) << 32) | (size))
 #define EER_LITERAL(length, size, hash, text) {&eer_string_type, EER_LENS(length, size), hash, text}
 
@@ -297,6 +298,23 @@ bool eer_String_hasAt(const EerString *s, const EerString *part, i32 at);
 bool eer_String_endsWith(const EerString *s, const EerString *end);
 EerString *eer_String_upper(const EerString *s);
 EerString *eer_String_lower(const EerString *s);
+i32 eer_String_findChar(const EerString *s, u32 c, i32 from);
+i32 eer_String_findLastChar(const EerString *s, u32 c, i32 from);
+EerString *eer_String_swap(const EerString *s, u32 from, u32 to);
+EerString *eer_String_strip(const EerString *s, i32 sides, bool trim);
+bool eer_String_isBlank(const EerString *s);
+EerString *eer_String_times(const EerString *s, i32 count);
+void eer_String_copyChars(const EerString *s, i32 from, i32 to, void *chars, i32 at);
+EerString *eer_String_ofChars(const void *chars, i32 from, i32 count);
+EerString *eer_String_fromOutside(const void *bytes, i32 from, i32 to);
+i32 eer_bytes_position(const void *bytes, i32 size, i32 count, i32 index);
+u32 eer_bytes_decode(const void *bytes, i32 at);
+void eer_bytes_reverse(void *bytes, i32 size, bool ascii);
+i32 eer_bytes_find(const void *bytes, i32 size, i32 from, const EerString *part);
+i32 eer_bytes_findLast(const void *bytes, i32 size, i32 from, const EerString *part);
+i32 eer_String_findLineEnd(const EerString *s, i32 from);
+i32 eer_String_compareParts(const EerString *a, i32 a_at, const EerString *b, i32 b_at, i32 count, bool fold);
+i32 eer_String_byteOf(const EerString *s, i32 index);
 EerString *eer_String_replaceAllText(const EerString *s, const EerString *from, const EerString *to);
 EerString *eer_String_fromBytes(const void *bytes, i32 from, i32 to);
 void eer_String_copyBytes(const EerString *s, void *to, i32 at);
@@ -310,6 +328,13 @@ i32 eer_float_encode(void *to, i32 at, f32 v);
 i32 eer_String_countChars(const void *bytes, i32 from, i32 to);
 void eer_write_bytes(i32 file, const void *bytes, i32 size);
 
+i32 eer_char_type(u32 c);
+i32 eer_char_flags(u32 c);
+u32 eer_char_upper(u32 c);
+u32 eer_char_lower(u32 c);
+u32 eer_char_title(u32 c);
+i32 eer_char_number(u32 c);
+
 EerString *eer_Text_ofLong(i64 v);
 EerString *eer_Text_ofULong(u64 v);
 EerString *eer_Text_ofDouble(f64 v);
@@ -318,6 +343,7 @@ EerString *eer_Text_ofChar(u32 c);
 EerString *eer_Text_inBase(u64 v, i32 base);
 EerString *eer_Text_ofHexDouble(f64 v);
 f64n eer_Text_parseDouble(const EerString *s);
+f32n eer_Text_parseFloat(const EerString *s);
 
 i32 eer_Formatter_find(const EerString *format, i32 at);
 i32 eer_Formatter_check(const EerString *format, void *spec);
@@ -330,6 +356,22 @@ EER_INLINE i32 eer_f32_bits(f32 v) { return ((union { f32 f; i32 i; }) {v}).i; }
 EER_INLINE f32 eer_f32_of_bits(i32 v) { return ((union { i32 i; f32 f; }) {v}).f; }
 EER_INLINE i64 eer_f64_bits(f64 v) { return ((union { f64 f; i64 i; }) {v}).i; }
 EER_INLINE f64 eer_f64_of_bits(i64 v) { return ((union { i64 i; f64 f; }) {v}).f; }
+
+f64 eer_Math_cbrt(f64 x);
+f64 eer_Math_expm1(f64 x);
+f64 eer_Math_log1p(f64 x);
+f64 eer_Math_asin(f64 x);
+f64 eer_Math_acos(f64 x);
+f64 eer_Math_atan(f64 x);
+f64 eer_Math_sinh(f64 x);
+f64 eer_Math_cosh(f64 x);
+f64 eer_Math_tanh(f64 x);
+f64 eer_Math_atan2(f64 y, f64 x);
+f64 eer_Math_hypot(f64 x, f64 y);
+f64 eer_StrictMath_log(f64 x);
+/* Java rounds this one correctly nearly always, which the C library only does with more bits. */
+EER_INLINE f64 eer_Math_log10(f64 x) { return (f64) __builtin_log10l(x); }
+EER_INLINE i64 eer_Math_multiplyHigh(i64 a, i64 b) { return (i64) (((__int128) a * b) >> 64); }
 
 void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count);
 

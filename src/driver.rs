@@ -139,6 +139,7 @@ const STD: &[(&str, &str)] = &[
     ("std/lang.eer", include_str!("../std/lang.eer")),
     ("std/exceptions.eer", include_str!("../std/exceptions.eer")),
     ("std/format.eer", include_str!("../std/format.eer")),
+    ("std/text.eer", include_str!("../std/text.eer")),
 ];
 
 /// The files of a program, in the order in which they have to be checked.

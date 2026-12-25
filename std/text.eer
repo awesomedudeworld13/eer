@@ -1,0 +1,197 @@
+// Less common classes for text.
+
+/// Puts texts together with something between them.
+@Package("java.util") final class StringJoiner {
+    private final String between, prefix, suffix;
+    private StringBuilder text;
+    private String empty;
+
+    StringJoiner(CharSequence between) { this(between, "", ""); }
+    StringJoiner(CharSequence between, CharSequence prefix, CharSequence suffix) {
+        if (prefix == null) throw new NullPointerException("The prefix must not be null");
+        if (between == null) throw new NullPointerException("The delimiter must not be null");
+        if (suffix == null) throw new NullPointerException("The suffix must not be null");
+        this.between = between.toString();
+        this.prefix = prefix.toString();
+        this.suffix = suffix.toString();
+    }
+
+    StringJoiner add(CharSequence part) {
+        if (text == null) text = new StringBuilder();
+        else text.append(between);
+        text.append(String.valueOf(part));
+        return this;
+    }
+    /// Adds what the other one has, without its prefix and suffix.
+    StringJoiner merge(StringJoiner other) { return other.text == null ? this : add(other.text.toString()); }
+    /// The text to use if nothing has been added.
+    StringJoiner setEmptyValue(CharSequence empty) {
+        if (empty == null) throw new NullPointerException("The empty value must not be null");
+        this.empty = empty.toString();
+        return this;
+    }
+
+    int length() { return toString().length(); }
+    String toString() {
+        if (text == null) return empty != null ? empty : prefix + suffix;
+        return prefix + text + suffix;
+    }
+}
+
+/// Goes through the words of a text. `split` does the same with fewer lines.
+@Package("java.util") final class StringTokenizer {
+    private final char[] text;
+    private String separators;
+    private final boolean returnsSeparators;
+    private int at;
+
+    StringTokenizer(String text) { this(text, " \t\n\r\f", false); }
+    StringTokenizer(String text, String separators) { this(text, separators, false); }
+    StringTokenizer(String text, String separators, boolean returnsSeparators) {
+        this.text = text.toCharArray();
+        this.separators = separators;
+        this.returnsSeparators = returnsSeparators;
+    }
+
+    private boolean separates(int i) { return separators.indexOf(text[i]) >= 0; }
+    private int start(int from) {
+        while (!returnsSeparators && from < text.length && separates(from)) from++;
+        return from;
+    }
+    private int end(int from) {
+        int to = from;
+        while (to < text.length && !separates(to)) to++;
+        return returnsSeparators && to == from && to < text.length ? to + 1 : to;
+    }
+
+    boolean hasMoreTokens() { return start(at) < text.length; }
+    String nextToken() {
+        int from = start(at);
+        if (from >= text.length) throw new NoSuchElementException();
+        at = end(from);
+        return new String(text, from, at - from);
+    }
+    String nextToken(String separators) {
+        this.separators = separators;
+        return nextToken();
+    }
+    boolean hasMoreElements() { return hasMoreTokens(); }
+    Object nextElement() { return nextToken(); }
+    /// How many words are left.
+    int countTokens() {
+        int count = 0;
+        for (int i = start(at); i < text.length; i = start(end(i))) count++;
+        return count;
+    }
+}
+
+/// An older name for `StringBuilder`.
+final class StringBuffer implements CharSequence, Comparable<StringBuffer> {
+    private final StringBuilder text;
+
+    StringBuffer() { text = new StringBuilder(); }
+    StringBuffer(int capacity) { text = new StringBuilder(capacity); }
+    StringBuffer(String start) { text = new StringBuilder(start); }
+    StringBuffer(CharSequence start) { text = new StringBuilder(start); }
+
+    int length() { return text.length(); }
+    int capacity() { return text.capacity(); }
+    void ensureCapacity(int capacity) { text.ensureCapacity(capacity); }
+    void trimToSize() { text.trimToSize(); }
+    char charAt(int index) { return text.charAt(index); }
+    int codePointAt(int index) { return text.codePointAt(index); }
+    void getChars(int from, int to, char[] target, int at) { text.getChars(from, to, target, at); }
+    String toString() { return text.toString(); }
+    String substring(int from) { return text.substring(from); }
+    String substring(int from, int to) { return text.substring(from, to); }
+    String subSequence(int from, int to) { return text.substring(from, to); }
+    int indexOf(String part) { return text.indexOf(part); }
+    int indexOf(String part, int from) { return text.indexOf(part, from); }
+    int lastIndexOf(String part) { return text.lastIndexOf(part); }
+    int lastIndexOf(String part, int from) { return text.lastIndexOf(part, from); }
+    int compareTo(StringBuffer other) { return text.compareTo(other.text); }
+    void setLength(int length) { text.setLength(length); }
+    void setCharAt(int index, char c) { text.setCharAt(index, c); }
+
+    private StringBuffer done(StringBuilder text) { return this; }
+    StringBuffer append(String value) { return done(text.append(value)); }
+    StringBuffer append(Object value) { return done(text.append(value)); }
+    StringBuffer append(CharSequence value) { return done(text.append(value)); }
+    StringBuffer append(char value) { return done(text.append(value)); }
+    StringBuffer append(boolean value) { return done(text.append(value)); }
+    StringBuffer append(int value) { return done(text.append(value)); }
+    StringBuffer append(long value) { return done(text.append(value)); }
+    StringBuffer append(float value) { return done(text.append(value)); }
+    StringBuffer append(double value) { return done(text.append(value)); }
+    StringBuffer append(char[] chars) { return done(text.append(chars)); }
+    StringBuffer append(char[] chars, int offset, int count) { return done(text.append(chars, offset, count)); }
+    StringBuffer append(CharSequence part, int from, int to) { return done(text.append(part, from, to)); }
+    StringBuffer appendCodePoint(int code) { return done(text.appendCodePoint(code)); }
+    StringBuffer insert(int at, String value) { return done(text.insert(at, value)); }
+    StringBuffer insert(int at, Object value) { return done(text.insert(at, value)); }
+    StringBuffer insert(int at, char value) { return done(text.insert(at, value)); }
+    StringBuffer insert(int at, boolean value) { return done(text.insert(at, value)); }
+    StringBuffer insert(int at, int value) { return done(text.insert(at, value)); }
+    StringBuffer insert(int at, long value) { return done(text.insert(at, value)); }
+    StringBuffer insert(int at, double value) { return done(text.insert(at, value)); }
+    StringBuffer insert(int at, char[] value) { return done(text.insert(at, value)); }
+    StringBuffer delete(int from, int to) { return done(text.delete(from, to)); }
+    StringBuffer deleteCharAt(int index) { return done(text.deleteCharAt(index)); }
+    StringBuffer replace(int from, int to, String with) { return done(text.replace(from, to, with)); }
+    StringBuffer reverse() { return done(text.reverse()); }
+}
+
+/// A way to store text as bytes.
+@Package("java.nio.charset") final class Charset implements Comparable<Charset> {
+    private final String name;
+    /// The number of characters that it has, from U+0000 on.
+    private final int count;
+
+    Charset(String name, int count) {
+        this.name = name;
+        this.count = count;
+    }
+
+    static Charset defaultCharset() { return StandardCharsets.UTF_8; }
+    static Charset forName(String name) {
+        switch (name.toUpperCase()) {
+            case "UTF-8", "UTF8": return StandardCharsets.UTF_8;
+            case "US-ASCII", "ASCII": return StandardCharsets.US_ASCII;
+            case "ISO-8859-1", "ISO8859_1", "LATIN1": return StandardCharsets.ISO_8859_1;
+        }
+        throw new UnsupportedCharsetException(name);
+    }
+
+    String name() { return name; }
+    String displayName() { return name; }
+    String toString() { return name; }
+    boolean equals(Object other) { return other instanceof Charset c && c.name.equals(name); }
+    int hashCode() { return name.hashCode(); }
+    int compareTo(Charset other) { return name.compareToIgnoreCase(other.name); }
+
+    byte[] encode(String text) {
+        if (count > 256) return text.getBytes();
+        char[] chars = text.toCharArray();
+        byte[] bytes = new byte[chars.length];
+        for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) ((int) chars[i] < count ? chars[i] : '?');
+        return bytes;
+    }
+    String decode(byte[] bytes, int offset, int length) {
+        if (count > 256) return String.fromOutside(bytes, offset, offset + length);
+        char[] chars = new char[length];
+        for (int i = 0; i < length; i++) {
+            int code = bytes[offset + i] & 0xFF;
+            chars[i] = code < count ? (char) code : '\uFFFD';
+        }
+        return new String(chars);
+    }
+}
+
+@Package("java.nio.charset") final class StandardCharsets {
+    static final Charset UTF_8 = new Charset("UTF-8", 0x110000), US_ASCII = new Charset("US-ASCII", 128);
+    static final Charset ISO_8859_1 = new Charset("ISO-8859-1", 256);
+}
+
+@Package("java.nio.charset") class UnsupportedCharsetException extends IllegalArgumentException {
+    String getCharsetName() { return getMessage(); }
+}
