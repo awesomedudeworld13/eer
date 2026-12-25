@@ -42,6 +42,16 @@ impl<'a> Checker<'a> {
             Ast::Bool(b) => Expr::constant(Const::Bool(*b), Ty::BOOL, span),
             Ast::Null => Expr::constant(Const::Null, Ty::NULL, span),
             Ast::Name(name) => self.name(*name, span),
+            Ast::Default(t) => {
+                let ty = self.resolve_value_type(t);
+                let zero = match ty {
+                    Ty::BOOL => Const::Bool(false),
+                    ty if ty.is_floating() => Const::Float(0.0),
+                    ty if ty.is_prim() => Const::Int(0),
+                    _ => Const::Null,
+                };
+                Expr::constant(zero, ty, span)
+            }
             Ast::This => match self.this(span) {
                 Some(this) => {
                     if self.cx().before_super {

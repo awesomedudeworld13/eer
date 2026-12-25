@@ -7,7 +7,7 @@ Eer is a Java-like programming language that compiles to native code. If you kno
 - **Better lambdas.** Functions have their own types, lambdas can do more than in Java, and every part of model training accepts one.
 - **`print()`.** It takes any number of values, as in Python.
 
-> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch` and exceptions work today. The garbage collector and the standard library come next. The code below shows the goal, and the [roadmap](#roadmap) shows how far along it is.
+> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions, lists, maps, sets and queues work today. The garbage collector and the rest of the standard library come next. The code below shows the goal, and the [roadmap](#roadmap) shows how far along it is.
 
 ## Try it
 
@@ -110,6 +110,9 @@ void send(char c) {
 |---|---|---|
 | Compiles to | Bytecode for a virtual machine | Native code |
 | Generics | `List<Integer>` stores objects | `List<int>` stores plain integers |
+| Arrays of a type parameter | Need a cast | `new T[10]`; and `default(T)` is what its elements start with |
+| `HashMap` and `HashSet` | Any order | The order in which things were added |
+| Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
 | Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
 | Captured variables | Must never change | Can change |
 | Exceptions | Many must be declared with `throws` | None have to be |

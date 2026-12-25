@@ -263,6 +263,18 @@ impl<'a> Checker<'a> {
         Methods { found: self.find_functions(name), object: None }
     }
 
+    /// Whether one of the classes around this code has a method with this name.
+    pub(crate) fn has_method(&mut self, name: Sym) -> bool {
+        let mut level = self.env.class;
+        while let Some(c) = level {
+            if !self.methods_named(c, name).is_empty() {
+                return true;
+            }
+            level = self.class(c).outer;
+        }
+        false
+    }
+
     /// Finds a variable that is declared outside any function and class.
     pub(crate) fn find_global(&self, name: Sym) -> Option<GlobalId> {
         self.search_order().find_map(|f| self.files[f].globals.get(&name).copied())

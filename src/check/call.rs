@@ -109,7 +109,11 @@ impl<'a> Checker<'a> {
     ) -> Expr {
         if let Some(id) = self.find_local(name) {
             let ty = self.cx().locals[id.0 as usize].ty;
-            if self.is_callable(ty) {
+            // Java never calls a variable, so there, a method may share its name.
+            let is_function = self.types.class_of(ty).is_some_and(|c| {
+                self.special.functions.values().any(|f| *f == self.class(c).template)
+            });
+            if self.is_callable(ty) && (is_function || !self.has_method(name)) {
                 let f = self.name(name, at);
                 return self.call_value(f, args, want, span);
             }
@@ -500,6 +504,17 @@ impl<'a> Checker<'a> {
         if is_wrong {
             return None;
         }
+        if let Some(plain) = self.without_object_casts(args, &values) {
+            let mut fits = |values: &[Option<Expr>]| {
+                list.iter().any(|c| {
+                    self.fits(c, args, values, &hints, Rule::Any, false).is_some()
+                        || self.fits(c, args, values, &hints, Rule::Any, true).is_some()
+                })
+            };
+            if !fits(&values) && fits(&plain) {
+                values = plain;
+            }
+        }
         if list.len() > 1 {
             for (a, arg) in args.iter().enumerate().filter(|(_, arg)| is_deferred(&arg.value)) {
                 let types: Vec<Ty> = list
@@ -535,6 +550,28 @@ impl<'a> Checker<'a> {
             list = best;
         }
         self.complete(list.pop().unwrap(), args, values, want, ret, span)
+    }
+
+    /// The arguments without casts to `Object`, if there are any. Java code writes
+    /// `list.remove((Object) x)` to say that it means the item and not its position.
+    fn without_object_casts(&mut self, args: &[Arg], values: &[Option<Expr>]) -> Option<Vec<Option<Expr>>> {
+        let object = self.class(ClassId::OBJECT).ty;
+        let mut plain = values.to_vec();
+        let mut is_changed = false;
+        for (arg, v) in args.iter().zip(&mut plain) {
+            let is_cast = matches!(strip_parens(&arg.value).kind, Ast::Cast(..));
+            let Some(value) = v.as_ref().filter(|v| is_cast && v.ty == object) else { continue };
+            let ExprKind::Upcast(inner) = &value.kind else { continue };
+            *v = Some(match &inner.kind {
+                ExprKind::Box(number) => {
+                    let ty = self.types.boxed_if_prim(number.ty);
+                    self.coerce((**number).clone(), ty)
+                }
+                _ => (**inner).clone(),
+            });
+            is_changed = true;
+        }
+        is_changed.then_some(plain)
     }
 
     fn report_choices(&mut self, mut d: Diagnostic, found: &[TemplateId]) {
@@ -621,7 +658,9 @@ impl<'a> Checker<'a> {
         let all = best.clone();
         best.retain(|b| {
             !all.iter().any(|a| {
-                a.id != b.id && self.more_specific(a, b, args, hints) && !self.more_specific(b, a, args, hints)
+                a.id != b.id
+                    && self.more_specific(a, b, args, values, hints)
+                    && !self.more_specific(b, a, args, values, hints)
             })
         });
         best
@@ -655,6 +694,9 @@ impl<'a> Checker<'a> {
         }
         self.relate(&c.sig.relations, &mut bounds);
         let known = known(&bounds);
+        if !self.within_bounds(c.id, &known) {
+            return None;
+        }
         for (a, ty) in pairs {
             let ty = self.subst(ty, &known);
             let is_open = self.types.is_open(ty);
@@ -730,7 +772,14 @@ impl<'a> Checker<'a> {
     }
 
     /// True if every argument that `a` accepts would also suit `b`.
-    fn more_specific(&mut self, a: &Candidate, b: &Candidate, args: &[Arg], hints: &[Hint]) -> bool {
+    fn more_specific(
+        &mut self,
+        a: &Candidate,
+        b: &Candidate,
+        args: &[Arg],
+        values: &[Option<Expr>],
+        hints: &[Hint],
+    ) -> bool {
         let mut same = true;
         for (i, arg) in args.iter().enumerate() {
             let (x, y) = (a.types[i], b.types[i]);
@@ -755,8 +804,27 @@ impl<'a> Checker<'a> {
             return true;
         }
         // With the same types, the more ordinary function wins: one without `...`, without type
-        // parameters, and then the one that leaves fewer parameters to their defaults.
-        let rank = |c: &Candidate| (c.expand, c.sig.variadic, !c.sig.fallbacks.is_empty(), c.map.len());
+        // parameters, and then the one that leaves fewer parameters to their defaults. One that
+        // asks more of its type parameters is made for them.
+        let is_bounded = |c: &Candidate| {
+            self.template(c.id).ast.type_params.iter().any(|p| !p.bounds.is_empty())
+        };
+        // A parameter of type `T[]` or `int` says more than one of type `T`. But an `Integer`
+        // is an object, so in a `List<int>`, `remove((Integer) 2)` means the item and not the
+        // position.
+        let misfits = |c: &Candidate| {
+            let is_generic = self.generic_params(c.id);
+            let is_boxed = |v: &Expr| !v.ty.is_prim() && self.types.unboxed(v.ty).is_some();
+            let is_misfit = |(source, is_generic): (&Source, &bool)| match source {
+                Source::Arg(a) => values[*a].as_ref().is_some_and(|v| is_boxed(v) != *is_generic),
+                _ => false,
+            };
+            c.map.iter().zip(&is_generic).filter(|x| is_misfit(*x)).count()
+        };
+        let rank = |c: &Candidate| {
+            let is_plain = c.sig.fallbacks.is_empty();
+            (c.expand, c.sig.variadic, !is_plain, !is_bounded(c), misfits(c), c.map.len())
+        };
         rank(a) <= rank(b)
     }
 
@@ -920,6 +988,9 @@ impl<'a> Checker<'a> {
 
     /// Checks a lambda or something like it, now that the function is known.
     fn deferred(&mut self, e: &ast::Expr, ty: Ty, bounds: &mut [Bound], sig: &Sig) -> Expr {
+        if matches!(strip_parens(e).kind, Ast::Lambda(_) | Ast::MethodRef(_)) {
+            self.settle_result(ty, bounds, sig);
+        }
         match &strip_parens(e).kind {
             Ast::Lambda(l) => self.lambda_for(l, ty, bounds, &sig.fallbacks, None, e.span),
             Ast::MethodRef(r) => self.method_ref_for(r, ty, bounds, &sig.fallbacks, e.span),
@@ -932,6 +1003,21 @@ impl<'a> Checker<'a> {
                 self.unify(ty, value.ty, bounds);
                 value
             }
+        }
+    }
+
+    /// A lambda for a `Function<? super K, ? extends V>` should give a `V`, if that is known.
+    fn settle_result(&mut self, ty: Ty, bounds: &mut [Bound], sig: &Sig) {
+        let function = self.types.class_of(ty).and_then(|c| self.function_of(c));
+        let Some(ret) = function.map(|f| f.ret) else { return };
+        let TyKind::Infer(i) = *self.types.kind(ret) else { return };
+        let i = i as usize;
+        if i < sig.declared || bounds[i] != Bound::Unknown {
+            return;
+        }
+        let of = self.subst(sig.fallbacks[i], &known(bounds));
+        if of != Ty::OBJECT && !self.types.is_open(of) {
+            bounds[i] = Bound::Exactly(of);
         }
     }
 
@@ -969,15 +1055,11 @@ impl<'a> Checker<'a> {
 
     /// Checks a default value where the function is declared, not where it is called.
     fn default_value(&mut self, id: TemplateId, type_args: &[Ty], param: usize) -> Expr {
-        let t = self.template(id);
-        let (ast, mut env) = (t.ast.clone(), t.env.clone());
+        let ast = self.template(id).ast.clone();
         let known: Vec<Option<Ty>> = type_args.iter().copied().map(Some).collect();
         let ty = self.signature(id).params[param];
         let ty = self.subst(ty, &known);
-        let first = type_args.len() - ast.type_params.len().min(type_args.len());
-        for (p, arg) in ast.type_params.iter().zip(&type_args[first..]) {
-            env.declare(p.name, TypeName::Param(*arg));
-        }
+        let (_, env) = self.declared_args(id, type_args);
         let Some(default) = &ast.params[param].default else {
             // `int... values` without any.
             return Expr::new(ExprKind::ArrayLit(Vec::new()), ty, ast.name_span);

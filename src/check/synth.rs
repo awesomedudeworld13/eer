@@ -151,6 +151,15 @@ fn enumeration(ast: &ClassDecl, has_constructor: bool) -> ClassDecl {
     decl
 }
 
+/// Whether the type parameters of two functions ask the same of their types.
+pub(crate) fn same_bounds(a: &FuncDecl, b: &FuncDecl) -> bool {
+    fn bounds(f: &FuncDecl) -> Vec<&TypeExpr> {
+        f.type_params.iter().flat_map(|p| &p.bounds).collect()
+    }
+    let (a, b) = (bounds(a), bounds(b));
+    a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| same_type(a, b))
+}
+
 fn same_type(a: &TypeExpr, b: &TypeExpr) -> bool {
     let all = |a: &[TypeExpr], b: &[TypeExpr]| {
         a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_type(a, b))
