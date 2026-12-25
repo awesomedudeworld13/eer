@@ -8,6 +8,9 @@
 #include "string.c"
 #include "trace.c"
 #include "stack.c"
+#include "unicode.c"
+#include "format.c"
+#include "fdlibm.c"
 #include "throw.c"
 
 /* ----- objects and arrays ----- */
