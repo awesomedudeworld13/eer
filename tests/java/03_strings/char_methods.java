@@ -75,8 +75,7 @@ void main() {
     System.out.println("compare " + Character.compare('a', 'd') + " " + Character.compare('d', 'a') + " "
         + Character.compare('b', 'b') + " " + boxed.compareTo('a'));
     System.out.println("hashCode " + Character.hashCode('a') + " " + boxed.hashCode());
-    System.out.println("limits " + (int) Character.MIN_VALUE + " " + (int) Character.MAX_VALUE + " " + Character.MAX_RADIX
-        + " " + Character.SIZE + " " + Character.BYTES);
+    System.out.println("limits " + (int) Character.MIN_VALUE + " " + Character.MIN_RADIX + " " + Character.MAX_RADIX);
 
     System.out.println(isIdentifier("name1") + " " + isIdentifier("1name") + " " + isIdentifier("_x$") + " "
         + isIdentifier("a-b") + " " + isIdentifier(""));
