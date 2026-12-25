@@ -23,6 +23,7 @@ impl Default for Options {
 const RUNTIME: &[(&str, &str)] = &[
     ("eer_rt.c", include_str!("../runtime/eer_rt.c")),
     ("eer_rt.h", include_str!("../runtime/eer_rt.h")),
+    ("format.c", include_str!("../runtime/format.c")),
     ("internal.h", include_str!("../runtime/internal.h")),
     ("memory.c", include_str!("../runtime/memory.c")),
     ("number.c", include_str!("../runtime/number.c")),

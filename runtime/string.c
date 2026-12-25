@@ -312,7 +312,23 @@ void eer_String_copyBytes(const EerString *s, void *to, i32 at) {
     memcpy((char *) EER_DATA(to) + at, s->data, (size_t) eer_string_size(s));
 }
 
+void eer_String_copyPart(const EerString *s, i32 from, i32 to, void *bytes, i32 at) {
+    memcpy((char *) EER_DATA(bytes) + at, s->data + from, (size_t) (to - from));
+}
+
+i32 eer_String_countChars(const void *bytes, i32 from, i32 to) {
+    return count_chars((const u8 *) EER_DATA(bytes) + from, to - from);
+}
+
 i32 eer_char_encode(void *to, i32 at, u32 c) { return eer_utf8_encode((char *) EER_DATA(to) + at, c); }
+i32 eer_long_encode(void *to, i32 at, i64 v) { return eer_format_i64((char *) EER_DATA(to) + at, v); }
+i32 eer_ulong_encode(void *to, i32 at, u64 v) { return eer_format_u64((char *) EER_DATA(to) + at, v); }
+i32 eer_double_encode(void *to, i32 at, f64 v) { return eer_format_f64((char *) EER_DATA(to) + at, v); }
+i32 eer_float_encode(void *to, i32 at, f32 v) { return eer_format_f32((char *) EER_DATA(to) + at, v); }
+
+void eer_write_bytes(i32 file, const void *bytes, i32 size) {
+    fwrite(EER_DATA(bytes), 1, (size_t) size, file == 2 ? stderr : stdout);
+}
 
 /* ----- numbers as text ----- */
 
@@ -332,6 +348,10 @@ EerString *eer_Text_ofFloat(f32 v) {
     char text[EER_NUMBER_MAX];
     return eer_string_of(text, eer_format_f32(text, v));
 }
+EerString *eer_Text_ofHexDouble(f64 v) {
+    char text[EER_NUMBER_MAX];
+    return eer_string_of(text, eer_format_hex(text, v));
+}
 EerString *eer_Text_ofChar(u32 c) {
     char text[4];
     return eer_string_of(text, eer_utf8_encode(text, c));
@@ -344,87 +364,6 @@ EerString *eer_Text_inBase(u64 v, i32 base) {
         v /= (u64) base;
     } while (v);
     return eer_string_of(text + at, 64 - at);
-}
-
-/* The digits of the shortest text for the number, and where its decimal point is: the value is
- * 0.d1d2d3... * 10^point. This is what Java rounds when it formats a number. */
-static i32 shortest_digits(f64 v, char *digits, i32 *point) {
-    char text[EER_NUMBER_MAX];
-    i32 n = eer_format_f64(text, v), count = 0, exponent = 0, before = -1;
-    for (i32 i = 0; i < n; i++) {
-        if (text[i] == '.') before = count;
-        else if (text[i] == 'E') {
-            text[n] = 0;
-            exponent = atoi(text + i + 1);
-            break;
-        } else digits[count++] = text[i];
-    }
-    *point = before + exponent;
-    i32 zeros = 0;
-    while (zeros < count - 1 && digits[zeros] == '0') zeros++;
-    memmove(digits, digits + zeros, (size_t) (count - zeros));
-    *point -= zeros;
-    return count - zeros;
-}
-
-/* Rounds half up to `keep` digits, and may add one in front. */
-static i32 round_digits(char *digits, i32 count, i32 keep, i32 *point) {
-    if (keep >= count) return count;
-    if (keep < 0) return 0;
-    bool up = digits[keep] >= '5';
-    i32 i = keep - 1;
-    for (; up && i >= 0; i--) {
-        if (digits[i] == '9') digits[i] = '0';
-        else {
-            digits[i]++;
-            up = false;
-        }
-    }
-    if (up) {
-        memmove(digits + 1, digits, (size_t) keep);
-        digits[0] = '1';
-        ++*point;
-        keep++;
-    }
-    return keep;
-}
-
-EerString *eer_Text_fixed(f64 v, i32 places) {
-    if (v != v || v == __builtin_inf() || v == -__builtin_inf()) return eer_Text_ofDouble(v);
-    char digits[EER_NUMBER_MAX + 1];
-    bool negative = __builtin_signbit(v);
-    i32 point, count = shortest_digits(negative ? -v : v, digits, &point);
-    count = round_digits(digits, count, point + places, &point);
-    i32 whole = point > 0 ? point : 1;
-    i32 size = negative + whole + (places > 0 ? 1 + places : 0);
-    EerString *s = eer_string_alloc(size, size);
-    u8 *p = s->data;
-    if (negative) *p++ = '-';
-    for (i32 i = point - whole; i < point + places; i++) {
-        if (i == point) *p++ = '.';
-        *p++ = (u8) (i >= 0 && i < count ? digits[i] : '0');
-    }
-    return s;
-}
-
-EerString *eer_Text_scientific(f64 v, i32 places) {
-    if (v != v || v == __builtin_inf() || v == -__builtin_inf()) return eer_Text_ofDouble(v);
-    char digits[EER_NUMBER_MAX + 1], end[16];
-    bool negative = __builtin_signbit(v);
-    i32 point, count = shortest_digits(negative ? -v : v, digits, &point);
-    count = round_digits(digits, count, places + 1, &point);
-    i32 exponent = v == 0 ? 0 : point - 1;
-    i32 end_size = snprintf(end, sizeof end, "e%c%02d", exponent < 0 ? '-' : '+', abs(exponent));
-    i32 size = negative + 1 + (places > 0 ? 1 + places : 0) + end_size;
-    EerString *s = eer_string_alloc(size, size);
-    u8 *p = s->data;
-    if (negative) *p++ = '-';
-    for (i32 i = 0; i <= places; i++) {
-        if (i == 1) *p++ = '.';
-        *p++ = (u8) (i < count ? digits[i] : '0');
-    }
-    memcpy(p, end, (size_t) end_size);
-    return s;
 }
 
 /* The number in a text, with spaces around it allowed. Not present if there is anything else. */

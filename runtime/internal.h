@@ -13,6 +13,10 @@ i32 eer_format_i64(char *out, i64 v);
 i32 eer_format_u64(char *out, u64 v);
 i32 eer_format_f64(char *out, f64 v);
 i32 eer_format_f32(char *out, f32 v);
+/* The shortest decimal digits of a finite number that is not negative. It is 0.d1d2d3... * 10^point. */
+i32 eer_digits_f64(char *digits, f64 v, i32 *point);
+/* format.c: hexadecimal, as in `0x1.8p3` */
+i32 eer_format_hex(char *out, f64 v);
 
 /* string.c */
 EerString *eer_string_alloc(i32 size, i32 length);

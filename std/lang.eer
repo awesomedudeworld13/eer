@@ -154,12 +154,23 @@ final class String implements Comparable<String>, CharSequence {
     }
     static String copyValueOf(char[] chars) { return valueOf(chars); }
 
+    /// Text with the arguments in the places that `format` marks with `%`.
+    static String format(String format, Object... args) { return Formatter.textOf(null, format, args); }
+    static String format(Locale locale, String format, Object... args) {
+        return Formatter.textOf(locale, format, args);
+    }
+    String formatted(Object... args) { return Formatter.textOf(null, this, args); }
+
     // ----- the bytes behind the text -----
 
     @Pure native int byteSize();
     @Pure native int byteAt(int index);
     @Pure static native String fromBytes(ubyte[] bytes, int from, int to);
     @Pure native void copyBytes(ubyte[] to, int at);
+    /// Copies the bytes from `from` to `to`.
+    @Pure native void copyPart(int from, int to, ubyte[] bytes, int at);
+    /// How many characters some bytes have.
+    @Pure static native int countChars(ubyte[] bytes, int from, int to);
 }
 
 /// Something with characters: a `String` or a `StringBuilder`.
@@ -177,8 +188,7 @@ final class Text {
     @Pure static native String ofFloat(float value);
     @Pure static native String ofChar(char value);
     @Pure static native String inBase(ulong value, int base);
-    @Pure static native String fixed(double value, int digits);
-    @Pure static native String scientific(double value, int digits);
+    @Pure static native String ofHexDouble(double value);
     @Pure static native Double parseDouble(String text);
 }
 
@@ -226,18 +236,42 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
     }
     StringBuilder append(Object value) { return append(String.valueOf(value)); }
     StringBuilder append(boolean value) { return append(String.valueOf(value)); }
-    StringBuilder append(int value) { return append(String.valueOf(value)); }
-    StringBuilder append(long value) { return append(String.valueOf(value)); }
-    StringBuilder append(ulong value) { return append(String.valueOf(value)); }
-    StringBuilder append(float value) { return append(String.valueOf(value)); }
-    StringBuilder append(double value) { return append(String.valueOf(value)); }
+    StringBuilder append(int value) { return append((long) value); }
+    StringBuilder append(long value) {
+        reserve(20);
+        return grow(encode(bytes, size, value));
+    }
+    StringBuilder append(ulong value) {
+        reserve(20);
+        return grow(encode(bytes, size, value));
+    }
+    StringBuilder append(float value) {
+        reserve(24);
+        return grow(encode(bytes, size, value));
+    }
+    StringBuilder append(double value) {
+        reserve(24);
+        return grow(encode(bytes, size, value));
+    }
     StringBuilder append(char[] chars) {
         for (char c : chars) append(c);
         return this;
     }
     StringBuilder append(String text, int from, int to) { return append(text.substring(from, to)); }
 
+    /// Some ASCII text has been written behind the end.
+    private StringBuilder grow(int more) {
+        size += more;
+        count += more;
+        return this;
+    }
+
+    // These write a value as text and return its size.
     @Pure @Symbol("eer_char_encode") private static native int encode(ubyte[] to, int at, char c);
+    @Pure @Symbol("eer_long_encode") private static native int encode(ubyte[] to, int at, long value);
+    @Pure @Symbol("eer_ulong_encode") private static native int encode(ubyte[] to, int at, ulong value);
+    @Pure @Symbol("eer_float_encode") private static native int encode(ubyte[] to, int at, float value);
+    @Pure @Symbol("eer_double_encode") private static native int encode(ubyte[] to, int at, double value);
 
     int length() { return count; }
     int capacity() { return bytes.length; }
@@ -953,8 +987,23 @@ final class PrintStream {
     void print(double value) { writeDouble(file, value, false); }
     void print(char[] value) { writeText(file, String.valueOf(value), false); }
 
+    /// Prints text with the arguments in the places that `format` marks with `%`.
+    PrintStream printf(String format, Object... args) { return format(format, args); }
+    PrintStream printf(Locale locale, String format, Object... args) { return format(locale, format, args); }
+    PrintStream format(String format, Object... args) {
+        new Formatter(this).format(format, args);
+        return this;
+    }
+    PrintStream format(Locale locale, String format, Object... args) {
+        new Formatter(this, locale).format(format, args);
+        return this;
+    }
+
     void flush() { flushFile(file); }
 
+    /// Writes UTF-8 text.
+    void write(ubyte[] bytes, int size) { writeBytes(file, bytes, size); }
+    @Symbol("eer_write_bytes") private static native void writeBytes(int file, ubyte[] bytes, int size);
     @Symbol("eer_write_text") private static native void writeText(int file, String value, boolean line);
     @Symbol("eer_write_long") private static native void writeLong(int file, long value, boolean line);
     @Symbol("eer_write_double") private static native void writeDouble(int file, double value, boolean line);
