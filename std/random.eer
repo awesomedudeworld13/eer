@@ -1,0 +1,113 @@
+// Random numbers.
+
+@Package("java.util.random") interface RandomGenerator {
+    int nextInt();
+    long nextLong();
+    double nextDouble();
+}
+
+/// Makes numbers that look random. The same seed gives the same numbers, and the same as in Java.
+@Package("java.util") class Random implements RandomGenerator {
+    private static long lastSeed = 8682522807148012L;
+
+    private long seed;
+    private double spare;
+    private boolean hasSpare;
+
+    Random() {
+        lastSeed = lastSeed * 1181783497276652981L ^ System.nanoTime();
+        setSeed(lastSeed);
+    }
+    Random(long seed) { setSeed(seed); }
+
+    void setSeed(long seed) {
+        this.seed = (seed ^ 0x5DEECE66DL) & (1L << 48) - 1;
+        hasSpare = false;
+    }
+
+    /// Some random bits. All other methods use this one.
+    protected int next(int bits) {
+        seed = seed * 0x5DEECE66DL + 0xBL & (1L << 48) - 1;
+        return (int) (seed >>> 48 - bits);
+    }
+
+    int nextInt() { return next(32); }
+    /// From 0 to the number below the limit.
+    int nextInt(int limit) {
+        if (limit <= 0) throw new IllegalArgumentException("bound must be positive");
+        int r = next(31), most = limit - 1;
+        if ((limit & most) == 0) return (int) (limit * (long) r >> 31);
+        // Leaves out the last numbers, which would make some results more likely.
+        for (int u = r; u - (r = u % limit) + most < 0; u = next(31)) {}
+        return r;
+    }
+    int nextInt(int from, int limit) {
+        if (from >= limit) throw new IllegalArgumentException("bound must be greater than origin");
+        int r = nextInt(), n = limit - from, most = n - 1;
+        if ((n & most) == 0) return (r & most) + from;
+        if (n > 0) {
+            for (int u = r >>> 1; u + most - (r = u % n) < 0; u = nextInt() >>> 1) {}
+            return r + from;
+        }
+        while (r < from || r >= limit) r = nextInt();
+        return r;
+    }
+    long nextLong() { return ((long) next(32) << 32) + next(32); }
+    long nextLong(long limit) {
+        if (limit <= 0) throw new IllegalArgumentException("bound must be positive");
+        long r = nextLong(), most = limit - 1;
+        if ((limit & most) == 0) return r & most;
+        for (long u = r >>> 1; u + most - (r = u % limit) < 0; u = nextLong() >>> 1) {}
+        return r;
+    }
+    long nextLong(long from, long limit) {
+        if (from >= limit) throw new IllegalArgumentException("bound must be greater than origin");
+        long r = nextLong(), n = limit - from, most = n - 1;
+        if ((n & most) == 0) return (r & most) + from;
+        if (n > 0) {
+            for (long u = r >>> 1; u + most - (r = u % n) < 0; u = nextLong() >>> 1) {}
+            return r + from;
+        }
+        while (r < from || r >= limit) r = nextLong();
+        return r;
+    }
+    boolean nextBoolean() { return next(1) != 0; }
+    float nextFloat() { return next(24) / (float) (1 << 24); }
+    /// From 0 up to, but not including, 1.
+    double nextDouble() { return (((long) next(26) << 27) + next(27)) * 0x1.0p-53; }
+    double nextDouble(double limit) {
+        if (!(limit > 0 && limit < Double.POSITIVE_INFINITY)) throw new IllegalArgumentException("bound must be finite and positive");
+        return nextDouble(0, limit);
+    }
+    double nextDouble(double from, double limit) {
+        if (!(from < limit && limit - from < Double.POSITIVE_INFINITY)) throw new IllegalArgumentException("bound must be greater than origin");
+        double r = nextDouble() * (limit - from) + from;
+        return r >= limit ? Math.nextDown(limit) : r;
+    }
+    /// Numbers around 0 with the standard deviation 1.
+    double nextGaussian() {
+        if (hasSpare) {
+            hasSpare = false;
+            return spare;
+        }
+        double a, b, s;
+        do {
+            a = 2 * nextDouble() - 1;
+            b = 2 * nextDouble() - 1;
+            s = a * a + b * b;
+        } while (s >= 1 || s == 0);
+        double factor = StrictMath.sqrt(-2 * StrictMath.log(s) / s);
+        spare = b * factor;
+        hasSpare = true;
+        return a * factor;
+    }
+    double nextGaussian(double mean, double deviation) {
+        if (deviation < 0) throw new IllegalArgumentException("standard deviation must be non-negative");
+        return mean + deviation * nextGaussian();
+    }
+    void nextBytes(byte[] bytes) {
+        for (int i = 0; i < bytes.length; ) {
+            for (int r = nextInt(), n = Math.min(bytes.length - i, 4); n-- > 0; r >>= 8) bytes[i++] = (byte) r;
+        }
+    }
+}

@@ -1,0 +1,131 @@
+// Values that may be missing.
+
+/// A value, or none.
+@Package("java.util") final class Optional<T> {
+    private final Nullable<T> value;
+
+    private Optional(Nullable<T> value) { this.value = value; }
+
+    static <T> Optional<T> of(T value) { return new Optional<T>(Objects.requireNonNull(value)); }
+    static <T> Optional<T> ofNullable(Nullable<T> value) { return new Optional<T>(value); }
+    static <T> Optional<T> empty() { return new Optional<T>(null); }
+
+    boolean isPresent() { return value != null; }
+    boolean isEmpty() { return value == null; }
+    T get() { return orElseThrow(); }
+    T orElseThrow() {
+        if (value == null) throw new NoSuchElementException("No value present");
+        return (T) value;
+    }
+    T orElseThrow(Supplier<? extends Throwable> error) {
+        if (value == null) throw error.get();
+        return (T) value;
+    }
+    T orElse(T instead) { return value != null ? (T) value : instead; }
+    T orElseGet(Supplier<? extends T> instead) { return value != null ? (T) value : instead.get(); }
+
+    void ifPresent(Consumer<? super T> action) { if (value != null) action.accept((T) value); }
+    void ifPresentOrElse(Consumer<? super T> action, Runnable otherwise) {
+        if (value != null) action.accept((T) value);
+        else otherwise.run();
+    }
+    Optional<T> filter(Predicate<? super T> test) { return value == null || test.test((T) value) ? this : empty(); }
+    <R> Optional<R> map(Function<? super T, ? extends Nullable<R>> change) {
+        return value == null ? Optional.<R>empty() : Optional.<R>ofNullable(change.apply((T) value));
+    }
+    <R> Optional<R> flatMap(Function<? super T, Optional<R>> change) {
+        return value == null ? Optional.<R>empty() : Objects.requireNonNull(change.apply((T) value));
+    }
+    Optional<T> or(Supplier<Optional<T>> instead) { return value != null ? this : Objects.requireNonNull(instead.get()); }
+
+    boolean equals(Object other) { return other instanceof Optional<T> o && Objects.equals(value, o.value); }
+    int hashCode() { return Objects.hashCode(value); }
+    String toString() { return value == null ? "Optional.empty" : "Optional[" + value + "]"; }
+}
+
+@Package("java.util") final class OptionalInt {
+    private final Integer value;
+    private OptionalInt(Integer value) { this.value = value; }
+    static OptionalInt of(int value) { return new OptionalInt(value); }
+    static OptionalInt empty() { return new OptionalInt(null); }
+
+    boolean isPresent() { return value != null; }
+    boolean isEmpty() { return value == null; }
+    int getAsInt() { return orElseThrow(); }
+    int orElseThrow() {
+        if (value == null) throw new NoSuchElementException("No value present");
+        return value;
+    }
+    int orElseThrow(Supplier<? extends Throwable> error) {
+        if (value == null) throw error.get();
+        return value;
+    }
+    int orElse(int instead) { return value != null ? value : instead; }
+    int orElseGet(IntSupplier instead) { return value != null ? value : instead.getAsInt(); }
+    void ifPresent(IntConsumer action) { if (value != null) action.accept(value); }
+    void ifPresentOrElse(IntConsumer action, Runnable otherwise) {
+        if (value != null) action.accept(value);
+        else otherwise.run();
+    }
+    boolean equals(Object other) { return other instanceof OptionalInt o && Objects.equals(value, o.value); }
+    int hashCode() { return Objects.hashCode(value); }
+    String toString() { return value == null ? "OptionalInt.empty" : "OptionalInt[" + value + "]"; }
+}
+
+@Package("java.util") final class OptionalLong {
+    private final Long value;
+    private OptionalLong(Long value) { this.value = value; }
+    static OptionalLong of(long value) { return new OptionalLong(value); }
+    static OptionalLong empty() { return new OptionalLong(null); }
+
+    boolean isPresent() { return value != null; }
+    boolean isEmpty() { return value == null; }
+    long getAsLong() { return orElseThrow(); }
+    long orElseThrow() {
+        if (value == null) throw new NoSuchElementException("No value present");
+        return value;
+    }
+    long orElseThrow(Supplier<? extends Throwable> error) {
+        if (value == null) throw error.get();
+        return value;
+    }
+    long orElse(long instead) { return value != null ? value : instead; }
+    long orElseGet(LongSupplier instead) { return value != null ? value : instead.getAsLong(); }
+    void ifPresent(LongConsumer action) { if (value != null) action.accept(value); }
+    void ifPresentOrElse(LongConsumer action, Runnable otherwise) {
+        if (value != null) action.accept(value);
+        else otherwise.run();
+    }
+    boolean equals(Object other) { return other instanceof OptionalLong o && Objects.equals(value, o.value); }
+    int hashCode() { return Objects.hashCode(value); }
+    String toString() { return value == null ? "OptionalLong.empty" : "OptionalLong[" + value + "]"; }
+}
+
+@Package("java.util") final class OptionalDouble {
+    private final Double value;
+    private OptionalDouble(Double value) { this.value = value; }
+    static OptionalDouble of(double value) { return new OptionalDouble(value); }
+    static OptionalDouble empty() { return new OptionalDouble(null); }
+
+    boolean isPresent() { return value != null; }
+    boolean isEmpty() { return value == null; }
+    double getAsDouble() { return orElseThrow(); }
+    double orElseThrow() {
+        if (value == null) throw new NoSuchElementException("No value present");
+        return value;
+    }
+    double orElseThrow(Supplier<? extends Throwable> error) {
+        if (value == null) throw error.get();
+        return value;
+    }
+    double orElse(double instead) { return value != null ? value : instead; }
+    double orElseGet(DoubleSupplier instead) { return value != null ? value : instead.getAsDouble(); }
+    void ifPresent(DoubleConsumer action) { if (value != null) action.accept(value); }
+    void ifPresentOrElse(DoubleConsumer action, Runnable otherwise) {
+        if (value != null) action.accept(value);
+        else otherwise.run();
+    }
+    boolean equals(Object other) { return other instanceof OptionalDouble o && Objects.equals(value, o.value); }
+    int hashCode() { return Objects.hashCode(value); }
+    String toString() { return value == null ? "OptionalDouble.empty" : "OptionalDouble[" + value + "]"; }
+}

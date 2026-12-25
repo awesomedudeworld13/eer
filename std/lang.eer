@@ -154,6 +154,37 @@ final class String implements Comparable<String>, CharSequence {
     String replace(CharSequence from, CharSequence to) { return replace(from.toString(), to.toString()); }
     String replace(char from, char to) { return swap(from, to); }
 
+    // ----- regular expressions -----
+
+    /// Whether all of this fits a pattern, as `java.util.regex.Pattern` explains them.
+    boolean matches(String regex) { return Pattern.matches(regex, this); }
+    /// Replaces each part that fits a pattern. `$1` stands for the first group of the pattern.
+    String replaceAll(String regex, String with) { return Pattern.compile(regex).matcher(this).replaceAll(with); }
+    String replaceAll(String regex, Function<MatchResult, String> with) {
+        return Pattern.compile(regex).matcher(this).replaceAll(with);
+    }
+    String replaceFirst(String regex, String with) { return Pattern.compile(regex).matcher(this).replaceFirst(with); }
+
+    /// The parts between everything that fits a pattern. Empty ones at the end are left out.
+    String[] split(String regex) { return split(regex, 0); }
+    /// The same with at most `limit` parts, unless that is 0 or less. Below 0, empty ones at the
+    /// end stay.
+    String[] split(String regex, int limit) {
+        String between = Pattern.plain(regex);
+        if (between == null) return Pattern.compile(regex).split(this, limit);
+        List<String> parts = new ArrayList<>();
+        int from = 0;
+        while (limit <= 0 || parts.size() < limit - 1) {
+            int to = indexOf(between, from);
+            if (to < 0) break;
+            parts.add(substring(from, to));
+            from = to + between.length();
+        }
+        if (from == 0) return new String[] {this};
+        parts.add(substring(from));
+        return Pattern.cut(parts, limit);
+    }
+
     String strip() { return strip(3, false); }
     String stripLeading() { return strip(1, false); }
     String stripTrailing() { return strip(2, false); }
@@ -269,6 +300,20 @@ final class String implements Comparable<String>, CharSequence {
     byte[] getBytes(Charset charset) { return charset.encode(this); }
     byte[] getBytes(String charset) { return Charset.forName(charset).encode(this); }
 
+    /// Compares without a difference between upper and lower case.
+    static final Comparator<String> CASE_INSENSITIVE_ORDER = (a, b) -> a.compareToIgnoreCase(b);
+
+    static String join(CharSequence between, Iterable<? extends CharSequence> parts) {
+        String sep = between.toString();
+        StringBuilder out = new StringBuilder();
+        boolean isFirst = true;
+        for (var part : parts) {
+            if (!isFirst) out.append(sep);
+            isFirst = false;
+            out.append(String.valueOf(part));
+        }
+        return out.toString();
+    }
     static String join(CharSequence between, CharSequence... parts) {
         String sep = between.toString();
         StringBuilder out = new StringBuilder();
@@ -1722,6 +1767,13 @@ final class System {
     /// Copies elements from one array to another, or within one.
     static void arraycopy(Object from, int at, Object to, int toAt, int count) { copy(from, at, to, toAt, count); }
     @Symbol("eer_Array_copy") private static native void copy(Object from, int at, Object to, int toAt, int count);
+
+    /// The time in milliseconds since the beginning of 1970.
+    static native long currentTimeMillis();
+    /// A clock for measuring how long something takes, in billionths of a second.
+    static native long nanoTime();
+    /// The value of an environment variable, or `null`.
+    static native String getenv(String name);
 
     static int identityHashCode(Object o) { return o == null ? 0 : o.address(); }
     static String lineSeparator() { return "\n"; }

@@ -277,6 +277,12 @@ final class Order {
         for (T item : a) hash = 31 * hash + Objects.hashCode(item);
         return hash;
     }
+    /// The first position with different values, or -1.
+    static <T> int mismatch(T[] a, T[] b) {
+        int common = Math.min(a.length, b.length);
+        for (int i = 0; i < common; i++) if (!Objects.equals(a[i], b[i])) return i;
+        return a.length == b.length ? -1 : common;
+    }
     static <T extends Comparable<? super T>> int compare(T[] a, T[] b) {
         for (int i = 0; i < Math.min(a.length, b.length); i++) {
             int order = a[i].compareTo(b[i]);
@@ -368,6 +374,43 @@ final class Order {
         for (int i = 0; i < size; i++) turned[Math.floorMod(i + distance, size)] = list.get(i);
         for (int i = 0; i < size; i++) list.set(i, turned[i]);
     }
+    /// Puts the items into a random order.
+    static <T> void shuffle(List<T> list) { shuffle(list, new Random()); }
+    static <T> void shuffle(List<T> list, Random random) {
+        for (int i = list.size(); i > 1; i--) swap(list, i - 1, random.nextInt(i));
+    }
+    static <T> void copy(List<? super T> to, List<T> from) {
+        if (from.size() > to.size()) throw new IndexOutOfBoundsException("Source does not fit in dest");
+        for (int i = 0; i < from.size(); i++) to.set(i, from.get(i));
+    }
+    static <T> boolean replaceAll(List<T> list, T old, T with) {
+        boolean isChanged = false;
+        for (int i = 0; i < list.size(); i++) {
+            if (!Objects.equals(list.get(i), old)) continue;
+            list.set(i, with);
+            isChanged = true;
+        }
+        return isChanged;
+    }
+    private static <T> boolean isAt(List<T> list, List<T> part, int at) {
+        for (int i = 0; i < part.size(); i++) if (!Objects.equals(list.get(at + i), part.get(i))) return false;
+        return true;
+    }
+    static <T> int indexOfSubList(List<T> list, List<T> part) {
+        for (int at = 0; at + part.size() <= list.size(); at++) if (isAt(list, part, at)) return at;
+        return -1;
+    }
+    static <T> int lastIndexOfSubList(List<T> list, List<T> part) {
+        for (int at = list.size() - part.size(); at >= 0; at--) if (isAt(list, part, at)) return at;
+        return -1;
+    }
+
+    // The same collections, but only for looking at them.
+    static <T> Collection<T> unmodifiableCollection(Collection<T> items) { return new FixedCollection<T>(items); }
+    static <T> List<T> unmodifiableList(List<T> items) { return new FixedList<T>(items); }
+    static <T> Set<T> unmodifiableSet(Set<T> items) { return new FixedSet<T>(items); }
+    static <K, V> Map<K, V> unmodifiableMap(Map<K, V> map) { return new FixedMap<K, V>(map); }
+
     static <T> int frequency(Collection<T> items, T item) {
         int count = 0;
         for (T other : items) {
