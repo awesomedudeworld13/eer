@@ -245,6 +245,7 @@ impl<'a> Checker<'a> {
                 span,
                 is_std: self.sources.is_std(span),
                 inline: false,
+                unchecked: false,
                 class: None,
                 class_init: None,
                 has_effects: false,
@@ -296,8 +297,13 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> Expr {
         let Some(f) = self.types.class_of(target).and_then(|c| self.function_of(c)) else {
-            let shown = self.close(target, bounds, fallbacks);
-            let shown = self.show(shown);
+            let want = self.close(target, bounds, fallbacks);
+            if want != target {
+                let e = self.method_ref_for(r, want, &mut [], &[], span);
+                self.unify(target, e.ty, bounds);
+                return e;
+            }
+            let shown = self.show(want);
             self.error(span, format!("a method reference cannot be used as `{shown}`"));
             return Expr::error(span);
         };

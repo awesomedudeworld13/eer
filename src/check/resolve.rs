@@ -81,8 +81,11 @@ impl<'a> Checker<'a> {
                     TypeName::Class(id, outer) => self.class_type(id, outer, args, t.span),
                 }
             }
-            TypeExprKind::Diamond { .. } => {
-                self.error(t.span, "`<>` is only allowed after `new`");
+            TypeExprKind::Diamond { path } => {
+                match self.find_type(path) {
+                    Some(_) => self.error(t.span, "`<>` is only allowed after `new`"),
+                    None => self.unknown_type(path, t.span),
+                }
                 Ty::ERROR
             }
             TypeExprKind::Array(elem) => {
@@ -380,15 +383,8 @@ impl<'a> Checker<'a> {
                 (ast.type_params.clone(), self.class(*c).args.clone(), self.class_env(*c), *span)
             }
             BoundCheck::Func(id, args, span) => {
-                let t = self.template(*id);
-                let params = t.ast.type_params.clone();
-                let mut env = t.env.clone();
-                // Constructors also have the type arguments of their class.
-                let args = args[args.len() - params.len()..].to_vec();
-                for (p, a) in params.iter().zip(&args) {
-                    env.declare(p.name, TypeName::Param(*a));
-                }
-                (params, args, env, *span)
+                let (args, env) = self.declared_args(*id, args);
+                (self.template(*id).ast.type_params.clone(), args, env, *span)
             }
         };
         let mut all_fit = true;
@@ -397,13 +393,9 @@ impl<'a> Checker<'a> {
                 continue;
             }
             for bound in &p.bounds {
-                let bound = self.in_env(env.clone(), |c| c.resolve_type(bound));
-                let fits = match (self.class_for(arg), self.class_for(bound)) {
-                    (Some(a), Some(b)) => self.is_subclass(a, b),
-                    _ => true,
-                };
-                if !fits {
+                if !self.in_env(env.clone(), |c| c.satisfies(arg, bound)) {
                     all_fit = false;
+                    let bound = self.in_env(env.clone(), |c| c.resolve_type(bound));
                     let (a, b) = (self.show(arg), self.show(bound));
                     let word = match self.class_for(bound).map(|c| self.class(c).kind) {
                         Some(ClassKind::Interface) => "implement",
@@ -423,6 +415,71 @@ impl<'a> Checker<'a> {
                 self.misused.funcs.insert((id, args));
             }
         }
+    }
+}
+
+impl<'a> Checker<'a> {
+    /// The type arguments for the parameters that a function declares itself, and what its
+    /// code sees. The others are those of its class and those that `?` stands for.
+    pub(crate) fn declared_args(&mut self, id: TemplateId, args: &[Ty]) -> (Vec<Ty>, Env) {
+        let declared = self.signature(id).declared;
+        let t = self.template(id);
+        let mut env = t.env.clone();
+        let args = args[declared - t.ast.type_params.len()..declared].to_vec();
+        for (p, a) in t.ast.type_params.iter().zip(&args) {
+            env.declare(p.name, TypeName::Param(*a));
+        }
+        (args, env)
+    }
+
+    /// Whether a type argument fits a bound like `Comparable<? super T>`.
+    fn satisfies(&mut self, arg: Ty, bound: &TypeExpr) -> bool {
+        let ty = self.resolve_type(bound);
+        let (Some(a), Some(b)) = (self.class_for(arg), self.class_for(ty)) else { return true };
+        if self.is_subclass(a, b) {
+            return true;
+        }
+        let Some(found) = self.super_instance(a, self.class(b).template) else { return false };
+        let TypeExprKind::Named { args: wanted, .. } = &bound.kind else { return false };
+        let has = self.class(found).args.clone();
+        // An `int` is as good as an `Integer`.
+        let plain = |c: &Self, ty: Ty| c.types.unboxed(ty).unwrap_or(ty);
+        wanted.len() == has.len()
+            && wanted.iter().zip(has).all(|(want, has)| {
+                let has = plain(self, has);
+                let (want, is_super) = match &want.kind {
+                    TypeExprKind::Wildcard(None, _) => return true,
+                    TypeExprKind::Wildcard(Some(of), is_super) => (&**of, Some(*is_super)),
+                    _ => (want, None),
+                };
+                let want = self.resolve_type(want);
+                let want = plain(self, want);
+                match is_super {
+                    Some(true) => self.converts(want, has),
+                    Some(false) => self.converts(has, want),
+                    None => want == has,
+                }
+            })
+    }
+
+    /// Whether what is known about the type parameters of a function agrees with their bounds.
+    pub(crate) fn within_bounds(&mut self, id: TemplateId, known: &[Option<Ty>]) -> bool {
+        let ast = self.template(id).ast.clone();
+        if ast.type_params.iter().all(|p| p.bounds.is_empty()) {
+            return true;
+        }
+        let all: Vec<Ty> = known.iter().map(|k| k.unwrap_or(Ty::ERROR)).collect();
+        let (args, env) = self.declared_args(id, &all);
+        let is_open = |p: &TypeParam, arg: &Ty| arg.is_error().then(|| p.clone());
+        let unknown: Vec<TypeParam> =
+            ast.type_params.iter().zip(&args).filter_map(|(p, a)| is_open(p, a)).collect();
+        ast.type_params.iter().zip(&args).all(|(p, arg)| {
+            arg.is_error()
+                || self.types.is_open(*arg)
+                || p.bounds.iter().all(|b| {
+                    mentions(b, &unknown) || self.in_env(env.clone(), |c| c.satisfies(*arg, b))
+                })
+        })
     }
 }
 

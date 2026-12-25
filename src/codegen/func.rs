@@ -284,7 +284,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
     /// Stops the program if a value is `null`. `action` says what would not work.
     pub(super) fn not_null(&mut self, v: Val, e: &Expr, action: &str) -> Val {
         let v = self.atom(v, e.ty);
-        if self.never_null(e) || (v.stable && self.checked.contains(&v.c)) {
+        let is_array = self.g.program.types.elem(e.ty).is_some();
+        if self.never_null(e)
+            || (v.stable && self.checked.contains(&v.c))
+            || (self.func.unchecked && is_array)
+        {
             return v;
         }
         let what = names::c_string(format!("{action} because {} is null", self.quote(e.span)).as_bytes());
@@ -314,6 +318,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         };
         let a = self.atom(a, e.ty);
         let i = self.atom(index.1, index.0.ty);
+        if self.func.unchecked {
+            return (a, i);
+        }
         let length = length.unwrap_or_else(|| {
             let is_checked = self.never_null(e) || self.checked.contains(&a.c);
             format!("{}({})", if is_checked { "EER_LENGTH" } else { "eer_len" }, a.c)
@@ -1026,6 +1033,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let vals = self.list(&exprs);
         if let [n] = &vals[..] {
             let d = self.g.descriptor(ty);
+            if lengths[0].as_const() == Some(&Const::Int(0)) {
+                // Nobody can write into it, so one for all is enough.
+                return Val::stable(self.g.empty_array(ty));
+            }
             return self.store(&format!("eer_make_array(&{d}, {})", n.c), ty);
         }
         let mut types = Vec::new();

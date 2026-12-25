@@ -137,6 +137,12 @@ impl<'a> Checker<'a> {
     ) -> ClassTemplateId {
         let ast = synth::expand(ast, base.is_some());
         let id = ClassTemplateId(self.class_templates.len() as u32);
+        for (i, m) in ast.methods.iter().enumerate() {
+            let same = |o: &Rc<FuncDecl>| o.name == m.name && o.params.len() == m.params.len();
+            if ast.methods[..i].iter().any(same) {
+                self.twins.insert(m.name);
+            }
+        }
         self.class_templates.push(ClassTemplate {
             ast: ast.clone(),
             name,
@@ -622,7 +628,7 @@ impl<'a> Checker<'a> {
                 let sig = self.signature(m);
                 let mut is_new = true;
                 for old in &mut found {
-                    if self.signature(*old).params != sig.params {
+                    if self.signature(*old).params != sig.params || !self.is_version(c, *old, m) {
                         continue;
                     }
                     is_new = false;
@@ -638,6 +644,59 @@ impl<'a> Checker<'a> {
             }
         }
         found
+    }
+
+    /// Whether two methods that `c` has with the same name and parameters are versions of one
+    /// method. In a `List<int>`, `remove(int index)` and `remove(T item)` are not.
+    fn is_version(&mut self, c: ClassId, a: TemplateId, b: TemplateId) -> bool {
+        let name = self.template(a).ast.name;
+        if a == b || !self.twins.contains(&name) {
+            return true;
+        }
+        let params = self.signature(a).params.clone();
+        for s in self.supertypes(c).iter().copied() {
+            let mut twins = Vec::new();
+            for m in self.members(s).methods.clone() {
+                if self.template(m).ast.name == name && self.signature(m).params == params {
+                    twins.push(m);
+                }
+            }
+            if twins.len() > 1 {
+                return self.twin_of(a, &twins) == self.twin_of(b, &twins);
+            }
+        }
+        true
+    }
+
+    /// Which of several methods with the same parameters another one is a version of.
+    fn twin_of(&mut self, m: TemplateId, twins: &[TemplateId]) -> TemplateId {
+        if twins.contains(&m) {
+            return m;
+        }
+        let ret = self.signature(m).ret;
+        let same: Vec<TemplateId> =
+            twins.iter().copied().filter(|t| self.signature(*t).ret == ret).collect();
+        if let [one] = same[..] {
+            return one;
+        }
+        let shape = self.generic_params(m);
+        let fits = |t: &TemplateId| self.generic_params(*t) == shape;
+        twins.iter().copied().find(fits).unwrap_or(twins[0])
+    }
+
+    /// For each parameter whether its type is just a type parameter, like that of `add(T item)`.
+    pub(crate) fn generic_params(&self, m: TemplateId) -> Vec<bool> {
+        let t = self.template(m);
+        let owner = t.owner.map(|c| self.class_template(c).ast.clone());
+        let names = |name: Sym| {
+            let of_class = owner.iter().flat_map(|c| &c.type_params);
+            t.ast.type_params.iter().chain(of_class).any(|p| p.name == name)
+        };
+        let is_generic = |ty: &ast::TypeExpr| match &ty.kind {
+            TypeExprKind::Named { path, args } => args.is_empty() && path.len() == 1 && names(path[0]),
+            _ => false,
+        };
+        t.ast.params.iter().map(|p| p.ty.as_ref().is_some_and(is_generic)).collect()
     }
 
     /// The version of method `m` that objects of the concrete class `c` have.
@@ -656,7 +715,7 @@ impl<'a> Checker<'a> {
                 if t.ast.name != name || t.is_static || !has_body {
                     continue;
                 }
-                if self.signature(v).params != sig.params {
+                if self.signature(v).params != sig.params || !self.is_version(c, v, m) {
                     continue;
                 }
                 let Some(old) = best else {
@@ -698,7 +757,9 @@ impl<'a> Checker<'a> {
                 }
                 let sig = self.signature(m);
                 let repeats = found.is_some_and(|f| {
-                    self.template(f).ast.name == ast.name && self.signature(f).params == sig.params
+                    self.template(f).ast.name == ast.name
+                        && self.signature(f).params == sig.params
+                        && self.is_version(c, f, m)
                 });
                 if !repeats {
                     count += 1;
@@ -943,7 +1004,11 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 names.push(first.name.as_str());
-                if first.name == ast.name && overridden.is_none() && self.signature(o).params == sig.params {
+                if first.name == ast.name
+                    && overridden.is_none()
+                    && self.signature(o).params == sig.params
+                    && self.is_version(c, m, o)
+                {
                     overridden = Some(o);
                 }
             }
@@ -1087,6 +1152,7 @@ impl<'a> Checker<'a> {
                 span,
                 is_std,
                 inline: false,
+                unchecked: false,
                 class: Some(self.class(c).template.0),
                 class_init: None,
                 has_effects: false,

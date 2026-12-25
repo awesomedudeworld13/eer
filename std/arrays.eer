@@ -1,0 +1,410 @@
+// Sorting and other things that can be done with arrays and lists.
+
+/// Compares values.
+final class Order {
+    /// The order that the values have by themselves.
+    static <T extends Comparable<? super T>> int natural(T a, T b) { return a.compareTo(b); }
+    static <T> int natural(T a, T b) { return ((Comparable<T>) (Object) a).compareTo(b); }
+
+    // ----- sorting numbers -----
+
+    /// Sorts by `<`. This is quicksort, which changes to other ways where those are better: to
+    /// inserting for a few numbers, and to a heap if the numbers are arranged badly for it.
+    @Unchecked static <T> void sortNumbers(T[] a, int from, int to, int depth) {
+        while (to - from > 24) {
+            if (depth-- == 0) {
+                sortByHeap(a, from, to);
+                return;
+            }
+            // The middle one of three, or of three such ones, is the pivot.
+            int middle = (from + to) >>> 1;
+            if (to - from > 200) {
+                int step = (to - from) >>> 3;
+                sortThree(a, from, from + step, from + 2 * step);
+                sortThree(a, middle - step, middle, middle + step);
+                sortThree(a, to - 1 - 2 * step, to - 1 - step, to - 1);
+                sortThree(a, from + step, middle, to - 1 - step);
+            } else {
+                sortThree(a, from, middle, to - 1);
+            }
+            T pivot = a[middle];
+            int i = from - 1, j = to;
+            while (true) {
+                do i++; while (a[i] < pivot);
+                do j--; while (pivot < a[j]);
+                if (i >= j) break;
+                T swapped = a[i];
+                a[i] = a[j];
+                a[j] = swapped;
+            }
+            // The smaller part first, so that few calls are open at a time.
+            if (j + 1 - from < to - (j + 1)) {
+                sortNumbers(a, from, j + 1, depth);
+                from = j + 1;
+            } else {
+                sortNumbers(a, j + 1, to, depth);
+                to = j + 1;
+            }
+        }
+        for (int i = from + 1; i < to; i++) {
+            T x = a[i];
+            int j = i;
+            while (j > from && x < a[j - 1]) {
+                a[j] = a[j - 1];
+                j--;
+            }
+            a[j] = x;
+        }
+    }
+    @Unchecked private static <T> void sortThree(T[] a, int i, int j, int k) {
+        T x = a[i], y = a[j], z = a[k];
+        if (y < x) { T t = x; x = y; y = t; }
+        if (z < y) { T t = y; y = z; z = t; }
+        if (y < x) { T t = x; x = y; y = t; }
+        a[i] = x;
+        a[j] = y;
+        a[k] = z;
+    }
+    @Unchecked private static <T> void sortByHeap(T[] a, int from, int to) {
+        int n = to - from;
+        for (int i = n / 2 - 1; i >= 0; i--) sink(a, from, i, n);
+        for (int end = n - 1; end > 0; end--) {
+            T largest = a[from];
+            a[from] = a[from + end];
+            a[from + end] = largest;
+            sink(a, from, 0, end);
+        }
+    }
+    @Unchecked private static <T> void sink(T[] a, int from, int at, int n) {
+        T x = a[from + at];
+        while (true) {
+            int below = 2 * at + 1;
+            if (below >= n) break;
+            if (below + 1 < n && a[from + below] < a[from + below + 1]) below++;
+            if (!(x < a[from + below])) break;
+            a[from + at] = a[from + below];
+            at = below;
+        }
+        a[from + at] = x;
+    }
+    static <T> void sortNumbers(T[] a, int from, int to) {
+        sortNumbers(a, from, to, 2 * (32 - Integer.numberOfLeadingZeros(to - from)));
+    }
+
+    /// `NaN` comes last, and -0.0 before 0.0.
+    static void sortNumbers(double[] a, int from, int to) {
+        int end = to, minus = 0;
+        for (int i = from; i < end; ) {
+            double x = a[i];
+            if (x != x) {
+                a[i] = a[--end];
+                a[end] = x;
+                continue;
+            }
+            if (x == 0 && 1 / x < 0) minus++;
+            i++;
+        }
+        Order.<double>sortNumbers(a, from, end, 64);
+        for (int i = zeros(a, from, end); minus > 0; i++, minus--) a[i] = -0.0;
+    }
+    /// The first position that does not have a number below 0.
+    private static int zeros(double[] a, int from, int to) {
+        while (from < to) {
+            int middle = (from + to) >>> 1;
+            if (a[middle] < 0) from = middle + 1;
+            else to = middle;
+        }
+        for (int i = from; i < a.length && a[i] == 0; i++) a[i] = 0.0;
+        return from;
+    }
+    static void sortNumbers(float[] a, int from, int to) {
+        double[] exact = new double[to - from];
+        for (int i = from; i < to; i++) exact[i - from] = a[i];
+        sortNumbers(exact, 0, exact.length);
+        for (int i = from; i < to; i++) a[i] = (float) exact[i - from];
+    }
+
+    // ----- sorting objects -----
+
+    /// Sorts by merging. Values that are equal keep their order.
+    @Unchecked static <T> void merge(T[] a, int from, int to, Comparator<? super T> order) {
+        int run = 12;
+        for (int low = from; low < to; low += run) {
+            int high = Math.min(low + run, to);
+            for (int i = low + 1; i < high; i++) {
+                T x = a[i];
+                int j = i;
+                while (j > low && order.compare(a[j - 1], x) > 0) {
+                    a[j] = a[j - 1];
+                    j--;
+                }
+                a[j] = x;
+            }
+        }
+        if (to - from <= run) return;
+        T[] left = new T[to - from];
+        for (int width = run; width < to - from; width *= 2) {
+            for (int low = from; low < to - width; low += 2 * width) {
+                int middle = low + width, high = Math.min(middle + width, to);
+                if (order.compare(a[middle - 1], a[middle]) <= 0) continue;
+                System.arraycopy(a, low, left, 0, width);
+                int i = 0, j = middle, k = low;
+                while (i < width && j < high) {
+                    if (order.compare(left[i], a[j]) <= 0) a[k++] = left[i++];
+                    else a[k++] = a[j++];
+                }
+                System.arraycopy(left, i, a, k, width - i);
+            }
+        }
+    }
+
+    // The order of the values themselves. Equal numbers look the same, so they need no merging.
+    static <T> void sort(T[] a, int from, int to) { merge(a, from, to, (x, y) -> natural(x, y)); }
+    static void sort(int[] a, int from, int to) { sortNumbers(a, from, to); }
+    static void sort(long[] a, int from, int to) { sortNumbers(a, from, to); }
+    static void sort(short[] a, int from, int to) { sortNumbers(a, from, to); }
+    static void sort(byte[] a, int from, int to) { sortNumbers(a, from, to); }
+    static void sort(char[] a, int from, int to) { sortNumbers(a, from, to); }
+    static void sort(uint[] a, int from, int to) { sortNumbers(a, from, to); }
+    static void sort(ulong[] a, int from, int to) { sortNumbers(a, from, to); }
+    static void sort(ushort[] a, int from, int to) { sortNumbers(a, from, to); }
+    static void sort(ubyte[] a, int from, int to) { sortNumbers(a, from, to); }
+    static void sort(float[] a, int from, int to) { sortNumbers(a, from, to); }
+    static void sort(double[] a, int from, int to) { sortNumbers(a, from, to); }
+    static void sort(Integer[] a, int from, int to) { sortBoxed(a, from, to); }
+    static void sort(Long[] a, int from, int to) { sortBoxed(a, from, to); }
+    static void sort(Double[] a, int from, int to) { sortBoxed(a, from, to); }
+    static void sort(Character[] a, int from, int to) { sortBoxed(a, from, to); }
+
+    private static <T> void sortBoxed(Nullable<T>[] a, int from, int to) {
+        T[] plain = new T[to - from];
+        for (int i = 0; i < plain.length; i++) plain[i] = (T) Objects.requireNonNull(a[from + i]);
+        sort(plain, 0, plain.length);
+        for (int i = 0; i < plain.length; i++) a[from + i] = plain[i];
+    }
+}
+
+/// Helpers for arrays. They work for arrays of anything.
+@Package("java.util") final class Arrays {
+    private static void checkRange(int length, int from, int to) {
+        if (from > to) throw new IllegalArgumentException("fromIndex(" + from + ") > toIndex(" + to + ")");
+        if (from < 0) throw new ArrayIndexOutOfBoundsException(from);
+        if (to > length) throw new ArrayIndexOutOfBoundsException(to);
+    }
+
+    /// Sorts an array. Objects that are equal keep their order.
+    static <T> void sort(T[] a) { Order.sort(a, 0, a.length); }
+    static <T> void sort(T[] a, int from, int to) {
+        checkRange(a.length, from, to);
+        Order.sort(a, from, to);
+    }
+    static <T> void sort(T[] a, Comparator<? super T> order) { sort(a, 0, a.length, order); }
+    static <T> void sort(T[] a, int from, int to, Comparator<? super T> order) {
+        checkRange(a.length, from, to);
+        if (order == null) Order.sort(a, from, to);
+        else Order.merge(a, from, to, order);
+    }
+    static <T> void parallelSort(T[] a) { sort(a); }
+
+    /// Finds a value in a sorted array. If it is not there, the result is below 0.
+    static <T> int binarySearch(T[] a, T value) { return binarySearch(a, 0, a.length, value); }
+    static <T> int binarySearch(T[] a, int from, int to, T value) {
+        checkRange(a.length, from, to);
+        int low = from, high = to - 1;
+        while (low <= high) {
+            int middle = (low + high) >>> 1;
+            int order = Order.natural(a[middle], value);
+            if (order == 0) return middle;
+            if (order < 0) low = middle + 1;
+            else high = middle - 1;
+        }
+        return -(low + 1);
+    }
+    static <T> int binarySearch(T[] a, T value, Comparator<? super T> order) {
+        int low = 0, high = a.length - 1;
+        while (low <= high) {
+            int middle = (low + high) >>> 1;
+            int found = order.compare(a[middle], value);
+            if (found == 0) return middle;
+            if (found < 0) low = middle + 1;
+            else high = middle - 1;
+        }
+        return -(low + 1);
+    }
+
+    static <T> void fill(T[] a, T value) {
+        for (int i = 0; i < a.length; i++) a[i] = value;
+    }
+    static <T> void fill(T[] a, int from, int to, T value) {
+        checkRange(a.length, from, to);
+        for (int i = from; i < to; i++) a[i] = value;
+    }
+    static <T> void setAll(T[] a, IntFunction<? extends T> make) {
+        for (int i = 0; i < a.length; i++) a[i] = make.apply(i);
+    }
+
+    /// A new array with the same elements and another length.
+    static <T> T[] copyOf(T[] a, int length) {
+        T[] copy = new T[length];
+        System.arraycopy(a, 0, copy, 0, Math.min(a.length, length));
+        return copy;
+    }
+    static <T> T[] copyOfRange(T[] a, int from, int to) {
+        if (from > to) throw new IllegalArgumentException(from + " > " + to);
+        if (from < 0 || from > a.length) throw new ArrayIndexOutOfBoundsException(from);
+        T[] copy = new T[to - from];
+        System.arraycopy(a, from, copy, 0, Math.min(a.length - from, to - from));
+        return copy;
+    }
+    /// How long an array should become that needs room for more.
+    static int larger(int length, int needed) {
+        if (needed < 0) throw new OutOfMemoryError("Required length exceeds implementation limit");
+        long half = (long) length + (length >> 1);
+        return Math.max(Math.max(needed, 10), (int) Math.min(half, Integer.MAX_VALUE - 8));
+    }
+
+    static <T> boolean equals(T[] a, T[] b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.length != b.length) return false;
+        for (int i = 0; i < a.length; i++) {
+            if (!Objects.equals(a[i], b[i])) return false;
+        }
+        return true;
+    }
+    static <T> int hashCode(T[] a) {
+        if (a == null) return 0;
+        int hash = 1;
+        for (T item : a) hash = 31 * hash + Objects.hashCode(item);
+        return hash;
+    }
+    static <T extends Comparable<? super T>> int compare(T[] a, T[] b) {
+        for (int i = 0; i < Math.min(a.length, b.length); i++) {
+            int order = a[i].compareTo(b[i]);
+            if (order != 0) return order;
+        }
+        return a.length - b.length;
+    }
+    static <T> String toString(T[] a) { return String.valueOf(a); }
+    static <T> String deepToString(T[] a) { return String.valueOf(a); }
+    static <T> boolean deepEquals(T[] a, T[] b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.length != b.length) return false;
+        for (int i = 0; i < a.length; i++) {
+            if (!deepSame(a[i], b[i])) return false;
+        }
+        return true;
+    }
+    private static <T> boolean deepSame(T[] a, T[] b) { return deepEquals(a, b); }
+    private static <T> boolean deepSame(T a, T b) { return Objects.equals(a, b); }
+    static <T> int deepHashCode(T[] a) {
+        if (a == null) return 0;
+        int hash = 1;
+        for (T item : a) hash = 31 * hash + deepHash(item);
+        return hash;
+    }
+    private static <T> int deepHash(T[] a) { return deepHashCode(a); }
+    private static <T> int deepHash(T a) { return Objects.hashCode(a); }
+
+    /// A list that uses the array. Its items can be replaced, but it cannot grow.
+    static <T> List<T> asList(T... items) { return ArrayList.fixed(items, false); }
+}
+
+/// Helpers for lists and other collections.
+@Package("java.util") final class Collections {
+    static <T extends Comparable<? super T>> void sort(List<T> list) { list.sort(null); }
+    static <T> void sort(List<T> list, Comparator<? super T> order) { list.sort(order); }
+    static <T extends Comparable<? super T>> Comparator<T> reverseOrder() { return Comparator.reverseOrder(); }
+    static <T> Comparator<T> reverseOrder(Comparator<T> order) {
+        return order == null ? (a, b) -> Order.natural(b, a) : order.reversed();
+    }
+    static <T extends Comparable<? super T>> int binarySearch(List<T> list, T value) {
+        return binarySearch(list, value, null);
+    }
+    static <T> int binarySearch(List<T> list, T value, Comparator<? super T> order) {
+        int low = 0, high = list.size() - 1;
+        while (low <= high) {
+            int middle = (low + high) >>> 1;
+            T item = list.get(middle);
+            int found = order == null ? Order.natural(item, value) : order.compare(item, value);
+            if (found == 0) return middle;
+            if (found < 0) low = middle + 1;
+            else high = middle - 1;
+        }
+        return -(low + 1);
+    }
+
+    static <T extends Comparable<? super T>> T max(Collection<T> items) { return max(items, null); }
+    static <T> T max(Collection<T> items, Comparator<? super T> order) {
+        Iterator<T> all = items.iterator();
+        T best = all.next();
+        while (all.hasNext()) {
+            T item = all.next();
+            if ((order == null ? Order.natural(item, best) : order.compare(item, best)) > 0) best = item;
+        }
+        return best;
+    }
+    static <T extends Comparable<? super T>> T min(Collection<T> items) { return min(items, null); }
+    static <T> T min(Collection<T> items, Comparator<? super T> order) {
+        Iterator<T> all = items.iterator();
+        T best = all.next();
+        while (all.hasNext()) {
+            T item = all.next();
+            if ((order == null ? Order.natural(item, best) : order.compare(item, best)) < 0) best = item;
+        }
+        return best;
+    }
+
+    static <T> void reverse(List<T> list) {
+        for (int i = 0, j = list.size() - 1; i < j; i++, j--) swap(list, i, j);
+    }
+    static <T> void swap(List<T> list, int i, int j) { list.set(i, list.set(j, list.get(i))); }
+    static <T> void fill(List<T> list, T item) {
+        for (int i = 0; i < list.size(); i++) list.set(i, item);
+    }
+    static <T> void rotate(List<T> list, int distance) {
+        int size = list.size();
+        if (size == 0) return;
+        T[] turned = new T[size];
+        for (int i = 0; i < size; i++) turned[Math.floorMod(i + distance, size)] = list.get(i);
+        for (int i = 0; i < size; i++) list.set(i, turned[i]);
+    }
+    static <T> int frequency(Collection<T> items, T item) {
+        int count = 0;
+        for (T other : items) {
+            if (Objects.equals(other, item)) count++;
+        }
+        return count;
+    }
+    static <T> boolean disjoint(Collection<T> a, Collection<T> b) {
+        for (T item : a) {
+            if (b.contains(item)) return false;
+        }
+        return true;
+    }
+    static <T> boolean addAll(Collection<? super T> to, T... items) {
+        boolean isChanged = false;
+        for (T item : items) isChanged |= to.add(item);
+        return isChanged;
+    }
+
+    static <T> List<T> nCopies(int count, T item) {
+        if (count < 0) throw new IllegalArgumentException("List length = " + count);
+        T[] items = new T[count];
+        Arrays.fill(items, item);
+        return ArrayList.fixed(items, true);
+    }
+    static <T> List<T> emptyList() { return ArrayList.fixed(new T[0], true); }
+    static <T> Set<T> emptySet() { return new HashSet<T>().freeze(); }
+    static <K, V> Map<K, V> emptyMap() { return new HashMap<K, V>().freeze(); }
+    static <T> List<T> singletonList(T item) { return nCopies(1, item); }
+    static <T> Set<T> singleton(T item) {
+        HashSet<T> set = new HashSet<>();
+        set.add(item);
+        return set.freeze();
+    }
+    static <K, V> Map<K, V> singletonMap(K key, V value) {
+        HashMap<K, V> map = new HashMap<>();
+        map.put(key, value);
+        return map.freeze();
+    }
+}

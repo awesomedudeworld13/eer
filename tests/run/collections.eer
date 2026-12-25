@@ -1,0 +1,226 @@
+// Lists, maps, sets and queues.
+
+class Range extends AbstractList<int> {
+    final int start, length;
+    Range(int start, int length) { this.start = start; this.length = length; }
+    int size() -> length;
+    int get(int index) {
+        Objects.checkIndex(index, length);
+        return start + index;
+    }
+}
+
+class Recent<K, V> extends LinkedHashMap<K, V> {
+    private final int most;
+    Recent(int most) {
+        super(16, 0.75f, true);
+        this.most = most;
+    }
+    protected boolean removeEldestEntry(Map.Entry<K, V> eldest) { return size() > most; }
+}
+
+record Point(int x, int y) {}
+
+enum Color { RED, GREEN, BLUE }
+
+void fails(String what, Runnable action) {
+    try {
+        action.run();
+        print(what, "worked");
+    } catch (RuntimeException e) {
+        print(what, "->", e);
+    }
+}
+
+void lists() {
+    print("--- lists");
+    List<int> xs = new ArrayList<>();
+    for (int i = 1; i <= 5; i++) xs.add(i * i);
+    xs[0] = 100;
+    xs[1] += 1;
+    xs[2]++;
+    print(xs, xs[4], xs.getFirst(), xs.getLast(), xs.size());
+    xs.add(1, -5);
+    xs.addAll(List.of(7, 8));
+    xs.addAll(0, xs);
+    print(xs);
+    print(xs.remove(0), xs.remove((Integer) 8), xs.indexOf(100), xs.lastIndexOf(8), xs.contains(3));
+    xs.removeIf(x -> x > 20);
+    xs.replaceAll(x -> x * 2);
+    print(xs, xs.equals(List.of(-10, 10, 20, 32, 14, -10, 10, 20, 32, 14, 16)), xs.hashCode());
+    xs.subList(0, 5).clear();
+    print(xs, xs.reversed(), xs.subList(1, 4).reversed().indexOf(20));
+    int sum = 0;
+    for (int x : xs) sum += x;
+    for (var x : xs.reversed()) sum -= x;
+    xs.forEach(x -> sum += x);
+    print(sum);
+    ListIterator<int> it = xs.listIterator();
+    while (it.hasNext()) {
+        int x = it.next();
+        if (x < 0) it.remove();
+        else if (x == 10) it.set(11);
+        else if (x == 20) it.add(21);
+    }
+    print(xs, it.nextIndex(), it.previous(), it.hasNext());
+
+    List<String> words = new ArrayList<>(List.of("pear", "fig", "apple", "kiwi"));
+    words.sort(null);
+    print(words);
+    words.sort(Comparator.comparing(String::length));
+    print(words, words.toArray(new String[0]).length, words.toArray(String[]::new));
+    List<double> half = new ArrayList<>(Arrays.asList(0.5, 1.5));
+    print(half, half[0] + half[1], new ArrayList<Integer>(Arrays.asList(1, null, 3)));
+    List<List<int>> table = new ArrayList<>();
+    for (int i = 0; i < 3; i++) table.add(new ArrayList<>(Collections.nCopies(i, i)));
+    table[2].add(9);
+    table[0].add(1);
+    print(table, table[2][1]);
+    print(new Range(3, 4), new Range(3, 4).contains(5), new Range(3, 2).equals(List.of(3, 4)));
+
+    List<Integer> fixed = List.of(1, 2, 3);
+    fails("add to List.of", () -> fixed.add(4));
+    fails("set in List.of", () -> fixed.set(0, 4));
+    fails("remove from asList", () -> Arrays.asList(1, 2).remove(0));
+    fails("get(5)", () -> xs.get(5));
+    fails("get(-1)", () -> new ArrayList<String>().get(-1));
+    fails("add(9, 1)", () -> xs.add(9, 1));
+    fails("subList(3, 1)", () -> xs.subList(3, 1));
+    fails("getFirst", () -> new ArrayList<int>().getFirst());
+    fails("changing a list in a loop", () -> { for (int x : xs) xs.add(x); });
+    String[] names = {"b", "a"};
+    Arrays.asList(names).set(0, "c");
+    print(names, Arrays.asList(names));
+}
+
+void maps() {
+    print("--- maps");
+    Map<String, int> ages = new HashMap<>();
+    ages["Ann"] = 30;
+    ages.put("Bob", 25);
+    print(ages.put("Ann", 31), ages.put("Cid", 40), ages.putIfAbsent("Bob", 1), ages.putIfAbsent("Dan", 2));
+    print(ages, ages["Ann"], ages["Eve"], ages.getOrDefault("Eve", -1), ages.containsKey("Bob"), ages.containsValue(2));
+    print(ages.remove("Cid"), ages.remove("Cid"), ages.remove("Bob", 9), ages.replace("Bob", 26), ages.replace("Eve", 1), ages);
+    ages.merge("Ann", 1, Integer::sum);
+    ages.merge("Eve", 5, Integer::sum);
+    ages.compute("Bob", (name, age) -> age == null ? 0 : age * 2);
+    ages.compute("Fay", (name, age) -> age == null ? 0 : age * 2);
+    ages.computeIfPresent("Dan", (name, age) -> null);
+    ages.computeIfAbsent("Gus", name -> name.length());
+    print(ages, ages.size());
+    int total = 0;
+    for (Map.Entry<String, int> e : ages.entrySet()) {
+        total += e.getValue();
+        e.setValue(e.getValue() + 1);
+    }
+    ages.replaceAll((name, age) -> age - name.length());
+    ages.forEach((name, age) -> print(name, age));
+    print(total, ages.keySet(), ages.values(), ages.entrySet());
+    ages.keySet().remove("Ann");
+    ages.values().removeIf(age -> age < 0);
+    ages.entrySet().removeIf(e -> e.getKey().equals("Eve"));
+    print(ages);
+
+    Map<String, List<int>> groups = new HashMap<>();
+    for (int i = 0; i < 10; i++) groups.computeIfAbsent(i % 3 == 0 ? "three" : "other", k -> new ArrayList<>()).add(i);
+    print(groups, groups["three"][1]);
+    Map<Point, Color> colors = new HashMap<>();
+    colors[new Point(1, 2)] = Color.RED;
+    colors[new Point(1, 2)] = Color.BLUE;
+    print(colors, colors[new Point(1, 2)], colors.get(new Point(2, 1)));
+    Map<Color, int> byColor = new HashMap<>();
+    for (Color c : Color.values()) byColor[c] = c.ordinal();
+    print(byColor);
+    Map<Object, String> odd = new HashMap<>();
+    odd[null] = "nothing";
+    odd[1] = "int";
+    odd[1L] = "long";
+    odd["1"] = "text";
+    odd[0.0] = "zero";
+    odd[-0.0] = "minus zero";
+    odd[Double.NaN] = "not a number";
+    print(odd[null], odd[1], odd[1L], odd["1"], odd[0.0], odd[-0.0], odd[0.0 / 0.0], odd.size());
+
+    Map<String, int> fixed = Map.of("a", 1, "b", 2);
+    print(fixed, fixed.equals(new HashMap<>(Map.of("b", 2, "a", 1))), fixed.hashCode(), Map.entry("k", 1), Map.copyOf(fixed));
+    fails("put into Map.of", () -> fixed.put("c", 3));
+    fails("a key twice", () -> Map.of("a", 1, "a", 2));
+    fails("changing a map in a loop", () -> { for (String k : ages.keySet()) ages.put(k + "!", 1); });
+
+    Recent<String, int> recent = new Recent<>(2);
+    recent.put("a", 1);
+    recent.put("b", 2);
+    recent.get("a");
+    recent.put("c", 3);
+    print(recent, recent.firstEntry(), recent.lastEntry().getKey());
+}
+
+void sets() {
+    print("--- sets");
+    Set<int> a = new HashSet<>(List.of(5, 3, 5, 1)), b = Set.of(1, 2, 3);
+    print(a, a.add(3), a.add(4), a.contains(5), a.remove(9), a.size());
+    Set<int> both = new HashSet<>(a);
+    both.retainAll(b);
+    Set<int> all = new HashSet<>(a);
+    all.addAll(b);
+    Set<int> rest = new HashSet<>(a);
+    rest.removeAll(b);
+    print(both, all, rest, a.containsAll(both), both.equals(Set.of(1, 3)), all.hashCode());
+    LinkedHashSet<String> order = new LinkedHashSet<>(List.of("x", "y", "z"));
+    order.addFirst("z");
+    order.addLast("x");
+    print(order, order.getFirst(), order.removeLast(), order.reversed());
+    fails("add to Set.of", () -> b.add(9));
+    fails("an item twice", () -> Set.of(1, 1));
+}
+
+void queues() {
+    print("--- queues");
+    Deque<String> d = new ArrayDeque<>();
+    d.push("a");
+    d.addLast("b");
+    d.offerFirst("c");
+    print(d, d.peek(), d.pop(), d.pollLast(), d.element(), d.size(), d.contains("a"));
+    d.clear();
+    print(d.poll(), d.peekLast(), d.isEmpty());
+    fails("pop", () -> d.pop());
+    fails("add null", () -> d.add(null));
+    Queue<int[]> jobs = new PriorityQueue<>((x, y) -> Integer.compare(x[1], y[1]));
+    jobs.add(new int[] {1, 9});
+    jobs.add(new int[] {2, 4});
+    jobs.add(new int[] {3, 6});
+    while (!jobs.isEmpty()) print(jobs.poll());
+    PriorityQueue<Integer> large = new PriorityQueue<>(Collections.reverseOrder());
+    Collections.addAll(large, 3, 9, 4, 1);
+    print(large, large.peek(), large.remove(), large.remove(3), large);
+    fails("an item without an order", () -> new PriorityQueue<Point>().add(new Point(1, 1)));
+}
+
+void arrays() {
+    print("--- arrays");
+    int[] a = {4, 1, 3};
+    int[] b = Arrays.copyOf(a, 5);
+    Arrays.sort(b);
+    print(b, Arrays.copyOfRange(b, 1, 7), Arrays.binarySearch(b, 3), Arrays.binarySearch(b, 2), Arrays.equals(a, new int[] {4, 1, 3}));
+    Arrays.setAll(a, i -> i * 10);
+    Arrays.fill(b, 1, 3, 7);
+    print(a, b, Arrays.hashCode(a), Arrays.asList("x", "y"));
+    char[] letters = "hello".toCharArray();
+    Arrays.sort(letters);
+    print(letters, new String(letters));
+    String[] words = {"b", "C", "a"};
+    Arrays.sort(words, (x, y) -> x.compareToIgnoreCase(y));
+    print(words, Arrays.compare(words, new String[] {"a", "b"}));
+    int[][] grid = {{1, 2}, {3}};
+    print(Arrays.deepToString(grid), Arrays.deepEquals(grid, new int[][] {{1, 2}, {3}}), Arrays.equals(grid, grid.clone()));
+    fails("copyOfRange", () -> Arrays.copyOfRange(a, 3, 1));
+    fails("sort", () -> Arrays.sort(a, 1, 9));
+}
+
+void main() {
+    lists();
+    maps();
+    sets();
+    queues();
+    arrays();
+}

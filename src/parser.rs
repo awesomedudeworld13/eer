@@ -426,10 +426,11 @@ impl Parser {
                 mods.is_volatile = false;
             }
         }
-        // A method may have this name, too; only `operator()(...)` starts like one.
+        // A method may have this name, too; only `operator()(...)` starts like one. The same goes
+        // for fields.
         let is_operator = match (self.tok_at(1), self.tok_at(2), self.tok_at(3)) {
             (Tok::P(P::LParen), a, b) => *a == Tok::P(P::RParen) && *b == Tok::P(P::LParen),
-            (Tok::P(_), ..) => true,
+            (Tok::P(p), ..) => !matches!(p, P::Semi | P::Eq | P::Comma),
             _ => false,
         };
         if is_operator && self.at_name("operator") {
@@ -1927,6 +1928,13 @@ impl Parser {
                 let inner = self.expr()?;
                 let end = self.expect(P::RParen)?;
                 return Ok(self.make(ExprKind::Paren(Box::new(inner)), span.to(end)));
+            }
+            Tok::Kw(Kw::Default) if *self.tok_at(1) == Tok::P(P::LParen) => {
+                self.bump();
+                self.bump();
+                let ty = self.ty()?;
+                let end = self.expect(P::RParen)?;
+                return Ok(self.make(ExprKind::Default(ty), span.to(end)));
             }
             Tok::Ident(name) => {
                 if name.as_str() == "sizeof" && *self.tok_at(1) == Tok::P(P::LParen) {

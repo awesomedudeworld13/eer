@@ -245,6 +245,9 @@ pub struct Checker<'a> {
     queue: VecDeque<FuncId>,
     /// Functions that only code that was tried out has used.
     dormant: HashSet<FuncId>,
+    /// Names that some class uses for several methods with the same number of parameters. With
+    /// some type arguments, such methods may have the same parameters.
+    twins: HashSet<Sym>,
     /// How many pieces of code are being tried out, one inside the other.
     trials: u32,
     /// Mistakes in declarations, found while something was tried out.
@@ -314,6 +317,7 @@ pub fn check(
         cells: Vec::new(),
         queue: VecDeque::new(),
         dormant: HashSet::new(),
+        twins: HashSet::new(),
         trials: 0,
         late_diags: Vec::new(),
         fns: Vec::new(),
@@ -511,7 +515,9 @@ impl<'a> Checker<'a> {
         let ast = self.template(id).ast.clone();
         let sig = self.signature(id);
         for &other in same_name.iter().take_while(|o| **o != id) {
-            if self.signature(other).params == sig.params {
+            // `<T extends Comparable<T>>` and `<T>` may differ in nothing else.
+            let theirs = self.template(other).ast.clone();
+            if self.signature(other).params == sig.params && synth::same_bounds(&ast, &theirs) {
                 let first = self.template(other).ast.name_span;
                 let msg = format!("`{}` is already declared with these parameters", ast.name);
                 self.report(
@@ -681,6 +687,7 @@ impl<'a> Checker<'a> {
                 span: ast.name_span,
                 is_std,
                 inline: ast.mods.attr("Inline").is_some(),
+                unchecked: is_std && ast.mods.attr("Unchecked").is_some(),
                 class: class.map(|c| c.0),
                 class_init,
                 has_effects: ast.mods.is_native && ast.mods.attr("Pure").is_none(),

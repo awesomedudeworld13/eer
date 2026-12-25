@@ -381,11 +381,19 @@ interface Comparable<T> {
 /// Something that `for (x : values)` can go through.
 interface Iterable<T> {
     Iterator<T> iterator();
+    default void forEach(Consumer<? super T> action) {
+        for (T item : this) action.accept(item);
+    }
 }
 
-interface Iterator<T> {
+@Package("java.util") interface Iterator<T> {
     boolean hasNext();
     T next();
+    /// Removes what `next` gave last.
+    default void remove() { throw new UnsupportedOperationException("remove"); }
+    default void forEachRemaining(Consumer<? super T> action) {
+        while (hasNext()) action.accept(next());
+    }
 }
 
 interface Runnable {
@@ -847,7 +855,29 @@ final class Objects {
     static String toString(Object value, String instead) { return value == null ? instead : value.toString(); }
     static boolean isNull(Object value) { return value == null; }
     static boolean nonNull(Object value) { return value != null; }
-    static <T> T requireNonNullElse(T value, T instead) { return value != null ? value : instead; }
+    static <T> T requireNonNull(T value) {
+        if (value == null) throw new NullPointerException();
+        return value;
+    }
+    static <T> T requireNonNull(T value, String message) {
+        if (value == null) throw new NullPointerException(message);
+        return value;
+    }
+    static <T> T requireNonNull(T value, Supplier<String> message) {
+        if (value == null) throw new NullPointerException(message == null ? null : message.get());
+        return value;
+    }
+    static <T> T requireNonNullElse(T value, T instead) {
+        return value != null ? value : requireNonNull(instead, "defaultObj");
+    }
+    static <T> T requireNonNullElseGet(T value, Supplier<? extends T> instead) {
+        return value != null ? value : requireNonNull(instead.get(), "supplier.get()");
+    }
+    static int checkIndex(int index, int length) {
+        if (index < 0 || index >= length) throw new IndexOutOfBoundsException(Failure.outside(index, length));
+        return index;
+    }
+    static <T> int compare(T a, T b, Comparator<? super T> order) { return a == b ? 0 : order.compare(a, b); }
     static int hash(Object... values) {
         int hash = 1;
         for (Object v : values) hash = 31 * hash + Objects.hashCode(v);

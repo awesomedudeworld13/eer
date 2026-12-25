@@ -262,6 +262,8 @@ pub struct Func {
     /// From the standard library, so left out of stack traces.
     pub is_std: bool,
     pub inline: bool,
+    /// Its author vouches for all indexes, so they are not checked. Only for the library.
+    pub unchecked: bool,
     /// The class it belongs to, whose code can rely on its static fields.
     pub class: Option<u32>,
     /// Sets those fields. Calling this function makes sure that it has run.

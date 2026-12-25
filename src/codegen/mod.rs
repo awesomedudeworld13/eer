@@ -28,6 +28,8 @@ pub(crate) struct Gen<'a> {
     pub lambda_classes: HashMap<FuncId, ClassId>,
     /// Objects of lambdas that hold no variables.
     singletons: BTreeSet<ClassId>,
+    /// The types of arrays without elements. There is one of each.
+    empty_arrays: BTreeSet<Ty>,
     strings: HashMap<Rc<str>, usize>,
     /// Constant data: string literals and the contents of arrays.
     data: String,
@@ -49,6 +51,7 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
         live,
         lambda_classes,
         singletons: BTreeSet::new(),
+        empty_arrays: BTreeSet::new(),
         strings: HashMap::new(),
         data: String::new(),
         tables: 0,
@@ -79,6 +82,9 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
     for &c in &g.singletons {
         let (s, d) = (g.struct_name(c), g.descriptor(g.class(c).ty));
         let _ = writeln!(out, "static struct {s} L{} = {{&{d}}};", c.0);
+    }
+    for &ty in &g.empty_arrays {
+        let _ = writeln!(out, "static EerArray E{} = {{&{}}};", ty.0, g.descriptor(ty));
     }
     out.push_str(&g.data);
     out.push_str(&globals);
@@ -247,6 +253,11 @@ impl<'a> Gen<'a> {
                 _ => names::int(*v, ty),
             },
         }
+    }
+
+    pub(crate) fn empty_array(&mut self, ty: Ty) -> String {
+        self.empty_arrays.insert(ty);
+        format!("((void*) &E{})", ty.0)
     }
 
     /// A string constant, stored once in the program however often it is used.
