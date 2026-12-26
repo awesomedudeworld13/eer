@@ -756,7 +756,6 @@ impl<'a> Checker<'a> {
                 span: ast.name_span,
                 is_std,
                 inline: ast.mods.attr("Inline").is_some(),
-                unchecked: is_std && ast.mods.attr("Unchecked").is_some(),
                 class: class.map(|c| c.0),
                 class_init,
                 has_effects: ast.mods.is_native && ast.mods.attr("Pure").is_none(),

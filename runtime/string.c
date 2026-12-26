@@ -49,8 +49,8 @@ static const u8 *skip_chars(const u8 *p, const u8 *end, i32 count) {
     }
     /* This may be in the middle of a character, whose start is counted already. */
     while (p < end && (*p & 0xC0) == 0x80) p++;
-    while (count-- > 0) p += char_size(*p);
-    return p;
+    while (count-- > 0 && p < end) p += char_size(*p);
+    return p < end ? p : end;
 }
 
 static const u8 *skip_back(const u8 *p, const u8 *start, i32 count) {
@@ -59,7 +59,7 @@ static const u8 *skip_back(const u8 *p, const u8 *start, i32 count) {
         p -= 8;
         count -= count_starts(p);
     }
-    while (count > 0) count -= (*--p & 0xC0) != 0x80;
+    while (count > 0 && p > start) count -= (*--p & 0xC0) != 0x80;
     /* The last step of eight bytes may have ended in a character that does not count. */
     while (p < end && (*p & 0xC0) == 0x80) p++;
     return p;
@@ -451,10 +451,30 @@ EerString *eer_String_ofChars(const void *chars, i32 from, i32 count) {
     u8 *out = s->data;
     if (size == count) {
         for (i32 i = 0; i < count; i++) out[i] = (u8) in[i];
-    } else {
-        for (i32 i = 0; i < count; i++) out += eer_utf8_encode((char *) out, in[i]);
+        return s;
+    }
+    const u8 *end = out + size;
+    for (i32 i = 0; i < count; i++) {
+        char text[4];
+        i32 more = eer_utf8_encode(text, in[i]);
+        if (EER_UNLIKELY(more > end - out)) break;
+        for (i32 k = 0; k < more; k++) *out++ = (u8) text[k];
+    }
+    if (EER_UNLIKELY(out < end)) {
+        /* Another thread has changed the array in the meantime. */
+        memset(out, ' ', (size_t) (end - out));
     }
     return s;
+}
+
+/* Part of an array that comes from a StringBuilder. Threads that change one at the same time can
+ * mix up its fields, so the numbers may not fit the array. */
+static void *part_of(const void *bytes, i32 at, i64 count) {
+    i32 length = EER_LENGTH(bytes);
+    if (EER_UNLIKELY(at < 0 || count < 0 || at + count > length)) {
+        eer_fail_range(at, (i32) (at + count), length);
+    }
+    return (u8 *) EER_DATA(bytes) + at;
 }
 
 /* How many bytes at `p` are a correct character. If they are none, a negative number says how
@@ -475,9 +495,11 @@ static i32 check_char(const u8 *p, const u8 *end) {
     return size;
 }
 
-/* Text from outside of the program. Bytes that are no UTF-8 become U+FFFD, as in Java. */
-EerString *eer_string_checked(const char *utf8, i32 size) {
-    const u8 *start = (const u8 *) utf8, *end = start + size, *p = start;
+/* Replaces bytes that are no UTF-8 by U+FFFD, as Java does. Half a pair of UTF-16 is only correct
+ * in text that the program itself has made. */
+static EerString *corrected(EerString *text, bool from_outside) {
+    i32 size = eer_string_size(text);
+    const u8 *start = text->data, *end = start + size, *p = start;
     i32 more = 0;
     bool is_correct = true;
     while (p < end) {
@@ -490,29 +512,38 @@ EerString *eer_string_checked(const char *utf8, i32 size) {
             }
         }
         i32 n = check_char(p, end);
+        if (n == -3 && !from_outside && *p == 0xED) n = 3;
         p += n > 0 ? n : -n;
         if (n < 0) {
             is_correct = false;
             more += 3 + n;
         }
     }
-    if (is_correct) return eer_string_of(utf8, size);
+    if (is_correct) return text;
     size += more;
     EerString *s = eer_string_alloc(size, -1);
     u8 *out = s->data;
     for (p = start; p < end;) {
         i32 n = check_char(p, end);
+        if (n == -3 && !from_outside && *p == 0xED) n = 3;
         if (n > 0) memcpy(out, p, (size_t) n);
         else memcpy(out, "\xEF\xBF\xBD", 3);
         out += n > 0 ? n : 3;
         p += n > 0 ? n : -n;
     }
     s->lens = EER_LENS(count_chars(s->data, size), size);
+    EER_KEEP_ALIVE(text);
     return s;
 }
 
+EerString *eer_string_checked(const char *utf8, i32 size) { return corrected(eer_string_of(utf8, size), true); }
+
 EerString *eer_String_fromBytes(const void *bytes, i32 from, i32 to) {
-    return eer_string_of((const char *) EER_DATA(bytes) + from, to - from);
+    EerString *s = eer_string_of(part_of(bytes, from, (i64) to - from), to - from);
+    if (EER_LIKELY(is_ascii(s))) return s;
+    /* Another thread may have changed the bytes while they were counted and copied. */
+    s->lens = EER_LENS(count_chars(s->data, to - from), to - from);
+    return corrected(s, false);
 }
 
 EerString *eer_String_fromOutside(const void *bytes, i32 from, i32 to) {
@@ -522,15 +553,21 @@ EerString *eer_String_fromOutside(const void *bytes, i32 from, i32 to) {
 /* The bytes of a StringBuilder: where character `index` of `count` starts. */
 i32 eer_bytes_position(const void *bytes, i32 size, i32 count, i32 index) {
     if (size == count) return index;
-    const u8 *start = EER_DATA(bytes), *end = start + size;
+    const u8 *start = part_of(bytes, 0, size), *end = start + size;
     return (i32) ((index <= count / 2 ? skip_chars(start, end, index) : skip_back(end, start, count - index)) - start);
 }
 
-u32 eer_bytes_decode(const void *bytes, i32 at) { return decode((const u8 *) EER_DATA(bytes) + at); }
+u32 eer_bytes_decode(const void *bytes, i32 at) {
+    const u8 *p = part_of(bytes, at, 1);
+    u8 text[4] = {0};
+    i32 rest = EER_LENGTH(bytes) - at;
+    memcpy(text, p, (size_t) (rest < 4 ? rest : 4));
+    return decode(text);
+}
 
 /* Puts characters into the opposite order. */
 void eer_bytes_reverse(void *bytes, i32 size, bool ascii) {
-    u8 *a = EER_DATA(bytes), *b = a + size - 1;
+    u8 *a = part_of(bytes, 0, size), *b = a + size - 1;
     for (; a < b; a++, b--) {
         u8 c = *a;
         *a = *b;
@@ -540,7 +577,7 @@ void eer_bytes_reverse(void *bytes, i32 size, bool ascii) {
     /* Now the bytes of each character are in the wrong order. */
     for (u8 *p = EER_DATA(bytes), *end = p + size; p < end;) {
         u8 *first = p;
-        while ((*p & 0xC0) == 0x80) p++;
+        while (p < end - 1 && (*p & 0xC0) == 0x80) p++;
         for (u8 *q = p++; first < q; first++, q--) {
             u8 c = *first;
             *first = *q;
@@ -550,14 +587,15 @@ void eer_bytes_reverse(void *bytes, i32 size, bool ascii) {
 }
 
 i32 eer_bytes_find(const void *bytes, i32 size, i32 from, const EerString *part) {
-    const u8 *start = EER_DATA(bytes);
+    const u8 *start = part_of(bytes, 0, size);
+    if (from < 0 || from > size) return -1;
     const u8 *at = memmem(start + from, (size_t) (size - from), part->data, (size_t) eer_string_size(part));
     return at ? (i32) (at - start) : -1;
 }
 
 /* The last place at `from` or before. */
 i32 eer_bytes_findLast(const void *bytes, i32 size, i32 from, const EerString *part) {
-    const u8 *start = EER_DATA(bytes);
+    const u8 *start = part_of(bytes, 0, size);
     i32 length = eer_string_size(part);
     if (from > size - length) from = size - length;
     while (from >= 0 && memcmp(start + from, part->data, (size_t) length)) from--;
@@ -565,29 +603,31 @@ i32 eer_bytes_findLast(const void *bytes, i32 size, i32 from, const EerString *p
 }
 
 void eer_String_copyBytes(const EerString *s, void *to, i32 at) {
-    memcpy((char *) EER_DATA(to) + at, s->data, (size_t) eer_string_size(s));
+    i32 size = eer_string_size(s);
+    memcpy(part_of(to, at, size), s->data, (size_t) size);
 }
 
 void eer_String_copyPart(const EerString *s, i32 from, i32 to, void *bytes, i32 at) {
-    memcpy((char *) EER_DATA(bytes) + at, s->data + from, (size_t) (to - from));
+    memcpy(part_of(bytes, at, (i64) to - from), s->data + from, (size_t) (to - from));
 }
 
 i32 eer_String_countChars(const void *bytes, i32 from, i32 to) {
-    return count_chars((const u8 *) EER_DATA(bytes) + from, to - from);
+    return count_chars(part_of(bytes, from, (i64) to - from), to - from);
 }
 
-i32 eer_char_encode(void *to, i32 at, u32 c) { return eer_utf8_encode((char *) EER_DATA(to) + at, c); }
-i32 eer_long_encode(void *to, i32 at, i64 v) { return eer_format_i64((char *) EER_DATA(to) + at, v); }
-i32 eer_ulong_encode(void *to, i32 at, u64 v) { return eer_format_u64((char *) EER_DATA(to) + at, v); }
-i32 eer_double_encode(void *to, i32 at, f64 v) { return eer_format_f64((char *) EER_DATA(to) + at, v); }
-i32 eer_float_encode(void *to, i32 at, f32 v) { return eer_format_f32((char *) EER_DATA(to) + at, v); }
+/* The builder has made room for the longest text that these can give. */
+i32 eer_char_encode(void *to, i32 at, u32 c) { return eer_utf8_encode(part_of(to, at, 4), c); }
+i32 eer_long_encode(void *to, i32 at, i64 v) { return eer_format_i64(part_of(to, at, 20), v); }
+i32 eer_ulong_encode(void *to, i32 at, u64 v) { return eer_format_u64(part_of(to, at, 20), v); }
+i32 eer_double_encode(void *to, i32 at, f64 v) { return eer_format_f64(part_of(to, at, 24), v); }
+i32 eer_float_encode(void *to, i32 at, f32 v) { return eer_format_f32(part_of(to, at, 24), v); }
 
 void eer_write_bytes(i32 file, const void *bytes, i32 size) {
-    fwrite(EER_DATA(bytes), 1, (size_t) size, file == 2 ? stderr : stdout);
+    fwrite(part_of(bytes, 0, size), 1, (size_t) size, file == 2 ? stderr : stdout);
 }
 
 void eer_write_part(i32 file, const void *bytes, i32 from, i32 size) {
-    fwrite((const char *) EER_DATA(bytes) + from, 1, (size_t) size, file == 2 ? stderr : stdout);
+    fwrite(part_of(bytes, from, size), 1, (size_t) size, file == 2 ? stderr : stdout);
 }
 
 /* ----- numbers as text ----- */

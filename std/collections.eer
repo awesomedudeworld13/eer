@@ -421,11 +421,11 @@
     @Inline int size() { return size; }
     boolean isEmpty() { return size == 0; }
 
-    @Inline @Unchecked T get(int index) {
+    @Inline T get(int index) {
         if ((uint) index >= (uint) size) checkItem(index, size);
         return items[index];
     }
-    @Unchecked T set(int index, T item) {
+    T set(int index, T item) {
         if (limits > 1) throw new UnsupportedOperationException();
         if ((uint) index >= (uint) size) checkItem(index, size);
         T old = items[index];
@@ -433,7 +433,7 @@
         return old;
     }
 
-    @Unchecked boolean add(T item) {
+    boolean add(T item) {
         // A list with limits is always full.
         if (size == items.length) reserve(size + 1);
         items[size] = item;
@@ -561,7 +561,7 @@
         }
 
         @Inline boolean hasNext() { return at != list.size; }
-        @Inline @Unchecked T next() {
+        @Inline T next() {
             if (list.modCount != changes) throw new ConcurrentModificationException();
             int i = at;
             if (i >= list.size) throw new NoSuchElementException();
@@ -1052,7 +1052,7 @@
     // ----- finding keys -----
 
     /// The position of a key, or -1.
-    @Unchecked private int position(K key, int hash) {
+    private int position(K key, int hash) {
         long[] places = this.places;
         int i = (int) (hash * MIX >>> shift);
         while (true) {
@@ -1068,7 +1068,7 @@
     private int position(K key) { return position(key, Objects.hashCode(key)); }
 
     /// The place that leads to a position.
-    @Unchecked private int placeOf(int at) {
+    private int placeOf(int at) {
         int i = (int) (Objects.hashCode(keys[at]) * MIX >>> shift);
         while ((int) places[i] != at + 1) {
             if (places[i] == 0) {
@@ -1084,7 +1084,7 @@
     // ----- adding and removing -----
 
     /// Uses this many places from now on.
-    @Unchecked private void spread(int count) {
+    private void spread(int count) {
         long[] places = new long[count];
         int shift = 1 + Integer.numberOfLeadingZeros(count) + 32;
         for (long place : this.places) {
@@ -1128,7 +1128,7 @@
     }
 
     /// Adds a key that is not there yet.
-    @Unchecked private void insert(K key, int hash, V value) {
+    private void insert(K key, int hash, V value) {
         if (isFrozen) throw new UnsupportedOperationException();
         if (end == keys.length) makeRoom();
         if (size >= limit) spread(places.length < 8 ? 16 : places.length * 2);
@@ -1212,19 +1212,19 @@
     boolean isEmpty() { return size == 0; }
     boolean containsKey(K key) { return position(key) >= 0; }
 
-    @Unchecked Nullable<V> get(K key) {
+    Nullable<V> get(K key) {
         int at = position(key);
         if (at < 0) return null;
         if (byAccess) at = renew(at);
         return values[at];
     }
-    @Unchecked V getOrDefault(K key, V instead) {
+    V getOrDefault(K key, V instead) {
         int at = position(key);
         if (at < 0) return instead;
         if (byAccess) at = renew(at);
         return values[at];
     }
-    @Unchecked Nullable<V> put(K key, V value) {
+    Nullable<V> put(K key, V value) {
         int hash = Objects.hashCode(key);
         int at = position(key, hash);
         if (at < 0) {
@@ -1396,10 +1396,10 @@
         }
     }
     static final class KeyWalk<K, V> extends Walk<K, V> implements Iterator<K> {
-        @Unchecked K next() { return map.keys[step()]; }
+        K next() { return map.keys[step()]; }
     }
     static final class ValueWalk<K, V> extends Walk<K, V> implements Iterator<V> {
-        @Unchecked V next() { return map.values[step()]; }
+        V next() { return map.values[step()]; }
     }
     static final class EntryWalk<K, V> extends Walk<K, V> implements Iterator<Map.Entry<K, V>> {
         Map.Entry<K, V> next() { return new HashEntry<K, V>(map, step()); }
@@ -1411,7 +1411,7 @@
         private final K key;
         private V value;
 
-        @Unchecked HashEntry(HashMap<K, V> map, int at) {
+        HashEntry(HashMap<K, V> map, int at) {
             this.map = map;
             this.at = at;
             changes = map.changes;
@@ -1640,14 +1640,14 @@
     int size() { return size; }
     boolean isEmpty() { return size == 0; }
 
-    @Unchecked void addLast(T item) {
+    void addLast(T item) {
         if (item == null) throw new NullPointerException();
         if (size == items.length) grow();
         items[place(size)] = item;
         size++;
         changes++;
     }
-    @Unchecked void addFirst(T item) {
+    void addFirst(T item) {
         if (item == null) throw new NullPointerException();
         if (size == items.length) grow();
         first = place(-1);
@@ -1655,9 +1655,9 @@
         size++;
         changes++;
     }
-    @Unchecked Nullable<T> peekFirst() { return size == 0 ? null : (Nullable<T>) items[first]; }
-    @Unchecked Nullable<T> peekLast() { return size == 0 ? null : (Nullable<T>) items[place(size - 1)]; }
-    @Unchecked Nullable<T> pollFirst() {
+    Nullable<T> peekFirst() { return size == 0 ? null : (Nullable<T>) items[first]; }
+    Nullable<T> peekLast() { return size == 0 ? null : (Nullable<T>) items[place(size - 1)]; }
+    Nullable<T> pollFirst() {
         if (size == 0) return null;
         T item = items[first];
         items[first] = default(T);
@@ -1666,7 +1666,7 @@
         changes++;
         return item;
     }
-    @Unchecked Nullable<T> pollLast() {
+    Nullable<T> pollLast() {
         if (size == 0) return null;
         size--;
         changes++;
@@ -1764,7 +1764,7 @@
     private boolean isLess(T a, T b) { return (order == null ? Order.natural(a, b) : order.compare(a, b)) < 0; }
 
     /// Puts an item at a position or further to the front.
-    @Unchecked private void lift(int at, T item) {
+    private void lift(int at, T item) {
         while (at > 0) {
             int above = (at - 1) >>> 1;
             if (!isLess(item, items[above])) break;
@@ -1774,7 +1774,7 @@
         items[at] = item;
     }
     /// Puts an item at a position or further to the back.
-    @Unchecked private void sink(int at, T item) {
+    private void sink(int at, T item) {
         int half = size >>> 1;
         while (at < half) {
             int below = 2 * at + 1;
@@ -1799,8 +1799,8 @@
         lift(size - 1, item);
         return true;
     }
-    @Unchecked Nullable<T> peek() { return size == 0 ? null : (Nullable<T>) items[0]; }
-    @Unchecked Nullable<T> poll() {
+    Nullable<T> peek() { return size == 0 ? null : (Nullable<T>) items[0]; }
+    Nullable<T> poll() {
         if (size == 0) return null;
         T result = items[0];
         size--;

@@ -78,6 +78,8 @@ static void big_multiply_same(u64 *r, const u64 *a, const u64 *b, i32 n, u64 *t)
 }
 
 i32 eer_big_compare(const void *a, const void *b) {
+    /* Another thread may be replacing one of the numbers with a small one. */
+    if (EER_UNLIKELY(!a || !b)) return (a != NULL) - (b != NULL);
     i32 an = EER_LENGTH(a), bn = EER_LENGTH(b);
     if (an != bn) return an < bn ? -1 : 1;
     const u64 *x = EER_DATA(a), *y = EER_DATA(b);
