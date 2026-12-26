@@ -15,6 +15,10 @@ pub(crate) struct Special {
     pub pointer: Option<ClassTemplateId>,
     pub class: Option<ClassTemplateId>,
     pub objects: Option<ClassTemplateId>,
+    pub arrays: Option<ClassTemplateId>,
+    pub collections: Option<ClassTemplateId>,
+    /// `Collection` and `Map`, which can be copied to change what they hold.
+    pub converted: Vec<ClassTemplateId>,
     pub record: Option<ClassTemplateId>,
     pub enumeration: Option<ClassTemplateId>,
     pub iterable: Option<ClassTemplateId>,
@@ -52,6 +56,9 @@ impl<'a> Checker<'a> {
         self.special.record = find(self, "Record");
         self.special.class = find(self, "Class");
         self.special.objects = find(self, "Objects");
+        self.special.arrays = find(self, "Arrays");
+        self.special.collections = find(self, "Collections");
+        self.special.converted = ["Collection", "Map"].into_iter().filter_map(|n| find(self, n)).collect();
         self.special.enumeration = find(self, "Enum");
         self.special.iterable = find(self, "Iterable");
         self.special.iterator = find(self, "Iterator");
@@ -79,15 +86,25 @@ impl<'a> Checker<'a> {
                     self.unknown_type(path, t.span);
                     return Ty::ERROR;
                 };
-                let args: Vec<Ty> = args.iter().map(|a| self.type_arg(a)).collect();
+                let written = args;
+                let before = std::mem::take(&mut self.used_any);
+                let mut args: Vec<Ty> = args.iter().map(|a| self.type_arg(a)).collect();
+                let used = std::mem::replace(&mut self.used_any, before);
+                self.used_any |= used;
                 match found {
                     TypeName::Param(ty) => {
                         if !args.is_empty() {
                             self.error(t.span, "a type parameter cannot have type arguments");
                         }
-                        ty
+                        self.used_any |= self.types.is_any(ty);
+                        self.types.plain(ty)
                     }
-                    TypeName::Class(id, outer) => self.class_type(id, outer, args, t.span),
+                    TypeName::Class(id, outer) => {
+                        if !used && args.iter().any(|a| self.types.is_any(*a)) {
+                            self.settle_wildcards(id, outer, written, &mut args);
+                        }
+                        self.class_type(id, outer, args, t.span)
+                    }
                 }
             }
             TypeExprKind::Diamond { path } => {
@@ -140,11 +157,104 @@ impl<'a> Checker<'a> {
         ty
     }
 
+    /// A function like `Comparator<? super T>` is turned into the kind that is needed when it is
+    /// passed on, so there the bound can stand for the wildcard. That makes calls faster.
+    fn settle_wildcards(
+        &mut self,
+        id: ClassTemplateId,
+        outer: Option<ClassId>,
+        written: &[TypeExpr],
+        args: &mut [Ty],
+    ) {
+        let is_function = self.is_plain_function(id);
+        let mut bounds = None;
+        for (i, arg) in args.iter_mut().enumerate() {
+            let TyKind::Any { bound, .. } = *self.types.kind(*arg) else { continue };
+            match &written[i].kind {
+                TypeExprKind::Wildcard(None, _) => {
+                    // `class Box<T extends Shape>`: what is in a `Box<?>` is a `Shape`.
+                    let bounds = bounds.get_or_insert_with(|| self.default_args(id, outer));
+                    if let Some(bound) = bounds.get(i).filter(|b| !b.is_error()) {
+                        *arg = self.types.any(*bound, false);
+                    }
+                }
+                _ if is_function => *arg = bound,
+                _ => {}
+            }
+        }
+    }
+
+    /// Whether this is an interface with one abstract method, in which type parameters are only
+    /// used by themselves and not as part of other types.
+    pub(crate) fn is_plain_function(&mut self, id: ClassTemplateId) -> bool {
+        self.plain_methods(id, 0) == Some(1)
+    }
+
+    fn plain_methods(&mut self, id: ClassTemplateId, depth: usize) -> Option<usize> {
+        let t = &self.class_templates[id.0 as usize];
+        if t.ast.kind != ClassKind::Interface || depth > 20 {
+            return None;
+        }
+        let (ast, env) = (t.ast.clone(), t.env.clone());
+        let mut count = 0;
+        for m in &ast.methods {
+            let is_objects = matches!(m.name.as_str(), "equals" | "hashCode" | "toString");
+            if m.body.is_some() || m.mods.is_static || m.mods.is_native || is_objects {
+                continue;
+            }
+            count += 1;
+            let is_fine = |t: &TypeExpr| match &t.kind {
+                TypeExprKind::Named { args, .. } if args.is_empty() => true,
+                _ => !mentions(t, &ast.type_params),
+            };
+            if !m.params.iter().filter_map(|p| p.ty.as_ref()).chain(&m.ret).all(is_fine) {
+                return None;
+            }
+        }
+        for i in &ast.interfaces {
+            let TypeExprKind::Named { path, .. } = &i.kind else { return None };
+            let Some(TypeName::Class(parent, _)) = self.in_env(env.clone(), |c| c.find_type(path)) else {
+                return None;
+            };
+            count += self.plain_methods(parent, depth + 1)?;
+        }
+        Some(count)
+    }
+
+    /// The type of a type argument. If it is written with a type parameter that stands for a
+    /// wildcard, it is one too: in a `Map<?, ?>`, a `Set<Map.Entry<K, V>>` is a
+    /// `Set<? extends Map.Entry<?, ?>>`.
     pub(crate) fn type_arg(&mut self, t: &TypeExpr) -> Ty {
+        if let TypeExprKind::Named { path, args } = &t.kind {
+            if let (true, Some(TypeName::Param(ty))) = (args.is_empty(), self.find_type(path)) {
+                if self.types.is_any(ty) {
+                    self.used_any = true;
+                    return ty;
+                }
+            }
+        }
+        let before = std::mem::take(&mut self.used_any);
+        let ty = self.written_arg(t);
+        let used = std::mem::replace(&mut self.used_any, before);
+        self.used_any |= used;
+        match used && !ty.is_error() && !matches!(self.types.kind(ty), TyKind::Any { .. } | TyKind::Infer(_)) {
+            true => self.around_any(ty),
+            false => ty,
+        }
+    }
+
+    /// `? extends List<?>` for a type argument `List<?>` that came from a `List<T>`.
+    pub(crate) fn around_any(&mut self, ty: Ty) -> Ty {
+        // An `int[]` is no `Object[]`.
+        let bound = if self.types.elem(ty).is_some() { Ty::OBJECT } else { ty };
+        self.types.any(bound, false)
+    }
+
+    fn written_arg(&mut self, t: &TypeExpr) -> Ty {
         if let TypeExprKind::Wildcard(bound, is_super) = &t.kind {
             let bound = bound.as_ref().map_or(Ty::OBJECT, |b| self.resolve_type(b));
-            // In a parameter, `?` stands for whatever is passed. Elsewhere it is taken for
-            // the type that it says it is at least or at most.
+            // In a parameter, `?` stands for whatever is passed, so that the function is made
+            // for exactly that.
             return match &mut self.wildcards {
                 Some(w) if !bound.is_error() => {
                     let n = w.fallbacks.len();
@@ -154,7 +264,9 @@ impl<'a> Checker<'a> {
                     }
                     self.types.infer(n)
                 }
-                _ => bound,
+                _ if bound.is_error() => bound,
+                _ if *is_super && self.used_any => self.types.any(Ty::OBJECT, false),
+                _ => self.types.any(bound, *is_super),
             };
         }
         let ty = self.resolve_type(t);
@@ -195,7 +307,16 @@ impl<'a> Checker<'a> {
             return Ty::ERROR;
         }
         if self.special.nullable == Some(id) {
-            return self.types.nullable(args[0]);
+            let ty = self.types.plain(args[0]);
+            return self.types.nullable(ty);
+        }
+        if ast.kind == ClassKind::Struct && args.iter().any(|a| self.types.is_any(*a)) {
+            let name = &self.class_templates[id.0 as usize].name;
+            self.report(
+                Diagnostic::error(span, format!("`{name}` is a struct, so its type arguments have to be known"))
+                    .help("structs are stored in place; a class or interface can have `?`"),
+            );
+            return Ty::ERROR;
         }
         if count == 0 {
             let c = self.instantiate(id, outer, args);
@@ -206,6 +327,16 @@ impl<'a> Checker<'a> {
             self.bound_checks.push(BoundCheck::Class(c, span));
         }
         self.class(c).ty
+    }
+
+    /// The class with ordinary type arguments instead of wildcards, for creating an object.
+    pub(crate) fn without_wildcards(&mut self, c: ClassId) -> ClassId {
+        let class = self.class(c);
+        if !class.args.iter().any(|a| self.types.is_any(*a)) {
+            return c;
+        }
+        let args = class.args.iter().map(|a| self.types.plain(*a)).collect();
+        self.instantiate(class.template, class.outer, args)
     }
 
     /// What a generic class gets for its type parameters when nothing is written.
@@ -406,7 +537,7 @@ impl<'a> Checker<'a> {
         };
         let mut all_fit = true;
         for (p, arg) in params.iter().zip(args) {
-            if arg.is_error() || self.types.is_open(arg) {
+            if arg.is_error() || self.types.is_open(arg) || self.types.is_any(arg) {
                 continue;
             }
             for bound in &p.bounds {
@@ -451,6 +582,7 @@ impl<'a> Checker<'a> {
 
     /// Whether a type argument fits a bound like `Comparable<? super T>`.
     fn satisfies(&mut self, arg: Ty, bound: &TypeExpr) -> bool {
+        let arg = self.types.plain(arg);
         let ty = self.resolve_type(bound);
         let (Some(a), Some(b)) = (self.class_for(arg), self.class_for(ty)) else { return true };
         if self.is_subclass(a, b) {

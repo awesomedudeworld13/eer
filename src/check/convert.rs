@@ -246,7 +246,12 @@ impl<'a> Checker<'a> {
                     let (have, need) = (self.class(same).args.clone(), self.class(b).args.clone());
                     let differs = have.iter().zip(&need).find(|(x, y)| x != y);
                     if let Some((x, y)) = differs {
+                        let is_any = self.types.is_any(*y);
                         let (x, y) = (self.show(*x), self.show(*y));
+                        if is_any {
+                            d = d.help(format!("`{x}` does not fit `{y}`"));
+                            return self.report(d);
+                        }
                         d = d.help(format!("the types between `<` and `>` must be equal: `{x}` is not `{y}`"));
                     }
                 }

@@ -154,6 +154,7 @@ unsafe {
 | What is the compiler written in? | Rust, with no dependencies | Safe, fast, and its enums and pattern matching suit compilers |
 | How does it reach Java's speed? | It emits C and calls clang or gcc | Decades of optimiser work for free, and assembly and C calls come naturally |
 | How do generics work? | A specialised copy per type | No boxing and no casts at run time |
+| How do wildcards work? | A `List<?>` can be a `List<int>` or a `List<String>`; calls convert values as needed | Only code that uses `?` pays for it |
 | Who frees memory? | A garbage collector, unless you use `unsafe` | Easy by default, manual control when you need it |
 | What happens on a mistake? | Exceptions for bad indexes, `null` and division by zero | A clear error with a line number instead of silent corruption |
 | Where do the AI classes live? | In the standard library, written in Eer | You can read them, copy them and override any part |
@@ -174,4 +175,5 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 6. Machine learning: matrices, trees, `RandomForest`, `GradientBoost`, `XGBoost`
 - [x] 7. Speed: over 22 [benchmarks](bench/README.md#results), Eer takes 0.87 times as long as Java
 - [x] 8. Threads: `synchronized`, pools, futures, concurrent collections, and training on all processors
-- [ ] 9. Wildcard types such as `List<?>`, `BigInteger`, `BigDecimal`
+- [x] 9. Wildcard types: `List<?>`, `Map<String, ? extends Shape>`, `instanceof Map<?, ?>`
+- [ ] 10. `BigInteger` and `BigDecimal`

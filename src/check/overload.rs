@@ -67,7 +67,7 @@ impl<'a> Checker<'a> {
         for f in self.queue.split_off(before.queue) {
             // Whoever needs one of these functions later gets it from `instance` again.
             match self.origins[f.0 as usize] {
-                Origin::Function(..) => _ = self.dormant.insert(f),
+                Origin::Function(..) | Origin::Bridge(..) => _ = self.dormant.insert(f),
                 _ => self.queue.push_back(f),
             }
         }
@@ -104,11 +104,13 @@ impl<'a> Checker<'a> {
         self.failed = None;
         let value = self.expr(e, None);
         let class = self.types.class_of(value.ty);
-        let is_open = class.is_some_and(|c| self.is_guess && !self.class(c).args.is_empty());
+        let is_array = self.types.elem(value.ty).is_some();
+        let is_open = self.is_guess && (is_array || class.is_some_and(|c| !self.class(c).args.is_empty()));
         let is_mistake = value.ty.is_error();
         if is_mistake || is_open {
             self.undo(before);
-            *hint = Hint::Waiting { class: class.or(self.failed), is_mistake };
+            let class = class.or(self.failed).or_else(|| self.class_for(value.ty).filter(|_| is_array));
+            *hint = Hint::Waiting { class, is_mistake };
             return None;
         }
         self.keep(before);

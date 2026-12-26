@@ -99,6 +99,12 @@ impl<'a> Checker<'a> {
             return if e.ty.is_error() { e } else { self.construct_implicitly(m, param, e, target) };
         }
         let class = self.types.class_of(target);
+        if let Some(c) = class.filter(|c| self.class(*c).has_any && lambda.params.iter().any(|p| p.ty.is_some())) {
+            // `Function<?, ?> f = (Integer x) -> x + 1`: the lambda says what `?` is.
+            if !self.types.is_open(target) {
+                return self.lambda_for_any(lambda, c, target, span);
+            }
+        }
         let Some((class, f)) = class.and_then(|c| Some((c, self.function_of(c)?))) else {
             let want = self.close(target, bounds, fallbacks);
             let e = self.lambda(lambda, Some(want), span);
@@ -183,6 +189,29 @@ impl<'a> Checker<'a> {
         self.finish_lambda(ty, types, code, span)
     }
 
+    fn lambda_for_any(&mut self, lambda: &Lambda, class: ClassId, target: Ty, span: Span) -> Expr {
+        let (template, outer, args) = {
+            let c = self.class(class);
+            (c.template, c.outer, c.args.clone())
+        };
+        let mut fallbacks = Vec::new();
+        let mut open = Vec::new();
+        for a in args {
+            open.push(match self.types.is_any(a) {
+                true => {
+                    fallbacks.push(self.types.plain(a));
+                    self.types.infer(fallbacks.len() - 1)
+                }
+                false => a,
+            });
+        }
+        let open = self.instantiate(template, outer, open);
+        let ty = self.class(open).ty;
+        let mut bounds = vec![Bound::Unknown; fallbacks.len()];
+        let e = self.lambda_for(lambda, ty, &mut bounds, &fallbacks, None, span);
+        self.coerce(e, target)
+    }
+
     /// Checks the body of a lambda. The function stays open until `finish_lambda`, because the
     /// type of its result may only be known then.
     pub(crate) fn lambda_code(&mut self, lambda: &Lambda, types: &[Ty], ret: Option<Ty>, span: Span) -> Code {
@@ -251,6 +280,7 @@ impl<'a> Checker<'a> {
     /// Creates the object for a lambda whose type is now known.
     fn finish_lambda(&mut self, ty: Ty, types: Vec<Ty>, code: Code, span: Span) -> Expr {
         let interface = self.types.class_of(ty).expect("an interface");
+        let interface = self.without_wildcards(interface);
         let f = self.function_of(interface).expect("a functional interface");
         let mut stmts = code.stmts;
         if code.ret != f.ret && f.ret != Ty::VOID {

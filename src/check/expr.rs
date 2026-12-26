@@ -102,7 +102,7 @@ impl<'a> Checker<'a> {
                 self.new_object(ty, args, body.as_ref(), Some(outer), want, span)
             }
             Ast::NewArray { elem, dims, extra_dims } => {
-                let elem = self.resolve_value_type(elem);
+                let elem = self.array_elem(elem, dims.len() + extra_dims, want);
                 self.new_array(elem, dims, *extra_dims, span)
             }
             Ast::ArrayLit(ty, items) => {
@@ -547,7 +547,7 @@ impl<'a> Checker<'a> {
             (&ty.kind, &strip_parens(operand).kind)
         {
             let elem = self.resolve_value_type(elem);
-            let made = self.resolve_value_type(made);
+            let made = self.array_elem(made, 1, None);
             if self.types.is_ref(made) && !elem.is_error() {
                 let mut base = elem;
                 for _ in 1..dims.len() + extra_dims {
@@ -608,6 +608,28 @@ impl<'a> Checker<'a> {
     }
 
     // ----- arrays -----
+
+    /// The type `T` in `new T[10]`. Java only allows `new List[10]` for a `List<int>[]`, so there
+    /// the surroundings tell the rest.
+    fn array_elem(&mut self, elem: &TypeExpr, dims: usize, want: Option<Ty>) -> Ty {
+        let TypeExprKind::Named { path, args } = &elem.kind else { return self.resolve_value_type(elem) };
+        let found = self.find_type(path).filter(|_| args.is_empty());
+        let Some(TypeName::Class(id, outer)) = found else { return self.resolve_value_type(elem) };
+        let ast = &self.class_templates[id.0 as usize].ast;
+        if ast.type_params.is_empty() || ast.kind == ClassKind::Struct {
+            return self.resolve_value_type(elem);
+        }
+        let mut wanted = want;
+        for _ in 0..dims {
+            wanted = wanted.and_then(|w| self.types.elem(w));
+        }
+        if let Some(c) = wanted.and_then(|w| self.infer_class(id, outer, w)) {
+            return self.class(c).ty;
+        }
+        self.is_guess = true;
+        let args = self.default_args(id, outer).into_iter().map(|a| self.types.any(a, false)).collect();
+        self.class_type(id, outer, args, elem.span)
+    }
 
     pub(crate) fn new_array(&mut self, elem: Ty, dims: &[ast::Expr], extra: usize, span: Span) -> Expr {
         let lengths: Vec<Expr> = dims.iter().map(|d| self.expr_to(d, Ty::INT)).collect();

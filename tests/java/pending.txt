@@ -1,8 +1,1 @@
-05_classes/instanceof_patterns.java
-07_enums_records_switch/pattern_switch.java
-07_enums_records_switch/sealed_and_record_patterns.java
 07_enums_records_switch/switch_expressions.java
-09_lambdas/parser_combinators.java
-10_collections/arraylist_basics.java
-10_collections/optional_values.java
-15_threads/all_of.java

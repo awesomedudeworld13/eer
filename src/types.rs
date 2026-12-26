@@ -83,6 +83,10 @@ pub enum TyKind {
     Fixed(Ty, u32),
     /// A type argument that is still being worked out.
     Infer(u32),
+    /// `?`, `? extends Shape` or `? super Circle` between `<` and `>`. Only the type argument of
+    /// a class or interface can be one. No object has such a class: it stands for all classes
+    /// whose own type argument fits.
+    Any { bound: Ty, is_super: bool },
 }
 
 impl Ty {
@@ -283,7 +287,8 @@ impl Types {
             | TyKind::Ptr(t, _)
             | TyKind::Fixed(t, _)
             | TyKind::Boxed(t)
-            | TyKind::Nullable(t) => self.open[t.0 as usize],
+            | TyKind::Nullable(t)
+            | TyKind::Any { bound: t, .. } => self.open[t.0 as usize],
             _ => 0,
         };
         self.add(kind, open)
@@ -403,6 +408,24 @@ impl Types {
 
     pub fn is_nullable(&self, t: Ty) -> bool {
         self.is_ref(t) || matches!(self.kind(t), TyKind::Ptr(..) | TyKind::Boxed(_))
+    }
+
+    pub fn is_any(&self, t: Ty) -> bool {
+        matches!(self.kind(t), TyKind::Any { .. })
+    }
+
+    /// The type that values have if all that is known is a type argument like `? extends Shape`.
+    /// Other types stay as they are.
+    pub fn plain(&self, t: Ty) -> Ty {
+        match self.kind(t) {
+            TyKind::Any { is_super: true, .. } => Ty::OBJECT,
+            TyKind::Any { bound, .. } => *bound,
+            _ => t,
+        }
+    }
+
+    pub fn any(&mut self, bound: Ty, is_super: bool) -> Ty {
+        self.intern(TyKind::Any { bound, is_super })
     }
 
     pub fn is_ptr(&self, t: Ty) -> bool {

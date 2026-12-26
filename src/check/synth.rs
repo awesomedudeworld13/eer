@@ -106,11 +106,23 @@ fn record(ast: &ClassDecl) -> ClassDecl {
 
     let mut source = String::new();
     if !has_method(ast, "equals", 1) {
-        let _ = write!(source, "public boolean equals(Object o) {{ return o instanceof {name} other");
-        for c in &ast.components {
-            let _ = write!(source, " && Objects.equals(this.{0}, other.{0})", c.name);
-        }
-        source.push_str("; }\n");
+        let test = |ty: &str| {
+            let mut test = format!("o instanceof {ty} other");
+            for c in &ast.components {
+                let _ = write!(test, " && Objects.equals(this.{0}, other.{0})", c.name);
+            }
+            test
+        };
+        let _ = match ast.type_params.len() {
+            0 => writeln!(source, "public boolean equals(Object o) {{ return {}; }}", test(name.as_str())),
+            // One with other type arguments can still hold the same.
+            n => writeln!(
+                source,
+                "public boolean equals(Object o) {{ return {} || {}; }}",
+                test(name.as_str()).replacen("other", "same", 1).replace("other.", "same."),
+                test(&format!("{name}<{}>", vec!["?"; n].join(", "))),
+            ),
+        };
     }
     if !has_method(ast, "hashCode", 0) {
         source.push_str("public int hashCode() { int hash = 0; ");

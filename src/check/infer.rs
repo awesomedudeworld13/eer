@@ -34,7 +34,10 @@ impl<'a> Checker<'a> {
             return t;
         }
         match self.types.kind(t).clone() {
-            TyKind::Infer(i) => known.get(i as usize).copied().flatten().unwrap_or(t),
+            TyKind::Infer(i) => {
+                let t = known.get(i as usize).copied().flatten().unwrap_or(t);
+                self.types.plain(t)
+            }
             TyKind::Nullable(t) | TyKind::Boxed(t) => {
                 let t = self.subst(t, known);
                 self.types.nullable(t)
@@ -50,7 +53,13 @@ impl<'a> Checker<'a> {
             TyKind::Class(c) | TyKind::Struct(c) => {
                 let class = self.class(c);
                 let (template, outer, args) = (class.template, class.outer, class.args.clone());
-                let args = args.into_iter().map(|a| self.subst(a, known)).collect();
+                let is_struct = class.kind == ClassKind::Struct;
+                let mut filled = Vec::new();
+                for a in args {
+                    let a = self.subst_arg(a, known);
+                    filled.push(if is_struct { self.types.plain(a) } else { a });
+                }
+                let args = filled;
                 let outer = outer.map(|o| {
                     let ty = self.class(o).ty;
                     let ty = self.subst(ty, known);
@@ -63,11 +72,50 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// The same for a type argument, which can be a wildcard.
+    fn subst_arg(&mut self, a: Ty, known: &[Option<Ty>]) -> Ty {
+        let of = |c: &Self, t: Ty| match *c.types.kind(t) {
+            TyKind::Infer(i) => known.get(i as usize).copied().flatten(),
+            _ => None,
+        };
+        if let Some(t) = of(self, a) {
+            return t;
+        }
+        if let TyKind::Any { bound, is_super } = *self.types.kind(a) {
+            let t = self.subst(bound, known);
+            return match self.uses_any(bound, known) {
+                true if is_super => self.types.any(Ty::OBJECT, false),
+                _ => self.types.any(t, is_super),
+            };
+        }
+        let t = self.subst(a, known);
+        if t != a && self.uses_any(a, known) { self.around_any(t) } else { t }
+    }
+
+    /// Whether a wildcard is filled in for one of the type parameters in `t`.
+    fn uses_any(&self, t: Ty, known: &[Option<Ty>]) -> bool {
+        if !self.types.is_open(t) || !known.iter().flatten().any(|k| self.types.is_any(*k)) {
+            return false;
+        }
+        match self.types.kind(t) {
+            TyKind::Infer(i) => known.get(*i as usize).copied().flatten().is_some_and(|k| self.types.is_any(k)),
+            TyKind::Nullable(t) | TyKind::Boxed(t) | TyKind::Array(t) | TyKind::Ptr(t, _) => {
+                self.uses_any(*t, known)
+            }
+            TyKind::Any { bound, .. } => self.uses_any(*bound, known),
+            TyKind::Class(c) | TyKind::Struct(c) => {
+                self.class(*c).args.iter().any(|a| self.uses_any(*a, known))
+            }
+            _ => false,
+        }
+    }
+
     /// Matches the type of a parameter with the type of what is passed for it.
     pub(crate) fn unify(&mut self, param: Ty, actual: Ty, bounds: &mut [Bound]) {
         if !self.types.is_open(param) || actual.is_error() || actual == Ty::VOID {
             return;
         }
+        let actual = self.types.plain(actual);
         match self.types.kind(param).clone() {
             TyKind::Infer(i) => {
                 let Some(old) = bounds.get(i as usize).copied() else { return };
@@ -111,7 +159,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn unify_args(&mut self, param: ClassId, actual: ClassId, bounds: &mut [Bound]) {
+    pub(crate) fn unify_args(&mut self, param: ClassId, actual: ClassId, bounds: &mut [Bound]) {
         let params = self.class(param).args.clone();
         let args = self.class(actual).args.clone();
         for (p, a) in params.into_iter().zip(args) {
@@ -129,11 +177,15 @@ impl<'a> Checker<'a> {
         if !self.types.is_open(param) || actual.is_error() {
             return;
         }
+        // `List<T>` gets a `List<?>`: then `T` is the unknown type itself.
+        let whole = actual;
+        let actual = self.types.plain(actual);
         match (self.types.kind(param).clone(), self.types.kind(actual).clone()) {
+            (TyKind::Any { bound, .. }, _) => self.unify_exactly(bound, actual, bounds),
             (TyKind::Infer(i), _) => {
                 if let Some(b) = bounds.get_mut(i as usize) {
                     if !matches!(b, Bound::Exactly(_)) {
-                        *b = Bound::Exactly(actual);
+                        *b = Bound::Exactly(whole);
                     }
                 }
             }
@@ -165,6 +217,11 @@ impl<'a> Checker<'a> {
                     self.unify(r.of, ty, bounds);
                     continue;
                 }
+                let ty = match *self.types.kind(ty) {
+                    TyKind::Any { is_super: false, .. } => continue,
+                    TyKind::Any { bound, .. } => bound,
+                    _ => ty,
+                };
                 let TyKind::Infer(i) = *self.types.kind(r.of) else { continue };
                 match bounds[i as usize] {
                     Bound::Unknown => bounds[i as usize] = Bound::AtMost(ty),
@@ -218,10 +275,29 @@ impl<'a> Checker<'a> {
                 // `Collection<int> c = new ArrayList<>()`: look at `ArrayList` as a `Collection`.
                 let Some(w) = self.types.class_of(want) else { return };
                 if let Some(r) = self.super_instance(r, self.class(w).template) {
-                    self.unify_args(r, w, bounds);
+                    self.unify_wanted(r, w, bounds, late);
                 }
             }
             _ => {}
+        }
+    }
+
+    /// `List<? extends Shape> shapes = List.of(circle)` leaves open what is in the list. Only if
+    /// nothing else tells, it is a `List<Shape>`.
+    fn unify_wanted(&mut self, ret: ClassId, want: ClassId, bounds: &mut [Bound], late: bool) {
+        if !self.class(want).has_any {
+            return self.unify_args(ret, want, bounds);
+        }
+        let params = self.class(ret).args.clone();
+        for (p, a) in params.into_iter().zip(self.class(want).args.clone()) {
+            match (self.types.kind(p).clone(), self.types.kind(a).clone()) {
+                (TyKind::Infer(i), TyKind::Any { bound, .. }) => {
+                    if late && bounds.get(i as usize) == Some(&Bound::Unknown) {
+                        bounds[i as usize] = Bound::AtLeast(self.types.boxed_if_prim(bound));
+                    }
+                }
+                _ => self.unify_exactly(p, a, bounds),
+            }
         }
     }
 
@@ -251,7 +327,44 @@ impl<'a> Checker<'a> {
         };
         let is_interface = |c: &ClassId| self.class(*c).kind == ClassKind::Interface;
         let class = shared.iter().find(|c| !is_interface(c) && !is_general(c));
-        let best = class.or_else(|| shared.iter().find(|c| !is_general(c)));
-        Some(self.class(best.copied().unwrap_or(ClassId::OBJECT)).ty)
+        let best = class.or_else(|| shared.iter().find(|c| !is_general(c))).copied();
+        let best = best.or_else(|| self.common_instance(a, b, 0));
+        Some(self.class(best.unwrap_or(ClassId::OBJECT)).ty)
+    }
+
+    /// What a `List<int>` and a `List<String>` have in common: they are a `List<?>`.
+    fn common_instance(&mut self, a: ClassId, b: ClassId, depth: usize) -> Option<ClassId> {
+        for s in self.supertypes(a).iter().copied() {
+            let (template, outer, args) = (self.class(s).template, self.class(s).outer, self.class(s).args.clone());
+            // Many classes that have nothing else in common are `Comparable`.
+            if args.is_empty() || self.is_plain_function(template) || self.class(s).kind == ClassKind::Struct {
+                continue;
+            }
+            let Some(other) = self.super_instance(b, template).filter(|o| self.class(*o).outer == outer) else {
+                continue;
+            };
+            let theirs = self.class(other).args.clone();
+            let mut common = Vec::new();
+            for (x, y) in args.into_iter().zip(theirs) {
+                if x == y {
+                    common.push(x);
+                    continue;
+                }
+                let (x, y) = (self.types.plain(x), self.types.plain(y));
+                let bound = match (self.types.class_of(x), self.types.class_of(y)) {
+                    _ if self.is_within(x, y) => y,
+                    _ if self.is_within(y, x) => x,
+                    (Some(p), Some(q)) if depth < 2 => {
+                        let above = self.common_instance(p, q, depth + 1);
+                        above.map_or(Ty::OBJECT, |c| self.class(c).ty)
+                    }
+                    _ => Ty::OBJECT,
+                };
+                let bound = self.types.boxed_if_prim(bound);
+                common.push(self.types.any(bound, false));
+            }
+            return Some(self.instantiate(template, outer, common));
+        }
+        None
     }
 }

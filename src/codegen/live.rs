@@ -235,7 +235,8 @@ impl Live {
                 return *other == c || is_array_of(program, *other, elem);
             }
             let supers = program.classes[other.0 as usize].supertypes();
-            supers.iter().any(|s| {
+            let is_instance = program.instances.get(&c).is_some_and(|all| all.contains(other));
+            is_instance || supers.iter().any(|s| {
                 let same = program.classes[s.0 as usize].template == class.template;
                 *s == c || (same && class.args.is_empty())
             })
@@ -255,7 +256,10 @@ fn is_array_of(program: &Program, c: ClassId, elem: Ty) -> bool {
         (Some(own), Some(wanted)) if program.types.is_ref(elem) => {
             match program.types.elem(program.classes[wanted.0 as usize].ty) {
                 Some(inner) => is_array_of(program, own, inner),
-                None => program.classes[own.0 as usize].supertypes().contains(&wanted),
+                None => {
+                    program.classes[own.0 as usize].supertypes().contains(&wanted)
+                        || program.instances.get(&wanted).is_some_and(|all| all.contains(&own))
+                }
             }
         }
         _ => false,

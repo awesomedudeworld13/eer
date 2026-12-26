@@ -62,6 +62,7 @@ impl<'a> Checker<'a> {
                         let args = self.default_args(id, around);
                         self.instantiate(id, around, args)
                     });
+                    let c = self.without_wildcards(c);
                     return self.new_anonymous(c, args, body, outer, span);
                 }
                 return self.new_inferred(id, around, args, outer, want, t.span, span);
@@ -100,6 +101,7 @@ impl<'a> Checker<'a> {
             self.error(t.span, format!("`{shown}` cannot be created with `new`"));
             return Expr::error(span);
         };
+        let class = self.without_wildcards(class);
         if let Some(body) = body {
             return self.new_anonymous(class, args, body, outer, span);
         }
@@ -221,6 +223,9 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         };
         let own = m.type_args.split_off(count);
+        for arg in &mut m.type_args {
+            *arg = self.types.plain(*arg);
+        }
         let ty = self.class_type(id, around, m.type_args, at);
         let Some(class) = self.types.class_of(ty) else { return Expr::error(span) };
         // The same constructor in the class with its real type arguments.

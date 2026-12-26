@@ -857,7 +857,7 @@
         execute(future);
         return future;
     }
-    default Future<Object> submit(Runnable task) { return submit(task, (Object) null); }
+    default Future<?> submit(Runnable task) { return submit(task, (Object) null); }
     default <T> Future<T> submit(Runnable task, T result) {
         FutureTask<T> future = new FutureTask<T>(task, result);
         execute(future);
@@ -1137,12 +1137,12 @@
 }
 
 @Package("java.util.concurrent") interface ScheduledExecutorService extends ExecutorService {
-    ScheduledFuture<Object> schedule(Runnable task, long delay, TimeUnit unit);
+    ScheduledFuture<?> schedule(Runnable task, long delay, TimeUnit unit);
     <T> ScheduledFuture<T> schedule(Callable<T> task, long delay, TimeUnit unit);
     /// Runs a task again and again, `period` after it began the last time.
-    ScheduledFuture<Object> scheduleAtFixedRate(Runnable task, long delay, long period, TimeUnit unit);
+    ScheduledFuture<?> scheduleAtFixedRate(Runnable task, long delay, long period, TimeUnit unit);
     /// Runs a task again and again, `pause` after it ended the last time.
-    ScheduledFuture<Object> scheduleWithFixedDelay(Runnable task, long delay, long pause, TimeUnit unit);
+    ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, long delay, long pause, TimeUnit unit);
 }
 
 @Package("java.util.concurrent") interface ScheduledRun extends Runnable {
@@ -1233,13 +1233,13 @@
             return null;
         };
     }
-    ScheduledFuture<Object> schedule(Runnable task, long delay, TimeUnit unit) { return add(call(task), unit.toNanos(delay), 0); }
+    ScheduledFuture<?> schedule(Runnable task, long delay, TimeUnit unit) { return add(call(task), unit.toNanos(delay), 0); }
     <T> ScheduledFuture<T> schedule(Callable<T> task, long delay, TimeUnit unit) { return add(task, unit.toNanos(delay), 0); }
-    ScheduledFuture<Object> scheduleAtFixedRate(Runnable task, long delay, long period, TimeUnit unit) {
+    ScheduledFuture<?> scheduleAtFixedRate(Runnable task, long delay, long period, TimeUnit unit) {
         if (period <= 0) throw new IllegalArgumentException();
         return add(call(task), unit.toNanos(delay), unit.toNanos(period));
     }
-    ScheduledFuture<Object> scheduleWithFixedDelay(Runnable task, long delay, long pause, TimeUnit unit) {
+    ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, long delay, long pause, TimeUnit unit) {
         if (pause <= 0) throw new IllegalArgumentException();
         return add(call(task), unit.toNanos(delay), -unit.toNanos(pause));
     }
