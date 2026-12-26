@@ -379,6 +379,14 @@ impl Types {
         }
     }
 
+    /// The type and number of the elements of an array that is stored in place.
+    pub fn fixed(&self, t: Ty) -> Option<(Ty, u32)> {
+        match self.kind(t) {
+            TyKind::Fixed(e, n) => Some((*e, *n)),
+            _ => None,
+        }
+    }
+
     pub fn class_of(&self, t: Ty) -> Option<ClassId> {
         match self.kind(t) {
             TyKind::Class(c) | TyKind::Struct(c) => Some(*c),

@@ -1,0 +1,142 @@
+error: the length of an array in place has to be a constant
+ --> tests/errors/arrays_in_place.eer:6:15
+  |
+6 |     int wrong[size];
+  |               ^^^^
+  = help: for a length that is only known later, use `new int[length]`
+
+error: an array in place has 1 to 16777216 elements
+ --> tests/errors/arrays_in_place.eer:7:14
+  |
+7 |     int none[0];
+  |              ^
+
+error: a `Buffer` cannot contain another `Buffer`
+  --> tests/errors/arrays_in_place.eer:10:12
+   |
+10 |     Buffer inner[2];
+   |            ^^^^^
+   = help: point to it with `Buffer*`, or make it a class
+
+error: a packed struct cannot refer to objects
+  --> tests/errors/arrays_in_place.eer:13:31
+   |
+13 | @Packed struct Names { String all[2]; }
+   |                               ^^^ the garbage collector would not find this
+   = help: remove `@Packed`, or use a pointer
+
+error: only a variable or a field can store an array in place
+  --> tests/errors/arrays_in_place.eer:15:11
+   |
+15 | int first(int values[4]) { return values[0]; }
+   |           ^^^^^^^^^^^^^
+   = help: here, `int[]` refers to an array, and `int*` points at its first element
+
+error: 3 values do not fit in `int[2]`
+ --> tests/errors/arrays_in_place.eer:8:27
+  |
+8 |     int small[2] = {1, 2, 3};
+  |                           ^
+
+error: this text has 4 bytes, which do not fit in `byte[3]`
+ --> tests/errors/arrays_in_place.eer:9:20
+  |
+9 |     byte text[3] = "four";
+  |                    ^^^^^^
+
+error: this `byte[16]` is stored in place, so nothing can refer to it
+  --> tests/errors/arrays_in_place.eer:20:16
+   |
+20 |     byte[] a = b.data;
+   |                ^^^^^^
+   = help: `b.data.clone()` makes an ordinary array with the same elements
+   = help: in `unsafe` code, `&b.data[0]` points at the first element
+
+error: this `byte[16]` is stored in place, so nothing can refer to it
+  --> tests/errors/arrays_in_place.eer:21:13
+   |
+21 |     var c = b.data;
+   |             ^^^^^^
+   = help: `b.data.clone()` makes an ordinary array with the same elements
+   = help: in `unsafe` code, `&b.data[0]` points at the first element
+
+error: this `byte[16]` is stored in place, so nothing can refer to it
+  --> tests/errors/arrays_in_place.eer:22:11
+   |
+22 |     print(b.data);
+   |           ^^^^^^
+   = help: `b.data.clone()` makes an ordinary array with the same elements
+   = help: in `unsafe` code, `&b.data[0]` points at the first element
+
+error: there is no element 16
+  --> tests/errors/arrays_in_place.eer:23:18
+   |
+23 |     print(b.data[16], b.data[-1]);
+   |                  ^^
+   = help: the array has 16 elements, and the first one is 0
+
+error: there is no element -1
+  --> tests/errors/arrays_in_place.eer:23:30
+   |
+23 |     print(b.data[16], b.data[-1]);
+   |                              ^^
+   = help: the array has 16 elements, and the first one is 0
+
+error: the length of an array cannot change
+  --> tests/errors/arrays_in_place.eer:24:5
+   |
+24 |     b.data.length = 3;
+   |     ^^^^^^^^^^^^^
+   = help: a `List` can grow: `new ArrayList<int>()`
+
+error: an array stored in place has no methods other than `clone()`
+  --> tests/errors/arrays_in_place.eer:25:12
+   |
+25 |     b.data.sort();
+   |            ^^^^
+   = help: `clone()` makes an ordinary array: `values.clone().sort(...)`
+
+error: this would only change a copy
+  --> tests/errors/arrays_in_place.eer:26:5
+   |
+26 |     make().data[0] = 1;
+   |     ^^^^^^ this gives a copy of the `Buffer`
+   = help: put the copy into a variable, change it there, and store it again
+
+error: the length of an array in place has to be a constant
+  --> tests/errors/arrays_in_place.eer:28:15
+   |
+28 |     int local[n];
+   |               ^
+   = help: for a length that is only known later, use `new int[length]`
+
+error: an array in place has 1 to 16777216 elements
+  --> tests/errors/arrays_in_place.eer:29:14
+   |
+29 |     int huge[100_000][100_000];
+   |              ^^^^^^^
+   = help: larger ones belong on the heap: `new int[length]`
+
+error: cannot use `byte[]` as `byte[16]`
+  --> tests/errors/arrays_in_place.eer:30:14
+   |
+30 |     b.data = new byte[16];
+   |              ^^^^^^^^^^^^ expected `byte[16]`, found `byte[]`
+
+error: cannot use `String` as `byte`
+  --> tests/errors/arrays_in_place.eer:31:17
+   |
+31 |     b.data[0] = "x";
+   |                 ^^^ expected `byte`, found `String`
+   = help: to read a number from text, write `Double.parseDouble(text)`
+
+error: this `byte[16]` is stored in place, so nothing can refer to it
+  --> tests/errors/arrays_in_place.eer:32:9
+   |
+32 |     if (b.data == b.data) print("same");
+   |         ^^^^^^
+   = help: `b.data.clone()` makes an ordinary array with the same elements
+   = help: in `unsafe` code, `&b.data[0]` points at the first element
+
+... and 1 more
+21 errors

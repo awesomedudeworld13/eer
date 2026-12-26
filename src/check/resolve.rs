@@ -5,6 +5,9 @@ use crate::ast::{TypeExpr, TypeExprKind, TypeParam};
 use crate::diag::closest;
 use crate::parser;
 
+/// More than this would not fit on the stack anyway.
+const MAX_IN_PLACE: i128 = 1 << 24;
+
 /// Classes of the standard library that the language itself knows about.
 #[derive(Default)]
 pub(crate) struct Special {
@@ -168,7 +171,10 @@ impl<'a> Checker<'a> {
                 self.function_type(params, ret)
             }
             TypeExprKind::Fixed(..) => {
-                self.error(t.span, "arrays stored in place are not supported yet");
+                self.report(
+                    Diagnostic::error(t.span, "only a variable or a field can store an array in place")
+                        .help("here, `int[]` refers to an array, and `int*` points at its first element"),
+                );
                 Ty::ERROR
             }
             TypeExprKind::Wildcard(..) => {
@@ -211,6 +217,51 @@ impl<'a> Checker<'a> {
             return Ty::ERROR;
         }
         ty
+    }
+
+    /// Resolves the type of a variable or field, which can be an array in place: `int data[16]`.
+    /// `in_code` is false for fields, whose types can be needed in the middle of other code.
+    pub(crate) fn resolve_stored_type(&mut self, t: &TypeExpr, in_code: bool) -> Ty {
+        let TypeExprKind::Fixed(elem, length) = &t.kind else { return self.resolve_value_type(t) };
+        let elem = self.resolve_stored_type(elem, in_code);
+        let mut value = ir::Expr::error(length.span);
+        if super::statics::may_be_constant(length) {
+            if in_code {
+                value = self.expr_to(length, Ty::INT);
+            } else {
+                self.enter(Some(Ty::VOID));
+                value = self.expr_to(length, Ty::INT);
+                self.leave(Vec::new(), Vec::new());
+            }
+            if value.ty.is_error() {
+                return Ty::ERROR;
+            }
+        }
+        let Some(ir::Const::Int(length)) = value.as_const().cloned() else {
+            self.report(
+                Diagnostic::error(length.span, "the length of an array in place has to be a constant")
+                    .help("for a length that is only known later, use `new int[length]`"),
+            );
+            return Ty::ERROR;
+        };
+        let mut all = length;
+        let mut inner = elem;
+        while let Some((e, n)) = self.types.fixed(inner) {
+            all *= i128::from(n);
+            inner = e;
+        }
+        if length < 1 || all > MAX_IN_PLACE {
+            let mut d = Diagnostic::error(value.span, format!("an array in place has 1 to {MAX_IN_PLACE} elements"));
+            if length > 0 {
+                d = d.help("larger ones belong on the heap: `new int[length]`");
+            }
+            self.report(d);
+            return Ty::ERROR;
+        }
+        if elem.is_error() {
+            return Ty::ERROR;
+        }
+        self.types.intern(TyKind::Fixed(elem, length as u32))
     }
 
     /// A function like `Comparator<? super T>` is turned into the kind that is needed when it is

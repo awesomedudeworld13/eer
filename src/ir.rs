@@ -215,6 +215,8 @@ pub enum ExprKind {
     Copy(Box<Expr>),
     Index(Box<Expr>, Box<Expr>),
     ArrayLength(Box<Expr>),
+    /// An ordinary array with the elements of one that is stored in place.
+    ToArray(Box<Expr>),
     New(Box<New>),
     /// An array of zeros. More than one length makes arrays of arrays.
     NewArray(Vec<Expr>),
@@ -434,7 +436,8 @@ fn walk_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
         | ExprKind::Deref(a)
         | ExprKind::AddrOf(a)
         | ExprKind::Copy(a)
-        | ExprKind::ArrayLength(a) => walk_expr(a, f),
+        | ExprKind::ArrayLength(a)
+        | ExprKind::ToArray(a) => walk_expr(a, f),
         ExprKind::New(new) => {
             let presets = new.presets.iter().map(|(_, _, e)| e);
             new.args.iter().chain(presets).for_each(|e| walk_expr(e, f));

@@ -78,7 +78,7 @@ impl<'a> Checker<'a> {
                 self.globals[id.0 as usize].ty = self.class(env.class.unwrap()).ty;
             }
             Value::Field(f) => {
-                let ty = f.ty.as_ref().map(|t| self.in_env(env.clone(), |c| c.resolve_value_type(t)));
+                let ty = f.ty.as_ref().map(|t| self.in_env(env.clone(), |c| c.resolve_stored_type(t, false)));
                 self.globals[id.0 as usize].ty = ty.unwrap_or(Ty::ERROR);
                 let is_simple = ty.is_some_and(|t| t.is_prim() || t == Ty::STRING || self.types.is_ptr(t));
                 match &f.init {

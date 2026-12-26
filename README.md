@@ -105,7 +105,7 @@ class CautiousBoost extends XGBoost {
 
 There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost. The [guide](docs/machine-learning.md) shows how to use and change them. Training uses all processors, and the [threads guide](docs/threads.md) shows how your own code can.
 
-Hardware access goes in an `unsafe` block:
+Hardware access goes in an `unsafe` block (see the [guide](docs/hardware.md)):
 
 ```java
 struct Uart {
@@ -155,7 +155,7 @@ unsafe {
 | Function parameters | By position | Also by name and with defaults, so models are easy to configure |
 | Fields of a new object | Set one by one after `new` | Also in one go: `new XGBoost(rounds = 200)` sets the field `rounds` |
 | Operators | Fixed | A class can define its own, so matrices support `a * b + c` |
-| Value types | Primitives only | Also `struct`, with a fixed memory layout |
+| Value types | Primitives only | Also `struct`, with a fixed memory layout, and arrays stored in place: `int data[16]` ([more](docs/hardware.md)) |
 
 ## Design
 
@@ -187,3 +187,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 8. Threads: `synchronized`, pools, futures, concurrent collections, and training on all processors
 - [x] 9. Wildcard types: `List<?>`, `Map<String, ? extends Shape>`, `instanceof Map<?, ?>`
 - [x] 10. `input()`, fewer and better number types: `bigint` and `decimal`; `short` and `float` only for hardware
+- [x] 11. Arrays stored in place: `byte name[16]` in structs, objects and variables

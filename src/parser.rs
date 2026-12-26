@@ -219,6 +219,10 @@ impl Parser {
         if let Tok::Kw(k) = self.tok() {
             d = d.help(format!("`{}` is a keyword and cannot be used as a name", k.text()));
         }
+        if self.at(P::LBracket) {
+            d = d.help("the length of an array in place goes after the name: `int data[4]`")
+                .help("a reference to an array has none: `int[] data = new int[4]`");
+        }
         self.fail(d)
     }
 

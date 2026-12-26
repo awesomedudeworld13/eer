@@ -21,13 +21,14 @@ impl<'a> Gen<'a> {
             TyKind::Struct(c) => self.struct_name(*c),
             TyKind::Boxed(s) => format!("{}n", self.value_type(*s)),
             TyKind::Ptr(..) => format!("p{}", ty.0),
+            TyKind::Fixed(..) => format!("fixed{}", ty.0),
             kind => unreachable!("not a value with a type of its own: {kind:?}"),
         }
     }
 
     pub(super) fn has_own_type(&self, ty: Ty) -> bool {
         match self.program.types.kind(ty) {
-            TyKind::Struct(_) => true,
+            TyKind::Struct(_) | TyKind::Fixed(..) => true,
             TyKind::Boxed(s) => self.has_own_type(*s),
             _ => false,
         }
@@ -79,6 +80,10 @@ impl<'a> Gen<'a> {
                 if parts.is_empty() {
                     parts.push_str("    char nothing;\n");
                 }
+            }
+            TyKind::Fixed(elem, n) => {
+                self.define(elem, done, out);
+                let _ = writeln!(parts, "    {} v[{n}];", self.cty(elem));
             }
             TyKind::Boxed(s) => {
                 self.define(s, done, out);
@@ -148,6 +153,10 @@ impl<'a> Gen<'a> {
                     }
                     return (align_up(size.max(1), align), align);
                 }
+                TyKind::Fixed(elem, n) => {
+                    let (size, align) = self.layout(*elem);
+                    return (size * n, align);
+                }
                 TyKind::Boxed(value) => {
                     let (size, align) = self.layout(*value);
                     return (align_up(size + 1, align), align);
@@ -179,6 +188,12 @@ impl<'a> Gen<'a> {
                 parts.collect::<Option<Vec<_>>>().map(|parts| parts.concat())
             }
             TyKind::Boxed(value) => inside(".value".into(), *value),
+            TyKind::Fixed(elem, n) => {
+                let each = self.ref_paths(*elem)?;
+                // Beyond the limit, how many there are makes no difference.
+                let count = if each.is_empty() { 0 } else { (*n as usize).min(MAX_REFS + 1) };
+                Some((0..count).flat_map(|i| each.iter().map(move |rest| format!(".v[{i}]{rest}"))).collect())
+            }
             TyKind::Ptr(..) => None,
             _ => Some(Vec::new()),
         }
