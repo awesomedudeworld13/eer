@@ -170,6 +170,70 @@ var best = search.fit(data);
 print(search.best, search.bestScore, best);
 ```
 
+## Save models, and keep the best one
+
+`expModel` saves a trained model in the folder where the program runs. The file gets the name of the variable:
+
+```java
+var forest = new RandomForest(trees = 50);
+forest.fit(data);
+
+expModel(forest);                                // forest.json, which people can read
+expModel(forest, "bin");                         // forest.bin: smaller, and much faster to load
+expModel(forest, name = "models/houses");        // models/houses.json; creates the folder
+
+RandomForest again = loadModel("models/houses");
+print(again.predict(data.x)[0]);
+Model any = loadModel("models/houses");          // if it does not matter which kind it is
+```
+
+`loadModel` works in this program or in another one. The loaded model predicts exactly the same, and still knows the names of the features and classes.
+
+`expBest` compares first. It scores the new model and the saved one on the same test data, and replaces the file only if the new one is better. So one can try settings again and again, and the file always has the best model so far:
+
+```java
+var parts = data.split(0.8);
+var boost = new XGBoost(rounds = 200);
+boost.fit(parts.train);
+if (expBest(boost, parts.test)) print("a new record:", boost.score(parts.test));
+else print("the saved one is still better");
+```
+
+The score is the accuracy for classes and R² for numbers. A lambda sets another one; the higher, the better, so an error gets a minus. The saved model may be of another kind, for which `name` is useful. `bestModel` compares models that are in memory:
+
+```java
+var parts = data.split(0.8);
+var boost = new XGBoost();
+var forest = new RandomForest();
+boost.fit(parts.train);
+forest.fit(parts.train);
+
+Model best = bestModel(parts.test, boost, forest);
+expBest(best, m -> -Metrics.rmse(parts.test.y, m.predict(parts.test.x)), name = "best");
+```
+
+Use rows for the test that the model was not trained with, and always the same ones. `split` does that, as long as its `seed` stays the same.
+
+`PCA`, `KMeans` and `StandardScaler` can be saved, too. They, and classes of your own, are loaded into a new object: `loadModel("pca", new PCA())`. Fields that a subclass adds are saved by `store`, which works in both directions:
+
+```java
+class CarefulForest extends RandomForest {
+    double margin = 0.1;
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("margin", margin);
+    }
+}
+
+var careful = new CarefulForest(margin = 0.2);
+careful.fit(data);
+expModel(careful);
+CarefulForest again = loadModel("careful", new CarefulForest());
+```
+
+No file can hold a lambda. Most of them only matter for training, so the loaded model predicts well without them. A `distance` for `KNearest` or an `activation` for `NeuralNet` is needed for predictions; then `loadModel` asks for an object that has it: `loadModel("near", new KNearest(distance = (a, b) -> ...))`.
+
 ## Use all processors
 
 Forests, boosters, neural networks and matrix products share their work among all processors. The results do not depend on how many there are. Your lambdas for the loss, the learning rate or what happens after a round still run on one thread, one after another. Only a `RandomForest` calls `gain` and `leafValue` from several threads, so these should do nothing but compute.

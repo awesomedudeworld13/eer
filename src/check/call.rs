@@ -157,7 +157,8 @@ impl<'a> Checker<'a> {
             if is_unused && args.last().is_some_and(is_action) {
                 found.retain(|m| self.signature(*m).ret == Ty::VOID);
             }
-            let call = Call { name, at, explicit, args, want, span };
+            let named = self.with_model_name(name, args);
+            let call = Call { name, at, explicit, args: named.as_deref().unwrap_or(args), want, span };
             return self.call_method(&found, None, None, call);
         }
         self.check_anyway(args);
@@ -170,6 +171,25 @@ impl<'a> Checker<'a> {
             self.unknown_name(name, at, "function");
         }
         Expr::error(span)
+    }
+
+    /// `expModel(forest)` saves the model as `forest`, unless the call says another name.
+    fn with_model_name(&self, function: Sym, args: &[Arg]) -> Option<Vec<Arg>> {
+        // How many arguments come before the name.
+        let count = match function.as_str() {
+            "expModel" => 2,
+            "expBest" => 3,
+            _ => return None,
+        };
+        let Ast::Name(variable) = &strip_parens(&args.first()?.value).kind else { return None };
+        if args.len() > count || args.iter().any(|a| a.name.is_some_and(|(n, _)| n.as_str() == "name")) {
+            return None;
+        }
+        let span = args[0].value.span;
+        let value = node(Ast::Str(variable.as_str().into()), span);
+        let mut all = args.to_vec();
+        all.push(Arg { name: Some((Sym::new("name"), span)), value });
+        Some(all)
     }
 
     #[allow(clippy::too_many_arguments)]

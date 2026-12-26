@@ -52,6 +52,13 @@
             throw new IllegalArgumentException("this model predicts numbers; use LogisticRegression for classes");
         }
     }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("fitIntercept", fitIntercept);
+        file.item("coefficients", coefficients);
+        file.item("intercept", intercept);
+    }
 }
 
 /// Least squares: the coefficients with the smallest squared error. With ridge > 0, large
@@ -79,6 +86,11 @@
         Matrix products = a.gram(null);
         for (int c = 0; c < a.cols; c++) products.set(c, c, products.get(c, c) + ridge);
         return products.solve(a.transpose().matmul(b));
+    }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("ridge", ridge);
     }
 }
 
@@ -163,6 +175,14 @@
         double sum = 0;
         for (int i = 0; i < v.length; i++) sum += v[i] * v[i];
         return sum;
+    }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("alpha", alpha);
+        file.item("tolerance", tolerance);
+        file.item("maxRounds", maxRounds);
+        file.item("rounds", rounds);
     }
 }
 
@@ -367,6 +387,18 @@
             h.set(i, i, 1);
         }
     }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("l2", l2);
+        file.item("fitIntercept", fitIntercept);
+        file.item("tolerance", tolerance);
+        file.item("maxRounds", maxRounds);
+        file.item("coefficients", coefficients);
+        file.item("intercepts", intercepts);
+        file.item("outputs", outputs);
+        file.item("width", width);
+    }
 }
 
 /// Classification that treats all features as independent and normally distributed in each class.
@@ -432,6 +464,14 @@
             sum += Math.log(2 * Math.PI * v) + d * d / v;
         }
         return Math.log(prior[k]) - sum / 2;
+    }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("smoothing", smoothing);
+        file.item("prior", prior);
+        file.item("mean", mean);
+        file.item("variance", variance);
     }
 }
 
@@ -530,10 +570,27 @@
         for (int i = 0; i < k; i++) weights[i] /= sum;
         return weights;
     }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("k", k);
+        file.item("weighted", weighted);
+        file.item("known", known);
+        file.item("targets", targets);
+        boolean ownDistance = distance != null;
+        file.item("ownDistance", ownDistance);
+        Object kept = file.keep("distance", distance);
+        if (kept != null) distance = ((double[], double[]) -> double) kept;
+        if (!ownDistance) distance = null;
+        if (ownDistance && distance == null) {
+            throw new IllegalArgumentException("the model was trained with a distance of your own, which no file can hold; "
+                    + "say it again: loadModel(name, new KNearest(distance = (a, b) -> ...))");
+        }
+    }
 }
 
 /// Finds groups of similar rows. Every group has a centre, the mean of its rows.
-@Package("eer.ml") class KMeans {
+@Package("eer.ml") class KMeans implements Storable {
     int clusters = 8;
     int maxRounds = 300;
     double tolerance = 1e-4;         // stop when the centres move less, relative to the variance
@@ -682,11 +739,22 @@
         for (int i = 0; i < values.length; i++) sum += values[i];
         return sum;
     }
+
+    public void store(ModelFile file) {
+        file.item("clusters", clusters);
+        file.item("maxRounds", maxRounds);
+        file.item("tolerance", tolerance);
+        file.item("restarts", restarts);
+        file.item("seed", seed);
+        file.item("centers", centers);
+        file.item("labels", labels);
+        file.item("inertia", inertia);
+    }
 }
 
 /// Principal component analysis: the directions in which the data varies the most, and the data
 /// seen along these directions. Few of them often say almost as much as all features.
-@Package("eer.ml") class PCA {
+@Package("eer.ml") class PCA implements Storable {
     int components = 0;              // how many to keep, 0 for all
 
     double[] mean;
@@ -741,6 +809,14 @@
         }
         return x;
     }
+
+    public void store(ModelFile file) {
+        file.item("components", components);
+        file.item("mean", mean);
+        file.item("directions", directions);
+        file.item("variance", variance);
+        file.item("varianceShare", varianceShare);
+    }
 }
 
 /// What a neuron does with the sum of its inputs. Without it, a network could only add up.
@@ -759,6 +835,18 @@
     @Implicit Activation((Dual) -> Dual formula) {
         name = "formula";
         this.formula = formula;
+    }
+
+    /// A formula cannot be in a file, so a model with one has to be loaded into one that has it.
+    static Activation stored(ModelFile file, Activation activation) {
+        String name = activation.name;
+        file.item("activation", name);
+        Object kept = file.keep("activation", activation);
+        if (!file.isLoading || kept != null) return (Activation) kept;
+        if (!name.equals("formula")) return new Activation(name);
+        if (activation.formula != null) return activation;
+        throw new IllegalArgumentException("the model was trained with an activation of your own, which no file can hold; "
+                + "say it again: loadModel(name, new NeuralNet(activation = x -> ...))");
     }
 
     /// Replaces every value by the activation, and writes its derivative into slope.
@@ -817,6 +905,13 @@
     private double[] input;              // the last batch
     private double[] output;
     private double[] slope;
+
+    /// A layer that has learned already.
+    Layer(int inputs, int outputs, Activation activation, double[] weights) {
+        this(inputs, outputs, activation, 0, new Rng(0));
+        if (weights.length != this.weights.length) throw new IllegalArgumentException("a layer has the wrong size");
+        System.arraycopy(weights, 0, this.weights, 0, weights.length);
+    }
 
     Layer(int inputs, int outputs, Activation activation, int batch, Rng rng) {
         this.inputs = inputs;
@@ -1086,5 +1181,50 @@
         double[] ones = new double[count];
         Arrays.fill(ones, 1);
         return ones;
+    }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("hidden", hidden);
+        file.item("epochs", epochs);
+        file.item("batchSize", batchSize);
+        file.item("l2", l2);
+        file.item("patience", patience);
+        file.item("tolerance", tolerance);
+        file.item("scaleInputs", scaleInputs);
+        file.item("scaleTarget", scaleTarget);
+        file.item("objective", objective);
+        file.item("seed", seed);
+        file.item("bestEpoch", bestEpoch);
+        file.item("trainError", trainError);
+        file.item("validError", validError);
+        file.item("offset", offset);
+        file.item("scale", scale);
+        activation = Activation.stored(file, activation);
+        learningRate = Rate.stored(file, learningRate);
+        trainedLoss = Loss.stored(file, trainedLoss, classes, () -> chooseLoss(classes));
+        if (scaler == null) scaler = new StandardScaler();
+        file.item("scaler", scaler);
+        storeLayers(file);
+    }
+
+    private void storeLayers(ModelFile file) {
+        ModelFile[] parts = file.parts("layers", layers == null ? 0 : layers.length);
+        if (file.isLoading) layers = parts.length == 0 ? null : new Layer[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            Layer layer = layers[i];
+            int inputs = 0, outputs = 0;
+            double[] weights = null;
+            if (!file.isLoading) {
+                inputs = layer.inputs;
+                outputs = layer.outputs;
+                weights = layer.weights;
+            }
+            parts[i].item("inputs", inputs);
+            parts[i].item("outputs", outputs);
+            parts[i].item("weights", weights);
+            if (!file.isLoading) continue;
+            layers[i] = new Layer(inputs, outputs, i == parts.length - 1 ? null : activation, weights);
+        }
     }
 }

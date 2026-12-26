@@ -156,6 +156,7 @@ const STD: &[(&str, &str)] = &[
     ("std/hardware.eer", include_str!("../std/hardware.eer")),
     ("std/ml_data.eer", include_str!("../std/ml_data.eer")),
     ("std/ml_numeric.eer", include_str!("../std/ml_numeric.eer")),
+    ("std/ml_store.eer", include_str!("../std/ml_store.eer")),
     ("std/ml_model.eer", include_str!("../std/ml_model.eer")),
     ("std/ml_trees.eer", include_str!("../std/ml_trees.eer")),
     ("std/ml_models.eer", include_str!("../std/ml_models.eer")),

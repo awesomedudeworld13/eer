@@ -1,0 +1,211 @@
+// Saving models, loading them again, and keeping the better one.
+
+Path folder = Files.createTempDirectory("eer-models");
+int failed = 0;
+
+double[] all(Model model, Matrix x) {
+    return model.classes == 0 ? model.predict(x) : model.predictProba(x).data;
+}
+
+/// Saves and loads in both formats. Every prediction has to stay the same to the last bit.
+void check(Model model, Dataset data, () -> Model fresh = null) {
+    model.fit(data);
+    double[] before = all(model, data.x);
+    for (String type : List.of("json", "bin")) {
+        Path path = expModel(model, type, name = folder + "/m");
+        Model again = fresh == null ? loadModel(path + "") : loadModel(path + "", fresh());
+        boolean isSame = Arrays.equals(before, all(again, data.x)) && again.score(data) == model.score(data);
+        isSame &= again.toString().equals(model.toString());
+        isSame &= Arrays.equals(again.featureNames, model.featureNames) && Arrays.equals(again.classNames, model.classNames);
+        Path twice = expModel(again, type, name = folder + "/twice");
+        isSame &= Arrays.equals(readBytes(path + ""), readBytes(twice + ""));
+        if (!isSame) failed++;
+        print(ModelFile.typeOf(model), type, isSame ? "same" : "DIFFERENT");
+    }
+}
+
+void fails(() -> void job) {
+    try {
+        job();
+        print("no error");
+    } catch (Exception e) {
+        print(e.getClass().getSimpleName() + ":", e.getMessage().replace(folder + "/", ""));
+    }
+}
+
+Matrix points(int rows, long seed) {
+    Rng rng = new Rng(seed);
+    Matrix x = new Matrix(rows, 4);
+    for (int i = 0; i < x.data.length; i++) x.data[i] = rng.nextDouble() * 10 - 5;
+    return x;
+}
+
+Dataset data(int rows, long seed, int classes) {
+    Matrix x = points(rows, seed);
+    double[] y = new double[rows];
+    for (int r = 0; r < rows; r++) {
+        double v = x.get(r, 0) * 2 + x.get(r, 1) * x.get(r, 2) - Math.abs(x.get(r, 3));
+        y[r] = classes == 0 ? v : classes == 2 ? (v > 0 ? 1 : 0) : v > 3 ? 2 : v > -3 ? 1 : 0;
+    }
+    Dataset data = new Dataset(x, y, classes);
+    return data;
+}
+
+class MyForest extends RandomForest {
+    double bonus = 0;
+
+    double[] predictValues(Matrix x) {
+        double[] values = super.predictValues(x);
+        for (int i = 0; i < values.length; i++) values[i] += bonus;
+        return values;
+    }
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("bonus", bonus);
+    }
+}
+
+void main() {
+    Dataset numbers = data(150, 1, 0), two = data(150, 2, 2), three = data(150, 3, 3);
+
+    check(new LinearRegression(), numbers);
+    check(new LinearRegression(ridge = 2), numbers);
+    check(new Lasso(alpha = 0.1), numbers);
+    for (Dataset d : List.of(two, three)) {
+        check(new LogisticRegression(), d);
+        check(new NaiveBayes(), d);
+    }
+    for (Dataset d : List.of(numbers, two, three)) {
+        check(new KNearest(k = 3, weighted = true), d);
+        check(new NeuralNet(hidden = {8, 5}, epochs = 5), d);
+        check(new DecisionTree(maxDepth = 5), d);
+        check(new RandomForest(trees = 7, outOfBag = true), d);
+        check(new GradientBoost(rounds = 9), d);
+        check(new XGBoost(rounds = 9), d);
+    }
+
+    print("--- all losses");
+    for (String name : List.of("absolute", "huber", "squared")) {
+        check(new GradientBoost(rounds = 5, objective = name), numbers);
+        check(new XGBoost(rounds = 5, objective = name), numbers);
+    }
+    Dataset counts = new Dataset(numbers.x, numbers.x.column(0).clone(), 0);
+    for (double& y : counts.y) y = Math.floor(Math.abs(y));
+    check(new XGBoost(rounds = 5, objective = "poisson"), counts);
+    check(new GradientBoost(rounds = 5, objective = "poisson"), counts);
+
+    print("--- lambdas");
+    check(new XGBoost(rounds = 5, loss = (y, p) -> (y - p) * (y - p)), numbers);
+    check(new XGBoost(rounds = 5, loss = (y, p) -> Math.log(1 + Math.exp(-p)) + (1 - y) * p), two);
+    check(new GradientBoost(rounds = 5, gradient = (y, p) -> p - y), numbers);
+    check(new KNearest(distance = (a, b) -> Math.abs(a[0] - b[0])), numbers, () -> new KNearest(distance = (a, b) -> Math.abs(a[0] - b[0])));
+    check(new NeuralNet(hidden = {4}, epochs = 3, activation = x -> x / (1 + Math.abs(x))), two,
+            () -> new NeuralNet(activation = x -> x / (1 + Math.abs(x))));
+    fails(() -> { Model m = loadModel(folder + "/m.bin"); });
+    MyForest mine = new MyForest(trees = 3, bonus = 100);
+    check(mine, numbers, () -> new MyForest());
+    fails(() -> { Model m = loadModel(folder + "/m.json"); });
+
+    print("--- names, categories and missing values");
+    Dataset small = Dataset.load("tests/data/ml/small.csv", target = "kind");
+    check(new XGBoost(rounds = 4), small);
+    XGBoost named = loadModel(folder + "/m.bin");
+    print(named.featureNames, named.classNames);
+
+    print("--- other things");
+    PCA pca = new PCA(components = 2);
+    pca.fit(numbers.x);
+    expModel(pca, name = folder + "/pca");
+    PCA samePca = loadModel(folder + "/pca", new PCA());
+    print(Arrays.equals(pca.transform(two.x).data, samePca.transform(two.x).data));
+    KMeans groups = new KMeans(clusters = 3);
+    groups.fit(numbers.x);
+    expModel(groups, "bin", folder + "/groups");
+    KMeans sameGroups = loadModel(folder + "/groups", new KMeans());
+    print(Arrays.equals(groups.predict(two.x), sameGroups.predict(two.x)), groups.inertia == sameGroups.inertia);
+    StandardScaler scaler = new StandardScaler();
+    scaler.fit(numbers.x);
+    expModel(scaler, name = folder + "/scaler");
+    print(Arrays.equals(scaler.mean, loadModel(folder + "/scaler", new StandardScaler()).mean));
+
+    print("--- the best one");
+    String best = folder + "/best";
+    Dataset test = data(200, 9, 2);
+    RandomForest weak = new RandomForest(trees = 1, maxDepth = 1), strong = new RandomForest(trees = 30);
+    weak.fit(two);
+    strong.fit(two);
+    print(weak.score(test) < strong.score(test));
+    print(expBest(weak, test, name = best), expBest(strong, test, name = best));
+    double[] before = strong.predict(test.x), weakBefore = weak.predict(test.x);
+    print(expBest(weak, test, name = best), expBest(strong, test, name = best));
+    print(Arrays.equals(weakBefore, weak.predict(test.x)), weak.trees);
+    RandomForest winner = loadModel(best);
+    print(Arrays.equals(before, winner.predict(test.x)), winner.trees);
+    LogisticRegression other = new LogisticRegression();
+    other.fit(two);
+    print(expBest(other, test, name = best) == other.score(test) > strong.score(test));
+    print(expBest(weak, m -> -m.score(test), name = best));       // now the lower score wins
+    RandomForest lowest = loadModel(best);
+    print(lowest.trees);
+    print(bestModel(test, weak, strong) == strong, bestModel(m -> -m.score(test), weak, strong) == weak);
+
+    KNearest far = new KNearest(distance = (a, b) -> Math.abs(a[1] - b[1])), near = new KNearest();
+    far.fit(two);
+    near.fit(two);
+    expModel(near, name = folder + "/near");
+    double farScore = far.score(test);
+    expBest(far, test, name = folder + "/near");
+    print(far.score(test) == farScore, near.score(test) != farScore);
+    XGBoost slowing = new XGBoost(rounds = 2, learningRate = r -> 0.25);
+    slowing.fit(two);
+    XGBoost plain = new XGBoost(rounds = 2);
+    plain.fit(two);
+    expModel(plain, name = folder + "/x");
+    expBest(slowing, test, name = folder + "/x");
+    print(slowing.learningRate.at(3));
+
+    print("--- the name of the variable");
+    LinearRegression savedAsThis = new LinearRegression();
+    savedAsThis.fit(numbers);
+    Path path = expModel(savedAsThis);
+    LinearRegression again = loadModel("savedAsThis");
+    print(path, again.intercept == savedAsThis.intercept);
+    Files.delete(path);
+    print(expBest(savedAsThis, numbers, "bin"), Files.exists(Path.of("savedAsThis.bin")));
+    Files.delete(Path.of("savedAsThis.bin"));
+
+    print("--- mistakes");
+    fails(() -> expModel(new RandomForest(), name = folder + "/no"));
+    fails(() -> expModel(savedAsThis, "xml", folder + "/no"));
+    fails(() -> { Model m = loadModel(folder + "/nothing"); });
+    fails(() -> { XGBoost m = loadModel(best); print(m.lambda); });
+    fails(() -> loadModel(best, new XGBoost()));
+    fails(() -> { Model m = loadModel(folder + "/pca"); });
+    expModel(strong, "json", folder + "/both");
+    expModel(strong, "bin", folder + "/both");
+    fails(() -> { Model m = loadModel(folder + "/both"); });
+    writeFile(folder + "/text.json", "hello");
+    fails(() -> { Model m = loadModel(folder + "/text.json"); });
+    writeFile(folder + "/text.json", "{\"format\": \"other\"}");
+    fails(() -> { Model m = loadModel(folder + "/text.json"); });
+    writeFile(folder + "/text.json", "{\"format\": \"eer model\", \"version\": 1, \"type\": \"Lasso\", \"model\": {\"classes\": 0}}");
+    fails(() -> { Model m = loadModel(folder + "/text.json"); });
+
+    // A file that is cut off or damaged gives an exception, or a model, but never a crash.
+    int refused = 0, tries = 0;
+    byte[] whole = readBytes(folder + "/both.bin");
+    for (int cut = 0; cut < whole.length; cut += whole.length / 50) {
+        writeFile(folder + "/cut.bin", Arrays.copyOf(whole, cut));
+        tries++;
+        try { Model m = loadModel(folder + "/cut.bin"); } catch (IllegalArgumentException e) { refused++; }
+    }
+    print(refused == tries);
+    Rng rng = new Rng(4);
+    for (int i = 0; i < 100; i++) {
+        byte[] damaged = whole.clone();
+        damaged[rng.nextInt(400)] ^= (byte) (1 + rng.nextInt(255));
+        writeFile(folder + "/cut.bin", damaged);
+        try { Model m = loadModel(folder + "/cut.bin"); m.predict(test.x); } catch (RuntimeException e) { }
+    }
+    print("failed:", failed);
+}

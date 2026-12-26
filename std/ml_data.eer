@@ -1244,7 +1244,7 @@
 }
 
 /// Shifts and scales every feature so that it has mean 0 and standard deviation 1.
-@Package("eer.ml") class StandardScaler {
+@Package("eer.ml") class StandardScaler implements Storable {
     double[] mean;
     double[] scale;          // 1 for a feature that never changes
 
@@ -1276,5 +1276,10 @@
             for (int c = 0; c < x.cols; c++) x.set(r, c, scaled.get(r, c) * scale[c] + mean[c]);
         }
         return x;
+    }
+
+    public void store(ModelFile file) {
+        file.item("mean", mean);
+        file.item("scale", scale);
     }
 }

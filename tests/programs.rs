@@ -45,11 +45,14 @@ struct Output {
 
 fn eer(args: &[&str], file: &Path) -> Output {
     let input = std::fs::File::open(file.with_extension("in")).map_or(Stdio::null(), Stdio::from);
+    // Programs in a guide write files; those must not end up between the sources.
+    let guides = root().join("target/guides");
+    let folder = if file.starts_with(&guides) { guides } else { root().to_path_buf() };
     let output = Command::new(env!("CARGO_BIN_EXE_eer"))
         .args(args)
         // Relative paths keep the messages the same on every computer.
-        .arg(file.strip_prefix(root()).unwrap())
-        .current_dir(root())
+        .arg(file.strip_prefix(&folder).unwrap())
+        .current_dir(&folder)
         .env("EER_CACHE", root().join("target/eer-test-cache"))
         .env("NO_COLOR", "1")
         .stdin(input)
@@ -224,7 +227,9 @@ fn code_blocks(text: &str) -> Vec<String> {
 fn guides_and_examples() {
     let mut programs = files(&root().join("examples"), "eer");
     let dir = root().join("target/guides");
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink(root().join("tests"), dir.join("tests")).unwrap();
     for guide in files(&root().join("docs"), "md") {
         let name = guide.file_stem().unwrap().to_string_lossy();
         for (i, code) in code_blocks(&std::fs::read_to_string(&guide).unwrap()).iter().enumerate() {

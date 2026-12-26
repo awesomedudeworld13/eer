@@ -1,0 +1,695 @@
+// Saving trained models in files, loading them again, and keeping only the best one.
+
+/// Something that a file can hold: every model, and also `PCA`, `KMeans` and `StandardScaler`.
+@Package("eer.ml") interface Storable {
+    /// Names every field that belongs in the file: `file.item("depth", depth);`. The same method
+    /// saves and loads, because `item` reads the field in one case and sets it in the other. A
+    /// subclass with fields of its own first calls `super.store(file)`.
+    void store(ModelFile file);
+}
+
+/// What a file says about a model, or about a part of it: names with values.
+@Package("eer.ml") final class ModelFile {
+    /// Whether the model gets its fields from here, and not the other way round.
+    final boolean isLoading;
+    private final Map<String, Object> items;
+    private final Map<String, Object> kept;          // what no file can hold, see keep()
+
+    private ModelFile(boolean isLoading, Map<String, Object> items, Map<String, Object> kept) {
+        this.isLoading = isLoading;
+        this.items = items;
+        this.kept = kept;
+    }
+
+    // ----- items -----
+
+    void item(String name, int& value) {
+        if (isLoading) value = (int) whole(name);
+        else items.put(name, (Object) (long) value);
+    }
+    void item(String name, long& value) {
+        if (isLoading) value = whole(name);
+        else items.put(name, (Object) value);
+    }
+    void item(String name, double& value) {
+        if (isLoading) {
+            Object found = find(name);
+            value = found == null ? Double.NaN : ((Number) found).doubleValue();
+        } else {
+            items.put(name, (Object) value);
+        }
+    }
+    void item(String name, boolean& value) {
+        if (isLoading) value = (boolean) find(name);
+        else items.put(name, (Object) value);
+    }
+    void item(String name, String& value) {
+        if (isLoading) value = (String) find(name);
+        else items.put(name, value);
+    }
+    void item(String name, double[]& value) {
+        if (isLoading) value = numbers(find(name));
+        else items.put(name, value);
+    }
+    void item(String name, int[]& value) {
+        if (isLoading) value = wholes(numbers(find(name)));
+        else items.put(name, value);
+    }
+    void item(String name, boolean[]& value) {
+        if (isLoading) {
+            double[] found = numbers(find(name));
+            value = found == null ? null : new boolean[found.length];
+            for (int i = 0; found != null && i < found.length; i++) value[i] = found[i] != 0;
+        } else {
+            int[] bits = value == null ? null : new int[value.length];
+            for (int i = 0; value != null && i < value.length; i++) bits[i] = value[i] ? 1 : 0;
+            items.put(name, bits);
+        }
+    }
+    void item(String name, String[]& value) {
+        if (isLoading) value = texts(find(name));
+        else items.put(name, listOf(value));
+    }
+    void item(String name, String[][]& value) {
+        if (isLoading) {
+            Object[] found = list(find(name));
+            value = found == null ? null : new String[found.length][];
+            for (int i = 0; found != null && i < found.length; i++) value[i] = texts(found[i]);
+        } else {
+            Object[] rows = value == null ? null : new Object[value.length];
+            for (int i = 0; value != null && i < value.length; i++) rows[i] = listOf(value[i]);
+            items.put(name, rows);
+        }
+    }
+    void item(String name, Matrix& value) {
+        if (!isLoading && value == null) {
+            items.put(name, null);
+            return;
+        }
+        if (isLoading && find(name) == null) {
+            value = null;
+            return;
+        }
+        ModelFile file = part(name);
+        int rows = isLoading ? 0 : value.rows, cols = isLoading ? 0 : value.cols;
+        double[] data = isLoading ? null : value.data;
+        file.item("rows", rows);
+        file.item("cols", cols);
+        file.item("data", data);
+        if (isLoading) value = new Matrix(rows, cols, data);
+    }
+
+    /// Saves or loads something that has fields itself.
+    void item(String name, Storable value) { value.store(part(name)); }
+
+    /// A part with items of its own.
+    ModelFile part(String name) {
+        if (isLoading) return new ModelFile(true, fields(find(name)), new HashMap<String, Object>());
+        ModelFile file = new ModelFile(false, new LinkedHashMap<String, Object>(), new HashMap<String, Object>());
+        items.put(name, file.items);
+        return file;
+    }
+
+    /// Many parts of the same kind. `count` is how many there are when saving.
+    ModelFile[] parts(String name, int count) {
+        Object[] all = isLoading ? list(find(name)) : new Object[count];
+        if (all == null) throw broken(name);
+        ModelFile[] files = new ModelFile[all.length];
+        for (int i = 0; i < files.length; i++) {
+            if (!isLoading) all[i] = new LinkedHashMap<String, Object>();
+            files[i] = new ModelFile(isLoading, fields(all[i]), new HashMap<String, Object>());
+        }
+        if (!isLoading) items.put(name, all);
+        return files;
+    }
+
+    /// Whether the file has an item, for models that got new fields since it was saved.
+    boolean has(String name) { return items.containsKey(name); }
+
+    /// For objects with lambdas, which are not written. If the model gets back what it was a moment
+    /// ago, this gives the object of that time, and otherwise null.
+    Object keep(String name, Object now) {
+        if (isLoading) return kept.get(name);
+        kept.put(name, now);
+        return now;
+    }
+
+    /// Remembers what a model is, to undo a change of it with into().
+    static ModelFile memoryOf(Storable model) {
+        ModelFile file = ModelFile.of(model);
+        return new ModelFile(true, file.items, file.kept);
+    }
+
+    // ----- from what a file holds to what a field needs -----
+
+    private Object find(String name) {
+        if (!items.containsKey(name)) throw broken(name);
+        return items.get(name);
+    }
+    private long whole(String name) {
+        if (find(name) instanceof Number n) return n.longValue();
+        throw broken(name);
+    }
+    private static IllegalArgumentException broken(String name) {
+        return new IllegalArgumentException("this is no complete model: \"" + name + "\" is missing or wrong");
+    }
+
+    private static double[] numbers(Object found) {
+        if (found == null) return null;
+        if (found instanceof double[] numbers) return numbers;
+        if (found instanceof int[] whole) {
+            double[] numbers = new double[whole.length];
+            for (int i = 0; i < whole.length; i++) numbers[i] = whole[i];
+            return numbers;
+        }
+        throw broken("numbers");
+    }
+    private static int[] wholes(double[] numbers) {
+        if (numbers == null) return null;
+        int[] whole = new int[numbers.length];
+        for (int i = 0; i < whole.length; i++) whole[i] = (int) numbers[i];
+        return whole;
+    }
+    /// A list of nothing but `null` looks like numbers that are missing.
+    private static Object[] list(Object found) {
+        if (found instanceof double[] missing) return new Object[missing.length];
+        return (Object[]) found;
+    }
+    private static String[] texts(Object found) {
+        Object[] all = list(found);
+        if (all == null) return null;
+        String[] texts = new String[all.length];
+        for (int i = 0; i < texts.length; i++) texts[i] = (String) all[i];
+        return texts;
+    }
+    private static Object[] listOf(String[] texts) {
+        if (texts == null) return null;
+        Object[] all = new Object[texts.length];
+        for (int i = 0; i < all.length; i++) all[i] = texts[i];
+        return all;
+    }
+    private static Map<String, Object> fields(Object found) {
+        if (found instanceof Map<String, Object> fields) return fields;
+        throw broken("fields");
+    }
+
+    // ----- whole files -----
+
+    private static final String FORMAT = "eer model";
+
+    static ModelFile of(Storable model) {
+        if (model instanceof Model m && m.features == 0) {
+            throw new IllegalStateException("the " + typeOf(model) + " has not been trained yet, so there is nothing to save");
+        }
+        ModelFile file = new ModelFile(false, new LinkedHashMap<String, Object>(), new HashMap<String, Object>());
+        file.items.put("format", FORMAT);
+        file.items.put("version", (Object) 1L);
+        file.items.put("type", typeOf(model));
+        ModelFile fields = file.part("model");
+        model.store(new ModelFile(false, fields.items, file.kept));
+        return file;
+    }
+    static String typeOf(Storable model) { return model.getClass().getSimpleName(); }
+
+    String type() { return (String) find("type"); }
+
+    /// Gives a model everything that this file says.
+    void into(Storable model) {
+        if (!type().equals(typeOf(model))) {
+            throw new IllegalArgumentException("the file has a " + type() + ", not a " + typeOf(model));
+        }
+        model.store(new ModelFile(true, fields(find("model")), kept));
+    }
+
+    /// Writes a new file first and then gives it its name, so that no mistake can destroy an old one.
+    void write(Path path) {
+        byte[] bytes = isText(path) ? (new JsonWriter().write(items) + "\n").getBytes() : new ModelBytes().write(items);
+        Path folder = path.toAbsolutePath().getParent();
+        if (folder != null) Files.createDirectories(folder);
+        Path fresh = Path.of(path + ".new");
+        Files.write(fresh, bytes);
+        Files.move(fresh, path, StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    static ModelFile read(Path path) {
+        byte[] bytes = Files.readAllBytes(path);
+        Object all;
+        try {
+            all = ModelBytes.fits(bytes) ? new ModelBytes(bytes).read() : new JsonReader(new String(bytes)).read();
+        } catch (IndexOutOfBoundsException e) {
+            throw new IllegalArgumentException(path + " ends too early");
+        }
+        if (all instanceof Map<String, Object> fields && FORMAT.equals(fields.get("format"))) {
+            return new ModelFile(true, fields, new HashMap<String, Object>());
+        }
+        throw new IllegalArgumentException(path + " is not a saved model");
+    }
+
+    private static boolean isText(Path path) { return path.toString().endsWith(".json"); }
+}
+
+/// Finds the files of models, and compares what is in them.
+@Package("eer.ml") final class ModelStore {
+    private static final String[] TYPES = {"json", "bin"};
+
+    private static boolean hasType(String name) {
+        for (String type : TYPES) if (name.endsWith("." + type)) return true;
+        return false;
+    }
+
+    /// The file for a name such as "forest", "forest.bin" or "models/forest".
+    static Path fileFor(Storable model, String type, String name) {
+        if (name == null) name = ModelFile.typeOf(model);
+        if (hasType(name)) return Path.of(name);
+        if (type.startsWith(".")) type = type.substring(1);
+        if (!hasType("." + type)) {
+            throw new IllegalArgumentException("a model is saved as \"json\" or \"bin\", not as \"" + type + "\"");
+        }
+        return Path.of(name + "." + type);
+    }
+
+    static Path find(String name) {
+        if (hasType(name)) return Path.of(name);
+        List<Path> found = new ArrayList<>();
+        for (String type : TYPES) {
+            Path path = Path.of(name + "." + type);
+            if (Files.exists(path)) found.add(path);
+        }
+        if (found.size() == 1) return found[0];
+        if (found.isEmpty()) throw new NoSuchFileException(name + ".json");
+        throw new IllegalArgumentException("there are both " + found[0] + " and " + found[1] + "; say which one");
+    }
+
+    static Model create(ModelFile file) {
+        Model model = switch (file.type()) {
+            case "LinearRegression" -> new LinearRegression();
+            case "Lasso" -> new Lasso();
+            case "LogisticRegression" -> new LogisticRegression();
+            case "NaiveBayes" -> new NaiveBayes();
+            case "KNearest" -> new KNearest();
+            case "NeuralNet" -> new NeuralNet();
+            case "DecisionTree" -> new DecisionTree();
+            case "RandomForest" -> new RandomForest();
+            case "GradientBoost" -> new GradientBoost();
+            case "XGBoost" -> new XGBoost();
+            default -> throw new IllegalArgumentException("the file has a " + file.type()
+                    + "; to load it, say what to put it into: loadModel(name, new " + file.type() + "())");
+        };
+        file.into(model);
+        return model;
+    }
+
+    /// The score of the model in a file. One of the same type as `model` is put into that for a
+    /// moment, because a class or a lambda of the user cannot be created from a file.
+    static double savedScore(Path path, Model model, (Model) -> double score) {
+        ModelFile saved = ModelFile.read(path);
+        if (!saved.type().equals(ModelFile.typeOf(model))) return score(create(saved));
+        ModelFile now = ModelFile.memoryOf(model);
+        try {
+            saved.into(model);
+            return score(model);
+        } finally {
+            now.into(model);
+        }
+    }
+
+    static boolean saveBest(Model model, (Model) -> double score, Path path) {
+        double fresh = score(model);
+        if (Double.isNaN(fresh)) throw new IllegalArgumentException("the score of the model is NaN");
+        if (Files.exists(path)) {
+            double old = savedScore(path, model, score);
+            if (fresh <= old) return false;
+        }
+        ModelFile.of(model).write(path);
+        return true;
+    }
+
+    static Model best((Model) -> double score, Model... models) {
+        if (models.length == 0) throw new IllegalArgumentException("there are no models to compare");
+        Model best = null;
+        double highest = Double.NaN;
+        for (Model model : models) {
+            double value = score(model);
+            if (best == null || value > highest || Double.isNaN(highest) && !Double.isNaN(value)) {
+                best = model;
+                highest = value;
+            }
+        }
+        return best;
+    }
+}
+
+// ----- text -----
+
+/// Writes JSON. `null` stands for NaN among numbers, because JSON has none, and 1e999 for infinity.
+@Package("eer.ml") final class JsonWriter {
+    private final StringBuilder out = new StringBuilder();
+
+    String write(Object value) {
+        add(value, "\n");
+        return out.toString();
+    }
+
+    private void add(Object value, String line) {
+        if (value instanceof Map<String, Object> fields) {
+            out.append('{');
+            String inner = line + "  ";
+            boolean isFirst = true;
+            for (var field : fields.entrySet()) {
+                if (!isFirst) out.append(',');
+                isFirst = false;
+                out.append(inner);
+                text(field.getKey());
+                out.append(": ");
+                add(field.getValue(), inner);
+            }
+            out.append(line).append('}');
+        } else if (value instanceof double[] numbers) {
+            out.append('[');
+            for (int i = 0; i < numbers.length; i++) {
+                if (i > 0) out.append(", ");
+                number(numbers[i]);
+            }
+            out.append(']');
+        } else if (value instanceof int[] numbers) {
+            out.append('[');
+            for (int i = 0; i < numbers.length; i++) {
+                if (i > 0) out.append(", ");
+                out.append(numbers[i]);
+            }
+            out.append(']');
+        } else if (value instanceof Object[] all) {
+            out.append('[');
+            for (int i = 0; i < all.length; i++) {
+                if (i > 0) out.append(", ");
+                add(all[i], line);
+            }
+            out.append(']');
+        } else if (value instanceof Double number) {
+            number(number);
+        } else if (value instanceof String s) {
+            text(s);
+        } else {
+            out.append(value);           // whole numbers, true, false and null
+        }
+    }
+
+    private void number(double value) {
+        if (Double.isNaN(value)) out.append("null");
+        else if (Double.isInfinite(value)) out.append(value > 0 ? "1e999" : "-1e999");
+        else out.append(value);
+    }
+
+    private void text(String s) {
+        out.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '"' || c == '\\') out.append('\\').append(c);
+            else if (c == '\n') out.append("\\n");
+            else if (c < ' ') out.append(String.format("\\u%04x", (int) c));
+            else out.append(c);
+        }
+        out.append('"');
+    }
+}
+
+/// Reads JSON. A list of numbers becomes a `double[]`, and any other list an `Object[]`.
+@Package("eer.ml") final class JsonReader {
+    private final String text;
+    private int at;
+
+    JsonReader(String text) { this.text = text; }
+
+    Object read() {
+        Object value = value();
+        skip();
+        if (at < text.byteSize()) throw wrong();
+        return value;
+    }
+
+    private String part(int from, int to) {
+        ubyte[] bytes = new ubyte[to - from];
+        text.copyPart(from, to, bytes, 0);
+        return String.fromBytes(bytes, 0, bytes.length);
+    }
+
+    private IllegalArgumentException wrong() {
+        return new IllegalArgumentException("this is not JSON (at byte " + at + ")");
+    }
+
+    private void skip() {
+        while (at < text.byteSize() && (text.byteAt(at) == ' ' || 9 <= text.byteAt(at) && text.byteAt(at) <= 13)) at++;
+    }
+    private int next() {
+        skip();
+        return at < text.byteSize() ? text.byteAt(at) : -1;
+    }
+    private boolean eat(char c) {
+        if (next() != c) return false;
+        at++;
+        return true;
+    }
+    private void expect(char c) {
+        if (!eat(c)) throw wrong();
+    }
+    private boolean eatWord(String word) {
+        for (int i = 0; i < word.length(); i++) {
+            if (at + i >= text.byteSize() || text.byteAt(at + i) != word.byteAt(i)) return false;
+        }
+        at += word.length();
+        return true;
+    }
+
+    private Object value() {
+        int c = next();
+        if (c == '{') return fields();
+        if (c == '[') return list();
+        if (c == '"') return string();
+        if (eatWord("null")) return null;
+        if (eatWord("true")) return (Object) true;
+        if (eatWord("false")) return (Object) false;
+        String digits = digits();
+        try {
+            for (int i = 0; i < digits.length(); i++) {
+                char d = digits.charAt(i);
+                if (d == '.' || d == 'e' || d == 'E') return (Object) Double.parseDouble(digits);
+            }
+            return (Object) Long.parseLong(digits);
+        } catch (NumberFormatException e) {
+            throw wrong();
+        }
+    }
+
+    private String digits() {
+        int from = at;
+        while (at < text.byteSize()) {
+            int c = text.byteAt(at);
+            if (!('0' <= c && c <= '9' || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E')) break;
+            at++;
+        }
+        if (at == from) throw wrong();
+        return part(from, at);
+    }
+
+    private Map<String, Object> fields() {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        expect('{');
+        if (eat('}')) return fields;
+        do {
+            if (next() != '"') throw wrong();
+            String name = string();
+            expect(':');
+            fields.put(name, value());
+        } while (eat(','));
+        expect('}');
+        return fields;
+    }
+
+    private Object list() {
+        expect('[');
+        double[] numbers = new double[8];
+        int count = 0;
+        if (eat(']')) return new double[0];
+        do {
+            int c = next();
+            if (c == '{' || c == '[' || c == '"' || c == 't' || c == 'f') return others(numbers, count);
+            if (count == numbers.length) numbers = Arrays.copyOf(numbers, count * 2);
+            try {
+                numbers[count++] = eatWord("null") ? Double.NaN : Double.parseDouble(digits());
+            } catch (NumberFormatException e) {
+                throw wrong();
+            }
+        } while (eat(','));
+        expect(']');
+        return Arrays.copyOf(numbers, count);
+    }
+
+    /// The rest of a list that is not one of numbers. What came before has to be `null`.
+    private Object[] others(double[] before, int count) {
+        List<Object> all = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            if (!Double.isNaN(before[i])) throw wrong();
+            all.add(null);
+        }
+        do all.add(value()); while (eat(','));
+        expect(']');
+        return all.toArray();
+    }
+
+    private String string() {
+        expect('"');
+        StringBuilder made = new StringBuilder();
+        int from = at;
+        while (true) {
+            if (at >= text.byteSize()) throw wrong();
+            int c = text.byteAt(at++);
+            if (c != '"' && c != '\\') continue;
+            made.append(part(from, at - 1));
+            if (c == '"') return made.toString();
+            int e = at < text.byteSize() ? text.byteAt(at++) : -1;
+            switch (e) {
+                case '"', '\\', '/' -> made.append((char) e);
+                case 'n' -> made.append('\n');
+                case 't' -> made.append('\t');
+                case 'r' -> made.append('\r');
+                case 'b' -> made.append('\b');
+                case 'f' -> made.append('\f');
+                case 'u' -> {
+                    if (at + 4 > text.byteSize()) throw wrong();
+                    made.append((char) Integer.parseInt(part(at, at + 4), 16));
+                    at += 4;
+                }
+                default -> throw wrong();
+            }
+            from = at;
+        }
+    }
+}
+
+// ----- bytes -----
+
+/// The same as bytes: smaller, and much faster to read. Every value starts with a byte for its kind.
+@Package("eer.ml") final class ModelBytes {
+    private static final byte[] MARK = {'E', 'E', 'R', 'M', 'O', 'D', 'E', 'L'};
+
+    private byte[] bytes;
+    private int at;
+
+    ModelBytes() { bytes = new byte[1024]; }
+    ModelBytes(byte[] bytes) { this.bytes = bytes; }
+
+    static boolean fits(byte[] bytes) {
+        return bytes.length >= MARK.length && Arrays.equals(Arrays.copyOf(bytes, MARK.length), MARK);
+    }
+
+    byte[] write(Object value) {
+        for (byte b : MARK) number(b, 1);
+        add(value);
+        return Arrays.copyOf(bytes, at);
+    }
+    Object read() {
+        at = MARK.length;
+        return value();
+    }
+
+    private void number(long value, int size) {
+        if (at + size > bytes.length) bytes = Arrays.copyOf(bytes, Math.max(bytes.length * 2, at + size));
+        for (int i = 0; i < size; i++) bytes[at++] = (byte) (value >> 8 * i);
+    }
+    private long number(int size) {
+        long value = 0;
+        for (int i = 0; i < size; i++) value |= (bytes[at++] & 0xFFL) << 8 * i;
+        return value;
+    }
+    /// A length. A wrong one must not ask for more memory than the file could fill.
+    private int length(int size) {
+        int length = (int) number(4);
+        if (length < 0 || (long) length * size > bytes.length - at) throw new IndexOutOfBoundsException("length " + length);
+        return length;
+    }
+
+    private void text(String s) {
+        byte[] all = s.getBytes();
+        number(all.length, 4);
+        for (byte b : all) number(b, 1);
+    }
+    private String text() {
+        int length = length(1);
+        at += length;
+        return new String(Arrays.copyOfRange(bytes, at - length, at));
+    }
+
+    private void add(Object value) {
+        if (value == null) {
+            number(0, 1);
+        } else if (value instanceof Boolean b) {
+            number(1, 1);
+            number(b ? 1 : 0, 1);
+        } else if (value instanceof Long whole) {
+            number(2, 1);
+            number(whole, 8);
+        } else if (value instanceof Double number) {
+            number(3, 1);
+            number(Double.doubleToRawLongBits(number), 8);
+        } else if (value instanceof String s) {
+            number(4, 1);
+            text(s);
+        } else if (value instanceof double[] numbers) {
+            number(5, 1);
+            number(numbers.length, 4);
+            for (double x : numbers) number(Double.doubleToRawLongBits(x), 8);
+        } else if (value instanceof int[] numbers) {
+            number(6, 1);
+            number(numbers.length, 4);
+            for (int x : numbers) number(x, 4);
+        } else if (value instanceof Object[] all) {
+            number(7, 1);
+            number(all.length, 4);
+            for (Object o : all) add(o);
+        } else {
+            Map<String, Object> fields = (Map<String, Object>) value;
+            number(8, 1);
+            number(fields.size(), 4);
+            for (var field : fields.entrySet()) {
+                text(field.getKey());
+                add(field.getValue());
+            }
+        }
+    }
+
+    private Object value() {
+        int kind = (int) number(1);
+        switch (kind) {
+            case 0: return null;
+            case 1: return (Object) (number(1) != 0);
+            case 2: return (Object) number(8);
+            case 3: return (Object) Double.longBitsToDouble(number(8));
+            case 4: return text();
+            case 5: {
+                double[] numbers = new double[length(8)];
+                for (int i = 0; i < numbers.length; i++) numbers[i] = Double.longBitsToDouble(number(8));
+                return numbers;
+            }
+            case 6: {
+                int[] numbers = new int[length(4)];
+                for (int i = 0; i < numbers.length; i++) numbers[i] = (int) number(4);
+                return numbers;
+            }
+            case 7: {
+                Object[] all = new Object[length(1)];
+                for (int i = 0; i < all.length; i++) all[i] = value();
+                return all;
+            }
+            case 8: {
+                Map<String, Object> fields = new LinkedHashMap<>();
+                int count = length(1);
+                for (int i = 0; i < count; i++) {
+                    String name = text();
+                    fields.put(name, value());
+                }
+                return fields;
+            }
+            default: throw new IllegalArgumentException("this is not a saved model");
+        }
+    }
+}

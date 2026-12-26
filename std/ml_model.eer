@@ -2,7 +2,7 @@
 
 /// The base of everything that learns to predict a target. A subclass needs fit() and one of
 /// predictValues() for regression and predictProba() for classification.
-@Package("eer.ml") abstract class Model {
+@Package("eer.ml") abstract class Model implements Storable {
     int classes;               // the number of classes seen by fit, 0 for regression
     int features;              // the number of features seen by fit
     String[] featureNames;     // set by fit(Dataset), otherwise null
@@ -67,6 +67,17 @@
 
     double[] targetOf(Dataset data) {
         return classNames == null ? data.y : data.targetFor(classNames);
+    }
+
+    // ----- saving and loading -----
+
+    /// Names the fields that a file holds, see Storable.
+    public void store(ModelFile file) {
+        file.item("classes", classes);
+        file.item("features", features);
+        file.item("featureNames", featureNames);
+        file.item("classNames", classNames);
+        file.item("categories", categories);
     }
 
     String toString() {
@@ -233,6 +244,58 @@
     static double sigmoid(double raw) {
         return 1 / (1 + Math.exp(-raw));
     }
+
+    /// Whether a prediction from a formula of the user is the log-odds of class 1.
+    boolean givesOdds() {
+        return false;
+    }
+
+    /// Saves which loss a model was trained with, or finds it again. The formula of a lambda cannot
+    /// be in a file, but predictions do not need it. `own` makes a loss of the user's own class.
+    static Loss stored(ModelFile file, Loss trained, int classes, () -> Loss own) {
+        ModelFile part = file.part("loss");
+        String type = trained == null ? null : trained.getClass().getSimpleName();
+        if (trained instanceof GradientLoss) type = "FormulaLoss";       // both predict the same way
+        boolean givesOdds = trained != null && trained.givesOdds();
+        double share = 0, delta = 0;
+        if (trained instanceof HuberLoss huber) {
+            share = huber.share;
+            delta = huber.delta;
+        }
+        part.item("type", type);
+        part.item("givesOdds", givesOdds);
+        part.item("share", share);
+        part.item("delta", delta);
+        Object kept = file.keep("loss", trained);
+        if (!file.isLoading || kept != null) return (Loss) kept;
+        switch (type) {
+            case null: return null;
+            case "SquaredLoss": return new SquaredLoss();
+            case "AbsoluteLoss": return new AbsoluteLoss();
+            case "HuberLoss": {
+                HuberLoss huber = new HuberLoss(share);
+                huber.delta = delta;
+                return huber;
+            }
+            case "PoissonLoss": return new PoissonLoss();
+            case "LogisticLoss": return new LogisticLoss();
+            case "SoftmaxLoss": return new SoftmaxLoss(classes);
+            case "XGBoostAbsolute": return new XGBoostAbsolute();
+            case "XGBoostLogistic": return new XGBoostLogistic();
+            case "XGBoostSoftmax": return new XGBoostSoftmax(classes);
+            case "XGBoostPoisson": return new XGBoostPoisson();
+            case "FormulaLoss": {
+                Loss loss = own();
+                return loss instanceof FormulaLoss || loss instanceof GradientLoss ? loss : new FormulaLoss(null, givesOdds);
+            }
+            default: {
+                Loss loss = own();
+                if (loss.getClass().getSimpleName().equals(type)) return loss;
+                throw new IllegalArgumentException("the model was trained with a " + type
+                        + "; load it into a model whose chooseLoss() gives one: loadModel(name, new ...)");
+            }
+        }
+    }
 }
 
 /// A loss with one raw prediction p per row. To train with your own loss, extend this class and
@@ -349,6 +412,10 @@
         }
     }
 
+    boolean givesOdds() {
+        return probability;
+    }
+
     double transform(double p) {
         return probability ? sigmoid(p) : p;
     }
@@ -386,6 +453,10 @@
 
     double hessian(double y, double p) {
         return second == null ? 1 : second(y, p);
+    }
+
+    boolean givesOdds() {
+        return probability;
     }
 
     double transform(double p) {
@@ -832,9 +903,25 @@
 /// The learning rate: a number, or a function of the round: `round -> 0.1 * Math.pow(0.99, round)`.
 @Package("eer.ml") class Rate {
     private final (int) -> double rate;
+    final double always;             // NaN for a function
 
-    @Implicit Rate(double always) { rate = round -> always; }
-    @Implicit Rate((int) -> double rate) { this.rate = rate; }
+    @Implicit Rate(double always) {
+        rate = round -> always;
+        this.always = always;
+    }
+    @Implicit Rate((int) -> double rate) {
+        this.rate = rate;
+        always = Double.NaN;
+    }
+
+    /// A function cannot be in a file. Then the model keeps the rate that it has.
+    static Rate stored(ModelFile file, Rate rate) {
+        double always = rate.always;
+        file.item("learningRate", always);
+        Object kept = file.keep("learningRate", rate);
+        if (!file.isLoading || kept != null) return (Rate) kept;
+        return Double.isNaN(always) ? rate : new Rate(always);
+    }
 
     double at(int round) { return rate(round); }
 }

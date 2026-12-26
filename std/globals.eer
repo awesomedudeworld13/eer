@@ -184,4 +184,37 @@
     static LocalDate today() { return LocalDate.now(); }
     /// The date and the time.
     static LocalDateTime now() { return LocalDateTime.now(); }
+
+    // ----- trained models -----
+
+    /// `expModel(forest)` saves a trained model as `forest.json` in the folder where the program runs,
+    /// `expModel(forest, "bin")` as the smaller `forest.bin`. The compiler takes the name of the
+    /// variable; `name = "models/houses"` sets another one. Returns the path of the file.
+    static Path expModel(Storable model, String type = "json", String name = null) {
+        Path path = ModelStore.fileFor(model, type, name);
+        ModelFile.of(model).write(path);
+        return path;
+    }
+
+    /// The same, but only if the model has a higher score on the test data than the one that is
+    /// saved already. Returns whether it was saved.
+    static boolean expBest(Model model, Dataset test, String type = "json", String name = null) {
+        return ModelStore.saveBest(model, m -> m.score(test), ModelStore.fileFor(model, type, name));
+    }
+    /// With a score of your own: `expBest(forest, m -> -Metrics.rmse(y, m.predict(x)))`.
+    static boolean expBest(Model model, (Model) -> double score, String type = "json", String name = null) {
+        return ModelStore.saveBest(model, score, ModelStore.fileFor(model, type, name));
+    }
+
+    /// The model with the highest score: `bestModel(test, forest, boost, net)`.
+    static Model bestModel(Dataset test, Model... models) { return ModelStore.best(m -> m.score(test), models); }
+    static Model bestModel((Model) -> double score, Model... models) { return ModelStore.best(score, models); }
+
+    /// Loads a saved model: `RandomForest forest = loadModel("forest");`.
+    static <T extends Model> T loadModel(String name) { return (T) ModelStore.create(ModelFile.read(ModelStore.find(name))); }
+    /// Loads it into a model that is there already, which a class of your own or a lambda needs.
+    static <T extends Storable> T loadModel(String name, T into) {
+        ModelFile.read(ModelStore.find(name)).into(into);
+        return into;
+    }
 }

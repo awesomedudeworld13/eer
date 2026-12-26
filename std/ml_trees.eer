@@ -590,6 +590,49 @@
     public String toString() {
         return describe(null);
     }
+
+    // ----- saving -----
+
+    /// Saves the trees of a model, or loads them.
+    static Tree[] stored(ModelFile file, String name, Tree[] trees) {
+        ModelFile[] parts = file.parts(name, trees == null ? 0 : trees.length);
+        if (file.isLoading) trees = parts.length == 0 ? null : new Tree[parts.length];
+        for (int i = 0; i < parts.length; i++) {
+            int outputs = file.isLoading ? 0 : trees[i].outputs;
+            parts[i].item("outputs", outputs);
+            if (file.isLoading) trees[i] = new Tree(outputs);
+            trees[i].store(parts[i]);
+        }
+        return trees;
+    }
+
+    private void store(ModelFile file) {
+        if (!file.isLoading) shrink();
+        file.item("child", child);
+        file.item("feature", feature);
+        file.item("threshold", threshold);
+        file.item("missingLeft", missingLeft);
+        file.item("value", value);
+        file.item("gain", gain);
+        file.item("cover", cover);
+        size = child.length;
+        if (file.isLoading) check();
+    }
+
+    /// Gives back the room for nodes that never came.
+    private void shrink() {
+        if (child.length > size) resize(size);
+    }
+
+    /// A damaged file must not send a prediction in circles or out of the arrays.
+    private void check() {
+        boolean isFine = size > 0 && feature.length == size && threshold.length == size && missingLeft.length == size
+                && value.length == size * outputs && gain.length == size && cover.length == size;
+        for (int node = 0; isFine && node < size; node++) {
+            isFine = child[node] == 0 || child[node] > node && child[node] < size - 1 && feature[node] >= 0;
+        }
+        if (!isFine) throw new IllegalArgumentException("a tree in the file is damaged");
+    }
 }
 
 /// Grows a tree from the root down; every tree model shares this builder. The rules come from the
@@ -1121,6 +1164,16 @@
         if (sum == 0) return;
         for (int i = 0; i < importance.length; i++) importance[i] /= sum;
     }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("maxDepth", maxDepth);
+        file.item("minSamplesSplit", minSamplesSplit);
+        file.item("minSamplesLeaf", minSamplesLeaf);
+        file.item("minChildWeight", minChildWeight);
+        file.item("maxFeatures", maxFeatures);
+        file.item("seed", seed);
+    }
 }
 
 /// Trees whose leaves predict the mean target of their rows, or the share of every class. The sums
@@ -1274,6 +1327,12 @@
         normalise(sums);
         return sums;
     }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("criterion", criterion);
+        grown = Tree.stored(file, "trees", grown);
+    }
 }
 
 /// A single decision tree for classification or regression, as in scikit-learn.
@@ -1370,6 +1429,14 @@
         if (classes == 0) return Metrics.r2(targets, means);
         Matrix probability = classes == 2 ? withComplement(means) : new Matrix(count, outputs, means);
         return Metrics.accuracy(targets, mostLikely(probability));
+    }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("treeCount", trees);
+        file.item("bootstrap", bootstrap);
+        file.item("outOfBag", outOfBag);
+        file.item("oobScore", oobScore);
     }
 }
 
@@ -1710,6 +1777,22 @@
         normalise(sums);
         return sums;
     }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("rounds", rounds);
+        file.item("subsample", subsample);
+        file.item("objective", objective);
+        file.item("huberShare", huberShare);
+        file.item("patience", patience);
+        file.item("start", start);
+        file.item("bestRound", bestRound);
+        file.item("bestError", bestError);
+        learningRate = Rate.stored(file, learningRate);
+        trainedLoss = Loss.stored(file, trainedLoss, classes, () -> chooseLoss(classes));
+        Tree[] trees = Tree.stored(file, "trees", grown == null ? null : grown.toArray(new Tree[0]));
+        if (file.isLoading) grown = trees == null ? null : new ArrayList<Tree>(Arrays.asList(trees));
+    }
 }
 
 /// Gradient boosting as in scikit-learn. Every tree is fitted to the gradients by least squares, so
@@ -1908,6 +1991,17 @@
             case "cover": case "totalCover": return tree.cover[node];
             default: throw new IllegalArgumentException("unknown importance \"" + kind + "\"");
         }
+    }
+
+    public void store(ModelFile file) {
+        super.store(file);
+        file.item("lambda", lambda);
+        file.item("alpha", alpha);
+        file.item("gamma", gamma);
+        file.item("colsampleByTree", colsampleByTree);
+        file.item("colsampleByLevel", colsampleByLevel);
+        file.item("scalePosWeight", scalePosWeight);
+        file.item("baseScore", baseScore);
     }
 }
 

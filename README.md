@@ -103,7 +103,7 @@ class CautiousBoost extends XGBoost {
 }
 ```
 
-There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost. The [guide](docs/machine-learning.md) shows how to use and change them. Training uses all processors, and with [`multithread(images, image -> resize(image))`](docs/threads.md), so does your own code.
+There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost. The [guide](docs/machine-learning.md) shows how to use, change and save them. Training uses all processors, and with [`multithread(images, image -> resize(image))`](docs/threads.md), so does your own code.
 
 Hardware access goes in an `unsafe` block (see the [guide](docs/hardware.md)):
 
@@ -209,3 +209,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 18. Timers, `round(x, 2)`, `Base64`, `UUID`, `Properties`, `DecimalFormat` and many rarer methods of Java
 - [x] 19. `parallelStream()` on all processors, faster `bigint` and `decimal`
 - [x] 20. `auto`, `auto&` and [references](docs/references.md) as in C++
+- [x] 21. [Saving models](docs/machine-learning.md#save-models-and-keep-the-best-one): `expModel(forest)`, `loadModel("forest")`, and `expBest(forest, test)`, which keeps only the best one

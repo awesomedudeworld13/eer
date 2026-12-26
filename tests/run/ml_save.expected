@@ -1,0 +1,118 @@
+LinearRegression json same
+LinearRegression bin same
+LinearRegression json same
+LinearRegression bin same
+Lasso json same
+Lasso bin same
+LogisticRegression json same
+LogisticRegression bin same
+NaiveBayes json same
+NaiveBayes bin same
+LogisticRegression json same
+LogisticRegression bin same
+NaiveBayes json same
+NaiveBayes bin same
+KNearest json same
+KNearest bin same
+NeuralNet json same
+NeuralNet bin same
+DecisionTree json same
+DecisionTree bin same
+RandomForest json same
+RandomForest bin same
+GradientBoost json same
+GradientBoost bin same
+XGBoost json same
+XGBoost bin same
+KNearest json same
+KNearest bin same
+NeuralNet json same
+NeuralNet bin same
+DecisionTree json same
+DecisionTree bin same
+RandomForest json same
+RandomForest bin same
+GradientBoost json same
+GradientBoost bin same
+XGBoost json same
+XGBoost bin same
+KNearest json same
+KNearest bin same
+NeuralNet json same
+NeuralNet bin same
+DecisionTree json same
+DecisionTree bin same
+RandomForest json same
+RandomForest bin same
+GradientBoost json same
+GradientBoost bin same
+XGBoost json same
+XGBoost bin same
+--- all losses
+GradientBoost json same
+GradientBoost bin same
+XGBoost json same
+XGBoost bin same
+GradientBoost json same
+GradientBoost bin same
+XGBoost json same
+XGBoost bin same
+GradientBoost json same
+GradientBoost bin same
+XGBoost json same
+XGBoost bin same
+XGBoost json same
+XGBoost bin same
+GradientBoost json same
+GradientBoost bin same
+--- lambdas
+XGBoost json same
+XGBoost bin same
+XGBoost json same
+XGBoost bin same
+GradientBoost json same
+GradientBoost bin same
+KNearest json same
+KNearest bin same
+NeuralNet json same
+NeuralNet bin same
+IllegalArgumentException: the model was trained with an activation of your own, which no file can hold; say it again: loadModel(name, new NeuralNet(activation = x -> ...))
+MyForest json same
+MyForest bin same
+IllegalArgumentException: the file has a MyForest; to load it, say what to put it into: loadModel(name, new MyForest())
+--- names, categories and missing values
+XGBoost json same
+XGBoost bin same
+[a, b, c, d, value, flag] [high, low, mid]
+--- other things
+true
+true true
+true
+--- the best one
+true
+true true
+false false
+true 1
+true 30
+true
+true
+1
+true true
+true true
+0.25
+--- the name of the variable
+savedAsThis.json true
+true true
+--- mistakes
+IllegalStateException: the RandomForest has not been trained yet, so there is nothing to save
+IllegalArgumentException: a model is saved as "json" or "bin", not as "xml"
+NoSuchFileException: nothing.json
+ClassCastException: a RandomForest is not a XGBoost
+IllegalArgumentException: the file has a RandomForest, not a XGBoost
+IllegalArgumentException: the file has a PCA; to load it, say what to put it into: loadModel(name, new PCA())
+IllegalArgumentException: there are both both.json and both.bin; say which one
+IllegalArgumentException: this is not JSON (at byte 0)
+IllegalArgumentException: text.json is not a saved model
+IllegalArgumentException: this is no complete model: "features" is missing or wrong
+true
+failed: 0
