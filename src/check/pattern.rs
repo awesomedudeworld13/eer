@@ -115,7 +115,7 @@ impl<'a> Checker<'a> {
 
     fn bind_pattern(
         &mut self,
-        name: Sym,
+        (name, is_final): (Sym, bool),
         value: Expr,
         span: Span,
         names: &mut Vec<(Sym, LocalId)>,
@@ -128,7 +128,7 @@ impl<'a> Checker<'a> {
             return Expr::constant(Const::Bool(true), Ty::BOOL, span);
         }
         let ty = value.ty;
-        let id = self.scoped(|c| c.declare_local(name, ty, false, span));
+        let id = self.scoped(|c| c.declare_local(name, ty, is_final, span));
         self.cx().locals[id.0 as usize].hoisted = true;
         names.push((name, id));
         Expr::new(ExprKind::Bind(id, Box::new(value)), Ty::BOOL, span)
@@ -144,13 +144,13 @@ impl<'a> Checker<'a> {
         is_outermost: bool,
     ) -> Expr {
         match pattern {
-            Pattern::Var(name, span) => self.bind_pattern(*name, value, *span, names),
-            Pattern::Type { ty, name } => {
+            Pattern::Var(name, span, is_final) => self.bind_pattern((*name, *is_final), value, *span, names),
+            Pattern::Type { ty, name, is_final } => {
                 let span = ty.span;
                 let (to, class) = self.pattern_type(ty, value.ty, name.is_some());
                 if to.is_error() {
                     if let Some((name, at)) = name {
-                        self.bind_pattern(*name, Expr::error(*at), *at, names);
+                        self.bind_pattern((*name, *is_final), Expr::error(*at), *at, names);
                     }
                     return Expr::error(span);
                 }
@@ -161,7 +161,7 @@ impl<'a> Checker<'a> {
                 };
                 let Some((name, at)) = name else { return test };
                 let value = self.known_cast(value, to);
-                let bound = self.bind_pattern(*name, value, *at, names);
+                let bound = self.bind_pattern((*name, *is_final), value, *at, names);
                 both(test, bound, span)
             }
             Pattern::Record { ty, parts, span } => {

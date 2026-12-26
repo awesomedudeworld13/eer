@@ -843,7 +843,7 @@ impl<'a> Checker<'a> {
                 params.push(c.declare_this(types.next().unwrap()));
             }
             for (p, ty) in ast.params.iter().zip(types) {
-                params.push(c.declare_local(p.name, ty, false, p.span));
+                params.push(c.declare_local(p.name, ty, p.is_final, p.span));
             }
             // A function's body shares the scope of its parameters, as in Java.
             let code = if is_constructor {

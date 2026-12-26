@@ -1,0 +1,155 @@
+error: `size` is `final`, so its value cannot change
+ --> tests/errors/final_everywhere.eer:4:29
+  |
+4 |     Shape(final int size) { size++; }
+  |                             ^^^^
+note: it is declared here
+ --> tests/errors/final_everywhere.eer:4:21
+  |
+4 |     Shape(final int size) { size++; }
+  |                     ^^^^
+
+error: `p` is `final`, so its value cannot change
+ --> tests/errors/final_everywhere.eer:6:50
+  |
+6 | void change(final int p, final String... rest) { p = 3; rest = null; }
+  |                                                  ^
+note: it is declared here
+ --> tests/errors/final_everywhere.eer:6:23
+  |
+6 | void change(final int p, final String... rest) { p = 3; rest = null; }
+  |                       ^
+
+error: `rest` is `final`, so its value cannot change
+ --> tests/errors/final_everywhere.eer:6:57
+  |
+6 | void change(final int p, final String... rest) { p = 3; rest = null; }
+  |                                                         ^^^^
+note: it is declared here
+ --> tests/errors/final_everywhere.eer:6:42
+  |
+6 | void change(final int p, final String... rest) { p = 3; rest = null; }
+  |                                          ^^^^
+
+error: `s` is `final`, so its value cannot change
+ --> tests/errors/final_everywhere.eer:7:29
+  |
+7 | void text(final string s) { s += "x"; s.clear(); }
+  |                             ^
+note: it is declared here
+ --> tests/errors/final_everywhere.eer:7:24
+  |
+7 | void text(final string s) { s += "x"; s.clear(); }
+  |                        ^
+
+error: `s` is `final`, so its value cannot change
+ --> tests/errors/final_everywhere.eer:7:39
+  |
+7 | void text(final string s) { s += "x"; s.clear(); }
+  |                                       ^^^^^^^^^
+note: it is declared here
+ --> tests/errors/final_everywhere.eer:7:24
+  |
+7 | void text(final string s) { s += "x"; s.clear(); }
+  |                        ^
+
+error: `x` is `final`, so its value cannot change
+ --> tests/errors/final_everywhere.eer:9:39
+  |
+9 |     for (final int x : new int[] {1}) x++;
+  |                                       ^
+note: it is declared here
+ --> tests/errors/final_everywhere.eer:9:20
+  |
+9 |     for (final int x : new int[] {1}) x++;
+  |                    ^
+
+error: `x` is `final`, so its value cannot change
+  --> tests/errors/final_everywhere.eer:10:39
+   |
+10 |     for (final var x : new int[] {1}) x = 2;
+   |                                       ^
+note: it is declared here
+  --> tests/errors/final_everywhere.eer:10:20
+   |
+10 |     for (final var x : new int[] {1}) x = 2;
+   |                    ^
+
+error: `e` is `final`, so its value cannot change
+  --> tests/errors/final_everywhere.eer:11:59
+   |
+11 |     try { change(1); } catch (final RuntimeException e) { e = null; }
+   |                                                           ^
+note: it is declared here
+  --> tests/errors/final_everywhere.eer:11:54
+   |
+11 |     try { change(1); } catch (final RuntimeException e) { e = null; }
+   |                                                      ^
+
+error: `a` is `final`, so its value cannot change
+  --> tests/errors/final_everywhere.eer:12:62
+   |
+12 |     (int, int) -> int add = (final int a, int b) -> { b = 1; a = 2; return a + b; };
+   |                                                              ^
+note: it is declared here
+  --> tests/errors/final_everywhere.eer:12:40
+   |
+12 |     (int, int) -> int add = (final int a, int b) -> { b = 1; a = 2; return a + b; };
+   |                                        ^
+
+error: `p` is `final`, so its value cannot change
+  --> tests/errors/final_everywhere.eer:14:37
+   |
+14 |     if (o instanceof final Point p) p = null;
+   |                                     ^
+note: it is declared here
+  --> tests/errors/final_everywhere.eer:14:34
+   |
+14 |     if (o instanceof final Point p) p = null;
+   |                                  ^
+
+error: `x` is `final`, so its value cannot change
+  --> tests/errors/final_everywhere.eer:15:58
+   |
+15 |     if (o instanceof Point(final int x, var y)) { y = 1; x = 1; }
+   |                                                          ^
+note: it is declared here
+  --> tests/errors/final_everywhere.eer:15:38
+   |
+15 |     if (o instanceof Point(final int x, var y)) { y = 1; x = 1; }
+   |                                      ^
+
+error: `n` is `final`, so its value cannot change
+  --> tests/errors/final_everywhere.eer:20:26
+   |
+20 |     Runnable r = () -> { n = 2; s[0] = 'c'; s.clear(); };
+   |                          ^
+note: it is declared here
+  --> tests/errors/final_everywhere.eer:19:23
+   |
+19 | void inside(final int n, final string s) {
+   |                       ^
+
+error: `s` is `final`, so its value cannot change
+  --> tests/errors/final_everywhere.eer:20:33
+   |
+20 |     Runnable r = () -> { n = 2; s[0] = 'c'; s.clear(); };
+   |                                 ^^^^^^^^^^
+note: it is declared here
+  --> tests/errors/final_everywhere.eer:19:39
+   |
+19 | void inside(final int n, final string s) {
+   |                                       ^
+
+error: `s` is `final`, so its value cannot change
+  --> tests/errors/final_everywhere.eer:20:45
+   |
+20 |     Runnable r = () -> { n = 2; s[0] = 'c'; s.clear(); };
+   |                                             ^^^^^^^^^
+note: it is declared here
+  --> tests/errors/final_everywhere.eer:19:39
+   |
+19 | void inside(final int n, final string s) {
+   |                                       ^
+
+14 errors

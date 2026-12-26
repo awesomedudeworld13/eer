@@ -350,7 +350,37 @@ i32 eer_String_compareParts(const EerString *a, i32 a_at, const EerString *b, i3
 i32 eer_String_byteOf(const EerString *s, i32 index);
 EerString *eer_String_replaceAllText(const EerString *s, const EerString *from, const EerString *to);
 EerString *eer_String_fromBytes(const void *bytes, i32 from, i32 to);
-void eer_String_copyBytes(const EerString *s, void *to, i32 at);
+/* Copies up to 16 bytes, without the call that `memcpy` needs for a size that is not constant. */
+EER_INLINE void eer_copy_short(u8 *to, const u8 *from, size_t size) {
+    if (size >= 8) {
+        u64 a, b;
+        __builtin_memcpy(&a, from, 8);
+        __builtin_memcpy(&b, from + size - 8, 8);
+        __builtin_memcpy(to, &a, 8);
+        __builtin_memcpy(to + size - 8, &b, 8);
+    } else if (size >= 4) {
+        u32 a, b;
+        __builtin_memcpy(&a, from, 4);
+        __builtin_memcpy(&b, from + size - 4, 4);
+        __builtin_memcpy(to, &a, 4);
+        __builtin_memcpy(to + size - 4, &b, 4);
+    } else if (size) {
+        u8 a = from[0], b = from[size / 2], c = from[size - 1];
+        to[0] = a;
+        to[size / 2] = b;
+        to[size - 1] = c;
+    }
+}
+
+void eer_string_copy_bytes(const EerString *s, void *to, i32 at);
+EER_INLINE void eer_String_copyBytes(const EerString *s, void *to, i32 at) {
+    i32 size = eer_string_size(s);
+    if (EER_LIKELY(size <= 16 && at >= 0 && at <= EER_LENGTH(to) - size)) {
+        eer_copy_short((u8 *) EER_DATA(to) + at, s->data, (size_t) size);
+    } else {
+        eer_string_copy_bytes(s, to, at);
+    }
+}
 void eer_String_copyPart(const EerString *s, i32 from, i32 to, void *bytes, i32 at);
 /* These write into an array of bytes that is large enough, and return how many bytes they wrote. */
 i32 eer_char_encode(void *to, i32 at, u32 c);

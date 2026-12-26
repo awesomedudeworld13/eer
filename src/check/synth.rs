@@ -247,6 +247,7 @@ fn from_all_fields(ast: &ClassDecl, fields: &[&Rc<FieldDecl>]) -> FuncDecl {
         ty: f.ty.clone(),
         default: f.init.clone().filter(is_plain),
         variadic: false,
+        is_final: false,
     };
     made.params = fields.iter().filter(|f| fixed(f).is_none()).map(param).collect();
     made
