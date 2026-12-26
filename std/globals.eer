@@ -34,6 +34,13 @@
     /// Waits for a number of milliseconds.
     static void sleep(long milliseconds) { Thread.sleep(milliseconds); }
 
+    /// Does something once, after a number of milliseconds. The program goes on meanwhile. The result
+    /// has a method `cancel()`.
+    static Timer after(long milliseconds, () -> void action) { return Timer.later(milliseconds, 0, action); }
+
+    /// Does something again and again, with so many milliseconds in between, until `cancel()`.
+    static Timer every(long milliseconds, () -> void action) { return Timer.later(milliseconds, milliseconds, action); }
+
     // ----- lists and arrays -----
     // `max(a, b)`, `sqrt(x)` and everything else in `Math` can be called without `Math.`, too.
 
@@ -162,6 +169,15 @@
         Files.list(Path.of(folder)).forEach(p -> { paths.add(p.toString()); });
         return paths;
     }
+
+    // ----- numbers and text -----
+
+    /// Rounds to a number of decimals: `round(3.14159, 2)` is 3.14. A 5 is rounded up.
+    static double round(double x, int places) {
+        return Double.isNaN(x) || Double.isInfinite(x) ? x : decimal.valueOf(x).round(places).doubleValue();
+    }
+    /// Text with values in it: `format("%.2f%%", 12.345)`.
+    static String format(String format, Object... values) { return String.format(format, values); }
 
     // ----- dates and times -----
 

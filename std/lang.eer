@@ -189,6 +189,11 @@ final class String implements Comparable<String>, CharSequence {
     }
     String replaceFirst(String regex, String with) { return Pattern.compile(regex).matcher(this).replaceFirst(with); }
 
+    /// What a function makes of this text.
+    <R> R transform(Function<? super String, ? extends R> change) { return change.apply(this); }
+    /// Like `split`, but what was between the parts stays between them.
+    String[] splitWithDelimiters(String regex, int limit) { return Pattern.compile(regex).splitWithDelimiters(this, limit); }
+
     /// The parts between everything that fits a pattern. Empty ones at the end are left out.
     String[] split(String regex) { return split(regex, 0); }
     /// The same with at most `limit` parts, unless that is 0 or less. Below 0, empty ones at the
@@ -409,6 +414,7 @@ final class String implements Comparable<String>, CharSequence {
 /// Something with characters: a `String` or a `StringBuilder`.
 interface CharSequence {
     default IntStream chars() { return toString().codePoints(); }
+    default IntStream codePoints() { return toString().codePoints(); }
     int length();
     char charAt(int index);
     CharSequence subSequence(int from, int to);
@@ -1653,6 +1659,12 @@ final class Objects {
     static <T> int hashCode(T value) { return value == null ? 0 : value.hashCode(); }
     static String toString(Object value) { return String.valueOf(value); }
     static String toString(Object value, String instead) { return value == null ? instead : value.toString(); }
+    /// Compares arrays by what is in them, also arrays in arrays.
+    static <T> boolean deepEquals(T[] a, T[] b) { return Arrays.deepEquals(a, b); }
+    static <T> boolean deepEquals(T a, T b) { return equals(a, b); }
+    static String toIdentityString(Object value) {
+        return requireNonNull(value).getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(value));
+    }
     static boolean isNull(Object value) { return value == null; }
     static boolean nonNull(Object value) { return value != null; }
     static <T> T requireNonNull(T value) {
@@ -2071,10 +2083,24 @@ final class System {
     /// The value of an environment variable, or `null`.
     static native String getenv(String name);
 
+    /// All environment variables.
+    static Map<String, String> getenv() {
+        Map<String, String> all = new LinkedHashMap<String, String>();
+        for (int i = 0; ; i++) {
+            String line = environment(i);
+            if (line == null) return Collections.unmodifiableMap(all);
+            int end = line.indexOf('=');
+            if (end > 0) all.put(line.substring(0, end), line.substring(end + 1));
+        }
+    }
+    @Symbol("eer_environment") private static native String environment(int index);
+
     static int identityHashCode(Object o) { return o == null ? 0 : o.identity(); }
     static String lineSeparator() { return "\n"; }
     /// Facts about the system, for the names that Java programs ask for most.
     static String getProperty(String name) {
+        Nullable<String> set = settings.get(name);
+        if (set != null) return set;
         return switch (name) {
             case "line.separator" -> "\n";
             case "file.separator" -> "/";
@@ -2086,6 +2112,17 @@ final class System {
             case "os.name" -> "Linux";
             default -> null;
         };
+    }
+    @Separate private static final Hashtable<String, String> settings = new Hashtable<String, String>();
+    static String setProperty(String name, String value) {
+        String old = getProperty(name);
+        settings.put(name, value);
+        return old;
+    }
+    static String clearProperty(String name) {
+        String old = getProperty(name);
+        settings.remove(name);
+        return old;
     }
     static String getProperty(String name, String instead) {
         String value = getProperty(name);

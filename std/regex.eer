@@ -87,6 +87,23 @@
         parts.add(m.textOf(from, m.length()));
         return cut(parts, limit);
     }
+    Stream<String> splitAsStream(CharSequence text) { return Arrays.stream(split(text)); }
+    /// Like `split`, but what was between the parts stays between them.
+    String[] splitWithDelimiters(CharSequence text, int limit) {
+        List<String> parts = new ArrayList<>();
+        Matcher m = matcher(text);
+        int from = 0, count = 0;
+        while (m.find() && (limit <= 0 || count < limit - 1)) {
+            if (m.end() == 0) continue;
+            parts.add(m.textOf(from, m.start()));
+            parts.add(m.group());
+            from = m.end();
+            count++;
+        }
+        if (from == 0 && parts.isEmpty()) return new String[] {text.toString()};
+        parts.add(m.textOf(from, m.length()));
+        return cut(parts, limit);
+    }
     static String[] cut(List<String> parts, int limit) {
         int count = parts.size();
         while (limit == 0 && count > 0 && parts.get(count - 1).isEmpty()) count--;
@@ -214,6 +231,17 @@
         reset();
         return search(at);
     }
+    /// All matches: `pattern.matcher(text).results().map(m -> m.group())`.
+    Stream<MatchResult> results() {
+        reset();
+        List<MatchResult> all = new ArrayList<>();
+        while (find()) all.add(toMatchResult());
+        return all.stream();
+    }
+    boolean hasMatch() { return isFound; }
+    int regionStart() { return from; }
+    int regionEnd() { return to; }
+    Map<String, int> namedGroups() { return pattern.names; }
     boolean hitEnd() { return !isFound || groups[1] == to; }
 
     int length() { return text.length; }

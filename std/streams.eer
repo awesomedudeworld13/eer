@@ -451,6 +451,9 @@
     IntStream flatMapToInt(Function<? super T, IntStream> change) {
         return new IntStream(new FlatSource<int>(new MapSource<T, Source<int>>(take(), x -> change.apply(x).take())));
     }
+    LongStream flatMapToLong(Function<? super T, LongStream> change) {
+        return new LongStream(new FlatSource<long>(new MapSource<T, Source<long>>(take(), x -> change.apply(x).take())));
+    }
     DoubleStream flatMapToDouble(Function<? super T, DoubleStream> change) {
         return new DoubleStream(new FlatSource<double>(new MapSource<T, Source<double>>(take(), x -> change.apply(x).take())));
     }
@@ -1167,6 +1170,10 @@
             BinaryOperator<V> combine, Supplier<M> make) {
         return new Collector<T, M, M>(make,
             (all, x) -> { all.merge(key.apply(x), value.apply(x), (a, b) -> combine.apply(a, b)); }, all -> all);
+    }
+    static <T, K, V> Collector<T, Map<K, V>, Map<K, V>> toUnmodifiableMap(Function<? super T, ? extends K> key,
+            Function<? super T, ? extends V> value, BinaryOperator<V> combine) {
+        return collectingAndThen(Collectors.<T, K, V>toMap(key, value, combine), all -> Map.copyOf(all));
     }
     static <T, K, V> Collector<T, Map<K, V>, Map<K, V>> toUnmodifiableMap(Function<? super T, ? extends K> key,
             Function<? super T, ? extends V> value) {

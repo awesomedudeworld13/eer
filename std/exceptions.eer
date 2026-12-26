@@ -74,6 +74,9 @@ class Throwable {
         System.err.println(report(new StackTraceElement[0]));
     }
 
+    void printStackTrace(PrintStream out) { out.println(report(new StackTraceElement[0])); }
+    void printStackTrace(PrintWriter out) { out.println(report(new StackTraceElement[0])); }
+
     /// The text for someone who has to find out what happened.
     private String report(StackTraceElement[] outer) {
         // The full name of the class would only make it longer.

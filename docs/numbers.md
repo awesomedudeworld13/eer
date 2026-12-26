@@ -103,3 +103,16 @@ void main() {
 With whole numbers, both ends are possible. In Java's `nextInt(1, 6)`, the 6 is not.
 
 `random` also works inside `multithread`. To get the same numbers in every run, make a generator with a seed: `var numbers = new Random(42);`, and then `numbers.nextInt(6)`.
+
+## Rounding and formatting
+
+```java
+void main() {
+    print(round(3.14159, 2));                   // 3.14
+    print(round(2.6));                          // 3, as a whole number
+    print(format("%.1f%% of %d", 12.34, 80));   // 12.3% of 80
+    print(new DecimalFormat("#,##0.00").format(1234567.891));   // 1,234,567.89
+}
+```
+
+`round(x, places)` rounds the number that you see: `round(2.675, 2)` is 2.68, although the nearest `double` to 2.675 is a tiny bit smaller.

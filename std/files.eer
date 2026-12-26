@@ -86,6 +86,18 @@ final class Disk {
     }
     Path toAbsolutePath() { return isAbsolute() ? this : of(Disk.current(), path); }
     /// Without `.` and `..` where possible.
+    /// The way from this path to another one.
+    Path relativize(Path other) {
+        if (isAbsolute() != other.isAbsolute()) throw new IllegalArgumentException("'other' is different type of Path");
+        if (equals(other)) return new Path("");
+        String[] from = path.isEmpty() ? new String[0] : path.split("/"), to = other.path.split("/");
+        int same = 0;
+        while (same < from.length && same < to.length && from[same].equals(to[same])) same++;
+        List<String> parts = new ArrayList<>();
+        for (int i = same; i < from.length; i++) parts.add("..");
+        for (int i = same; i < to.length; i++) parts.add(to[i]);
+        return new Path(String.join("/", parts));
+    }
     Path normalize() {
         List<String> parts = new ArrayList<>();
         for (String part : path.split("/")) {
@@ -109,6 +121,7 @@ final class Disk {
     static Path get(String first, String... more) { return Path.of(first, more); }
 }
 
+@Package("java.nio.file") enum StandardCopyOption { REPLACE_EXISTING, COPY_ATTRIBUTES, ATOMIC_MOVE }
 @Package("java.nio.file") enum StandardOpenOption { READ, WRITE, APPEND, TRUNCATE_EXISTING, CREATE, CREATE_NEW }
 
 /// Reads, writes and changes whole files. A path may also be given as text.
@@ -213,11 +226,72 @@ final class Disk {
         if (parent != null) createDirectories(parent);
         return createDirectory(path);
     }
-    static Path move(Path from, Path to) {
+    private static boolean replaces(StandardCopyOption[] options) {
+        for (var o : options) if (o != StandardCopyOption.COPY_ATTRIBUTES) return true;
+        return false;
+    }
+    static Path move(Path from, Path to, StandardCopyOption... options) {
+        if (!replaces(options) && exists(to) && !isSameFile(from, to)) throw new FileAlreadyExistsException(to.toString());
         Disk.check(Disk.rename(from.toString(), to.toString()), from.toString());
         return to;
     }
-    static Path copy(Path from, Path to) { return write(to, readAllBytes(from), StandardOpenOption.CREATE_NEW); }
+    static Path copy(Path from, Path to, StandardCopyOption... options) {
+        if (exists(to) && isSameFile(from, to)) return to;
+        if (isDirectory(from)) return createDirectory(to);
+        return write(to, readAllBytes(from), replaces(options) ? StandardOpenOption.WRITE : StandardOpenOption.CREATE_NEW);
+    }
+    static long copy(InputStream from, Path to, StandardCopyOption... options) {
+        byte[] bytes = from.readAllBytes();
+        write(to, bytes, replaces(options) ? StandardOpenOption.WRITE : StandardOpenOption.CREATE_NEW);
+        return bytes.length;
+    }
+    static InputStream newInputStream(Path path) {
+        return new FileInputStream(Disk.check(Disk.open(path.toString(), Disk.READ), path.toString()));
+    }
+    static OutputStream newOutputStream(Path path, StandardOpenOption... options) {
+        return new FileOutputStream(Disk.check(Disk.open(path.toString(), how(options)), path.toString()));
+    }
+    static boolean isSameFile(Path a, Path b) {
+        return a.toAbsolutePath().normalize().equals(b.toAbsolutePath().normalize());
+    }
+    /// Where the first difference between two files is, or -1.
+    static long mismatch(Path a, Path b) { return Arrays.mismatch(readAllBytes(a), readAllBytes(b)); }
+
+    /// A new, empty file for a short time. The program has to delete it.
+    static Path createTempFile(String start, String end) { return createTempFile(Path.of("/tmp"), start, end); }
+    static Path createTempFile(Path folder, String start, String end) {
+        while (true) {
+            try {
+                return createFile(folder.resolve((start == null ? "" : start) + random() + (end == null ? ".tmp" : end)));
+            } catch (FileAlreadyExistsException e) {
+                // Try another name.
+            }
+        }
+    }
+    static Path createTempDirectory(String start) { return createTempDirectory(Path.of("/tmp"), start); }
+    static Path createTempDirectory(Path folder, String start) {
+        while (true) {
+            try {
+                return createDirectory(folder.resolve((start == null ? "" : start) + random()));
+            } catch (FileAlreadyExistsException e) {
+                // Try another name.
+            }
+        }
+    }
+    private static String random() { return Long.toUnsignedString(ThreadLocalRandom.current().nextLong()); }
+
+    /// A directory and everything in it, also in its directories.
+    static Stream<Path> walk(Path start) { return walk(start, Integer.MAX_VALUE); }
+    static Stream<Path> walk(Path start, int depth) {
+        if (!exists(start) && !start.toString().isEmpty()) throw new NoSuchFileException(start.toString());
+        List<Path> all = new ArrayList<Path>();
+        collect(start, depth, all);
+        return all.stream();
+    }
+    private static void collect(Path path, int depth, List<Path> all) {
+        all.add(path);
+        if (depth > 0 && isDirectory(path)) list(path).forEach(p -> collect(p, depth - 1, all));
+    }
     /// What is in a directory, in the order of the names.
     static Stream<Path> list(Path path) {
         String[] names = Disk.list(path.toString().isEmpty() ? "." : path.toString());
@@ -777,6 +851,12 @@ final class LineSource extends Source<String> {
         skip();
         return word;
     }
+    String next(String pattern) {
+        String word = peek();
+        if (word == null) throw new NoSuchElementException();
+        if (!word.matches(pattern)) throw new InputMismatchException();
+        return next();
+    }
     boolean hasNext(String pattern) {
         String word = peek();
         return word != null && word.matches(pattern);
@@ -820,6 +900,22 @@ final class LineSource extends Source<String> {
     boolean hasNextBoolean() {
         String word = peek();
         return word != null && (word.equalsIgnoreCase("true") || word.equalsIgnoreCase("false"));
+    }
+    boolean hasNextInt(int base) { return as(w -> Integer.parseInt(w, base)) != null; }
+    boolean hasNextFloat() { return hasNextDouble(); }
+    boolean hasNextBigInteger() { return as(w -> new bigint(w)) != null; }
+    boolean hasNextBigDecimal() { return as(w -> new decimal(w)) != null; }
+    int nextInt(int base) { return take(as(w -> Integer.parseInt(w, base))); }
+    long nextLong(int base) { return take(as(w -> Long.parseLong(w, base))); }
+    byte nextByte() { return take(as(w -> Byte.parseByte(w))); }
+    short nextShort() { return take(as(w -> Short.parseShort(w))); }
+    bigint nextBigInteger() { return take(as(w -> new bigint(w))); }
+    decimal nextBigDecimal() { return take(as(w -> new decimal(w))); }
+    /// All words that are left.
+    Stream<String> tokens() {
+        List<String> words = new ArrayList<>();
+        while (hasNext()) words.add(next());
+        return words.stream();
     }
     int nextInt() { return take(as(w -> Integer.parseInt(w))); }
     long nextLong() { return take(as(w -> Long.parseLong(w))); }

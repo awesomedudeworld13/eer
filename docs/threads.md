@@ -119,3 +119,21 @@ Reading a `ConcurrentHashMap` never waits. There are also `ConcurrentLinkedQueue
 - A program ends when all threads have ended, except for those with `setDaemon(true)`.
 - A thread has room for calls of 16 MB. `new Thread(null, job, "name", bytes)` sets another size.
 - There are no virtual threads yet, and `parallelStream()` works, but on a single thread. Use `multithread` instead.
+
+## Later, or again and again
+
+```java
+void main() {
+    after(50, () -> print("once, 50 milliseconds later"));
+
+    int left = 3;
+    Timer clock = null;
+    clock = every(20, () -> {
+        print("tick", left);
+        if (--left == 0) clock.cancel();
+    });
+    print("the program goes on meanwhile");
+}
+```
+
+The program ends when no timer is waiting any more, so an `every` that nobody cancels keeps it alive. Java's `Timer`, `TimerTask` and `ScheduledExecutorService` are there as well.
