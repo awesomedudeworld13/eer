@@ -148,6 +148,8 @@ unsafe {
 | Text | `String`, and `StringBuilder` for changes | `String`, and `string` that can change: `s += "!"; s[0] = 'J';` ([more](docs/text.md)) |
 | Input | `new Scanner(System.in).nextInt()` | `int n = input();` ([more](docs/input.md)) |
 | Files | `Files.readString(Path.of("a.txt"))` | `readFile("a.txt")` ([more](docs/files.md)) |
+| Numbers from text | `Integer.parseInt(text)` | `text.toInt()`, or `text.toInt(0)` in case it is none ([more](docs/numbers.md#numbers-from-text)) |
+| Random numbers | `new Random().nextInt(6) + 1` | `random(1, 6)` ([more](docs/numbers.md#random-numbers)) |
 | All processors | `ExecutorService`, `parallelStream()` | `multithread(images, i -> resize(i));` ([more](docs/threads.md)) |
 | Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
 | Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
@@ -194,3 +196,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 12. `string`: text that can change, and that copies like a number
 - [x] 13. `multithread(...)`: any work on all processors with one call
 - [x] 14. `readFile`, `writeFile` and others: [files](docs/files.md) with one call each
+- [x] 15. `text.toInt()` and `random(1, 6)`

@@ -209,6 +209,17 @@ final class String implements Comparable<String>, CharSequence {
         return Pattern.cut(parts, limit);
     }
 
+    /// The number that this text says: `"42".toInt()`. Spaces around it do not matter. If it is something
+    /// else, there is a `NumberFormatException`, or `otherwise` is the result: `text.toInt(0)`.
+    int toInt() { return Integer.parseInt(strip()); }
+    long toLong() { return Long.parseLong(strip()); }
+    double toDouble() { return Double.parseDouble(this); }
+    bigint toBigint() { return bigint.valueOf(strip()); }
+    decimal toDecimal() { return decimal.valueOf(strip()); }
+    int toInt(int otherwise) { try { return toInt(); } catch (NumberFormatException e) { return otherwise; } }
+    long toLong(long otherwise) { try { return toLong(); } catch (NumberFormatException e) { return otherwise; } }
+    double toDouble(double otherwise) { try { return toDouble(); } catch (NumberFormatException e) { return otherwise; } }
+
     String strip() { return strip(3, false); }
     String stripLeading() { return strip(1, false); }
     String stripTrailing() { return strip(2, false); }
@@ -1677,6 +1688,9 @@ final class StrictMath extends Math {
 
 class Math {
     static final double PI = 3.141592653589793, E = 2.718281828459045, TAU = 6.283185307179586;
+
+    /// From 0 up to, but not including, 1.
+    static double random() { return ThreadLocalRandom.current().nextDouble(); }
 
     static int abs(int x) { return x < 0 ? -x : x; }
     static long abs(long x) { return x < 0 ? -x : x; }

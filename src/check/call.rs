@@ -127,11 +127,15 @@ impl<'a> Checker<'a> {
             let call = Call { name, at, explicit, args, want, span };
             return self.call_method(&methods.found, methods.object, None, call);
         }
+        let mut found = self.global_functions(name);
         if self.find_name(name, at).is_some() {
             let f = self.name(name, at);
             if f.ty.is_error() || self.is_callable(f.ty) {
                 return self.call_value(f, args, want, span);
             }
+        }
+        // As in Java, a function and a variable that is none may share a name.
+        if found.is_empty() && self.find_name(name, at).is_some() {
             self.check_anyway(args);
             self.error(at, format!("`{name}` is a variable, not a function"));
             return Expr::error(span);
@@ -143,7 +147,6 @@ impl<'a> Checker<'a> {
             let call = Call { name, at, explicit, args, want, span };
             return self.input(call);
         }
-        let mut found = self.global_functions(name);
         if !found.is_empty() {
             // Without a list of results that nobody wants, `multithread(n, i -> a[i] = i)` is much
             // faster.

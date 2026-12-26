@@ -23,7 +23,7 @@ error: cannot use `String` as `int`
    |
 12 |         default -> "text";
    |                    ^^^^^^ expected `int`, found `String`
-   = help: to read a number from text, write `Integer.parseInt(text)`
+   = help: to read a number from text, write `text.toInt()`
 
 error: `yield` only works in a `switch` that gives a value
   --> tests/errors/switch_values.eer:14:11

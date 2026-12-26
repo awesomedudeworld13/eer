@@ -10,7 +10,7 @@ error: cannot use `String` as `int`
    |
 18 |     Box<int> b = new Box<int>("x");
    |                               ^^^ expected `int`, found `String`
-   = help: to read a number from text, write `Integer.parseInt(text)`
+   = help: to read a number from text, write `text.toInt()`
 
 error: cannot use `int` as `String`
   --> tests/errors/generics.eer:19:16
@@ -30,7 +30,7 @@ error: cannot use `String` as `int`
    |
 22 |     print(twice(x -> "a", 3));
    |                      ^^^ expected `int`, found `String`
-   = help: to read a number from text, write `Integer.parseInt(text)`
+   = help: to read a number from text, write `text.toInt()`
 
 error: this lambda has 2 parameters, but `(int) -> int` needs 1 parameter
   --> tests/errors/generics.eer:23:17
@@ -73,7 +73,7 @@ error: cannot use `String` as `int`
    |
 29 |     f("text");
    |       ^^^^^^ expected `int`, found `String`
-   = help: to read a number from text, write `Integer.parseInt(text)`
+   = help: to read a number from text, write `text.toInt()`
 
 error: `f` takes 1 argument, but got 2
   --> tests/errors/generics.eer:30:10

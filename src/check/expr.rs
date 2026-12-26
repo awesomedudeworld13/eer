@@ -651,7 +651,7 @@ impl<'a> Checker<'a> {
         } else if from == Ty::BOOL {
             d = d.help("write `value ? 1 : 0`");
         } else if from == Ty::STRING && target.is_numeric() {
-            d = d.help("to read a number from text, write `Integer.parseInt(text)`");
+            d = d.help("to read a number from text, write `text.toInt()`");
         }
         self.report(d);
         Expr::error(span)

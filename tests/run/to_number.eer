@@ -1,0 +1,58 @@
+// Numbers from text, and random numbers.
+void check(String what, boolean isRight) { print(what, isRight ? "ok" : "WRONG"); }
+
+void main() {
+    int n = "42".toInt();
+    print(n + 1, " -7\n".toInt(), "+5".toInt(), "9000000000".toLong(), "2.5e3".toDouble(), " .5 ".toDouble());
+    print("123456789012345678901234567890".toBigint() + 1, "0.10".toDecimal() + "0.20".toDecimal());
+    print("x".toInt(0), "".toInt(-1), "3.7".toInt(9), "8".toInt(0), "99999999999".toInt(1), "z".toLong(5L), "?".toDouble(1.5));
+    string changeable = "1";
+    changeable += "2";
+    print(changeable.toInt() * 2);
+    List<int> all = multithread("3 1 2".split(" "), s -> s.toInt());
+    print(all);
+    for (String bad : new String[] {"4x", "", "99999999999", "1 2"}) {
+        try { print(bad.toInt()); } catch (NumberFormatException e) { print(e.getMessage()); }
+    }
+
+    int[] seen = new int[7];
+    for (int i = 0; i < 60_000; i++) seen[random(1, 6)]++;
+    boolean isEven = seen[0] == 0;
+    for (int i = 1; i <= 6; i++) isEven &= seen[i] > 9_000 && seen[i] < 11_000;
+    check("die", isEven);
+    check("one", random(3, 3) == 3 && random(2.5, 2.5) == 2.5);
+    boolean hasNegative = false, hasPositive = false, isIn = true;
+    for (int i = 0; i < 1000; i++) {
+        int any = random(Integer.MIN_VALUE, Integer.MAX_VALUE);
+        if (any < 0) hasNegative = true; else hasPositive = true;
+        double d = random(-1.0, 2.0), e = random();
+        isIn &= d >= -1 && d < 2 && e >= 0 && e < 1 && Math.random() < 1;
+        long l = random(5_000_000_000L, 5_000_000_001L);
+        isIn &= l == 5_000_000_000L || l == 5_000_000_001L;
+        isIn &= random(Integer.MAX_VALUE - 1, Integer.MAX_VALUE) >= Integer.MAX_VALUE - 1;
+        isIn &= random(Long.MAX_VALUE - 1, Long.MAX_VALUE) >= Long.MAX_VALUE - 1;
+        random(Long.MIN_VALUE, Long.MAX_VALUE);
+        isIn &= ThreadLocalRandom.current().nextInt(3) < 3;
+    }
+    check("whole range", hasNegative && hasPositive);
+    check("limits", isIn);
+
+    var names = List.of("ann", "bo", "cleo");
+    var chosen = new TreeSet<String>();
+    for (int i = 0; i < 200; i++) chosen.add(random(names));
+    print(chosen);
+    int[] numbers = {4, 5};
+    int pick = random(numbers);
+    check("array", pick == 4 || pick == 5);
+
+    // Threads do not repeat each other's numbers.
+    List<long> many = multithread(20_000, i -> random(0L, Long.MAX_VALUE));
+    check("threads", new HashSet<long>(many).size() == 20_000);
+
+    // A variable may have the same name.
+    Random random = new Random(1);
+    check("name", random(1, 2) <= 2 && random.nextInt(5) < 5);
+
+    try { random(6, 1); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+    try { random(new ArrayList<int>()); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+}

@@ -10,7 +10,7 @@ error: cannot use `String` as `int`
   |
 4 |     int x = "five";
   |             ^^^^^^ expected `int`, found `String`
-  = help: to read a number from text, write `Integer.parseInt(text)`
+  = help: to read a number from text, write `text.toInt()`
 
 error: cannot use `double` as `int`
  --> tests/errors/types.eer:5:13

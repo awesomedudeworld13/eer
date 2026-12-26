@@ -126,3 +126,10 @@
     DoubleStream doubles(double from, double limit) { return DoubleStream.generate(() -> nextDouble(from, limit)); }
     DoubleStream doubles(long count, double from, double limit) { return doubles(from, limit).limit(count); }
 }
+
+/// One of these for each thread, so that they do not get in each other's way.
+@Package("java.util.concurrent") final class ThreadLocalRandom extends Random {
+    private static final ThreadLocal<ThreadLocalRandom> own = ThreadLocal.withInitial(() -> new ThreadLocalRandom());
+    private ThreadLocalRandom() {}
+    static ThreadLocalRandom current() { return own.get(); }
+}

@@ -17,7 +17,7 @@ error: cannot use `String` as `double`
    |
 24 |     Circle d = new Circle("big");
    |                           ^^^^^ expected `double`, found `String`
-   = help: to read a number from text, write `Double.parseDouble(text)`
+   = help: to read a number from text, write `text.toDouble()`
 
 error: `radius` is private in `Circle`
   --> tests/errors/objects.eer:25:7
