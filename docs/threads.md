@@ -94,7 +94,7 @@ Reading a `ConcurrentHashMap` never waits. There are also `ConcurrentLinkedQueue
 
 ## What to know
 
-- An `ArrayList` or `HashMap` that several threads change needs a lock. Java then gives wrong results or an exception. Eer can even crash.
+- An `ArrayList` or `HashMap` that several threads change needs a lock. Without one, as in Java, the results can be wrong, an exception can appear, or a loop may never end. Memory stays intact.
 - A program ends when all threads have ended, except for those with `setDaemon(true)`.
 - A thread has room for calls of 16 MB. `new Thread(null, job, "name", bytes)` sets another size.
 - There are no virtual threads yet, and `parallelStream()` works, but on a single thread. Use `Parallel` instead.

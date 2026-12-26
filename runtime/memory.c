@@ -1083,6 +1083,7 @@ static void *new_big(const EerType *type, size_t size) {
     memory_taken(p, size);
     memset((void *) p, 0, clean - p);
     *(const EerType **) p = type;
+    EER_PUBLISH();
     atomic_thread_fence(memory_order_release);
     *state_of(p) = OBJECT | (eer_is_leaf(type) ? LEAF : 0);
     return (void *) p;
@@ -1105,6 +1106,7 @@ NOINLINE void *eer_new_slow(const EerType *type, size_t size) {
     bump->next = p + cell_size[class];
     atomic_signal_fence(memory_order_release);
     *(const EerType **) p = type;
+    EER_PUBLISH();
     return (void *) p;
 }
 

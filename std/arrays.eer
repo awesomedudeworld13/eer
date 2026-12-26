@@ -10,7 +10,7 @@ final class Order {
 
     /// Sorts by `<`. This is quicksort, which changes to other ways where those are better: to
     /// inserting for a few numbers, and to a heap if the numbers are arranged badly for it.
-    @Unchecked static <T> void sortNumbers(T[] a, int from, int to, int depth) {
+    static <T> void sortNumbers(T[] a, int from, int to, int depth) {
         while (to - from > 24) {
             if (depth-- == 0) {
                 sortByHeap(a, from, to);
@@ -56,7 +56,7 @@ final class Order {
             a[j] = x;
         }
     }
-    @Unchecked private static <T> void sortThree(T[] a, int i, int j, int k) {
+    private static <T> void sortThree(T[] a, int i, int j, int k) {
         T x = a[i], y = a[j], z = a[k];
         if (y < x) { T t = x; x = y; y = t; }
         if (z < y) { T t = y; y = z; z = t; }
@@ -65,7 +65,7 @@ final class Order {
         a[j] = y;
         a[k] = z;
     }
-    @Unchecked private static <T> void sortByHeap(T[] a, int from, int to) {
+    private static <T> void sortByHeap(T[] a, int from, int to) {
         int n = to - from;
         for (int i = n / 2 - 1; i >= 0; i--) sink(a, from, i, n);
         for (int end = n - 1; end > 0; end--) {
@@ -75,7 +75,7 @@ final class Order {
             sink(a, from, 0, end);
         }
     }
-    @Unchecked private static <T> void sink(T[] a, int from, int at, int n) {
+    private static <T> void sink(T[] a, int from, int at, int n) {
         T x = a[from + at];
         while (true) {
             int below = 2 * at + 1;
@@ -127,7 +127,7 @@ final class Order {
     // ----- sorting objects -----
 
     /// Sorts by merging. Values that are equal keep their order.
-    @Unchecked static <T> void merge(T[] a, int from, int to, Comparator<? super T> order) {
+    static <T> void merge(T[] a, int from, int to, Comparator<? super T> order) {
         int run = 12;
         for (int low = from; low < to; low += run) {
             int high = Math.min(low + run, to);

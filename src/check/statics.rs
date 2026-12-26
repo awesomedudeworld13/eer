@@ -161,7 +161,6 @@ impl<'a> Checker<'a> {
             span,
             is_std: self.sources.is_std(span),
             inline: false,
-            unchecked: false,
             class,
             class_init: None,
             has_effects: false,

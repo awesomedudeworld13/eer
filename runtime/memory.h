@@ -29,6 +29,14 @@ EER_INLINE bool eer_is_leaf(const EerType *type) {
 
 void *eer_new_slow(const EerType *type, size_t size);
 
+/* A thread that gets a new object from another one without a lock has to see at least what kind of
+ * object it is. x86 keeps writes in order by itself. */
+#if defined(__x86_64__) || defined(__i386__)
+#define EER_PUBLISH() atomic_signal_fence(memory_order_release)
+#else
+#define EER_PUBLISH() atomic_thread_fence(memory_order_release)
+#endif
+
 /* Makes an object of `size` bytes. Everything after the type is zero.
  *
  * Another thread's collection can stop this one between any two instructions. So `next` must move
@@ -45,6 +53,7 @@ EER_INLINE void *eer_new(const EerType *type, size_t size) {
             bump->next = end;
             atomic_signal_fence(memory_order_release);
             *(const EerType **) p = type;
+            EER_PUBLISH();
             return (void *) p;
         }
     }
@@ -60,7 +69,7 @@ EER_INLINE void *eer_new_array(const EerType *type, i64 length) {
     }
     EerArray *a = eer_new(type, sizeof(EerArray) + bytes + 1);
     a->length = length;
-    atomic_signal_fence(memory_order_release); /* the collector needs the length to see the elements */
+    EER_PUBLISH(); /* the collector needs the length to see the elements */
     return a;
 }
 
