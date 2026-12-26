@@ -61,6 +61,13 @@ pub struct SourceMap {
     pub files: Vec<SourceFile>,
 }
 
+impl SourceFile {
+    /// Files in Java's own language, where all of its types are allowed.
+    pub fn is_java(&self) -> bool {
+        self.name.ends_with(".java")
+    }
+}
+
 impl SourceMap {
     pub fn add(&mut self, name: String, text: String, is_std: bool) -> u32 {
         let mut line_starts = vec![0u32];
@@ -79,6 +86,17 @@ impl SourceMap {
 
     pub fn line_of(&self, span: Span) -> usize {
         self.file(span.file).line_col(span.lo).0
+    }
+
+    /// The text of a number as it was written, without `_`, and the base of its digits.
+    pub fn number_of(&self, span: Span) -> (String, u32) {
+        let text = self.text_of(span).replace('_', "").to_lowercase();
+        match text.as_bytes() {
+            [b'0', b'x', ..] => (text[2..].to_string(), 16),
+            [b'0', b'b', ..] => (text[2..].to_string(), 2),
+            [b'0', b'0'..=b'9', ..] if text.bytes().all(|b| b.is_ascii_digit()) => (text[1..].to_string(), 8),
+            _ => (text, 10),
+        }
     }
 
     pub fn text_of(&self, span: Span) -> &str {

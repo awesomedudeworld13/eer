@@ -1,0 +1,133 @@
+// `bigint` and `decimal`. The Java programs in tests/java/16_big_numbers check the arithmetic.
+
+struct Item {
+    final String name;
+    final decimal price;
+    final int count;
+    decimal total() { return price * count; }
+}
+
+final decimal VAT = 0.19;
+bigint calls = 0;
+
+bigint factorial(int n) { calls++; return n < 2 ? 1 : n * factorial(n - 1); }
+
+String kind(int x) { return "int"; }
+String kind(long x) { return "long"; }
+String kind(double x) { return "double"; }
+String kind(bigint x) { return "bigint"; }
+String kind(decimal x) { return "decimal"; }
+
+<T extends Comparable<T>> T largest(List<T> list) {
+    T best = list[0];
+    for (T x : list) if (x.compareTo(best) > 0) best = x;
+    return best;
+}
+
+void literals() {
+    bigint a = 5, b = 3000000000, c = 123456789012345678901234567890, d = -99999999999999999999, e = 0xFFFF_FFFF_FFFF_FFFF_FFFF;
+    print(a, b, c, d, e, 0 - e);
+    decimal x = 0.10, y = -1.50, z = 5, w = 1e3, v = 1.25e-9, u = 1_000.5, t = 12345678901234567890.123456789;
+    print(x, y, z, w, v, u, t, (decimal) 0.1, (x), 2.50d + z);
+    var natural = 18446744073709551616;
+    print(natural, natural == 1 + (bigint) 0xFFFFFFFFFFFFFFFFUL);
+    print(kind(1), kind(1L), kind(1.0), kind(a), kind(x), kind(natural));
+}
+
+void operators() {
+    bigint a = 7;
+    a += 3; a *= 100000000000; a -= 1; a /= 7; a %= 1000; a <<= 70; a >>= 68; a |= 1; a ^= 3; a &= 0xFF;
+    print(a, a++, ++a, a--, --a, -a, +a, ~a);
+    print(a > 5, 5 > a, a == 5, a != 5, 5 <= a, a >= 1L, a == a * 1);
+    bigint[] table = new bigint[3];
+    table[1] += 5; table[1]++; table[2] = table[1] * table[1];
+    print(table, table[0] == 0);
+    decimal p = 10;
+    p -= 0.01; p *= 1.5; p++;
+    print(p, p / 3, p % 4, 1 / (decimal) 8, 2 * p, p < 15.985000001, p == 15.985000, p.round(2));
+    print(1.10 + (decimal) 2, ((decimal) 1.10).equals((decimal) 1.1), ((decimal) 1.10).hashCode() == ((decimal) 1.1).hashCode());
+    print(factorial(25), calls);
+}
+
+void casts() {
+    bigint big = (bigint) 1 << 65;
+    print((long) (big + 5), (int) (big - 1), (double) big, (byte) (big + 300), (ulong) (big - 1), (char) (big + 'a'));
+    print((bigint) 3.99, (bigint) -1e25, (bigint) (decimal) 7.9, (decimal) big, (int) (decimal) -7.9, (double) (decimal) 0.1);
+    double third = 1.0 / 3, tenth = 0.1, hundred = 100, huge = 1e22;
+    print((decimal) third, (decimal) tenth, (decimal) hundred, (decimal) huge, new decimal(0.5));
+    try {
+        print((decimal) (0.0 / 0));
+    } catch (ArithmeticException e) { print(e.getMessage()); }
+    int i = 7; long l = 8;
+    bigint fromInt = i, fromLong = l;
+    decimal fromBig = fromLong;
+    print(fromInt * fromLong * i, fromBig / i, i + fromBig, true ? fromBig : 1);
+}
+
+void nullable() {
+    BigInt none = null;
+    Decimal price = null;
+    print(none, price, none == null);
+    none = 4;
+    price = 2.50;
+    print(none * 2, price + none, none == 4, price == 2.5, none.pow(3), price.scale());
+    BigInt[] few = new BigInt[2];
+    few[1] = 1;
+    print(few);
+    try {
+        BigInt gone = few[0];
+        print(gone + 1);
+    } catch (NullPointerException e) { print("null"); }
+}
+
+void collections() {
+    Map<bigint, String> names = new HashMap<>();
+    names[1] = "one";
+    names[(bigint) 10] = "ten";
+    names[100000000000000000000] = "many";
+    print(names, names[(bigint) 1], names.containsKey(100000000000000000000), names.get(2));
+    Set<decimal> set = new HashSet<>(List.of((decimal) 1.5, 1.50, 2, 2.0));
+    print(set);
+    List<bigint> list = new ArrayList<>();
+    for (int i = 0; i < 5; i++) list.add(((bigint) 10).pow(12 * i) * (i % 2 == 0 ? 1 : -1));
+    Collections.sort(list);
+    print(list, largest(list), list.contains(1), list.stream().reduce((bigint) 0, (a, b) -> a + b));
+    print(new TreeMap<decimal, int>(Map.of((decimal) 2.5, 1, (decimal) -1, 2)));
+    List<Item> items = List.of(new Item("pen", 1.20, 3), new Item("book", 19.99, 1));
+    decimal net = items.stream().map(i -> i.total()).reduce(decimal.ZERO, (a, b) -> a + b);
+    print(net, (net * VAT).round(2), (net * (1 + VAT)).round(2), items[0]);
+    (bigint, bigint) -> bigint power = (b, m) -> b.modPow(65537, m);
+    print(power(42, 1000000007), Math.max((bigint) 3, 5), Math.abs((decimal) -1.5));
+}
+
+void text() {
+    bigint big = ((bigint) 2).pow(100);
+    decimal d = -1234567.8950;
+    print("big " + big + ", " + d);
+    System.out.printf("%d|%35d|%-35d|%,d|%x|%s%n", big, big, big, big, big, big);
+    System.out.printf("%.2f|%,.3f|%15.1f|%015.1f|%e|%s%n", d, d, d, d, d, d);
+    print(big.toString(16), big.toString(36), bigint.parse("-ff", 16), decimal.parse("1.50"), new bigint("77"));
+    for (String bad : List.of("1.5", "x", "", "--1")) {
+        try {
+            print(bigint.parse(bad));
+        } catch (NumberFormatException e) { print(e.getMessage()); }
+    }
+    for (String bad : List.of("1.5.2", "x", ".", "1e", "1e99999999999")) {
+        try {
+            print(decimal.parse(bad));
+        } catch (NumberFormatException e) { print(e.getMessage()); }
+    }
+    Object o = big;
+    print(o instanceof bigint, o instanceof BigInt b && b.bitLength() == 101, o instanceof decimal, o.equals(big), o);
+    print(switch (o) { case decimal x -> "decimal " + x; case bigint x -> "bigint " + x % 1000; default -> "other"; });
+}
+
+void main() {
+    literals();
+    operators();
+    casts();
+    nullable();
+    collections();
+    text();
+    print(bigint.TWO.pow(127) - 1, (bigint.TWO.pow(127) - 1).isPrime(), ((bigint) 1000).nextProbablePrime(), ((bigint) 84).lcm(36));
+}

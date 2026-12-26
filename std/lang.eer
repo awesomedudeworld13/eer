@@ -15,6 +15,28 @@ class Object {
     @Pure final native String packageName();
     /// A number that stays the same as long as the object exists.
     @Pure final native int identity();
+
+    // These need the lock of the object: `synchronized (object) { ... }`.
+
+    /// Gives the lock away until another thread calls `notify`.
+    final void wait() {
+        Object lock = Locks.of(this);
+        Locks.await(lock, lock, -1);
+    }
+    /// The same for `millis` milliseconds at most, unless that is 0.
+    final void wait(long millis) {
+        Object lock = Locks.of(this);
+        Locks.await(lock, lock, millis == 0 ? -1 : millis * 1000000);
+    }
+    /// Wakes one of the threads that wait for this object.
+    final void notify() {
+        Object lock = Locks.of(this);
+        Locks.signal(lock, lock, false);
+    }
+    final void notifyAll() {
+        Object lock = Locks.of(this);
+        Locks.signal(lock, lock, true);
+    }
 }
 
 /// Text that never changes. It is stored as UTF-8, but positions count characters.
@@ -644,7 +666,7 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
 
 /// What `getClass()` returns.
 /// Describes a class. `Name.class` and `object.getClass()` give one.
-final class Class<T> {
+final class Class<T> implements Named {
     private final String place, name;
 
     static <T> Class<T> of(String place, String name) { return new Class<T>(place, name); }
@@ -674,7 +696,15 @@ final class Class<T> {
     /// The constants of an enum.
     T[] getEnumConstants() { return T.values(); }
     int hashCode() { return name.hashCode(); }
-    String toString() { return "class " + name; }
+    boolean isArray() { return name.endsWith("[]"); }
+    boolean isPrimitive() {
+        return place.isEmpty() && switch (name) {
+            case "boolean", "char", "byte", "short", "int", "long", "float", "double", "void",
+                 "ubyte", "ushort", "uint", "ulong" -> true;
+            default -> false;
+        };
+    }
+    String toString() { return isPrimitive() ? name : "class " + getName(); }
 }
 
 // ----- classes that the language itself refers to -----
@@ -714,6 +744,7 @@ abstract class Enum<T> implements Comparable<T> {
 
     final String name() { return name; }
     final int ordinal() { return ordinal; }
+    final Class<T> getDeclaringClass() { return T.class; }
     String toString() { return name; }
     final int compareTo(T other) { return ordinal - ((Enum<T>) other).ordinal; }
 
@@ -748,6 +779,9 @@ interface Iterable<T> {
         while (hasNext()) action.accept(next());
     }
 }
+
+/// The type of results that are always `null`.
+final class Void {}
 
 interface Runnable {
     void run();
@@ -1547,6 +1581,12 @@ class Math {
     static long max(long a, long b) { return a > b ? a : b; }
     static float max(float a, float b) { return a != a ? a : a > b || (a == b && b == 0 && 1 / b < 0) ? a : b; }
     static double max(double a, double b) { return a != a ? a : a > b || (a == b && b == 0 && 1 / b < 0) ? a : b; }
+    static bigint abs(bigint x) { return x.abs(); }
+    static bigint max(bigint a, bigint b) { return a.max(b); }
+    static bigint min(bigint a, bigint b) { return a.min(b); }
+    static decimal abs(decimal x) { return x.abs(); }
+    static decimal max(decimal a, decimal b) { return a.max(b); }
+    static decimal min(decimal a, decimal b) { return a.min(b); }
     static int min(int a, int b) { return a < b ? a : b; }
     static long min(long a, long b) { return a < b ? a : b; }
     static float min(float a, float b) { return a != a ? a : a < b || (a == b && b == 0 && 1 / a < 0) ? a : b; }

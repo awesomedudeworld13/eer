@@ -1,0 +1,90 @@
+error: a class has to say what it extends or implements, without `?`
+ --> tests/errors/wildcards.eer:4:33
+  |
+4 | class Bad implements Comparable<?> { public int compareTo(Object o) { return 0; } }
+  |                                 ^
+
+error: `add` cannot take this, because nobody knows what `?` in `List<?>` is
+ --> tests/errors/wildcards.eer:8:11
+  |
+8 |     l.add(3);
+  |           ^
+  = help: write the type instead of `?`, or make the function generic: `<T> void f(List<T> list)`
+
+error: `addAll` cannot take this, because nobody knows what `?` in `Collection<?>` is
+  --> tests/errors/wildcards.eer:10:14
+   |
+10 |     l.addAll(l);
+   |              ^
+   = help: write the type instead of `?`, or make the function generic: `<T> void f(List<T> list)`
+
+error: `[ ]` cannot take this, because nobody knows what `?` in `List<?>` is
+  --> tests/errors/wildcards.eer:11:12
+   |
+11 |     l[0] = 5;
+   |            ^
+   = help: write the type instead of `?`, or make the function generic: `<T> void f(List<T> list)`
+
+error: cannot use `List<String>` as `List<? extends Number>`
+  --> tests/errors/wildcards.eer:12:32
+   |
+12 |     List<? extends Number> n = List.of("a");
+   |                                ^^^^^^^^^^^^ expected `List<? extends Number>`, found `List<String>`
+   = help: `String` does not fit `? extends Number`
+
+error: cannot use `ArrayList<String>` as `List<? extends Number>`
+  --> tests/errors/wildcards.eer:13:32
+   |
+13 |     List<? extends Number> m = new ArrayList<String>();
+   |                                ^^^^^^^^^^^^^^^^^^^^^^^ expected `List<? extends Number>`, found `ArrayList<String>`
+   = help: `String` does not fit `? extends Number`
+
+error: a `List<? super Integer>` only takes values of the type `Integer`
+  --> tests/errors/wildcards.eer:15:11
+   |
+15 |     s.add("x");
+   |           ^^^
+
+error: cannot use `Object` as `Integer`
+  --> tests/errors/wildcards.eer:17:17
+   |
+17 |     Integer i = s.get(0);
+   |                 ^^^^^^^^ expected `Integer`, found `Object`
+   = help: if you know that it is one, write `(Integer) value`
+
+error: `value` can only be read, because the type of the object has a `?`
+  --> tests/errors/wildcards.eer:19:5
+   |
+19 |     node.value = 4;
+   |     ^^^^^^^^^^
+   = help: write the type instead of `?`, or let a method of the class change it
+
+error: `next` can only be read, because the type of the object has a `?`
+  --> tests/errors/wildcards.eer:20:5
+   |
+20 |     node.next = null;
+   |     ^^^^^^^^^
+   = help: write the type instead of `?`, or let a method of the class change it
+
+error: `Vec` is a struct, so its type arguments have to be known
+  --> tests/errors/wildcards.eer:22:5
+   |
+22 |     Vec<?> v = null;
+   |     ^^^^^^
+   = help: structs are stored in place; a class or interface can have `?`
+
+error: cannot use `List<?>` as `List<int>`
+  --> tests/errors/wildcards.eer:23:20
+   |
+23 |     List<int> li = l;
+   |                    ^ expected `List<int>`, found `List<?>`
+   = help: if you know that it is one, write `(List<int>) value`
+
+error: `put` cannot take this, because nobody knows what `?` in `Map<String, ?>` is
+  --> tests/errors/wildcards.eer:25:17
+   |
+25 |     mm.put("a", 1);
+   |                 ^
+   = help: write the type instead of `?`, or make the function generic: `<T> void f(List<T> list)`
+
+13 errors

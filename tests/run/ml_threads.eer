@@ -1,0 +1,54 @@
+// The models have to come out the same for any number of threads.
+String train(Dataset numbers, Dataset kinds) {
+    var out = new StringBuilder();
+    Model[] models = {
+        new RandomForest(trees = 13, maxDepth = 8, outOfBag = true),
+        new XGBoost(rounds = 5),
+        new GradientBoost(rounds = 5, subsample = 0.7),
+        new NeuralNet(epochs = 1, hidden = {64}),
+        new LinearRegression(),
+    };
+    for (Model m : models) {
+        for (Dataset d : List.of(numbers, kinds)) {
+            if (d == kinds && m instanceof LinearRegression) continue;
+            m.fit(d);
+            double sum = 0;
+            for (double p : d == kinds ? m.predictProba(d.x).data : m.predict(d)) sum = sum * 1.0001 + p;
+            out.append(m.getClass().getSimpleName()).append(' ').append(sum).append('\n');
+        }
+    }
+    double[] scores = CrossValidation.scores(numbers, 3, () -> new XGBoost(rounds = 2), parallel = true);
+    out.append(Arrays.toString(scores)).append('\n');
+    var search = new GridSearch(p -> new XGBoost(rounds = 2, maxDepth = p.getInt("depth")), folds = 3, parallel = true);
+    search.add("depth", 1, 3, 5, 2);
+    out.append(search.fit(numbers).score(numbers)).append(' ').append(search.best).append(' ').append(search.scores);
+    return out.toString();
+}
+
+void main() {
+    int rows = 12_000, cols = 9;
+    var rng = new Rng(3);
+    var x = new Matrix(rows, cols);
+    var y = new double[rows];
+    var kind = new double[rows];
+    for (int r = 0; r < rows; r++) {
+        for (int c = 0; c < cols; c++) x.set(r, c, rng.nextGaussian());
+        y[r] = x.get(r, 0) * 2 + Math.sin(3 * x.get(r, 1)) + 0.3 * rng.nextGaussian();
+        kind[r] = Math.floor(Math.abs(y[r])) % 3;
+    }
+    var numbers = new Dataset(x, y), kinds = new Dataset(x, kind).withClasses();
+    Parallel.threads = 1;
+    String one = train(numbers, kinds);
+    for (int threads : new int[] {2, 3, 8}) {
+        Parallel.threads = threads;
+        String more = train(numbers, kinds);
+        print(threads, more.equals(one) ? "the same" : "different:\n" + one + "\n" + more);
+    }
+
+    // What goes wrong in one tree ends the training, and shows up here.
+    try {
+        new RandomForest(trees = 6, gain = (a, b, c, d) -> { throw new IllegalStateException("no gain"); }).fit(numbers);
+    } catch (IllegalStateException e) {
+        print(e.getMessage());
+    }
+}

@@ -47,4 +47,11 @@ error: arrays take one index at a time
    |                   ^
    = help: write `a[i][j]`
 
-6 errors
+error: `KNearest` has no parameter or field `neighbors`
+  --> tests/errors/field_arguments.eer:19:29
+   |
+19 | void later() { new KNearest(neighbors = 5); }
+   |                             ^^^^^^^^^
+   = help: it has `k`, `weighted`, `distance`, `classes`, `features`, `featureNames`, `classNames`, `categories`
+
+7 errors

@@ -1,0 +1,113 @@
+// What `input()` reads: the compiler picks the method that gives the type that is needed.
+
+final class Input {
+    @Separate private static final Reader in = new InputStreamReader(System.in);
+    /// The next character, -1 at the end, or -2 if it was not read yet.
+    @Separate private static int ahead = -2;
+
+    @Symbol("eer_is_terminal") private static native boolean isTerminal(int file);
+
+    private static int peek() {
+        if (ahead == -2) ahead = in.read();
+        return ahead;
+    }
+    private static int next() {
+        int c = peek();
+        if (c >= 0) ahead = -2;
+        return c;
+    }
+
+    /// The rest of the line, or `null` at the end.
+    private static String line() {
+        if (peek() < 0) return null;
+        var text = new StringBuilder();
+        while (peek() >= 0 && peek() != '\n') text.append((char) next());
+        next();
+        int size = text.length();
+        if (size > 0 && text.charAt(size - 1) == '\r') text.setLength(size - 1);
+        return text.toString();
+    }
+    /// Skips what separates words within a line.
+    private static void skipBlanks() {
+        while (peek() >= 0 && peek() != '\n' && Character.isWhitespace((char) peek())) next();
+    }
+    /// The next word, or `null` at the end. If it was the last one of its line, the next line
+    /// comes next, so reading a number and then a line gives what one expects.
+    private static String word() {
+        while (peek() >= 0 && Character.isWhitespace((char) peek())) next();
+        if (peek() < 0) return null;
+        var text = new StringBuilder();
+        while (peek() >= 0 && !Character.isWhitespace((char) peek())) text.append((char) next());
+        skipBlanks();
+        if (peek() == '\n') next();
+        return text.toString();
+    }
+
+    private static void ask(String prompt) { if (!prompt.isEmpty()) System.out.print(prompt); }
+
+    /// Reads a value. Who types nonsense is asked again; a file with nonsense is an error.
+    private static synchronized <T> T read(String prompt, String what, () -> String take, (String) -> T parse, () -> T atEnd) {
+        ask(prompt);
+        while (true) {
+            String text = take();
+            if (text == null) return atEnd();
+            try {
+                return parse(text);
+            } catch (NumberFormatException e) {
+                if (!isTerminal(0)) throw new InputMismatchException("expected " + what + " but got \"" + text + "\"");
+                System.out.println("Please enter " + what + ".");
+                ask(prompt);
+            }
+        }
+    }
+    private static <T> T value(String prompt, String what, (String) -> T parse) ->
+        read(prompt, what, () -> word(), parse, () -> { throw new NoSuchElementException("the input has ended, but expected " + what); });
+    private static <T> T orNull(String prompt, String what, (String) -> T parse) -> read(prompt, what, () -> word(), parse, () -> null);
+    private static <T> T[] row(String prompt, String what, (String) -> T parse) {
+        return read(prompt, what, () -> line(), text -> {
+            String[] words = text.isBlank() ? new String[0] : text.strip().split("[\\s,]+");
+            T[] row = new T[words.length];
+            for (int i = 0; i < row.length; i++) row[i] = parse(words[i]);
+            return row;
+        }, () -> null);
+    }
+
+    private static boolean parseBoolean(String text) {
+        return switch (text.toLowerCase()) {
+            case "true", "yes", "y" -> true;
+            case "false", "no", "n" -> false;
+            default -> throw new NumberFormatException(text);
+        };
+    }
+
+    static String readLine(String prompt = "") -> read(prompt, "text", () -> line(), text -> text, () -> null);
+    static int readInt(String prompt = "") -> value(prompt, "a whole number", s -> Integer.parseInt(s));
+    static long readLong(String prompt = "") -> value(prompt, "a whole number", s -> Long.parseLong(s));
+    static bigint readBigInt(String prompt = "") -> value(prompt, "a whole number", s -> new bigint(s));
+    static double readDouble(String prompt = "") -> value(prompt, "a number", s -> Double.parseDouble(s));
+    static decimal readDecimal(String prompt = "") -> value(prompt, "a number", s -> new decimal(s));
+    static boolean readBoolean(String prompt = "") -> value(prompt, "yes or no", s -> parseBoolean(s));
+    /// The next character that is no space. Others may follow it directly.
+    static synchronized char readChar(String prompt = "") {
+        ask(prompt);
+        while (peek() >= 0 && Character.isWhitespace((char) peek())) next();
+        if (peek() < 0) throw new NoSuchElementException("the input has ended, but expected a character");
+        char c = (char) next();
+        skipBlanks();
+        if (peek() == '\n') next();
+        return c;
+    }
+
+    // These give `null` at the end: `while ((n = input()) != null)`.
+    static Integer readInteger(String prompt = "") -> orNull(prompt, "a whole number", s -> (Integer) Integer.parseInt(s));
+    static Long readLongOrNull(String prompt = "") -> orNull(prompt, "a whole number", s -> (Long) Long.parseLong(s));
+    static BigInt readBigIntOrNull(String prompt = "") -> orNull(prompt, "a whole number", s -> (BigInt) new bigint(s));
+    static Double readDoubleOrNull(String prompt = "") -> orNull(prompt, "a number", s -> (Double) Double.parseDouble(s));
+    static Decimal readDecimalOrNull(String prompt = "") -> orNull(prompt, "a number", s -> (Decimal) new decimal(s));
+
+    // A whole line of them, with spaces or commas between.
+    static int[] readInts(String prompt = "") -> row(prompt, "whole numbers", s -> Integer.parseInt(s));
+    static long[] readLongs(String prompt = "") -> row(prompt, "whole numbers", s -> Long.parseLong(s));
+    static double[] readDoubles(String prompt = "") -> row(prompt, "numbers", s -> Double.parseDouble(s));
+    static String[] readWords(String prompt = "") -> row(prompt, "words", s -> s);
+}

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ast::{Catch, Declarator, Try};
-use crate::ir::{Const, Expr, ExprKind, Stmt, StmtKind};
+use crate::ir::{Callee, Const, Expr, ExprKind, Stmt, StmtKind};
 
 impl<'a> Checker<'a> {
     /// The type of everything that can be thrown.
@@ -53,6 +53,78 @@ impl<'a> Checker<'a> {
         });
         self.cx().flow = end;
         StmtKind::Try(Box::new(ir::Try { id: self.new_target(), exception, body, handler, finally }))
+    }
+
+    /// Runs a block while no other thread has the lock of an object, or of the class if there is none.
+    pub(crate) fn synchronized(&mut self, lock: Option<&ast::Expr>, block: &ast::Block, span: Span) -> StmtKind {
+        let is_literal = match lock.map(|e| &e.kind) {
+            Some(ast::ExprKind::Field { name, .. }) => name.as_str() == "class",
+            Some(_) => false,
+            None => self.env.class.is_some(),
+        };
+        let mut lock = match lock {
+            Some(e) => self.expr(e, None),
+            // A static method uses the one of its class.
+            None => match self.env.class {
+                Some(class) => self.class_literal(class, span),
+                None => Expr::constant(Const::Str("program".into()), Ty::STRING, span),
+            },
+        };
+        if !lock.ty.is_error() && (!self.types.is_ref(lock.ty) || lock.ty == Ty::NULL) {
+            let shown = self.show(lock.ty);
+            self.report(
+                Diagnostic::error(lock.span, format!("a `{shown}` cannot be a lock"))
+                    .help("use an object that all threads share, for example a field `final Object lock = new Object();`"),
+            );
+            return StmtKind::Expr(Expr::error(span));
+        }
+        let holder = self.special.locks.expect("part of the standard library");
+        let holder = self.class_templates[holder.0 as usize].raw;
+        let call = |c: &mut Self, name: &str, value: Expr| {
+            let method = c.methods_named(holder, Sym::new(name))[0];
+            let f = c.instance(method, Vec::new());
+            let ret = c.funcs[f.0 as usize].ret;
+            Expr::new(ExprKind::Call(Callee::Func(f), vec![value]), ret, span)
+        };
+        // All objects that stand for the same class are the same lock. If the name is known, there is no
+        // need to make such an object.
+        let mut is_named = false;
+        if let ExprKind::Call(_, args) = &lock.kind {
+            if let ([place, name], true) = (&args[..], is_literal) {
+                if let (Some(Const::Str(place)), Some(Const::Str(name))) = (place.as_const(), name.as_const()) {
+                    let plain = name.split('<').next().unwrap().replace('.', "$");
+                    let name = Expr::constant(Const::Str(format!("{place}{plain}").into()), Ty::STRING, span);
+                    lock = call(self, "ofClass", name);
+                    is_named = true;
+                }
+            }
+        }
+        let is_class = !is_named && self.types.class_of(lock.ty).is_some_and(|c| {
+            let template = self.class(c).template;
+            Some(template) == self.special.class || lock.ty == Ty::OBJECT
+        });
+        let mut lock = self.coerce(lock, Ty::OBJECT);
+        if is_class {
+            lock = call(self, "of", lock);
+        }
+        let id = self.new_local(Sym::new("lock"), Ty::OBJECT, false, span);
+        let value = || Expr::new(ExprKind::Local(id), Ty::OBJECT, span);
+        let enter = call(self, "enter", value());
+        let exit = call(self, "exit", value());
+        let throwable = self.throwable();
+        let exception = self.new_local(Sym::new("exception"), throwable, true, span);
+        let body = self.block(block);
+        let stmt = |kind| Stmt { kind, span };
+        let finally = Some(vec![stmt(StmtKind::Expr(exit))]);
+        let locked = ir::Try { id: self.new_target(), exception, body, handler: None, finally };
+        StmtKind::Block(
+            None,
+            vec![
+                stmt(StmtKind::Let(id, Some(lock))),
+                stmt(StmtKind::Expr(enter)),
+                stmt(StmtKind::Try(Box::new(locked))),
+            ],
+        )
     }
 
     /// What holds if a block stopped somewhere in the middle: nothing it did is certain, but

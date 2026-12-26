@@ -1,0 +1,17 @@
+// Exact numbers do not mix with a `double` by accident.
+void main() {
+    List<Float> list = null;
+    Short small = null;
+    BigInteger old = 5;
+
+    double third = 1.0 / 3;
+    decimal price = 19.99, wrong = third;
+    print(price * third, price + 1.5, price > third);
+    decimal computed = 0.1 + 0.2;
+    bigint count = 1.5, large = 100000000000000000000;
+    long less = large;
+    int none = 100000000000000000000;
+    print(large + 0.5, 3000000000);
+    bigint missing = null;
+    large = "5";
+}

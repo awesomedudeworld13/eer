@@ -1,0 +1,15 @@
+Age: Name: Ada Löwe  41
+7
+[1.5, 2.0, 3.0]
+2.5
+7 10
+true x y 15241578753238836750495351562536198787501905199875019052100 1.10
+[] [a, b, c]
+10 7
+sum 10
+null
+--- stderr
+NoSuchElementException: the input has ended, but expected a whole number
+    at Input.readInt
+    at main(tests/run/input.eer:26)
+--- exit code 1

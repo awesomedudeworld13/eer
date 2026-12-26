@@ -3,6 +3,10 @@
 // which things were added.
 
 @Package("java.util") interface Collection<T> extends Iterable<T> {
+    /// For `Collections`. These are methods so that they also work on a `Collection<?>`.
+    default Collection<T> fixedCollection() { return new FixedCollection<T>(this); }
+    default Collection<T> lockedCollection() { return new SynchronizedCollection<T>(this, null); }
+
     int size();
     default boolean isEmpty() { return size() == 0; }
     default boolean contains(T item) {
@@ -101,6 +105,10 @@
 // ----- lists -----
 
 @Package("java.util") interface List<T> extends SequencedCollection<T> {
+    /// For `Collections`. These are methods so that they also work on a `List<?>`.
+    default List<T> fixedList() { return new FixedList<T>(this); }
+    default List<T> lockedList() { return new SynchronizedList<T>(this); }
+
     T get(int index);
     default T set(int index, T item) { throw new UnsupportedOperationException(); }
     default T remove(int index) { throw new UnsupportedOperationException(); }
@@ -227,9 +235,18 @@
 
     boolean equals(Object other) {
         if (other == this) return true;
-        if (!(other instanceof List<T> list) || list.size() != size()) return false;
-        Iterator<T> theirs = list.iterator();
-        for (T item : this) {
+        if (other instanceof List<T> list) {
+            if (list.size() != size()) return false;
+            Iterator<T> theirs = list.iterator();
+            for (T item : this) {
+                if (!theirs.hasNext() || !Objects.equals(item, theirs.next())) return false;
+            }
+            return true;
+        }
+        // Lists of other types can hold the same objects, or nothing at all.
+        if (!(other instanceof List<?> list) || list.size() != size()) return false;
+        Iterator<?> theirs = list.iterator();
+        for (Object item : this) {
             if (!theirs.hasNext() || !Objects.equals(item, theirs.next())) return false;
         }
         return true;
@@ -566,6 +583,10 @@
 // ----- sets -----
 
 @Package("java.util") interface Set<T> extends Collection<T> {
+    /// For `Collections`. These are methods so that they also work on a `Set<?>`.
+    default Set<T> fixedSet() { return new FixedSet<T>(this); }
+    default Set<T> lockedSet() { return new SynchronizedSet<T>(this); }
+
     /// A set that cannot be changed.
     static <T> Set<T> of(T... items) {
         HashSet<T> set = new HashSet<>();
@@ -588,7 +609,11 @@
 @Package("java.util") abstract class AbstractSet<T> extends AbstractCollection<T> implements Set<T> {
     boolean equals(Object other) {
         if (other == this) return true;
-        return other instanceof Set<T> set && set.size() == size() && containsAll(set);
+        if (other instanceof Set<T> set) return set.size() == size() && containsAll(set);
+        if (!(other instanceof Set<?> set) || set.size() != size()) return false;
+        Set<?> own = this;
+        for (Object item : set) if (!own.contains(item)) return false;
+        return true;
     }
     int hashCode() {
         int hash = 0;
@@ -604,7 +629,7 @@
 
     HashSet() { map = new HashMap<>(); }
     HashSet(int capacity) { map = new HashMap<>(capacity); }
-    HashSet(int capacity, float load) { map = new HashMap<>(capacity); }
+    HashSet(int capacity, double load) { map = new HashMap<>(capacity); }
     HashSet(Collection<? extends T> items) {
         map = new HashMap<>(items.size());
         for (T item : items) map.addKey(item, true);
@@ -658,6 +683,10 @@
 
 /// Finds values by their keys.
 @Package("java.util") interface Map<K, V> {
+    /// For `Collections`. These are methods so that they also work on a `Map<?, ?>`.
+    default Map<K, V> fixedMap() { return new FixedMap<K, V>(this); }
+    default Map<K, V> lockedMap() { return new SynchronizedMap<K, V>(this); }
+
     int size();
     default boolean isEmpty() { return size() == 0; }
     /// The value of a key, or `null` if there is none.
@@ -825,7 +854,7 @@
 /// What the entries of all maps have in common.
 @Package("java.util") abstract class AbstractEntry<K, V> implements Map.Entry<K, V> {
     boolean equals(Object other) {
-        return other instanceof Map.Entry<K, V> e
+        return other instanceof Map.Entry<?, ?> e
             && Objects.equals(getKey(), e.getKey())
             && Objects.equals(getValue(), e.getValue());
     }
@@ -866,7 +895,10 @@
 
     boolean equals(Object other) {
         if (other == this) return true;
-        if (!(other instanceof Map<K, V> map) || map.size() != size()) return false;
+        if (!(other instanceof Map<K, V> map)) {
+            return other instanceof Map<?, ?> m && m.size() == size() && (size() == 0 || entrySet().equals(m.entrySet()));
+        }
+        if (map.size() != size()) return false;
         for (var e : entrySet()) {
             K key = e.getKey();
             Nullable<V> value = map.get(key);
@@ -991,7 +1023,7 @@
         if (capacity < 0) throw new IllegalArgumentException("Illegal initial capacity: " + capacity);
         if (capacity > 0) reserve(capacity);
     }
-    HashMap(int capacity, float load) { this(capacity); }
+    HashMap(int capacity, double load) { this(capacity); }
     HashMap(Map<? extends K, ? extends V> others) {
         this(others.size());
         putAll(others);
@@ -1444,8 +1476,8 @@
 @Package("java.util") class LinkedHashMap<K, V> extends HashMap<K, V> implements SequencedMap<K, V> {
     LinkedHashMap() {}
     LinkedHashMap(int capacity) { super(capacity); }
-    LinkedHashMap(int capacity, float load) { super(capacity); }
-    LinkedHashMap(int capacity, float load, boolean accessOrder) {
+    LinkedHashMap(int capacity, double load) { super(capacity); }
+    LinkedHashMap(int capacity, double load, boolean accessOrder) {
         super(capacity);
         byAccess = accessOrder;
     }

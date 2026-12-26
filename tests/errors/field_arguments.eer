@@ -16,3 +16,4 @@ void main() {
     int[][] grid = new int[3][3];
     print(grid[0, 1]);
 }
+void later() { new KNearest(neighbors = 5); }

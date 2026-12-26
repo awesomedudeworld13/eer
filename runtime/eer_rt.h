@@ -54,6 +54,7 @@ typedef struct EerType {
     u32 size;        /* bytes of the fixed part, with the pointer to the type */
     u32 elem_size;   /* arrays: bytes per element */
     u8 kind;
+    u32 elem_test;   /* arrays: elements must have this bit of `is`, counted from 1; 0 if all fit */
     u32 ref_count;   /* length of `refs` */
     const u32 *refs; /* offsets in the object or, for arrays, in one element */
     const u32 *is;   /* one bit for each class that the program tests objects for */
@@ -168,6 +169,7 @@ void eer_write_text(i32 file, const EerString *s, bool line);
 void eer_write_long(i32 file, i64 v, bool line);
 void eer_write_double(i32 file, f64 v, bool line);
 void eer_flush(i32 file);
+bool eer_is_terminal(i32 file);
 
 /* ----- failures ----- */
 
@@ -209,6 +211,12 @@ EER_NORETURN void eer_throw_null(const char *message);
 /* An array that is `null` ends up here too; `what` is how the program calls it. */
 EER_NORETURN void eer_throw_index(const void *array, i32 index, const char *what);
 EER_NORETURN void eer_throw_cast(const void *object, const char *to);
+EER_NORETURN void eer_throw_store(const void *object);
+/* A `Shape[]` may in fact be a `Circle[]`, which only takes circles. */
+EER_INLINE void eer_check_store(const void *array, const void *object) {
+    u32 test = object ? EER_TYPE(array)->elem_test : 0;
+    if (test && EER_UNLIKELY(!(EER_TYPE(object)->is[(test - 1) / 32] >> (test - 1) % 32 & 1))) eer_throw_store(object);
+}
 EER_NORETURN void eer_assert_failed(const char *text, const EerString *message);
 
 /* These are written in Eer, see the class `Failure`. */
@@ -218,6 +226,7 @@ EER_NORETURN void eer_fail_index(i32 index, i32 length);
 EER_NORETURN void eer_fail_position(i32 index, i32 length);
 EER_NORETURN void eer_fail_range(i32 from, i32 to, i32 length);
 EER_NORETURN void eer_fail_cast(EerString *from, EerString *to);
+EER_NORETURN void eer_fail_store(void *value);
 EER_NORETURN void eer_fail_size(i32 length);
 EER_NORETURN void eer_fail_assertion(EerString *message);
 EER_NORETURN void eer_fail_copy(void *from, i32 at, i32 length, void *to, i32 to_at, i32 to_length, i32 count);
@@ -382,6 +391,20 @@ i32 eer_Formatter_parse(const EerString *format, i32 at, void *spec);
 i32 eer_Formatter_writeLong(void *to, i32 at, const void *spec, i64 v, i32 bits);
 i32 eer_Formatter_writeDigits(void *to, i32 at, const void *spec, bool negative, const EerString *digits);
 i32 eer_Formatter_writeDouble(void *to, i32 at, const void *spec, f64 v);
+i32 eer_Formatter_writeDecimal(void *to, i32 at, const void *spec, bool negative, const EerString *text, i32 point);
+
+/* bigint.c */
+i32 eer_big_compare(const void *a, const void *b);
+u64 eer_big_add(void *to, const void *a, const void *b);
+void eer_big_subtract(void *to, const void *a, const void *b);
+void eer_big_multiply(void *to, const void *a, const void *b, void *space);
+u64 eer_big_divideBy(void *to, const void *a, u64 by);
+void eer_big_divide(void *quotient, void *rest, const void *a, const void *b, void *space);
+void eer_big_shiftLeft(void *to, const void *a, i32 by);
+void eer_big_shiftRight(void *to, const void *a, i32 by);
+void eer_big_encode(void *bytes, i32 start, i32 end, void *number, i32 base);
+void eer_big_decode(void *to, const EerString *text, i32 from, i32 end, i32 base);
+u64 eer_big_multiplyMod(u64 a, u64 b, u64 m);
 
 EER_INLINE i32 eer_f32_bits(f32 v) { return ((union { f32 f; i32 i; }) {v}).i; }
 EER_INLINE f32 eer_f32_of_bits(i32 v) { return ((union { i32 i; f32 f; }) {v}).f; }
@@ -413,6 +436,7 @@ void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count);
 void *eer_program_args(const EerType *type, i32 count, char **args);
 
 #include "hardware.h"
+#include "threads.h"
 
 /* The compiled program. */
 i32 eer_start(i32 count, char **args);

@@ -22,6 +22,7 @@ impl Default for Options {
 
 /// The runtime, which is part of the compiler. The first file includes the others.
 const RUNTIME: &[(&str, &str)] = &[
+    ("bigint.c", include_str!("../runtime/bigint.c")),
     ("eer_rt.c", include_str!("../runtime/eer_rt.c")),
     ("eer_rt.h", include_str!("../runtime/eer_rt.h")),
     ("fdlibm.c", include_str!("../runtime/fdlibm.c")),
@@ -37,6 +38,8 @@ const RUNTIME: &[(&str, &str)] = &[
     ("stack.c", include_str!("../runtime/stack.c")),
     ("stack.h", include_str!("../runtime/stack.h")),
     ("string.c", include_str!("../runtime/string.c")),
+    ("threads.c", include_str!("../runtime/threads.c")),
+    ("threads.h", include_str!("../runtime/threads.h")),
     ("throw.c", include_str!("../runtime/throw.c")),
     ("trace.c", include_str!("../runtime/trace.c")),
     ("trace.h", include_str!("../runtime/trace.h")),
@@ -146,6 +149,9 @@ fn flags(options: &Options) -> Vec<String> {
         // Whole numbers wrap around, and floating point follows the source exactly.
         "-fwrapv",
         "-ffp-contract=off",
+        // A loop that never ends is allowed. C may assume that there are none, and then runs on into
+        // whatever code comes next.
+        "-fno-finite-loops",
         "-fno-math-errno",
         "-fno-trapping-math",
         "-pthread",

@@ -1,0 +1,28 @@
+class Node<T> { T value; Node<T> next; Node(T v) { value = v; } }
+class Shape<T extends Number> { T size; Shape(T s) { size = s; } }
+struct Vec<T> { T x; }
+class Bad implements Comparable<?> { public int compareTo(Object o) { return 0; } }
+<T> int depth(Node<T> n) { int d = 0; while (n != null) { d++; n = n.next; } return d; }
+void main() {
+    List<?> l = List.of(1, 2);
+    l.add(3);
+    l.add(null);
+    l.addAll(l);
+    l[0] = 5;
+    List<? extends Number> n = List.of("a");
+    List<? extends Number> m = new ArrayList<String>();
+    List<? super Integer> s = new ArrayList<Object>();
+    s.add("x");
+    s.add(4);
+    Integer i = s.get(0);
+    Node<?> node = new Node<>(5);
+    node.value = 4;
+    node.next = null;
+    print(depth(node));
+    Vec<?> v = null;
+    List<int> li = l;
+    Map<String, ?> mm = new HashMap<String, Integer>();
+    mm.put("a", 1);
+    Shape<?> sh = new Shape<int>(4);
+    print(sh.size.doubleValue());
+}

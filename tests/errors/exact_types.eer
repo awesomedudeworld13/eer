@@ -1,0 +1,10 @@
+// `short` and `float` only exist for hardware code.
+float ratio(short a, ushort b) { return 1.5f; }
+struct Sample { short left; float gain; }
+unsafe float half(float x) { return x / 2; }
+
+void main() {
+    unsafe { short fine = 3; float also = half(1.5f); }
+    float* pointer = null;
+    print((float) 1.0 / 3);
+}

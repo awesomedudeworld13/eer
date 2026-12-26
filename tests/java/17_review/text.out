@@ -1,0 +1,54 @@
+3 | [a, b, c] | [, x, , y] | [a, b, c] | [a, b,c] | [] | [a, , ] | 
+3 | 3 | 3 | e | el | true | true | 3 | -1 | -2 | false | 
+a b| | a | |   a| | abc | baa | xxx | Smith, John | ÜNÏ | SS | title | 
+a=1 | a | 1 | 0 | 3 | 2 | 
+bb=22 | bb | 22 | 5 | 10 | 2 | 
+true | true | true | true | 3 | foo! | abc | Hello Big World | 2 | 12 | ba | ## | 
+0003.142|+1.23e+04|ab    |    cd|x|-0042|1,234,567.89|(5)| 5|0xff|10|null|UP|d01| | b a a | abc|      2.35|false|ffffffffffffffff |     z|true |100.0% | 1 2 12345678901234567890 | 
+1.0 | 100.0 | 1.0E7 | 0.001 | 1.0E-4 | 1.23456789E8 | 1.0E21 | 0.1 | 0.33333334 | 1.0E10 | 1.7976931348623157E308 | 1.4E-45 | 0.10000000149011612 | 3.0E-10 | 9.007199254740992E15 | 4.35 | 0.6666666666666666 | 1.2100000000000002 | -0.0 | 0.7999999999999999 | 
+1000.0 | -0.5 | 16.0 | NaN | -Infinity | 7 | 12 | -9223372036854775808 | 31 | -1 | 4294967295 | -128 | 10 | 101 | 5.0 | -2147483648 | 3 | 64 | true | true | b | 98 | 97 | c | d | false | 
+NumberFormatException: For input string: ""
+NumberFormatException: For input string: "12a"
+NumberFormatException: Cannot parse null string
+NumberFormatException: For input string: "x"
+StringIndexOutOfBoundsException: Index 9 out of bounds for length 3
+NegativeArraySizeException: -1
+fine
+NoSuchElementException: null
+IllegalArgumentException: duplicate key: a
+IllegalStateException: null
+IllegalStateException: null
+NullPointerException: must
+NoSuchElementException: No value present
+fine
+UnsupportedOperationException: null
+IllegalFormatConversionException: d != java.lang.String
+IllegalArgumentException: count is negative: -1
+IllegalArgumentException: Illegal Capacity: -1
+NullPointerException: null
+UnsupportedOperationException: null
+NoSuchElementException: null
+NoSuchElementException: null
+PatternSyntaxException: Unclosed group near index 1
+(
+ArithmeticException: / by zero
+NaN
+fine
+ArithmeticException: integer overflow
+ArithmeticException: integer overflow
+ArrayIndexOutOfBoundsException: Index 3 out of bounds for length 3
+StringIndexOutOfBoundsException: Range [2, 1) out of bounds for length 3
+StringIndexOutOfBoundsException: Range [5, 2) out of bounds for length 2
+StringIndexOutOfBoundsException: Index 2 out of bounds for length 2
+NullPointerException: null
+IndexOutOfBoundsException: toIndex = 5
+IllegalStateException: Duplicate key 1 (attempted merging values 1 and 1)
+3 | -2 | 0 | 2.0 | -2.0 | -0.0 | 1.4142135623730951 | 5.0 | 3.0 | 2.356194490192345 | 3.0 | 2.718281828459045 | 180.0 | -1.0 | -2147483648 | 2 | 10 | 0.8414709848078965 | 0.46211715726000974 | 9.999999999500001E-11 | 2.220446049250313E-16 | 1.0000000000000002 | 7.0 | 
+ylluneurt5.QQ | 15 | 6 | 13 | 2.5truenully | ylluneurt5.QQ | ylluneurt5.QQ | ylluneurt5.QQ | 24 | false | 2 | 
+30 | 234785527 | 0.6832234717598454 | false | -1068554554583376509 | 0.2669736057242196 | 7 | 0.36878288 | [2, 6, 2] | 
+[4, 1, 2, 3, 6, 5] | 6 | 1 | 
+[3, 5, 4, 1, 2, 6] | [z, z] | [] | true | 
+13 | Hi | [-61, -87] | ok | bc | A-B | 65 | 96354 | [x, y] | q | abcd | 2 | -1 | tab	here | q"uote\ | x' | A | 
+12 | abc | 3.5 |  | line two | true | 7 | false | 
+3 | a | b | 
+[x, y] | 6 | 33759 | true | [1, null] | def | 994 | 96 | 5 | 1073217536 | 1231 | 2 | 0 | -32504895 | 0 | 35 | Optional[3] | 

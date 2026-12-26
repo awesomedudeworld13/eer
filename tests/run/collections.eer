@@ -13,7 +13,7 @@ class Range extends AbstractList<int> {
 class Recent<K, V> extends LinkedHashMap<K, V> {
     private final int most;
     Recent(int most) {
-        super(16, 0.75f, true);
+        super(16, 0.75, true);
         this.most = most;
     }
     protected boolean removeEldestEntry(Map.Entry<K, V> eldest) { return size() > most; }

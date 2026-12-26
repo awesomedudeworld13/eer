@@ -8,8 +8,8 @@ void main() {
     boolean flag = 1;
     int big = 3000000000;
     char c = -1;
-    float f = 1e10 * x;
-    long l = 1.5f;
+    unsafe { float f = 1e10 * x; }
+    unsafe { long l = 1.5f; }
     if (x) print("no");
     if (x = 3) print("no");
     while (1) { }

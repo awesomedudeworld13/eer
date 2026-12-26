@@ -58,6 +58,8 @@ pub struct Class {
     /// addresses a multiple of a number.
     pub is_packed: bool,
     pub align: u32,
+    /// One of its type arguments is a wildcard, so it has no objects or code of its own.
+    pub has_any: bool,
     /// What Java's `getName` puts before the name: `java.lang.`.
     pub package: String,
     pub span: Span,
@@ -110,9 +112,21 @@ pub(crate) const OUTER: &str = "outer object";
 #[derive(Default)]
 pub(crate) struct Dispatch {
     live: Vec<ClassId>,
-    called: Vec<(FuncId, TemplateId, Vec<Ty>)>,
+    called: Vec<(FuncId, Member)>,
+    bridges: HashMap<(FuncId, Member), FuncId>,
+    /// The functions that read a field of an object whose exact class is not known.
+    readers: HashMap<(ClassId, u32), FuncId>,
     seen: HashSet<FuncId>,
     pub versions: HashMap<(ClassId, FuncId), FuncId>,
+}
+
+/// What a function does that is called through a type like `List<?>`.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum Member {
+    /// Calls a method with these type arguments.
+    Method(TemplateId, Vec<Ty>),
+    /// Reads a field.
+    Field(ClassId, u32),
 }
 
 impl<'a> Checker<'a> {
@@ -243,9 +257,11 @@ impl<'a> Checker<'a> {
             "" => String::new(),
             name => format!("{name}."),
         };
+        let has_any = args.iter().any(|a| self.types.is_any(*a)) || outer.is_some_and(|o| self.class(o).has_any);
         self.classes.push(Class {
             template: id,
             args,
+            has_any,
             ty,
             name,
             kind: ast.kind,
@@ -286,6 +302,7 @@ impl<'a> Checker<'a> {
         self.classes.push(Class {
             template: self.class(ClassId::OBJECT).template,
             args: Vec::new(),
+            has_any: false,
             ty,
             name: self.class(interface).name.clone(),
             kind: ClassKind::Class,
@@ -364,6 +381,13 @@ impl<'a> Checker<'a> {
                 interfaces.extend(s.resolve_parent(i, &ast, true));
             }
         });
+        if !self.class(c).has_any {
+            // A local class in a generic function that is called with a `List<?>`.
+            parent = parent.map(|p| self.without_wildcards(p));
+            for i in &mut interfaces {
+                *i = self.without_wildcards(*i);
+            }
+        }
         let ty = self.class(c).ty;
         let parent = parent.or_else(|| match ast.kind {
             ClassKind::Interface | ClassKind::Struct => None,
@@ -411,6 +435,12 @@ impl<'a> Checker<'a> {
         let ty = self.resolve_type(t);
         if ty.is_error() {
             return None;
+        }
+        if let TypeExprKind::Named { args, .. } = &t.kind {
+            if let Some(a) = args.iter().find(|a| matches!(a.kind, TypeExprKind::Wildcard(..))) {
+                self.error(a.span, "a class has to say what it extends or implements, without `?`");
+                return None;
+            }
         }
         let name = self.show(ty);
         let class = match self.types.kind(ty) {
@@ -488,7 +518,63 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn is_subclass(&mut self, c: ClassId, of: ClassId) -> bool {
-        c == of || of == ClassId::OBJECT || self.supertypes(c).contains(&of)
+        if c == of || of == ClassId::OBJECT || self.supertypes(c).contains(&of) {
+            return true;
+        }
+        self.class(of).has_any && self.instance_for(c, of).is_some()
+    }
+
+    /// The supertype of `c` that `of`, which has a wildcard, stands for: `List<int>` for an
+    /// `ArrayList<int>` and `List<?>`.
+    fn instance_for(&mut self, c: ClassId, of: ClassId) -> Option<ClassId> {
+        let template = self.class(of).template;
+        let found = self.super_instance(c, template)?;
+        let (own, wanted) = (self.class(found), self.class(of));
+        let args: Vec<(Ty, Ty)> = own.args.iter().copied().zip(wanted.args.iter().copied()).collect();
+        if own.args.len() != wanted.args.len() {
+            return None;
+        }
+        let fits_around = match (own.outer, wanted.outer) {
+            (Some(a), Some(b)) => a == b || self.is_subclass(a, b),
+            (a, b) => a == b,
+        };
+        (fits_around && args.into_iter().all(|(a, b)| self.arg_fits(a, b))).then_some(found)
+    }
+
+    /// Whether something with the type argument `arg` can be used where `wanted` is expected.
+    fn arg_fits(&mut self, arg: Ty, wanted: Ty) -> bool {
+        if arg == wanted {
+            return true;
+        }
+        let TyKind::Any { bound, is_super } = *self.types.kind(wanted) else { return false };
+        match (is_super, self.types.kind(arg)) {
+            (false, _) => {
+                let arg = self.types.plain(arg);
+                self.is_within(arg, bound)
+            }
+            (true, &TyKind::Any { bound: b, is_super: true }) => self.is_within(bound, b),
+            (true, TyKind::Any { .. }) => false,
+            (true, _) => self.is_within(bound, arg),
+        }
+    }
+
+    /// Whether every value of the type `a`, as an object if need be, is a `b`.
+    pub(crate) fn is_within(&mut self, a: Ty, b: Ty) -> bool {
+        let value = |c: &Self, t: Ty| c.types.unboxed(t).unwrap_or(t);
+        let (a, b) = (value(self, a), value(self, b));
+        if a == b || b == Ty::OBJECT {
+            return true;
+        }
+        if self.types.is_ref(a) && self.types.is_ref(b) {
+            return self.converts(a, b);
+        }
+        if !self.types.is_ref(b) {
+            return false;
+        }
+        match (self.class_for(a), self.class_for(b)) {
+            (Some(a), Some(b)) => self.is_subclass(a, b),
+            _ => false,
+        }
     }
 
     /// The version of the generic class `id` among the supertypes of `c`: for `ArrayList<int>`
@@ -805,6 +891,9 @@ impl<'a> Checker<'a> {
     pub(crate) fn is_virtual(&self, m: TemplateId) -> bool {
         let t = self.template(m);
         let Some(owner) = t.owner else { return false };
+        if self.class(owner).has_any {
+            return !t.is_static && t.ast.kind != FuncKind::Constructor;
+        }
         let class = self.class_template(owner);
         let is_closed = match class.ast.kind {
             ClassKind::Record | ClassKind::Struct => true,
@@ -824,12 +913,34 @@ impl<'a> Checker<'a> {
         if !self.is_virtual(m) {
             return Callee::Func(f);
         }
+        self.add_called(f, Member::Method(m, args));
+        Callee::Virtual(f)
+    }
+
+    fn add_called(&mut self, f: FuncId, member: Member) {
         if self.dispatch.seen.insert(f) {
-            self.dispatch.called.push((f, m, args));
+            self.dispatch.called.push((f, member));
             for i in 0..self.dispatch.live.len() {
                 self.add_version(self.dispatch.live[i], self.dispatch.called.len() - 1);
             }
         }
+    }
+
+    /// The function that reads a field of an object whose class is only known to be one that
+    /// `owner` stands for. Each of them may keep the field in another form.
+    pub(crate) fn reader(&mut self, owner: ClassId, index: u32) -> Callee {
+        let f = match self.dispatch.readers.get(&(owner, index)) {
+            Some(f) => *f,
+            None => {
+                let field = &self.class(owner).fields[index as usize];
+                let (name, ret, span) = (field.name.to_string(), field.ty, field.span);
+                let this = self.class(owner).ty;
+                let f = self.add_func(hidden_func(name, vec![this], ret, span), Origin::Finished);
+                self.dispatch.readers.insert((owner, index), f);
+                f
+            }
+        };
+        self.add_called(f, Member::Field(owner, index));
         Callee::Virtual(f)
     }
 
@@ -846,7 +957,7 @@ impl<'a> Checker<'a> {
         for c in self.dispatch.live.split_off(live) {
             self.classes[c.0 as usize].is_live = false;
         }
-        for (f, ..) in self.dispatch.called.split_off(called) {
+        for (f, _) in self.dispatch.called.split_off(called) {
             self.dispatch.seen.remove(&f);
         }
         let (classes, seen) = (&self.classes, &self.dispatch.seen);
@@ -866,9 +977,37 @@ impl<'a> Checker<'a> {
     }
 
     fn add_version(&mut self, c: ClassId, call: usize) {
-        let (f, m, args) = self.dispatch.called[call].clone();
+        let (f, member) = self.dispatch.called[call].clone();
+        let (mut m, mut args) = match member {
+            Member::Method(m, args) => (m, args),
+            Member::Field(owner, index) => {
+                if let Some(own) = self.instance_for(c, owner) {
+                    let version = self.bridge(f, Member::Field(own, index));
+                    self.dispatch.versions.insert((c, f), version);
+                }
+                return;
+            }
+        };
         let owner = self.template(m).owner.unwrap();
-        if !self.is_subclass(c, owner) {
+        if self.class(owner).has_any {
+            // The same method in the class that the object has.
+            let Some(own) = self.instance_for(c, owner) else { return };
+            let ast = self.template(m).ast.clone();
+            let methods = self.members(own).methods.clone();
+            let same = methods.into_iter().find(|o| Rc::ptr_eq(&self.template(*o).ast, &ast));
+            m = same.expect("a class has the same methods with any type arguments");
+            args = self.fitting_args(m, args);
+            let direct = self.instance(m, args.clone());
+            if !self.is_same_shape(f, direct) {
+                let version = self.bridge(f, Member::Method(m, args));
+                self.dispatch.versions.insert((c, f), version);
+                return;
+            }
+            if !self.is_virtual(m) {
+                self.dispatch.versions.insert((c, f), direct);
+                return;
+            }
+        } else if !self.is_subclass(c, owner) {
             return;
         }
         let version = match self.implementation(c, m) {
@@ -879,6 +1018,180 @@ impl<'a> Checker<'a> {
             },
         };
         self.dispatch.versions.insert((c, f), version);
+    }
+
+    /// The type arguments for a method that was called through a type with wildcards. What
+    /// they have to do with those of the class is only known now, so some may not fit.
+    fn fitting_args(&mut self, m: TemplateId, mut args: Vec<Ty>) -> Vec<Ty> {
+        let sig = self.signature(m);
+        let known = |args: &[Ty]| args.iter().copied().map(Some).collect::<Vec<_>>();
+        for i in 0..args.len().min(sig.fallbacks.len()) {
+            let relation = sig.relations.iter().find(|r| r.param == i);
+            let (of, is_super) = relation.map_or((sig.fallbacks[i], false), |r| (r.of, r.is_super));
+            let of = self.subst(of, &known(&args));
+            let arg = self.types.plain(args[i]);
+            let fits = if is_super { self.is_within(of, arg) } else { self.is_within(arg, of) };
+            if !fits {
+                args[i] = of;
+            }
+        }
+        args
+    }
+
+    /// Whether `to` can be called in place of `from` as it is.
+    fn is_same_shape(&mut self, from: FuncId, to: FuncId) -> bool {
+        let (a, b) = (&self.funcs[from.0 as usize], &self.funcs[to.0 as usize]);
+        let (a_ret, b_ret) = (a.ret, b.ret);
+        let params: Vec<(Ty, Ty)> = a.params.iter().copied().zip(b.params.iter().copied()).skip(1).collect();
+        let mut fits = |from: Ty, to: Ty| {
+            from == to || (self.types.is_ref(from) && self.types.is_ref(to) && self.converts(from, to))
+        };
+        fits(b_ret, a_ret) && params.into_iter().all(|(a, b)| fits(a, b))
+    }
+
+    /// A function that is called like `f` but passes everything on to a member whose types are
+    /// known.
+    fn bridge(&mut self, f: FuncId, member: Member) -> FuncId {
+        let key = (f, member);
+        if let Some(&bridge) = self.dispatch.bridges.get(&key) {
+            if self.dormant.remove(&bridge) {
+                self.queue.push_back(bridge);
+            }
+            return bridge;
+        }
+        let func = &self.funcs[f.0 as usize];
+        let func = hidden_func(func.name.clone(), func.params.clone(), func.ret, func.span);
+        let bridge = self.add_func(func, Origin::Bridge(f, key.1.clone()));
+        self.dispatch.bridges.insert(key, bridge);
+        bridge
+    }
+
+    pub(crate) fn check_bridge(&mut self, bridge: FuncId, f: FuncId, member: Member) {
+        let func = &self.funcs[bridge.0 as usize];
+        let (types, ret, span) = (func.params.clone(), func.ret, func.span);
+        let owner = match &member {
+            Member::Method(m, _) => self.template(*m).owner.unwrap(),
+            Member::Field(owner, _) => *owner,
+        };
+        let is_question = match &member {
+            Member::Method(m, _) => {
+                let t = self.template(*m);
+                t.env.file == STD && asks_for_equal(t.ast.name.as_str()) && self.generic_params(*m).first() == Some(&true)
+            }
+            _ => false,
+        };
+        let body = self.in_env(self.class_env(owner), |c| {
+            c.enter(Some(ret));
+            let params: Vec<LocalId> =
+                types.iter().map(|ty| c.new_local(Sym::new("value"), *ty, true, span)).collect();
+            let mut values = params.iter().zip(&types).map(|(p, ty)| ir::Expr::new(ir::ExprKind::Local(*p), *ty, span));
+            let own = c.class(owner).ty;
+            let this = c.upcast(values.next().unwrap(), own);
+            let result = match member {
+                Member::Field(_, index) => {
+                    let ty = c.members(owner).fields[index as usize].ty;
+                    ir::Expr::new(ir::ExprKind::Field(Box::new(this), owner, index), ty, span)
+                }
+                Member::Method(m, args) => {
+                    let values: Vec<ir::Expr> = values.collect();
+                    let (callee, this) = c.callee_on(this, m, args);
+                    let (Callee::Func(target) | Callee::Virtual(target)) = callee;
+                    let target = &c.funcs[target.0 as usize];
+                    let (wanted, given) = (target.params[1..].to_vec(), target.ret);
+                    // `list.contains("a")` is `false` for a `List<int>`.
+                    let mut answer = None;
+                    if is_question {
+                        let name = c.template(m).ast.name;
+                        let mut test = ir::Expr::constant(ir::Const::Bool(true), Ty::BOOL, span);
+                        for (i, (v, to)) in values.iter().zip(&wanted).enumerate() {
+                            if !is_answer(name.as_str(), i) {
+                                let next = c.has_type(v.clone(), *to);
+                                test = super::pattern::both(test, next, span);
+                            }
+                        }
+                        let other = match (name.as_str(), ret) {
+                            ("getOrDefault", _) => values[1].clone(),
+                            (_, Ty::BOOL) => ir::Expr::constant(ir::Const::Bool(false), ret, span),
+                            (_, Ty::INT) => ir::Expr::constant(ir::Const::Int(-1), ret, span),
+                            _ => ir::Expr::constant(ir::Const::Null, ret, span),
+                        };
+                        answer = Some((test, other));
+                    }
+                    let mut all = vec![this];
+                    all.extend(values.into_iter().zip(wanted).map(|(v, to)| c.turn_into(v, to)));
+                    let call = ir::Expr::new(ir::ExprKind::Call(callee, all), given, span);
+                    match answer {
+                        Some((test, other)) => {
+                            let call = c.turn_into(call, ret);
+                            let kind = ir::ExprKind::Cond(Box::new(test), Box::new(call), Box::new(other));
+                            ir::Expr::new(kind, ret, span)
+                        }
+                        None => call,
+                    }
+                }
+            };
+            let kind = match ret {
+                Ty::VOID => ir::StmtKind::Expr(result),
+                _ => ir::StmtKind::Return(Some(c.turn_into(result, ret))),
+            };
+            c.leave(params, vec![Stmt { kind, span }])
+        });
+        debug_assert!(self.funcs[f.0 as usize].params.len() == types.len());
+        self.funcs[bridge.0 as usize].body = Some(body);
+    }
+
+    /// Whether an object, or `null`, can be used as a `to`.
+    fn has_type(&mut self, value: ir::Expr, to: Ty) -> ir::Expr {
+        let span = value.span;
+        if self.can_coerce(&value, to) {
+            return ir::Expr::constant(ir::Const::Bool(true), Ty::BOOL, span);
+        }
+        let Some(class) = self.class_for(to) else { return ir::Expr::error(span) };
+        let test = ir::Expr::new(ir::ExprKind::InstanceOf(Box::new(value.clone()), class), Ty::BOOL, span);
+        if !self.types.is_nullable(to) {
+            return test;
+        }
+        let null = ir::Expr::constant(ir::Const::Null, value.ty, span);
+        let is_null = self.make_binary(ast::BinOp::Eq, value, null, Ty::BOOL, span);
+        ir::Expr::new(ir::ExprKind::Or(Box::new(is_null), Box::new(test)), Ty::BOOL, span)
+    }
+
+    /// Converts a value to a type that only the running program can say it has.
+    fn turn_into(&mut self, e: ir::Expr, to: Ty) -> ir::Expr {
+        if e.ty == to || self.can_coerce(&e, to) {
+            return self.coerce(e, to);
+        }
+        let span = e.span;
+        if let (Some(from), Some(elem)) = (self.types.elem(e.ty), self.types.elem(to)) {
+            // An `int[]` as an `Object[]`, or the other way around.
+            let arrays = self.special.arrays.expect("part of the standard library");
+            let raw = self.class_templates[arrays.0 as usize].raw;
+            let copy = self.methods_named(raw, Sym::new("converted"))[0];
+            let f = self.instance(copy, vec![from, elem]);
+            return ir::Expr::new(ir::ExprKind::Call(Callee::Func(f), vec![e]), to, span);
+        }
+        if let Some(c) = self.types.class_of(to) {
+            // A new list of objects can hold just the numbers that a `List<int>` needs.
+            let (template, args) = (self.class(c).template, self.class(c).args.clone());
+            let raw = self.special.collections.map(|c| self.class_templates[c.0 as usize].raw);
+            if let (Some(raw), true) = (raw, self.special.converted.contains(&template)) {
+                let name = self.class_templates[template.0 as usize].name.clone();
+                let found = self.methods_named(raw, Sym::new(&format!("converted{name}")));
+                if let [convert] = found[..] {
+                    let mut all = args.clone();
+                    // Its own type parameters come first, and then what `?` stands for.
+                    let from = self.types.class_of(e.ty).and_then(|c| self.super_instance(c, template));
+                    all.extend(from.map_or(vec![Ty::OBJECT; args.len()], |c| self.class(c).args.clone()));
+                    let f = self.instance(convert, all);
+                    return ir::Expr::new(ir::ExprKind::Call(Callee::Func(f), vec![e]), to, span);
+                }
+            }
+        }
+        let e = match self.types.is_ref(e.ty) {
+            true => e,
+            false => self.coerce(e, Ty::OBJECT),
+        };
+        self.downcast(e, to)
     }
 
     // ----- checking declarations -----
@@ -983,7 +1296,7 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 // An enum may leave a method to its constants.
-                if !(s == c && constants_have_bodies) {
+                if !(constants_have_bodies && (s == c || in_interface)) {
                     missing.push((s, m));
                 }
             }
@@ -1258,5 +1571,40 @@ impl<'a> Checker<'a> {
             s.leave(vec![this], code)
         });
         self.funcs[func.0 as usize].body = Some(body);
+    }
+}
+
+/// Methods that Java lets ask for any object, even one that cannot be there.
+pub(crate) fn asks_for_equal(name: &str) -> bool {
+    matches!(
+        name,
+        "contains" | "indexOf" | "lastIndexOf" | "containsKey" | "containsValue" | "remove" | "get"
+            | "getOrDefault" | "search" | "removeFirstOccurrence" | "removeLastOccurrence" | "removeKey"
+    )
+}
+
+/// The second argument of `getOrDefault` is what it gives back.
+pub(crate) fn is_answer(name: &str, param: usize) -> bool {
+    name == "getOrDefault" && param == 1
+}
+
+/// A method that the compiler adds. Stack traces leave it out.
+fn hidden_func(name: String, params: Vec<Ty>, ret: Ty, span: Span) -> ir::Func {
+    ir::Func {
+        name,
+        linkage: ir::Linkage::Eer,
+        params,
+        has_this: true,
+        changes_this: false,
+        c_variadic: false,
+        ret,
+        body: None,
+        span,
+        is_std: true,
+        inline: false,
+        unchecked: false,
+        class: None,
+        class_init: None,
+        has_effects: false,
     }
 }

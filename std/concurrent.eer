@@ -1,0 +1,1623 @@
+// Collections that several threads can use, and threads that work through tasks.
+
+// ----- maps -----
+
+@Package("java.util.concurrent") interface ConcurrentMap<K, V> extends Map<K, V> {}
+
+/// A map that threads can use together. Reading never has to wait, and writing rarely, because there are
+/// 16 locks for different keys. A loop over it may or may not notice changes that happen meanwhile.
+//
+// Entries with equal places in the table form a chain. Readers can be anywhere in it at any time, so
+// an entry never changes. Instead, a new one takes its place, and the old one still leads to the rest.
+@Package("java.util.concurrent") class ConcurrentHashMap<K, V> extends AbstractMap<K, V> implements ConcurrentMap<K, V> {
+    private static final int LOCKS = 16;
+
+    @Package("java.util.concurrent") private static final class Node<K, V> {
+        final int hash;
+        final K key;
+        final V value;
+        volatile Node<K, V> next;
+        Node(int hash, K key, V value, Node<K, V> next) {
+            this.hash = hash;
+            this.key = key;
+            this.value = value;
+            this.next = next;
+        }
+    }
+    /// The number of entries for which this is the lock.
+    private static final class Part { volatile int count; }
+
+    private volatile Node<K, V>[] table;
+    private final Part[] parts = new Part[LOCKS];
+
+    ConcurrentHashMap() { this(0); }
+    ConcurrentHashMap(int capacity) {
+        if (capacity < 0) throw new IllegalArgumentException();
+        int size = LOCKS;
+        while (size < capacity + (capacity >>> 1) + 1 && size < 1 << 30) size *= 2;
+        table = new Node<K, V>[size];
+        for (int i = 0; i < LOCKS; i++) parts[i] = new Part();
+    }
+    ConcurrentHashMap(int capacity, double load) { this(capacity); }
+    ConcurrentHashMap(int capacity, double load, int threads) { this(capacity); }
+    ConcurrentHashMap(Map<? extends K, ? extends V> others) {
+        this(others.size());
+        putAll(others);
+    }
+
+    static <T> Set<T> newKeySet() { return new MapSet<T>(new ConcurrentHashMap<T, Boolean>()); }
+    static <T> Set<T> newKeySet(int capacity) { return newKeySet(); }
+    Set<K> keySet(V value) { throw new UnsupportedOperationException(); }
+
+    private static <K> int hashOf(K key) {
+        if (key == null) throw new NullPointerException();
+        int hash = Objects.hashCode(key);
+        return hash ^ hash >>> 16;
+    }
+    @Unchecked private Node<K, V> find(K key, int hash) {
+        Node<K, V>[] table = this.table;
+        for (Node<K, V> n = table[hash & table.length - 1]; n != null; n = n.next) {
+            if (n.hash == hash && Objects.equals(n.key, key)) return n;
+        }
+        return null;
+    }
+
+    /// Sets the value of a key, or removes it. `old` is what `find` gives. This needs the lock.
+    private void store(K key, int hash, Node<K, V> old, Nullable<V> value) {
+        if (old == null && value == null) return;
+        Node<K, V>[] table = this.table;
+        int at = hash & table.length - 1;
+        Node<K, V> next = value == null ? old.next : new Node<K, V>(hash, key, (V) value, old == null ? null : old.next);
+        // Other threads must not see the entry before its fields.
+        Cpu.fence();
+        if (table[at] == old) {
+            table[at] = next;
+        } else {
+            Node<K, V> before = table[at];
+            while (before.next != old) before = before.next;
+            before.next = next;
+        }
+        if ((old == null) == (value == null)) return;
+        Part part = parts[hash & LOCKS - 1];
+        part.count += value == null ? -1 : 1;
+        if (value != null) growIfNeeded(part, table.length);
+    }
+    private void growIfNeeded(Part part, int size) {
+        int limit = size - (size >> 2);
+        if (part.count < limit / LOCKS / 2 || (size > 1024 ? part.count * (long) LOCKS : mappingCount()) < limit || size >= 1 << 30) return;
+        // Whoever has a lock must not wait for all others, so this tries, and leaves it to a later call otherwise.
+        int locked = 0;
+        while (locked < LOCKS && Locks.enterWithin(parts[locked], 0, false) == 1) locked++;
+        try {
+            if (locked == LOCKS && table.length == size) grow();
+        } finally {
+            while (locked > 0) Locks.leave(parts[--locked]);
+        }
+    }
+    private void grow() {
+        Node<K, V>[] old = table, larger = new Node<K, V>[old.length * 2];
+        int half = old.length;
+        for (int i = 0; i < half; i++) {
+            // Readers may still go through the old entries. Each chain becomes two, in the same order.
+            Node<K, V> low = null, high = null;
+            for (Node<K, V> n = old[i]; n != null; n = n.next) {
+                Node<K, V> copy = new Node<K, V>(n.hash, n.key, n.value, null);
+                if ((n.hash & half) == 0) {
+                    if (low == null) larger[i] = copy;
+                    else low.next = copy;
+                    low = copy;
+                } else {
+                    if (high == null) larger[i + half] = copy;
+                    else high.next = copy;
+                    high = copy;
+                }
+            }
+        }
+        table = larger;
+    }
+
+    int size() { return (int) Math.min(mappingCount(), Integer.MAX_VALUE); }
+    long mappingCount() {
+        long count = 0;
+        for (Part part : parts) count += part.count;
+        return count;
+    }
+    boolean isEmpty() { return mappingCount() == 0; }
+    Nullable<V> get(K key) {
+        Node<K, V> n = find(key, hashOf(key));
+        return n == null ? null : (Nullable<V>) n.value;
+    }
+    V getOrDefault(K key, V instead) {
+        Node<K, V> n = find(key, hashOf(key));
+        return n == null ? instead : n.value;
+    }
+    boolean containsKey(K key) { return find(key, hashOf(key)) != null; }
+    boolean contains(V value) { return containsValue(value); }
+
+    /// Works out a new value from the old one, while no other thread changes it. The result is the new
+    /// value, or the old one if `givesOld`.
+    @Inline private Nullable<V> change(K key, boolean givesOld, (Nullable<V>) -> Nullable<V> make) {
+        int hash = hashOf(key);
+        synchronized (parts[hash & LOCKS - 1]) {
+            Node<K, V> n = find(key, hash);
+            Nullable<V> old = n == null ? null : (Nullable<V>) n.value;
+            Nullable<V> value = make(old);
+            // `make` can have changed the map itself.
+            if (find(key, hash) != n) throw new IllegalStateException("Recursive update");
+            store(key, hash, n, value);
+            return givesOld ? old : value;
+        }
+    }
+    private static <V> V some(V value) {
+        if (value == null) throw new NullPointerException();
+        return value;
+    }
+    Nullable<V> put(K key, V value) {
+        some(value);
+        return change(key, true, old -> value);
+    }
+    Nullable<V> putIfAbsent(K key, V value) {
+        some(value);
+        Nullable<V> found = get(key);
+        if (found != null) return found;
+        return change(key, true, old -> old == null ? (Nullable<V>) value : old);
+    }
+    Nullable<V> remove(K key) { return change(key, true, old -> null); }
+    boolean remove(K key, V value) {
+        boolean isRemoved = false;
+        change(key, true, old -> {
+            if (old == null || !Objects.equals((V) old, value)) return old;
+            isRemoved = true;
+            return null;
+        });
+        return isRemoved;
+    }
+    Nullable<V> replace(K key, V value) {
+        some(value);
+        return change(key, true, old -> old == null ? null : (Nullable<V>) value);
+    }
+    boolean replace(K key, V from, V value) {
+        some(value);
+        boolean isReplaced = false;
+        change(key, true, old -> {
+            if (old == null || !Objects.equals((V) old, from)) return old;
+            isReplaced = true;
+            return value;
+        });
+        return isReplaced;
+    }
+    void clear() { for (K key : keySet()) remove(key); }
+
+    Nullable<V> computeIfAbsent(K key, Function<? super K, ? extends Nullable<V>> make) {
+        Nullable<V> found = get(key);
+        if (found != null) return found;
+        return change(key, false, old -> old == null ? make.apply(key) : old);
+    }
+    Nullable<V> computeIfPresent(K key, BiFunction<? super K, ? super V, ? extends Nullable<V>> change) {
+        return change(key, false, old -> old == null ? null : change.apply(key, (V) old));
+    }
+    Nullable<V> compute(K key, BiFunction<? super K, ? super Nullable<V>, ? extends Nullable<V>> change) {
+        return change(key, false, old -> change.apply(key, old));
+    }
+    Nullable<V> merge(K key, V value, BiFunction<? super V, ? super V, ? extends Nullable<V>> combine) {
+        some(value);
+        return change(key, false, old -> old == null ? (Nullable<V>) value : combine.apply((V) old, value));
+    }
+    void replaceAll(BiFunction<? super K, ? super V, ? extends V> change) {
+        for (K key : keySet()) computeIfPresent(key, (k, v) -> change.apply(k, v));
+    }
+
+    Set<Map.Entry<K, V>> entrySet() { return new Entries<K, V>(this); }
+
+    private static final class Entries<K, V> extends AbstractSet<Map.Entry<K, V>> {
+        private final ConcurrentHashMap<K, V> map;
+        Entries(ConcurrentHashMap<K, V> map) { this.map = map; }
+        int size() { return map.size(); }
+        void clear() { map.clear(); }
+        Iterator<Map.Entry<K, V>> iterator() { return new Walk<K, V>(map); }
+    }
+    private static final class Walk<K, V> implements Iterator<Map.Entry<K, V>> {
+        private final ConcurrentHashMap<K, V> map;
+        private final Node<K, V>[] table;
+        private Node<K, V> next, last;
+        private int at;
+        Walk(ConcurrentHashMap<K, V> map) {
+            this.map = map;
+            table = map.table;
+            advance();
+        }
+        private void advance() { while (next == null && at < table.length) next = table[at++]; }
+
+        boolean hasNext() { return next != null; }
+        Map.Entry<K, V> next() {
+            if (next == null) throw new NoSuchElementException();
+            last = next;
+            next = next.next;
+            advance();
+            return new WritingEntry<K, V>(map, last.key, last.value);
+        }
+        void remove() {
+            if (last == null) throw new IllegalStateException();
+            map.remove(last.key);
+            last = null;
+        }
+    }
+}
+
+/// An entry whose `setValue` changes the map.
+@Package("java.util.concurrent") final class WritingEntry<K, V> extends AbstractEntry<K, V> {
+    private final Map<K, V> map;
+    private final K key;
+    private V value;
+    WritingEntry(Map<K, V> map, K key, V value) {
+        this.map = map;
+        this.key = key;
+        this.value = value;
+    }
+    K getKey() { return key; }
+    V getValue() { return value; }
+    V setValue(V value) {
+        V old = this.value;
+        this.value = value;
+        map.put(key, value);
+        return old;
+    }
+}
+
+/// The keys of a map as a set.
+@Package("java.util") final class MapSet<T> extends AbstractSet<T> {
+    private final Map<T, Boolean> map;
+    MapSet(Map<T, Boolean> map) { this.map = map; }
+    int size() { return map.size(); }
+    boolean contains(T item) { return map.containsKey(item); }
+    boolean add(T item) { return map.putIfAbsent(item, true) == null; }
+    boolean remove(T item) { return map.remove(item) != null; }
+    void clear() { map.clear(); }
+    Iterator<T> iterator() { return map.keySet().iterator(); }
+}
+
+/// Goes through items that were copied before, so nobody can disturb it.
+@Package("java.util.concurrent") final class CopyWalk<T> implements Iterator<T> {
+    private final T[] items;
+    private final Consumer<T> remover;
+    private int next;
+    CopyWalk(T[] items, Consumer<T> remover) {
+        this.items = items;
+        this.remover = remover;
+    }
+    boolean hasNext() { return next < items.length; }
+    T next() {
+        if (next >= items.length) throw new NoSuchElementException();
+        return items[next++];
+    }
+    void remove() {
+        if (remover == null) throw new UnsupportedOperationException();
+        if (next == 0) throw new IllegalStateException();
+        remover.accept(items[next - 1]);
+    }
+}
+
+/// Only one thread at a time can use the collection inside.
+@Package("java.util") class SynchronizedCollection<T> extends AbstractCollection<T> {
+    protected final Collection<T> all;
+    protected final Object lock;
+    SynchronizedCollection(Collection<T> all, Object lock) {
+        this.all = Objects.requireNonNull(all);
+        this.lock = lock == null ? this : lock;
+    }
+    int size() { synchronized (lock) { return all.size(); } }
+    boolean isEmpty() { synchronized (lock) { return all.isEmpty(); } }
+    boolean contains(T item) { synchronized (lock) { return all.contains(item); } }
+    boolean containsAll(Collection<? extends T> items) { synchronized (lock) { return all.containsAll(items); } }
+    boolean add(T item) { synchronized (lock) { return all.add(item); } }
+    boolean addAll(Collection<? extends T> items) { synchronized (lock) { return all.addAll(items); } }
+    boolean remove(T item) { synchronized (lock) { return all.remove(item); } }
+    boolean removeIf(Predicate<? super T> test) { synchronized (lock) { return all.removeIf(test); } }
+    void clear() { synchronized (lock) { all.clear(); } }
+    void forEach(Consumer<? super T> action) { synchronized (lock) { all.forEach(action); } }
+    Object[] toArray() { synchronized (lock) { return all.toArray(); } }
+    <A> A[] toArray(A[] array) { synchronized (lock) { return all.toArray(array); } }
+    /// As in Java, a loop needs `synchronized (collection) { ... }` around it if others change it.
+    Iterator<T> iterator() { return all.iterator(); }
+    String toString() { synchronized (lock) { return all.toString(); } }
+    boolean equals(Object other) { synchronized (lock) { return this == other || all.equals(other); } }
+    int hashCode() { synchronized (lock) { return all.hashCode(); } }
+}
+@Package("java.util") final class SynchronizedSet<T> extends SynchronizedCollection<T> implements Set<T> {
+    SynchronizedSet(Set<T> all) { super(all, null); }
+}
+@Package("java.util") final class SynchronizedList<T> extends SynchronizedCollection<T> implements List<T> {
+    private final List<T> list;
+    SynchronizedList(List<T> list) {
+        super(list, null);
+        this.list = list;
+    }
+    T get(int index) { synchronized (lock) { return list.get(index); } }
+    T set(int index, T item) { synchronized (lock) { return list.set(index, item); } }
+    void add(int index, T item) { synchronized (lock) { list.add(index, item); } }
+    T remove(int index) { synchronized (lock) { return list.remove(index); } }
+    int indexOf(T item) { synchronized (lock) { return list.indexOf(item); } }
+    int lastIndexOf(T item) { synchronized (lock) { return list.lastIndexOf(item); } }
+    void sort(Comparator<? super T> order) { synchronized (lock) { list.sort(order); } }
+    void replaceAll(UnaryOperator<T> change) { synchronized (lock) { list.replaceAll(change); } }
+    ListIterator<T> listIterator(int index) { return list.listIterator(index); }
+    List<T> subList(int from, int to) { return list.subList(from, to); }
+    List<T> reversed() { return list.reversed(); }
+}
+@Package("java.util") class SynchronizedMap<K, V> extends AbstractMap<K, V> {
+    protected final Map<K, V> map;
+    SynchronizedMap(Map<K, V> map) { this.map = Objects.requireNonNull(map); }
+
+    synchronized int size() { return map.size(); }
+    synchronized boolean isEmpty() { return map.isEmpty(); }
+    synchronized Nullable<V> get(K key) { return map.get(key); }
+    synchronized V getOrDefault(K key, V instead) { return map.getOrDefault(key, instead); }
+    synchronized boolean containsKey(K key) { return map.containsKey(key); }
+    synchronized Nullable<V> put(K key, V value) { return map.put(key, value); }
+    synchronized void putAll(Map<? extends K, ? extends V> others) { map.putAll(others); }
+    synchronized Nullable<V> putIfAbsent(K key, V value) { return map.putIfAbsent(key, value); }
+    synchronized Nullable<V> remove(K key) { return map.remove(key); }
+    synchronized void clear() { map.clear(); }
+    synchronized Nullable<V> computeIfAbsent(K key, Function<? super K, ? extends Nullable<V>> make) {
+        return map.computeIfAbsent(key, make);
+    }
+    synchronized Nullable<V> computeIfPresent(K key, BiFunction<? super K, ? super V, ? extends Nullable<V>> change) {
+        return map.computeIfPresent(key, change);
+    }
+    synchronized Nullable<V> compute(K key, BiFunction<? super K, ? super Nullable<V>, ? extends Nullable<V>> change) {
+        return map.compute(key, change);
+    }
+    synchronized Nullable<V> merge(K key, V value, BiFunction<? super V, ? super V, ? extends Nullable<V>> combine) {
+        return map.merge(key, value, combine);
+    }
+    synchronized void forEach(BiConsumer<? super K, ? super V> action) { map.forEach(action); }
+    Set<Map.Entry<K, V>> entrySet() { return map.entrySet(); }
+    synchronized String toString() { return map.toString(); }
+}
+
+/// A sorted map that threads can use together. Going through it shows it as it was at the start.
+@Package("java.util.concurrent") class ConcurrentSkipListMap<K, V> extends SynchronizedMap<K, V> implements ConcurrentMap<K, V> {
+    private final TreeMap<K, V> tree;
+
+    ConcurrentSkipListMap() { this(new TreeMap<K, V>()); }
+    ConcurrentSkipListMap(Comparator<? super K> order) { this(new TreeMap<K, V>(order)); }
+    ConcurrentSkipListMap(Map<? extends K, ? extends V> others) {
+        this(new TreeMap<K, V>());
+        putAll(others);
+    }
+    private ConcurrentSkipListMap(TreeMap<K, V> tree) {
+        super(tree);
+        this.tree = tree;
+    }
+    synchronized K firstKey() { return tree.firstKey(); }
+    synchronized K lastKey() { return tree.lastKey(); }
+    synchronized Nullable<K> floorKey(K key) { return tree.floorKey(key); }
+    synchronized Nullable<K> ceilingKey(K key) { return tree.ceilingKey(key); }
+    synchronized Nullable<K> lowerKey(K key) { return tree.lowerKey(key); }
+    synchronized Nullable<K> higherKey(K key) { return tree.higherKey(key); }
+    synchronized Map.Entry<K, V> firstEntry() { return tree.firstEntry(); }
+    synchronized Map.Entry<K, V> lastEntry() { return tree.lastEntry(); }
+    synchronized Map.Entry<K, V> pollFirstEntry() { return tree.pollFirstEntry(); }
+    synchronized Map.Entry<K, V> pollLastEntry() { return tree.pollLastEntry(); }
+    Set<Map.Entry<K, V>> entrySet() { return new Entries<K, V>(this); }
+
+    private static final class Entries<K, V> extends AbstractSet<Map.Entry<K, V>> {
+        private final ConcurrentSkipListMap<K, V> map;
+        Entries(ConcurrentSkipListMap<K, V> map) { this.map = map; }
+        int size() { return map.size(); }
+        void clear() { map.clear(); }
+        Iterator<Map.Entry<K, V>> iterator() {
+            synchronized (map) {
+                Map.Entry<K, V>[] all = new Map.Entry<K, V>[map.tree.size()];
+                int i = 0;
+                for (var e : map.tree.entrySet()) all[i++] = new WritingEntry<K, V>(map, e.getKey(), e.getValue());
+                return new CopyWalk<Map.Entry<K, V>>(all, e -> map.remove(e.getKey()));
+            }
+        }
+    }
+}
+
+// ----- lists and sets -----
+
+/// A list for much reading and little writing: every change makes a new array, and loops keep the one
+/// that they started with.
+@Package("java.util.concurrent") class CopyOnWriteArrayList<T> extends AbstractList<T> implements RandomAccess {
+    private volatile T[] items = new T[0];
+
+    CopyOnWriteArrayList() {}
+    CopyOnWriteArrayList(Collection<? extends T> others) { addAll(others); }
+
+    int size() { return items.length; }
+    T get(int index) { return items[index]; }
+    synchronized T set(int index, T item) {
+        T[] changed = items.clone();
+        T old = changed[index];
+        changed[index] = item;
+        items = changed;
+        return old;
+    }
+    synchronized boolean add(T item) {
+        T[] old = items, more = Arrays.copyOf(old, old.length + 1);
+        more[old.length] = item;
+        items = more;
+        return true;
+    }
+    synchronized void add(int index, T item) {
+        T[] old = items;
+        if (index < 0 || index > old.length) throw new IndexOutOfBoundsException("Index: " + index + ", Size: " + old.length);
+        T[] more = Arrays.copyOf(old, old.length + 1);
+        System.arraycopy(old, index, more, index + 1, old.length - index);
+        more[index] = item;
+        items = more;
+    }
+    boolean addIfAbsent(T item) { synchronized (this) { return !contains(item) && add(item); } }
+    synchronized boolean addAll(Collection<? extends T> others) {
+        T[] old = items, more = Arrays.copyOf(old, old.length + others.size());
+        int i = old.length;
+        for (T item : others) more[i++] = item;
+        items = more;
+        return i > old.length;
+    }
+    synchronized T remove(int index) {
+        T[] old = items;
+        T item = old[index];
+        T[] fewer = Arrays.copyOf(old, old.length - 1);
+        System.arraycopy(old, index + 1, fewer, index, old.length - index - 1);
+        items = fewer;
+        return item;
+    }
+    synchronized boolean remove(T item) {
+        int index = indexOf(item);
+        if (index >= 0) remove(index);
+        return index >= 0;
+    }
+    synchronized boolean removeIf(Predicate<? super T> test) {
+        ArrayList<T> kept = new ArrayList<>();
+        for (T item : items) {
+            if (!test.test(item)) kept.add(item);
+        }
+        if (kept.size() == items.length) return false;
+        items = kept.toArray(new T[0]);
+        return true;
+    }
+    synchronized void sort(Comparator<? super T> order) {
+        T[] sorted = items.clone();
+        Arrays.sort(sorted, order);
+        items = sorted;
+    }
+    synchronized void clear() { items = new T[0]; }
+    Iterator<T> iterator() { return new CopyWalk<T>(items, null); }
+}
+
+@Package("java.util.concurrent") class CopyOnWriteArraySet<T> extends AbstractSet<T> {
+    private final CopyOnWriteArrayList<T> items = new CopyOnWriteArrayList<>();
+    CopyOnWriteArraySet() {}
+    CopyOnWriteArraySet(Collection<? extends T> others) {
+        for (T item : others) add(item);
+    }
+    int size() { return items.size(); }
+    boolean contains(T item) { return items.contains(item); }
+    boolean add(T item) { return items.addIfAbsent(item); }
+    boolean remove(T item) { return items.remove(item); }
+    void clear() { items.clear(); }
+    Iterator<T> iterator() { return items.iterator(); }
+}
+
+@Package("java.util.concurrent") class ConcurrentSkipListSet<T> extends AbstractSet<T> {
+    private final ConcurrentSkipListMap<T, Boolean> map;
+    ConcurrentSkipListSet() { map = new ConcurrentSkipListMap<T, Boolean>(); }
+    ConcurrentSkipListSet(Comparator<? super T> order) { map = new ConcurrentSkipListMap<T, Boolean>(order); }
+    int size() { return map.size(); }
+    boolean contains(T item) { return map.containsKey(item); }
+    boolean add(T item) { return map.putIfAbsent(item, true) == null; }
+    boolean remove(T item) { return map.remove(item) != null; }
+    void clear() { map.clear(); }
+    T first() { return map.firstKey(); }
+    T last() { return map.lastKey(); }
+    Iterator<T> iterator() { return map.keySet().iterator(); }
+}
+
+// ----- queues -----
+
+/// A queue on which threads can wait for items, or for room.
+@Package("java.util.concurrent") interface BlockingQueue<T> extends Queue<T> {
+    void put(T item);
+    T take();
+    boolean offer(T item, long time, TimeUnit unit);
+    /// The next item, or `null` if none comes in time.
+    Nullable<T> poll(long time, TimeUnit unit);
+    int remainingCapacity();
+    int drainTo(Collection<? super T> target);
+    int drainTo(Collection<? super T> target, int most);
+}
+
+/// What all of these queues have in common: a lock around another collection.
+@Package("java.util.concurrent") abstract class LockedQueue<T> extends AbstractCollection<T> implements BlockingQueue<T> {
+    protected final Queue<T> items;
+    protected final int capacity;
+    private final Object room = new Object();
+
+    LockedQueue(Queue<T> items, int capacity) {
+        if (capacity <= 0) throw new IllegalArgumentException();
+        this.items = items;
+        this.capacity = capacity;
+    }
+
+    /// Waits until the test holds or the time is over. Call this with the lock of the queue.
+    protected final boolean await(Object condition, BooleanSupplier test, long ns) {
+        long end = ns < 0 ? 0 : System.nanoTime() + ns;
+        while (!test.getAsBoolean()) {
+            long left = ns < 0 ? -1 : end - System.nanoTime();
+            if (ns >= 0 && left <= 0) return false;
+            Locks.await(this, condition, left);
+        }
+        return true;
+    }
+    protected final boolean insert(Consumer<T> how, T item, long ns) {
+        if (item == null) throw new NullPointerException();
+        synchronized (this) {
+            if (items.size() >= capacity && !await(room, () -> items.size() < capacity, ns)) return false;
+            how.accept(item);
+            Locks.signal(this, this, false);
+            return true;
+        }
+    }
+    protected final Nullable<T> extract(Supplier<Nullable<T>> how, long ns) {
+        synchronized (this) {
+            if (items.isEmpty() && !await(this, () -> !items.isEmpty(), ns)) return null;
+            Nullable<T> item = how.get();
+            if (capacity < Integer.MAX_VALUE) Locks.signal(this, room, false);
+            return item;
+        }
+    }
+
+    boolean offer(T item) { return insert(i -> items.offer(i), item, 0); }
+    boolean offer(T item, long time, TimeUnit unit) { return insert(i -> items.offer(i), item, Math.max(0L, unit.toNanos(time))); }
+    void put(T item) { insert(i -> items.offer(i), item, -1); }
+    synchronized Nullable<T> peek() { return items.peek(); }
+    Nullable<T> poll() { return extract(() -> items.poll(), 0); }
+    Nullable<T> poll(long time, TimeUnit unit) { return extract(() -> items.poll(), Math.max(0L, unit.toNanos(time))); }
+    T take() { return (T) extract(() -> items.poll(), -1); }
+    synchronized T remove() {
+        if (items.isEmpty()) throw new NoSuchElementException();
+        return (T) poll();
+    }
+    synchronized T element() {
+        if (items.isEmpty()) throw new NoSuchElementException();
+        return (T) items.peek();
+    }
+
+    synchronized int size() { return items.size(); }
+    int remainingCapacity() { return capacity == Integer.MAX_VALUE ? capacity : capacity - size(); }
+    synchronized boolean contains(T item) { return items.contains(item); }
+    synchronized boolean remove(T item) {
+        boolean had = items.remove(item);
+        if (had) Locks.signal(this, room, false);
+        return had;
+    }
+    synchronized boolean removeIf(Predicate<? super T> test) {
+        boolean isChanged = items.removeIf(test);
+        if (isChanged) Locks.signal(this, room, true);
+        return isChanged;
+    }
+    synchronized void clear() {
+        items.clear();
+        Locks.signal(this, room, true);
+    }
+    int drainTo(Collection<? super T> target) { return drainTo(target, Integer.MAX_VALUE); }
+    synchronized int drainTo(Collection<? super T> target, int most) {
+        int count = 0;
+        while (count < most && !items.isEmpty()) {
+            target.add((T) items.poll());
+            count++;
+        }
+        if (count > 0) Locks.signal(this, room, true);
+        return count;
+    }
+    /// The items as they are now.
+    synchronized Iterator<T> iterator() {
+        T[] all = new T[items.size()];
+        int i = 0;
+        for (T item : items) all[i++] = item;
+        return new CopyWalk<T>(all, item -> remove(item));
+    }
+}
+
+@Package("java.util.concurrent") class ArrayBlockingQueue<T> extends LockedQueue<T> {
+    ArrayBlockingQueue(int capacity) { super(new ArrayDeque<T>(), capacity); }
+    ArrayBlockingQueue(int capacity, boolean isFair) { this(capacity); }
+}
+@Package("java.util.concurrent") class LinkedBlockingQueue<T> extends LockedQueue<T> {
+    LinkedBlockingQueue() { this(Integer.MAX_VALUE); }
+    LinkedBlockingQueue(int capacity) { super(new ArrayDeque<T>(), capacity); }
+    LinkedBlockingQueue(Collection<? extends T> others) {
+        this();
+        for (T item : others) add(item);
+    }
+}
+@Package("java.util.concurrent") class PriorityBlockingQueue<T> extends LockedQueue<T> {
+    PriorityBlockingQueue() { super(new PriorityQueue<T>(), Integer.MAX_VALUE); }
+    PriorityBlockingQueue(int capacity) { this(); }
+    PriorityBlockingQueue(int capacity, Comparator<? super T> order) { super(new PriorityQueue<T>(order), Integer.MAX_VALUE); }
+}
+/// This one never has room for long: whoever gives something away waits for somebody who takes it.
+@Package("java.util.concurrent") class SynchronousQueue<T> extends LockedQueue<T> {
+    private int takers;
+    private final Object taken = new Object();
+    SynchronousQueue() { super(new ArrayDeque<T>(), Integer.MAX_VALUE); }
+    SynchronousQueue(boolean isFair) { this(); }
+
+    private synchronized boolean give(T item, long ns) {
+        if (item == null) throw new NullPointerException();
+        if (ns == 0 && takers <= items.size()) return false;
+        items.add(item);
+        long target = count + items.size();
+        Locks.signal(this, this, false);
+        if (takers >= items.size()) return true;
+        if (await(taken, () -> count >= target, ns)) return true;
+        items.remove(item);
+        return false;
+    }
+    /// How many items have been taken.
+    private long count;
+    private synchronized Nullable<T> get(long ns) {
+        takers++;
+        try {
+            if (!await(this, () -> !items.isEmpty(), ns)) return null;
+            count++;
+            Locks.signal(this, taken, true);
+            return items.poll();
+        } finally {
+            takers--;
+        }
+    }
+    boolean offer(T item) { return give(item, 0); }
+    boolean offer(T item, long time, TimeUnit unit) { return give(item, Math.max(0L, unit.toNanos(time))); }
+    void put(T item) { give(item, -1); }
+    Nullable<T> poll() { return get(0); }
+    Nullable<T> poll(long time, TimeUnit unit) { return get(Math.max(0L, unit.toNanos(time))); }
+    T take() { return (T) get(-1); }
+    Nullable<T> peek() { return null; }
+    int size() { return 0; }
+    int remainingCapacity() { return 0; }
+}
+
+@Package("java.util.concurrent") interface BlockingDeque<T> extends BlockingQueue<T>, Deque<T> {
+    void putFirst(T item);
+    void putLast(T item);
+    T takeFirst();
+    T takeLast();
+}
+@Package("java.util.concurrent") class LinkedBlockingDeque<T> extends LockedQueue<T> implements BlockingDeque<T> {
+    private final ArrayDeque<T> deque;
+
+    LinkedBlockingDeque() { this(Integer.MAX_VALUE); }
+    LinkedBlockingDeque(int capacity) { this(new ArrayDeque<T>(), capacity); }
+    private LinkedBlockingDeque(ArrayDeque<T> deque, int capacity) {
+        super(deque, capacity);
+        this.deque = deque;
+    }
+    void putFirst(T item) { insert(i -> deque.addFirst(i), item, -1); }
+    void putLast(T item) { put(item); }
+    boolean offerFirst(T item) { return insert(i -> deque.addFirst(i), item, 0); }
+    boolean offerLast(T item) { return offer(item); }
+    boolean offer(T item) { return super.offer(item); }
+    boolean add(T item) {
+        addLast(item);
+        return true;
+    }
+    void addFirst(T item) { if (!offerFirst(item)) throw new IllegalStateException("Deque full"); }
+    void addLast(T item) { if (!offer(item)) throw new IllegalStateException("Deque full"); }
+    T takeFirst() { return take(); }
+    T takeLast() { return (T) extract(() -> deque.pollLast(), -1); }
+    Nullable<T> peek() { return super.peek(); }
+    Nullable<T> peekFirst() { return super.peek(); }
+    synchronized Nullable<T> peekLast() { return deque.peekLast(); }
+    Nullable<T> poll() { return super.poll(); }
+    Nullable<T> pollFirst() { return super.poll(); }
+    Nullable<T> pollLast() { return extract(() -> deque.pollLast(), 0); }
+    T remove() { return super.remove(); }
+    T element() { return super.element(); }
+    Iterator<T> descendingIterator() { return new ArrayList<T>(this).reversed().iterator(); }
+    Deque<T> reversed() { return new ArrayDeque<T>(this).reversed(); }
+}
+@Package("java.util.concurrent") class ConcurrentLinkedQueue<T> extends LinkedBlockingQueue<T> {
+    ConcurrentLinkedQueue() {}
+    ConcurrentLinkedQueue(Collection<? extends T> others) {
+        for (T item : others) add(item);
+    }
+}
+@Package("java.util.concurrent") class ConcurrentLinkedDeque<T> extends LinkedBlockingDeque<T> {}
+
+// ----- results that are not there yet -----
+
+@Package("java.util.concurrent") interface Future<T> {
+    enum State { RUNNING, SUCCESS, FAILED, CANCELLED }
+
+    /// Waits for the result. If the task threw something, this throws an `ExecutionException` with it
+    /// as the cause.
+    T get();
+    T get(long time, TimeUnit unit);
+    boolean isDone();
+    boolean isCancelled();
+    boolean cancel(boolean mayInterrupt);
+    default T resultNow() {
+        if (!isDone()) throw new IllegalStateException("Task has not completed");
+        return get();
+    }
+    default State state() {
+        if (!isDone()) return State.RUNNING;
+        if (isCancelled()) return State.CANCELLED;
+        try {
+            get();
+            return State.SUCCESS;
+        } catch (ExecutionException e) {
+            return State.FAILED;
+        }
+    }
+}
+@Package("java.util.concurrent") interface RunnableFuture<T> extends Runnable, Future<T> {}
+
+@Package("java.util.concurrent") class FutureTask<T> implements RunnableFuture<T> {
+    private Callable<T> task;
+    private T result;
+    private Throwable error;
+    private Thread runner;
+    private int state; // 0: waiting, 1: running, 2: done, 3: cancelled
+
+    FutureTask(Callable<T> task) { this.task = Objects.requireNonNull(task); }
+    FutureTask(Runnable task, T result) {
+        Objects.requireNonNull(task);
+        this.task = () -> {
+            task.run();
+            return result;
+        };
+    }
+
+    void run() {
+        synchronized (this) {
+            if (state != 0) return;
+            state = 1;
+            runner = Thread.currentThread();
+        }
+        T result = default(T);
+        Throwable error = null;
+        try {
+            result = task.call();
+        } catch (Throwable e) {
+            error = e;
+        }
+        synchronized (this) {
+            runner = null;
+            task = null;
+            if (state != 1) return;
+            this.result = result;
+            this.error = error;
+            state = 2;
+            notifyAll();
+        }
+        done();
+    }
+    /// Called at the end, for classes that extend this one.
+    protected void done() {}
+
+    synchronized T get() {
+        while (state < 2) wait();
+        return finish();
+    }
+    synchronized T get(long time, TimeUnit unit) {
+        long end = System.nanoTime() + unit.toNanos(time);
+        while (state < 2) {
+            long left = end - System.nanoTime();
+            if (left <= 0) throw new TimeoutException();
+            Locks.await(this, this, left);
+        }
+        return finish();
+    }
+    private T finish() {
+        if (state == 3) throw new CancellationException();
+        if (error != null) throw new ExecutionException(error);
+        return result;
+    }
+    synchronized void failWith(Throwable error) {
+        if (state >= 2) return;
+        this.error = error;
+        state = 2;
+        notifyAll();
+    }
+    synchronized boolean isDone() { return state >= 2; }
+    synchronized boolean isCancelled() { return state == 3; }
+    boolean cancel(boolean mayInterrupt) {
+        synchronized (this) {
+            if (state >= 2) return false;
+            state = 3;
+            if (mayInterrupt && runner != null) runner.interrupt();
+            notifyAll();
+        }
+        done();
+        return true;
+    }
+}
+
+// ----- threads that work through tasks -----
+
+@Package("java.util.concurrent") interface Executor { void execute(Runnable task); }
+
+@Package("java.util.concurrent") interface ExecutorService extends Executor, AutoCloseable {
+    /// No new tasks after this, but the ones that were given before still run.
+    void shutdown();
+    /// Interrupts the tasks that run, and returns the ones that never began.
+    List<Runnable> shutdownNow();
+    boolean isShutdown();
+    boolean isTerminated();
+    boolean awaitTermination(long time, TimeUnit unit);
+
+    default <T> Future<T> submit(Callable<T> task) {
+        FutureTask<T> future = new FutureTask<T>(task);
+        execute(future);
+        return future;
+    }
+    default Future<?> submit(Runnable task) { return submit(task, (Object) null); }
+    default <T> Future<T> submit(Runnable task, T result) {
+        FutureTask<T> future = new FutureTask<T>(task, result);
+        execute(future);
+        return future;
+    }
+    /// Runs all tasks and waits for them.
+    default <T> List<Future<T>> invokeAll(Collection<? extends Callable<T>> tasks) {
+        List<Future<T>> futures = new ArrayList<>();
+        for (Callable<T> task : tasks) futures.add(submit(task));
+        for (Future<T> future : futures) {
+            try {
+                future.get();
+            } catch (ExecutionException e) {
+                // It is still there for whoever asks for the result.
+            }
+        }
+        return futures;
+    }
+    /// The first result that some task has. The others are cancelled.
+    default <T> T invokeAny(Collection<? extends Callable<T>> tasks) {
+        if (tasks.isEmpty()) throw new IllegalArgumentException();
+        LinkedBlockingQueue<Future<T>> done = new LinkedBlockingQueue<>();
+        List<Future<T>> futures = new ArrayList<>();
+        for (Callable<T> task : tasks) {
+            FutureTask<T> future = new ReportingTask<T>(task, done);
+            futures.add(future);
+            execute(future);
+        }
+        ExecutionException error = null;
+        try {
+            for (int i = 0; i < futures.size(); i++) {
+                try {
+                    return done.take().get();
+                } catch (ExecutionException e) {
+                    error = e;
+                }
+            }
+            throw error;
+        } finally {
+            for (Future<T> future : futures) future.cancel(true);
+        }
+    }
+    /// Waits until everything is done: `try (var pool = Executors.newFixedThreadPool(4)) { ... }`.
+    default void close() {
+        shutdown();
+        while (!awaitTermination(1, TimeUnit.DAYS)) {}
+    }
+}
+@Package("java.util.concurrent") final class ReportingTask<T> extends FutureTask<T> {
+    private final BlockingQueue<Future<T>> done;
+    ReportingTask(Callable<T> task, BlockingQueue<Future<T>> done) {
+        super(task);
+        this.done = done;
+    }
+    protected void done() { done.add(this); }
+}
+@Package("java.util.concurrent") abstract class AbstractExecutorService implements ExecutorService {}
+
+/// Gives results in the order in which they get ready.
+@Package("java.util.concurrent") class ExecutorCompletionService<T> {
+    private final Executor executor;
+    private final BlockingQueue<Future<T>> done = new LinkedBlockingQueue<Future<T>>();
+    ExecutorCompletionService(Executor executor) { this.executor = executor; }
+    Future<T> submit(Callable<T> task) {
+        ReportingTask<T> future = new ReportingTask<T>(task, done);
+        executor.execute(future);
+        return future;
+    }
+    Future<T> take() { return done.take(); }
+    Future<T> poll() { return (Future<T>) done.poll(); }
+    Future<T> poll(long time, TimeUnit unit) { return (Future<T>) done.poll(time, unit); }
+}
+
+@Package("java.util.concurrent") interface RejectedExecutionHandler {
+    void rejectedExecution(Runnable task, ThreadPoolExecutor pool);
+}
+
+@Package("java.util.concurrent") class ThreadPoolExecutor extends AbstractExecutorService {
+    static class AbortPolicy implements RejectedExecutionHandler {
+        void rejectedExecution(Runnable task, ThreadPoolExecutor pool) {
+            throw new RejectedExecutionException("Task " + task + " rejected from " + pool);
+        }
+    }
+    static class CallerRunsPolicy implements RejectedExecutionHandler {
+        void rejectedExecution(Runnable task, ThreadPoolExecutor pool) { if (!pool.isShutdown()) task.run(); }
+    }
+    static class DiscardPolicy implements RejectedExecutionHandler {
+        void rejectedExecution(Runnable task, ThreadPoolExecutor pool) {}
+    }
+    static class DiscardOldestPolicy implements RejectedExecutionHandler {
+        void rejectedExecution(Runnable task, ThreadPoolExecutor pool) {
+            if (pool.isShutdown()) return;
+            pool.getQueue().poll();
+            pool.execute(task);
+        }
+    }
+
+    private final BlockingQueue<Runnable> queue;
+    private final ThreadFactory factory;
+    private RejectedExecutionHandler handler;
+    private int coreSize, maxSize, largest;
+    private long keepAlive, completed;
+    private boolean coreMayEnd, hasEnded;
+    /// 0: running, 1: finishes the tasks that it has, 2: runs nothing more
+    private int state;
+    private final HashSet<Thread> workers = new HashSet<Thread>(), busy = new HashSet<Thread>();
+
+    ThreadPoolExecutor(int coreSize, int maxSize, long keepAlive, TimeUnit unit, BlockingQueue<Runnable> queue,
+            ThreadFactory factory = null, RejectedExecutionHandler handler = null) {
+        if (coreSize < 0 || maxSize <= 0 || maxSize < coreSize || keepAlive < 0) throw new IllegalArgumentException();
+        this.coreSize = coreSize;
+        this.maxSize = maxSize;
+        this.keepAlive = unit.toNanos(keepAlive);
+        this.queue = queue;
+        this.factory = factory == null ? Executors.defaultThreadFactory() : factory;
+        this.handler = handler == null ? new AbortPolicy() : handler;
+    }
+    ThreadPoolExecutor(int coreSize, int maxSize, long keepAlive, TimeUnit unit, BlockingQueue<Runnable> queue,
+            RejectedExecutionHandler handler) {
+        this(coreSize, maxSize, keepAlive, unit, queue, null, handler);
+    }
+
+    void execute(Runnable task) {
+        if (task == null) throw new NullPointerException();
+        boolean isTaken = false;
+        synchronized (this) {
+            if (state == 0) {
+                if (workers.size() < coreSize) {
+                    addWorker(task);
+                    isTaken = true;
+                } else if (queue.offer(task)) {
+                    if (workers.isEmpty()) addWorker(null);
+                    isTaken = true;
+                } else if (workers.size() < maxSize) {
+                    addWorker(task);
+                    isTaken = true;
+                }
+            }
+        }
+        if (!isTaken) handler.rejectedExecution(task, this);
+    }
+    private void addWorker(Runnable first) {
+        Thread thread = factory.newThread(() -> work(first));
+        workers.add(thread);
+        largest = Math.max(largest, workers.size());
+        thread.start();
+    }
+
+    private void work(Runnable task) {
+        Thread self = Thread.currentThread();
+        boolean isFinished = false;
+        try {
+            while (task != null || (task = next()) != null) {
+                synchronized (this) {
+                    busy.add(self);
+                    // An interrupt that was meant for the pool must not hit a task.
+                    if (state < 2) Thread.interrupted();
+                    else self.interrupt();
+                }
+                Throwable error = null;
+                try {
+                    beforeExecute(self, task);
+                    task.run();
+                } catch (Throwable e) {
+                    error = e;
+                    throw e;
+                } finally {
+                    afterExecute(task, error);
+                    task = null;
+                    synchronized (this) {
+                        busy.remove(self);
+                        completed++;
+                    }
+                }
+            }
+            isFinished = true;
+        } finally {
+            synchronized (this) {
+                workers.remove(self);
+                // Something was thrown, which ends this thread. Another one goes on with the rest.
+                if (!isFinished && state < 2 && (!queue.isEmpty() || workers.size() < coreSize && state == 0)) addWorker(null);
+                if (state > 0) {
+                    // Another one may have started to wait before this one took the last task.
+                    wakeIdle();
+                    endIfDone();
+                }
+            }
+        }
+    }
+    /// The next task, or `null` if this thread is not needed any more.
+    private Runnable next() {
+        while (true) {
+            boolean mayEnd;
+            synchronized (this) {
+                if (state == 2 || state == 1 && queue.isEmpty()) return null;
+                mayEnd = coreMayEnd || workers.size() > coreSize;
+            }
+            try {
+                Runnable task = mayEnd ? (Runnable) queue.poll(keepAlive, TimeUnit.NANOSECONDS) : queue.take();
+                if (task != null) return task;
+                synchronized (this) {
+                    if (queue.isEmpty() && (coreMayEnd || workers.size() > coreSize)) {
+                        workers.remove(Thread.currentThread());
+                        return null;
+                    }
+                }
+            } catch (InterruptedException e) {
+                // The pool is shutting down.
+            }
+        }
+    }
+    private void endIfDone() {
+        if (!hasEnded && workers.isEmpty() && (state == 2 || queue.isEmpty())) {
+            hasEnded = true;
+            terminated();
+            notifyAll();
+        }
+    }
+
+    protected void beforeExecute(Thread thread, Runnable task) {}
+    protected void afterExecute(Runnable task, Throwable error) {}
+    protected void terminated() {}
+
+    synchronized void shutdown() {
+        if (state > 0) return;
+        state = 1;
+        wakeIdle();
+        endIfDone();
+    }
+    private void wakeIdle() { for (Thread t : workers) if (!busy.contains(t)) t.interrupt(); }
+    List<Runnable> shutdownNow() {
+        List<Runnable> rest = new ArrayList<>();
+        synchronized (this) {
+            state = 2;
+            queue.drainTo(rest);
+            for (Thread t : workers) t.interrupt();
+            endIfDone();
+        }
+        return rest;
+    }
+    synchronized boolean isShutdown() { return state > 0; }
+    synchronized boolean isTerminated() { return state > 0 && workers.isEmpty(); }
+    synchronized boolean isTerminating() { return state > 0 && !workers.isEmpty(); }
+    synchronized boolean awaitTermination(long time, TimeUnit unit) {
+        long end = System.nanoTime() + unit.toNanos(time);
+        while (!isTerminated()) {
+            long left = end - System.nanoTime();
+            if (left <= 0) return false;
+            Locks.await(this, this, left);
+        }
+        return true;
+    }
+
+    BlockingQueue<Runnable> getQueue() { return queue; }
+    synchronized int getPoolSize() { return workers.size(); }
+    synchronized int getCorePoolSize() { return coreSize; }
+    synchronized int getMaximumPoolSize() { return maxSize; }
+    synchronized void setCorePoolSize(int size) { coreSize = size; }
+    synchronized void setMaximumPoolSize(int size) { maxSize = size; }
+    synchronized int getLargestPoolSize() { return largest; }
+    synchronized int getActiveCount() { return busy.size(); }
+    synchronized long getCompletedTaskCount() { return completed; }
+    synchronized long getTaskCount() { return completed + busy.size() + queue.size(); }
+    synchronized void allowCoreThreadTimeOut(boolean mayEnd) { coreMayEnd = mayEnd; }
+    synchronized int prestartAllCoreThreads() {
+        int count = 0;
+        while (workers.size() < coreSize) {
+            addWorker(null);
+            count++;
+        }
+        return count;
+    }
+}
+
+@Package("java.util.concurrent") interface ScheduledFuture<T> extends Future<T> {
+    long getDelay(TimeUnit unit);
+}
+
+@Package("java.util.concurrent") interface ScheduledExecutorService extends ExecutorService {
+    ScheduledFuture<?> schedule(Runnable task, long delay, TimeUnit unit);
+    <T> ScheduledFuture<T> schedule(Callable<T> task, long delay, TimeUnit unit);
+    /// Runs a task again and again, `period` after it began the last time.
+    ScheduledFuture<?> scheduleAtFixedRate(Runnable task, long delay, long period, TimeUnit unit);
+    /// Runs a task again and again, `pause` after it ended the last time.
+    ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, long delay, long pause, TimeUnit unit);
+}
+
+@Package("java.util.concurrent") interface ScheduledRun extends Runnable {
+    long time();
+    long number();
+    boolean isRepeated();
+}
+
+@Package("java.util.concurrent") final class ScheduledTask<T> implements ScheduledFuture<T>, ScheduledRun {
+    private final ScheduledThreadPoolExecutor pool;
+    private final Callable<T> task;
+    private final FutureTask<T> result;
+    /// The time between two runs. Below 0, it counts from the end of a run.
+    private final long period, number;
+    private volatile long time;
+
+    ScheduledTask(ScheduledThreadPoolExecutor pool, Callable<T> task, long delay, long period, long number) {
+        this.pool = pool;
+        this.task = task;
+        this.period = period;
+        this.number = number;
+        result = new FutureTask<T>(task);
+        time = System.nanoTime() + Math.max(delay, 0L);
+    }
+    long time() { return time; }
+    long number() { return number; }
+    boolean isRepeated() { return period != 0; }
+
+    void run() {
+        if (period == 0) {
+            result.run();
+            return;
+        }
+        if (result.isDone()) return;
+        try {
+            task.call();
+        } catch (Throwable e) {
+            // The result is this exception, and there are no more runs.
+            result.failWith(e);
+            return;
+        }
+        if (result.isDone()) return;
+        time = period > 0 ? time + period : System.nanoTime() - period;
+        pool.repeat(this);
+    }
+
+    long getDelay(TimeUnit unit) { return unit.convert(time - System.nanoTime(), TimeUnit.NANOSECONDS); }
+    T get() { return result.get(); }
+    T get(long time, TimeUnit unit) { return result.get(time, unit); }
+    boolean isDone() { return result.isDone(); }
+    boolean isCancelled() { return result.isCancelled(); }
+    boolean cancel(boolean mayInterrupt) { return result.cancel(mayInterrupt); }
+}
+
+@Package("java.util.concurrent") class ScheduledThreadPoolExecutor extends AbstractExecutorService implements ScheduledExecutorService {
+    private final PriorityQueue<ScheduledRun> queue = new PriorityQueue<ScheduledRun>((a, b) ->
+        a.time() != b.time() ? Long.compare(a.time(), b.time()) : Long.compare(a.number(), b.number()));
+    private final ThreadFactory factory;
+    private final HashSet<Thread> workers = new HashSet<Thread>();
+    private final int size;
+    private long count;
+    private int state, idle;
+
+    ScheduledThreadPoolExecutor(int size, ThreadFactory factory = null) {
+        this.size = Math.max(size, 1);
+        this.factory = factory == null ? Executors.defaultThreadFactory() : factory;
+    }
+
+    private <T> ScheduledFuture<T> add(Callable<T> task, long delay, long period) {
+        Objects.requireNonNull(task);
+        synchronized (this) {
+            if (state > 0) throw new RejectedExecutionException("the executor was shut down");
+            ScheduledTask<T> scheduled = new ScheduledTask<T>(this, task, delay, period, count++);
+            queue.add(scheduled);
+            if (idle == 0 && workers.size() < size) {
+                Thread thread = factory.newThread(() -> work());
+                workers.add(thread);
+                thread.start();
+            }
+            notify();
+            return scheduled;
+        }
+    }
+    private static Callable<Object> call(Runnable task) {
+        Objects.requireNonNull(task);
+        return () -> {
+            task.run();
+            return null;
+        };
+    }
+    ScheduledFuture<?> schedule(Runnable task, long delay, TimeUnit unit) { return add(call(task), unit.toNanos(delay), 0); }
+    <T> ScheduledFuture<T> schedule(Callable<T> task, long delay, TimeUnit unit) { return add(task, unit.toNanos(delay), 0); }
+    ScheduledFuture<?> scheduleAtFixedRate(Runnable task, long delay, long period, TimeUnit unit) {
+        if (period <= 0) throw new IllegalArgumentException();
+        return add(call(task), unit.toNanos(delay), unit.toNanos(period));
+    }
+    ScheduledFuture<?> scheduleWithFixedDelay(Runnable task, long delay, long pause, TimeUnit unit) {
+        if (pause <= 0) throw new IllegalArgumentException();
+        return add(call(task), unit.toNanos(delay), -unit.toNanos(pause));
+    }
+    void execute(Runnable task) { add(call(task), 0, 0); }
+
+    synchronized void repeat(ScheduledRun task) {
+        if (state > 0) return;
+        queue.add(task);
+        notify();
+    }
+
+    private void work() {
+        try {
+            while (true) {
+                ScheduledRun task = next();
+                if (task == null) return;
+                task.run();
+            }
+        } finally {
+            synchronized (this) {
+                workers.remove(Thread.currentThread());
+                notifyAll();
+            }
+        }
+    }
+    private synchronized ScheduledRun next() {
+        while (true) {
+            if (state == 2 || state == 1 && queue.isEmpty()) return null;
+            long left = queue.isEmpty() ? -1 : ((ScheduledRun) queue.peek()).time() - System.nanoTime();
+            if (!queue.isEmpty() && left <= 0) {
+                if (state == 0) Thread.interrupted();
+                return (ScheduledRun) queue.poll();
+            }
+            idle++;
+            try {
+                Locks.await(this, this, left);
+            } catch (InterruptedException e) {
+                // Either the pool is ending, or somebody interrupted a task too late.
+            } finally {
+                idle--;
+            }
+        }
+    }
+
+    synchronized void shutdown() {
+        if (state == 0) state = 1;
+        // Tasks that are waiting for their time still run, but not again and again.
+        queue.removeIf(task -> task.isRepeated());
+        notifyAll();
+    }
+    synchronized List<Runnable> shutdownNow() {
+        state = 2;
+        List<Runnable> rest = new ArrayList<>();
+        for (ScheduledRun task : queue) rest.add(task);
+        queue.clear();
+        for (Thread t : workers) t.interrupt();
+        notifyAll();
+        return rest;
+    }
+    synchronized boolean isShutdown() { return state > 0; }
+    synchronized boolean isTerminated() { return state > 0 && workers.isEmpty(); }
+    synchronized boolean awaitTermination(long time, TimeUnit unit) {
+        long end = System.nanoTime() + unit.toNanos(time);
+        while (!isTerminated()) {
+            long left = end - System.nanoTime();
+            if (left <= 0) return false;
+            Locks.await(this, this, left);
+        }
+        return true;
+    }
+}
+
+@Package("java.util.concurrent") final class Executors {
+    private static final AtomicInteger pools = new AtomicInteger();
+
+    static ThreadFactory defaultThreadFactory() {
+        String start = "pool-" + pools.incrementAndGet() + "-thread-";
+        AtomicInteger count = new AtomicInteger();
+        return task -> {
+            Thread thread = new Thread(task, start + count.incrementAndGet());
+            if (thread.isDaemon()) thread.setDaemon(false);
+            return thread;
+        };
+    }
+    static ExecutorService newFixedThreadPool(int threads, ThreadFactory factory = null) {
+        return new ThreadPoolExecutor(threads, threads, 0, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>(), factory);
+    }
+    static ExecutorService newSingleThreadExecutor(ThreadFactory factory = null) { return newFixedThreadPool(1, factory); }
+    static ExecutorService newCachedThreadPool(ThreadFactory factory = null) {
+        return new ThreadPoolExecutor(0, Integer.MAX_VALUE, 60, TimeUnit.SECONDS, new SynchronousQueue<Runnable>(), factory);
+    }
+    static ExecutorService newVirtualThreadPerTaskExecutor() { return newThreadPerTaskExecutor(Thread.ofVirtual().factory()); }
+    static ExecutorService newThreadPerTaskExecutor(ThreadFactory factory) { return newCachedThreadPool(factory); }
+    static ExecutorService newWorkStealingPool() { return new ForkJoinPool(); }
+    static ExecutorService newWorkStealingPool(int threads) { return new ForkJoinPool(threads); }
+    static ScheduledExecutorService newScheduledThreadPool(int threads, ThreadFactory factory = null) {
+        return new ScheduledThreadPoolExecutor(threads, factory);
+    }
+    static ScheduledExecutorService newSingleThreadScheduledExecutor(ThreadFactory factory = null) {
+        return new ScheduledThreadPoolExecutor(1, factory);
+    }
+    static <T> Callable<T> callable(Runnable task, T result) {
+        return () -> {
+            task.run();
+            return result;
+        };
+    }
+}
+
+// ----- tasks that split themselves -----
+
+/// The threads of one pool. Each has its own tasks. When it has none left, it takes some from others.
+@Package("java.util.concurrent") class ForkJoinPool extends AbstractExecutorService {
+    private static ForkJoinPool common;
+
+    private final ArrayDeque<Runnable>[] queues;
+    /// How many threads there are, how many of them sleep, and the number of tasks nobody has taken.
+    private volatile int started, idle;
+    private final AtomicInteger waiting = new AtomicInteger();
+    private volatile int state;
+    private final boolean isCommon;
+
+    ForkJoinPool() { this(Cpu.count()); }
+    ForkJoinPool(int threads) { this(threads, false); }
+    private ForkJoinPool(int threads, boolean isCommon) {
+        if (threads <= 0) throw new IllegalArgumentException();
+        this.isCommon = isCommon;
+        // The last one is for tasks from outside.
+        queues = new ArrayDeque<Runnable>[threads + 1];
+        for (int i = 0; i <= threads; i++) queues[i] = new ArrayDeque<Runnable>();
+    }
+
+    /// The pool for everything that does not name one.
+    static ForkJoinPool commonPool() {
+        synchronized (ForkJoinPool.class) {
+            if (common == null) common = new ForkJoinPool(Math.max(Cpu.count() - 1, 1), true);
+            return common;
+        }
+    }
+    static int getCommonPoolParallelism() { return commonPool().getParallelism(); }
+    int getParallelism() { return queues.length - 1; }
+
+    /// The worker that this code runs on, or `null`.
+    static ForkJoinWorkerThread self() { return Thread.currentThread() instanceof ForkJoinWorkerThread worker ? worker : null; }
+
+    void execute(Runnable task) {
+        Objects.requireNonNull(task);
+        ForkJoinWorkerThread self = self();
+        ArrayDeque<Runnable> queue = queues[self != null && self.pool == this ? self.index : queues.length - 1];
+        if (state > 0 && self == null) throw new RejectedExecutionException("the pool was shut down");
+        synchronized (queue) { queue.addLast(task); }
+        waiting.incrementAndGet();
+        if (idle > 0 || started < queues.length - 1) synchronized (this) {
+            if (idle > 0) notify();
+            else if (started < queues.length - 1) new ForkJoinWorkerThread(this, started++).start();
+        }
+    }
+    /// A task for the worker with this number, or `null` if there is none at the moment.
+    Runnable find(int index) {
+        if (waiting.get() == 0) return null;
+        // Its own newest one, which is probably small, or the oldest one of another.
+        for (int i = 0; i < queues.length; i++) {
+            ArrayDeque<Runnable> queue = queues[(index + i) % queues.length];
+            synchronized (queue) {
+                if (queue.isEmpty()) continue;
+                waiting.decrementAndGet();
+                return (Runnable) (i == 0 && index < queues.length - 1 ? queue.pollLast() : queue.pollFirst());
+            }
+        }
+        return null;
+    }
+    /// Takes back a task that no thread has begun with.
+    boolean withdraw(Runnable task, int index) {
+        ArrayDeque<Runnable> queue = queues[index];
+        synchronized (queue) {
+            if (queue.isEmpty() || queue.peekLast() != task) return false;
+            queue.pollLast();
+            waiting.decrementAndGet();
+            return true;
+        }
+    }
+
+    void work(ForkJoinWorkerThread self) {
+        while (true) {
+            Runnable task = find(self.index);
+            if (task != null) {
+                task.run();
+                continue;
+            }
+            // The next task often comes at once, and then this is much faster than going to sleep.
+            for (int i = 0; i < 1000 && waiting.get() == 0; i++) Cpu.pause();
+            if (waiting.get() > 0) continue;
+            synchronized (this) {
+                // This comes first, so that whoever adds a task now notices.
+                idle++;
+                try {
+                    if (waiting.get() > 0) continue;
+                    if (state > 0) {
+                        started--;
+                        notifyAll();
+                        return;
+                    }
+                    wait();
+                } catch (InterruptedException e) {
+                    // Somebody interrupted a task too late.
+                } finally {
+                    idle--;
+                }
+            }
+        }
+    }
+
+    <T> T invoke(ForkJoinTask<T> task) {
+        execute((Runnable) task);
+        return task.join();
+    }
+    <T> ForkJoinTask<T> submit(ForkJoinTask<T> task) {
+        execute((Runnable) task);
+        return task;
+    }
+    boolean isDaemon() { return isCommon; }
+
+    void shutdown() {
+        if (isCommon) return;
+        synchronized (this) {
+            state = 1;
+            notifyAll();
+        }
+    }
+    List<Runnable> shutdownNow() {
+        List<Runnable> rest = new ArrayList<>();
+        if (isCommon) return rest;
+        for (Runnable task = find(queues.length - 1); task != null; task = find(queues.length - 1)) rest.add(task);
+        shutdown();
+        return rest;
+    }
+    synchronized boolean isShutdown() { return state > 0; }
+    synchronized boolean isTerminated() { return state > 0 && started == 0; }
+    synchronized boolean awaitTermination(long time, TimeUnit unit) {
+        long end = System.nanoTime() + unit.toNanos(time);
+        while (!isTerminated()) {
+            long left = end - System.nanoTime();
+            if (left <= 0) return false;
+            Locks.await(this, this, left);
+        }
+        return true;
+    }
+    void close() { if (!isCommon) super.close(); }
+}
+
+@Package("java.util.concurrent") class ForkJoinWorkerThread extends Thread {
+    final ForkJoinPool pool;
+    final int index;
+    ForkJoinWorkerThread(ForkJoinPool pool, int index) {
+        super((pool.isDaemon() ? "ForkJoinPool.commonPool-worker-" : "ForkJoinPool-worker-") + (index + 1));
+        this.pool = pool;
+        this.index = index;
+        setDaemon(true);
+    }
+    void run() { pool.work(this); }
+}
+
+@Package("java.util.concurrent") abstract class ForkJoinTask<T> implements Runnable, Future<T> {
+    private T result;
+    private Throwable error;
+    private boolean isCancelled;
+    private volatile boolean isDone;
+    /// The pool that got this, and by which of its queues.
+    private ForkJoinPool pool;
+    private int index;
+
+    protected abstract T work();
+
+    void run() {
+        if (isDone) return;
+        T value = default(T);
+        Throwable failure = null;
+        try {
+            value = work();
+        } catch (Throwable e) {
+            failure = e;
+        }
+        synchronized (this) {
+            if (isDone) return;
+            result = value;
+            error = failure;
+            isDone = true;
+            notifyAll();
+        }
+    }
+
+    /// Lets another thread do this, if one has time.
+    final ForkJoinTask<T> fork() {
+        ForkJoinWorkerThread self = ForkJoinPool.self();
+        pool = self == null ? ForkJoinPool.commonPool() : self.pool;
+        index = self == null ? pool.getParallelism() : self.index;
+        pool.execute((Runnable) this);
+        return this;
+    }
+    /// The result. Until it is there, this thread helps with other tasks.
+    final T join() {
+        waitFor(-1);
+        if (isCancelled) throw new CancellationException();
+        if (error != null) throw error;
+        return result;
+    }
+    final T invoke() {
+        run();
+        return join();
+    }
+    private void waitFor(long ns) {
+        ForkJoinWorkerThread self = ForkJoinPool.self();
+        // Threads of other pools must not take tasks from this one.
+        ForkJoinPool helped = self != null ? self.pool : pool;
+        if (helped != null) {
+            int own = self == null ? helped.getParallelism() : self.index;
+            if (helped == pool && index == own && !isDone && helped.withdraw(this, own)) run();
+            while (!isDone) {
+                Runnable task = helped.find(own);
+                if (task == null) break;
+                task.run();
+            }
+        }
+        long end = System.nanoTime() + ns;
+        synchronized (this) {
+            while (!isDone) {
+                long left = ns < 0 ? -1 : end - System.nanoTime();
+                if (ns >= 0 && left <= 0) return;
+                Locks.await(this, this, left);
+            }
+        }
+    }
+    final T get() {
+        waitFor(-1);
+        return finish();
+    }
+    final T get(long time, TimeUnit unit) {
+        waitFor(Math.max(0L, unit.toNanos(time)));
+        if (!isDone) throw new TimeoutException();
+        return finish();
+    }
+    private T finish() {
+        if (isCancelled) throw new CancellationException();
+        if (error != null) throw new ExecutionException(error);
+        return result;
+    }
+    boolean isDone() { return isDone; }
+    boolean isCancelled() { return isCancelled; }
+    synchronized boolean cancel(boolean mayInterrupt) {
+        if (isDone) return isCancelled;
+        isCancelled = true;
+        isDone = true;
+        notifyAll();
+        return true;
+    }
+    Throwable getException() { return error; }
+
+    static <A, B> void invokeAll(ForkJoinTask<A> a, ForkJoinTask<B> b) {
+        b.fork();
+        a.invoke();
+        b.join();
+    }
+    static <A> void invokeAll(Collection<? extends ForkJoinTask<A>> tasks) {
+        for (ForkJoinTask<A> task : tasks) task.fork();
+        // The newest ones first, since this thread can still take those back.
+        ArrayList<ForkJoinTask<A>> all = new ArrayList<>();
+        for (ForkJoinTask<A> task : tasks) all.add(task);
+        for (int i = all.size() - 1; i >= 0; i--) all[i].join();
+    }
+}
+@Package("java.util.concurrent") abstract class RecursiveTask<T> extends ForkJoinTask<T> {
+    protected abstract T compute();
+    protected final T work() { return compute(); }
+}
+@Package("java.util.concurrent") abstract class RecursiveAction extends ForkJoinTask<Object> {
+    protected abstract void compute();
+    protected final Object work() {
+        compute();
+        return null;
+    }
+}

@@ -1,0 +1,74 @@
+// Loops on all processors, and threads under load.
+
+int depth(int n) { return n == 0 ? 0 : 1 + depth(n - 1); }
+int endless(int n) { return endless(n + 1) + 1; }
+
+class Node {
+    Node left, right;
+    static Node tree(int depth) {
+        return depth == 0 ? new Node() : new Node(left = tree(depth - 1), right = tree(depth - 1));
+    }
+    int count() { return left == null ? 1 : 1 + left.count() + right.count(); }
+}
+
+void main() {
+    // Each call sets its own element.
+    double[] squares = new double[10000];
+    Parallel.run(squares.length, i -> { squares[i] = i * (double) i; });
+    print(squares[9999]);
+    print(Parallel.map(8, i -> "task " + i));
+    print(Parallel.map(List.of("a", "bb", "ccc"), s -> s.length()));
+    print(Parallel.sum(1000000, i -> 1.0 / (i + 1)));
+    AtomicInteger total = new AtomicInteger();
+    Parallel.run(1000, 64, (from, to) -> { total.addAndGet(to - from); });
+    Parallel.forEach(List.of(1, 2, 3), n -> { total.addAndGet(n); });
+    Parallel.run(0, i -> print("never"));
+    print(total);
+
+    // Loops in loops.
+    print(Parallel.map(20, i -> Parallel.map(20, k -> i * k).stream().mapToInt(x -> x).sum()));
+
+    // The first exception ends the loop.
+    try {
+        Parallel.run(100, i -> { if (i == 50) throw new IllegalStateException("at " + i); });
+    } catch (IllegalStateException e) {
+        print(e.getMessage());
+    }
+
+    // The same result for any number of threads.
+    double all = Parallel.sum(100000, i -> Math.sin(i));
+    Parallel.threads = 1;
+    print(all == Parallel.sum(100000, i -> Math.sin(i)));
+    Parallel.threads = 0;
+
+    // Much garbage at the same time.
+    print(Parallel.map(16, i -> {
+        int nodes = 0;
+        for (int round = 0; round < 10; round++) nodes += Node.tree(12).count();
+        return nodes;
+    }).stream().distinct().toList());
+
+    // Many threads.
+    List<Thread> threads = new ArrayList<>();
+    for (int i = 0; i < 300; i++) threads.add(Thread.startVirtualThread(() -> { Thread.sleep(5); total.incrementAndGet(); }));
+    for (Thread t : threads) t.join();
+    print(total);
+
+    // Each thread has its own stack, which can be as large as needed.
+    Thread deep = new Thread(null, () -> print(depth(5000000)), "deep", 1L << 30);
+    deep.start();
+    deep.join();
+    Thread full = new Thread(() -> {
+        try {
+            endless(0);
+        } catch (StackOverflowError e) {
+            print("the stack was full");
+        }
+    });
+    full.start();
+    full.join();
+
+    // Locks know each other by object, however the class object was made.
+    Object object = "text";
+    synchronized (object.getClass()) { print(Thread.holdsLock(String.class), Thread.holdsLock(Object.class)); }
+}

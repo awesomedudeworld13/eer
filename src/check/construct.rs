@@ -62,6 +62,7 @@ impl<'a> Checker<'a> {
                         let args = self.default_args(id, around);
                         self.instantiate(id, around, args)
                     });
+                    let c = self.without_wildcards(c);
                     return self.new_anonymous(c, args, body, outer, span);
                 }
                 return self.new_inferred(id, around, args, outer, want, t.span, span);
@@ -78,6 +79,12 @@ impl<'a> Checker<'a> {
         if ty.is_error() {
             self.check_anyway(args);
             return Expr::error(span);
+        }
+        // `new BigInt("5")` makes a `bigint`.
+        if let Some(value) = self.types.unboxed(ty).filter(|t| self.types.is_struct(*t)) {
+            let class = self.types.class_of(value).unwrap();
+            let value = self.construct(class, args, outer, span).unwrap_or_else(|| Expr::error(span));
+            return self.coerce(value, ty);
         }
         // `new Integer(5)` is just the number.
         if let (Some(prim), [arg]) = (self.types.unboxed(ty), args) {
@@ -100,6 +107,7 @@ impl<'a> Checker<'a> {
             self.error(t.span, format!("`{shown}` cannot be created with `new`"));
             return Expr::error(span);
         };
+        let class = self.without_wildcards(class);
         if let Some(body) = body {
             return self.new_anonymous(class, args, body, outer, span);
         }
@@ -141,15 +149,27 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let open = fields.iter().filter(|(_, vis)| *vis != ast::Visibility::Private);
-            let known = open.map(|(f, _)| f.as_str()).chain(params.iter().map(|p| p.as_str()));
-            match closest(name.as_str(), known) {
-                Some(n) => {
-                    let message = format!("`{}` has no parameter or field `{name}`", ast.name);
-                    self.report(Diagnostic::error(span, message).help(format!("did you mean `{n}`?")));
-                    self.expr(&arg.value, None);
+            let mut known: Vec<&str> = params.iter().map(|p| p.as_str()).collect();
+            for (f, _) in open {
+                if !known.contains(&f.as_str()) {
+                    known.push(f.as_str());
                 }
-                None => own.push(arg.clone()),
             }
+            let help = match closest(name.as_str(), known.iter().copied()) {
+                Some(n) => format!("did you mean `{n}`?"),
+                None if known.len() > params.len() => {
+                    let more = if known.len() > 20 { ", ..." } else { "" };
+                    let shown: Vec<String> = known.iter().take(20).map(|n| format!("`{n}`")).collect();
+                    format!("it has {}{more}", shown.join(", "))
+                }
+                None => {
+                    own.push(arg.clone());
+                    continue;
+                }
+            };
+            let message = format!("`{}` has no parameter or field `{name}`", ast.name);
+            self.report(Diagnostic::error(span, message).help(help));
+            self.expr(&arg.value, None);
         }
         (own, set)
     }
@@ -221,6 +241,9 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         };
         let own = m.type_args.split_off(count);
+        for arg in &mut m.type_args {
+            *arg = self.types.plain(*arg);
+        }
         let ty = self.class_type(id, around, m.type_args, at);
         let Some(class) = self.types.class_of(ty) else { return Expr::error(span) };
         // The same constructor in the class with its real type arguments.

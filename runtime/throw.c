@@ -82,6 +82,7 @@ void eer_throw(void *exception) {
         if (!is_ending) {
             is_ending = true;
             eer_uncaught(exception);
+            eer_wait_for_threads();
         }
         eer_System_exit(1);
     }
@@ -92,7 +93,7 @@ void eer_throw(void *exception) {
 
 void eer_System_exit(i32 code) {
     fflush(stdout);
-    exit(code);
+    _exit(code); /* other threads may still run, and use what `exit` would clean up */
 }
 
 /* ----- failures that the runtime and compiled programs notice ----- */
@@ -111,6 +112,8 @@ void eer_throw_index(const void *array, i32 index, const char *what) {
 void eer_throw_cast(const void *object, const char *to) {
     eer_fail_cast(eer_string_from(EER_TYPE(object)->name), eer_string_from(to));
 }
+
+void eer_throw_store(const void *object) { eer_fail_store((void *) object); }
 
 void eer_assert_failed(const char *text, const EerString *message) {
     eer_fail_assertion(message ? (EerString *) message : eer_string_from(text));
