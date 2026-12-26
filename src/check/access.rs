@@ -78,7 +78,7 @@ impl<'a> Checker<'a> {
     }
 
     fn value_base(&mut self, e: &ast::Expr) -> Base {
-        let value = self.expr(e, None);
+        let value = self.expr_part(e, None);
         if value.ty.is_error() {
             return Base::Error;
         }
@@ -221,7 +221,7 @@ impl<'a> Checker<'a> {
 
     /// The field `name` of a value.
     pub(crate) fn member(&mut self, value: Expr, name: Sym, name_span: Span, span: Span) -> Expr {
-        if self.types.elem(value.ty).is_some() && name.as_str() == "length" {
+        if (self.types.elem(value.ty).is_some() || self.types.fixed(value.ty).is_some()) && name.as_str() == "length" {
             return Expr::new(ExprKind::ArrayLength(Box::new(value)), Ty::INT, span);
         }
         let value = self.through_pointer(value, name);
@@ -339,13 +339,15 @@ impl<'a> Checker<'a> {
     }
 
     fn index_place(&mut self, base: &ast::Expr, index: &[ast::Expr], span: Span) -> Place {
-        let object = self.expr(base, None);
+        let object = self.expr_part(base, None);
         if object.ty.is_error() {
             index.iter().for_each(|i| drop(self.expr(i, None)));
             return Place::Error;
         }
         if let [_, second, ..] = index {
-            if self.types.elem(object.ty).is_some() || self.types.is_ptr(object.ty) {
+            if [self.types.elem(object.ty), self.types.fixed(object.ty).map(|f| f.0)].iter().any(|e| e.is_some())
+                || self.types.is_ptr(object.ty)
+            {
                 let d = Diagnostic::error(second.span, "arrays take one index at a time");
                 self.report(d.help("write `a[i][j]`"));
                 return Place::Error;
@@ -353,6 +355,20 @@ impl<'a> Checker<'a> {
         }
         if let Some(elem) = self.types.elem(object.ty) {
             let index = self.expr_to(&index[0], Ty::INT);
+            let e = ExprKind::Index(Box::new(object), Box::new(index));
+            return Place::At(Expr::new(e, elem, span));
+        }
+        if let Some((elem, length)) = self.types.fixed(object.ty) {
+            let index = self.expr_to(&index[0], Ty::INT);
+            if let Some(&ir::Const::Int(i)) = index.as_const() {
+                if i < 0 || i >= i128::from(length) {
+                    self.report(
+                        Diagnostic::error(index.span, format!("there is no element {i}"))
+                            .help(format!("the array has {length} elements, and the first one is 0")),
+                    );
+                    return Place::Error;
+                }
+            }
             let e = ExprKind::Index(Box::new(object), Box::new(index));
             return Place::At(Expr::new(e, elem, span));
         }
@@ -501,7 +517,13 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
-            Ast::Index(base, index) => self.index_place(base, index, span),
+            Ast::Index(base, index) => {
+                let place = self.index_place(base, index, span);
+                if let Place::At(e) = &place {
+                    self.check_change(e, span);
+                }
+                place
+            }
             Ast::Unary(ast::UnOp::Deref, pointer) => {
                 let pointer = self.expr(pointer, None);
                 self.place_or_error(pointer, |c, pointer| c.pointee_of(pointer, span))

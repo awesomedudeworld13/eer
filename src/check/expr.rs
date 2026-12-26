@@ -25,6 +25,24 @@ impl<'a> Checker<'a> {
     /// Checks an expression. `want` is the type its surroundings would like it to have, which
     /// decides the type of literals and lambdas; the result may still have another type.
     pub(crate) fn expr(&mut self, e: &ast::Expr, want: Option<Ty>) -> Expr {
+        let value = self.expr_part(e, want);
+        if self.types.fixed(value.ty).is_none() || want == Some(value.ty) {
+            return value;
+        }
+        let shown = self.show(value.ty);
+        let d = Diagnostic::error(value.span, format!("this `{shown}` is stored in place, so nothing can refer to it"));
+        let d = match self.sources.text_of(value.span) {
+            text if text.contains('\n') => d,
+            text => d
+                .help(format!("`{text}.clone()` makes an ordinary array with the same elements"))
+                .help(format!("in `unsafe` code, `&{text}[0]` points at the first element")),
+        };
+        self.report(d);
+        Expr::error(value.span)
+    }
+
+    /// The same where only a part of the value is used, so that it can be an array in place.
+    pub(crate) fn expr_part(&mut self, e: &ast::Expr, want: Option<Ty>) -> Expr {
         let span = e.span;
         match &e.kind {
             Ast::Int { value, suffix, decimal } => {
@@ -38,6 +56,7 @@ impl<'a> Checker<'a> {
                 }
                 Expr::constant(Const::Float(*value), Ty::DOUBLE, span)
             }
+            Ast::Str(s) if self.is_bytes(want) => self.bytes_in_place(s, want.unwrap(), span),
             Ast::Str(s) => Expr::constant(Const::Str(s.clone()), Ty::STRING, span),
             Ast::Char(c) => Expr::constant(Const::Int(i128::from(*c)), Ty::CHAR, span),
             Ast::Bool(b) => Expr::constant(Const::Bool(*b), Ty::BOOL, span),
@@ -73,7 +92,7 @@ impl<'a> Checker<'a> {
                 Expr::error(span)
             }
             Ast::Paren(inner) => {
-                let mut value = self.expr(inner, want);
+                let mut value = self.expr_part(inner, want);
                 value.span = span;
                 value
             }
@@ -111,7 +130,7 @@ impl<'a> Checker<'a> {
                 self.array_literal(ty, items, span)
             }
             Ast::ArrayInit(items) => match want {
-                Some(ty) if self.types.elem(ty).is_some() || ty.is_error() => {
+                Some(ty) if self.types.elem(ty).or(self.types.fixed(ty).map(|f| f.0)).is_some() || ty.is_error() => {
                     self.array_literal(ty, items, span)
                 }
                 _ => {
@@ -536,6 +555,9 @@ impl<'a> Checker<'a> {
         if x == Ty::BOOL && y == Ty::BOOL {
             return Some(Ty::BOOL);
         }
+        if x == y && self.types.fixed(x).is_some() {
+            return Some(x);
+        }
         if x == y && self.types.is_struct(x) {
             let nullable = want.filter(|w| self.types.unboxed(*w) == Some(x));
             return Some(nullable.unwrap_or(x));
@@ -667,13 +689,35 @@ impl<'a> Checker<'a> {
     }
 
     fn array_literal(&mut self, ty: Ty, items: &[ast::Expr], span: Span) -> Expr {
-        let Some(elem) = self.types.elem(ty) else {
+        let fixed = self.types.fixed(ty);
+        let Some(elem) = self.types.elem(ty).or(fixed.map(|(elem, _)| elem)) else {
             for i in items {
                 self.expr(i, None);
             }
             return Expr::error(span);
         };
+        if let Some(extra) = fixed.and_then(|(_, n)| items.get(n as usize)) {
+            let (shown, count) = (self.show(ty), items.len());
+            self.error(extra.span, format!("{count} values do not fit in `{shown}`"));
+        }
         let items = items.iter().map(|i| self.expr_to(i, elem)).collect();
+        Expr::new(ExprKind::ArrayLit(items), ty, span)
+    }
+
+    fn is_bytes(&self, want: Option<Ty>) -> bool {
+        matches!(want.and_then(|ty| self.types.fixed(ty)), Some((Ty::BYTE | Ty::UBYTE, _)))
+    }
+
+    /// `byte name[16] = "eer";`: the text as C stores it, with zeros behind it.
+    fn bytes_in_place(&mut self, text: &str, ty: Ty, span: Span) -> Expr {
+        let (elem, n) = self.types.fixed(ty).unwrap();
+        if text.len() > n as usize {
+            let shown = self.show(ty);
+            self.error(span, format!("this text has {} bytes, which do not fit in `{shown}`", text.len()));
+            return Expr::error(span);
+        }
+        let byte = |b: u8| if elem == Ty::BYTE { i128::from(b as i8) } else { i128::from(b) };
+        let items = text.bytes().map(|b| Expr::constant(Const::Int(byte(b)), elem, span)).collect();
         Expr::new(ExprKind::ArrayLit(items), ty, span)
     }
 
@@ -706,6 +750,7 @@ impl<'a> Checker<'a> {
             Place::At(place) => {
                 let ty = place.ty;
                 let value = self.coerce(value, ty);
+                let ty = if self.types.fixed(ty).is_some() { Ty::VOID } else { ty };
                 Expr::new(ExprKind::Assign(Box::new(place), Box::new(value)), ty, span)
             }
             Place::Operator { object, index, .. } => {

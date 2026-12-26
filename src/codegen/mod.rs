@@ -258,7 +258,7 @@ impl<'a> Gen<'a> {
                     return format!("{}{}*", self.cty(*to), if *volatile { " volatile" } else { "" });
                 }
                 TyKind::Boxed(p) if p.is_prim() => return format!("{}n", self.cty(*p)),
-                TyKind::Boxed(_) | TyKind::Struct(_) => return self.value_type(t),
+                TyKind::Boxed(_) | TyKind::Struct(_) | TyKind::Fixed(..) => return self.value_type(t),
                 _ => "void*",
             },
         };
@@ -298,7 +298,7 @@ impl<'a> Gen<'a> {
         match c {
             Const::Bool(b) => b.to_string(),
             Const::Null => match self.program.types.unboxed(ty) {
-                None if !self.program.types.is_struct(ty) => "NULL".into(),
+                None if !self.program.types.is_struct(ty) && self.program.types.fixed(ty).is_none() => "NULL".into(),
                 _ => format!("(({}) {{0}})", self.cty(ty)),
             },
             Const::Str(s) => self.literal(s),

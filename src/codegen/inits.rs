@@ -129,7 +129,7 @@ impl Walk<'_> {
         let class = |c: ClassId| &self.program.classes[c.0 as usize];
         match *self.program.types.kind(ty) {
             TyKind::Struct(c) => class(c).fields.iter().all(|f| self.never_changes(f.ty)),
-            TyKind::Boxed(value) => self.never_changes(value),
+            TyKind::Boxed(value) | TyKind::Fixed(value, _) => self.never_changes(value),
             TyKind::Class(c) => ty == Ty::STRING || class(c).kind == ClassKind::Enum,
             _ => !self.program.types.is_ref(ty),
         }

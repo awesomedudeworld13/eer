@@ -224,12 +224,16 @@ impl<'a> Checker<'a> {
             out.push(Stmt { kind: StmtKind::Let(id, Some(init)), span: v.span });
             return;
         };
-        let ty = self.resolve_value_type(ty);
+        let ty = self.resolve_stored_type(ty, true);
         // The variable is in scope in its own value, but has none yet: `int x = x + 1;`.
         let id = self.declare_local(v.name, ty, is_final, v.span);
         self.cx().flow.unset.insert(id);
         let outer = self.cx().initializing.replace(id);
-        let init = v.init.as_ref().map(|init| self.expr_to(init, ty));
+        let mut init = v.init.as_ref().map(|init| self.expr_to(init, ty));
+        if init.is_none() && self.types.fixed(ty).is_some() {
+            // Its elements begin as zero, like those of every array.
+            init = Some(Expr::constant(Const::Null, ty, v.span));
+        }
         self.cx().initializing = outer;
         if init.is_some() {
             self.cx().flow.unset.remove(&id);
@@ -257,19 +261,26 @@ impl<'a> Checker<'a> {
 
     /// `for (int x : values)`
     fn for_each(&mut self, f: &ForEach, label: Option<Sym>, span: Span) -> Vec<Stmt> {
-        let values = self.expr(&f.iter, None);
+        let values = self.expr_part(&f.iter, None);
         let mut code = Vec::new();
         let at = values.span;
         let local = |id, ty| Expr::new(ExprKind::Local(id), ty, at);
         let store = |id, e| Stmt { kind: StmtKind::Let(id, Some(e)), span: at };
-        if let Some(elem) = self.types.elem(values.ty) {
+        let fixed = self.types.fixed(values.ty).map(|(elem, _)| elem);
+        if let Some(elem) = self.types.elem(values.ty).or(fixed) {
             let ty = values.ty;
-            let array = self.new_local(Sym::new("array"), ty, true, at);
+            let array = if fixed.is_some() && values.is_place(&self.types) {
+                // Without a copy.
+                self.once_place(values, &mut code)
+            } else {
+                let array = self.new_local(Sym::new("array"), ty, true, at);
+                code.push(store(array, values));
+                local(array, ty)
+            };
             let count = self.new_local(Sym::new("count"), Ty::INT, true, at);
             let i = self.new_local(Sym::new("i"), Ty::INT, false, at);
             self.cx().locals[i.0 as usize].mutated = true;
-            code.push(store(array, values));
-            let length = ExprKind::ArrayLength(Box::new(local(array, ty)));
+            let length = ExprKind::ArrayLength(Box::new(array.clone()));
             code.push(store(count, Expr::new(length, Ty::INT, at)));
             code.push(store(i, Expr::constant(Const::Int(0), Ty::INT, at)));
             let index = local(i, Ty::INT);
@@ -284,7 +295,7 @@ impl<'a> Checker<'a> {
                 old: false,
             };
             let step = vec![Expr::new(next, Ty::INT, at)];
-            let value = ExprKind::Index(Box::new(local(array, ty)), Box::new(index));
+            let value = ExprKind::Index(Box::new(array), Box::new(index));
             let value = Expr::new(value, elem, at);
             let (target, body) = self.for_each_body(f, value, label);
             let fresh = Vec::new();

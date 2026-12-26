@@ -213,6 +213,22 @@ impl<'a> Checker<'a> {
     fn call_on(&mut self, object: Expr, call: Call) -> Expr {
         let Call { name, at, args, want, span, .. } = call;
         let object = self.through_pointer(object, name);
+        if let Some((mut elem, _)) = self.types.fixed(object.ty) {
+            if name.as_str() != "clone" || !args.is_empty() {
+                self.check_anyway(args);
+                self.report(
+                    Diagnostic::error(at, "an array stored in place has no methods other than `clone()`")
+                        .help(format!("`clone()` makes an ordinary array: `values.clone().{name}(...)`")),
+                );
+                return Expr::error(span);
+            }
+            let mut dims = 1;
+            while let Some((inner, _)) = self.types.fixed(elem) {
+                (elem, dims) = (inner, dims + 1);
+            }
+            let ty = (0..dims).fold(elem, |ty, _| self.types.array(ty));
+            return Expr::new(ExprKind::ToArray(Box::new(object)), ty, span);
+        }
         let shown = self.show(object.ty);
         let Some(c) = self.class_for(object.ty) else {
             self.check_anyway(args);

@@ -11,7 +11,7 @@ use super::{is_atom, names, Gen};
 use crate::ast::BinOp;
 use crate::ir::*;
 use crate::source::Span;
-use crate::types::{ClassId, Ty};
+use crate::types::{ClassId, Ty, TyKind};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 
@@ -568,7 +568,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let (mut used, mut inside) = (BTreeSet::new(), HashSet::new());
         walk(std::slice::from_ref(whole), &mut |n| match n {
             Node::Expr(Expr { kind: ExprKind::Index(a, _), .. }) => {
-                if let ExprKind::Local(id) = a.kind {
+                let is_in_place = self.g.program.types.fixed(a.ty).is_some();
+                if let (ExprKind::Local(id), false) = (&a.kind, is_in_place) {
+                    let id = *id;
                     used.insert(id);
                 }
             }
@@ -924,10 +926,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let v = self.expr(value);
                 self.keep(v, value.ty)
             }
+            ExprKind::Index(a, i) if self.g.program.types.fixed(a.ty).is_some() => {
+                let c = self.element_in_place(a, i, "read");
+                match self.is_volatile(e) {
+                    true => self.read_volatile(&c, e),
+                    false => Val { c, stable: false },
+                }
+            }
+            ExprKind::ToArray(from) => {
+                let from_place = self.in_place(from, "read");
+                self.to_array(e.ty, from.ty, &from_place)
+            }
             ExprKind::Index(a, i) => {
                 let [av, iv] = self.operands([a, i]);
                 let (av, iv) = self.check_index((a, av), (i, iv));
                 Val { c: self.element(e.ty, &av.c, &iv.c), stable: false }
+            }
+            ExprKind::ArrayLength(a) if self.g.program.types.fixed(a.ty).is_some() => {
+                self.in_place(a, "read");
+                let (_, n) = self.g.program.types.fixed(a.ty).unwrap();
+                Val::stable(n.to_string())
             }
             ExprKind::ArrayLength(a) => {
                 let v = self.expr(a);
@@ -1236,7 +1254,56 @@ impl<'g, 'a> FnGen<'g, 'a> {
         self.store(&call, ty)
     }
 
+    /// Where an array is stored that is no object of its own.
+    fn in_place(&mut self, array: &Expr, purpose: &str) -> String {
+        if array.is_place(&self.g.program.types) {
+            return self.place(array, purpose);
+        }
+        let v = self.expr(array);
+        self.store(&v.c, array.ty).c
+    }
+
+    fn element_in_place(&mut self, array: &Expr, index: &Expr, purpose: &str) -> String {
+        let (_, n) = self.g.program.types.fixed(array.ty).expect("an array in place");
+        let place = self.in_place(array, purpose);
+        let i = self.expr(index);
+        // The checker has looked at constant ones.
+        if index.as_const().is_some() {
+            return format!("{place}.v[{}]", i.c);
+        }
+        let i = self.keep(i, index.ty);
+        if !self.func.unchecked {
+            self.emit(format!("if (EER_UNLIKELY((u32) {0} >= {n}u)) eer_throw_index_of({0}, {n});", i.c));
+        }
+        format!("{place}.v[{}]", i.c)
+    }
+
+    /// Copies an array in place, and the rows in it, to the heap.
+    fn to_array(&mut self, ty: Ty, from: Ty, place: &str) -> Val {
+        let types = &self.g.program.types;
+        let ((inner, n), elem) = (types.fixed(from).unwrap(), types.elem(ty).unwrap());
+        let has_rows = types.fixed(inner).is_some();
+        let d = self.g.descriptor(ty);
+        let t = self.store(&format!("eer_new_array(&{d}, {n})"), ty);
+        if !has_rows {
+            self.emit(format!("__builtin_memcpy(EER_DATA({}), (const void*) &{place}, sizeof {place});", t.c));
+            return t;
+        }
+        let i = self.store("0", Ty::INT);
+        self.emit(format!("for (; {0} < {n}; {0}++) {{", i.c));
+        let row = self.to_array(elem, inner, &format!("{place}.v[{}]", i.c));
+        self.emit(format!("{} = {};", self.element(elem, &t.c, &i.c), row.c));
+        self.emit("}");
+        t
+    }
+
     fn array_literal(&mut self, ty: Ty, items: &[Expr]) -> Val {
+        if self.g.program.types.fixed(ty).is_some() {
+            let exprs: Vec<&Expr> = items.iter().collect();
+            let vals: Vec<String> = self.list(&exprs).into_iter().map(|v| v.c).collect();
+            let vals = if vals.is_empty() { "0".into() } else { vals.join(", ") };
+            return Val { c: format!("(({}) {{{{{vals}}}}})", self.g.cty(ty)), stable: false };
+        }
         let elem = self.g.program.types.elem(ty).expect("an array type");
         let (d, n) = (self.g.descriptor(ty), items.len());
         let exprs: Vec<&Expr> = items.iter().collect();
@@ -1299,6 +1366,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let v = self.not_null(v, object, &format!("cannot {purpose} `{name}`"));
                 let v = self.keep(v, object.ty);
                 self.g.member(&v.c, Member::Field(*class, *i))
+            }
+            ExprKind::Index(a, i) if self.g.program.types.fixed(a.ty).is_some() => {
+                self.element_in_place(a, i, purpose)
             }
             ExprKind::Index(a, i) => {
                 let [av, iv] = self.operands([a, i]);
@@ -1382,7 +1452,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Global(_) => true,
             _ => false,
         };
-        is_shared && self.is_volatile(place) && !matches!(types.kind(place.ty), crate::types::TyKind::Struct(_) | crate::types::TyKind::Boxed(_))
+        is_shared
+            && self.is_volatile(place)
+            && !matches!(types.kind(place.ty), TyKind::Struct(_) | TyKind::Boxed(_) | TyKind::Fixed(..))
     }
 
     fn read_volatile(&mut self, c: &str, place: &Expr) -> Val {

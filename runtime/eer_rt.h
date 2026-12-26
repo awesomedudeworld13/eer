@@ -210,6 +210,8 @@ EER_NORETURN void eer_throw(void *exception);
 EER_NORETURN void eer_throw_null(const char *message);
 /* An array that is `null` ends up here too; `what` is how the program calls it. */
 EER_NORETURN void eer_throw_index(const void *array, i32 index, const char *what);
+/* The same for one that is stored in place. */
+EER_NORETURN void eer_throw_index_of(i32 index, i32 length);
 EER_NORETURN void eer_throw_cast(const void *object, const char *to);
 EER_NORETURN void eer_throw_store(const void *object);
 /* A `Shape[]` may in fact be a `Circle[]`, which only takes circles. */
