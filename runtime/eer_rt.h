@@ -469,6 +469,8 @@ EER_INLINE i64 eer_Math_multiplyHigh(i64 a, i64 b) { return (i64) (((__int128) a
 
 i64 eer_System_currentTimeMillis(void);
 i64 eer_System_nanoTime(void);
+i64 eer_wall_nanos(void);
+i32 eer_zone_offset(i64 second);
 EerString *eer_System_getenv(EerString *name);
 void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count);
 
