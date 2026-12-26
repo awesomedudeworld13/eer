@@ -3,7 +3,7 @@
 //! A lambda becomes an object of a class of its own, which implements the interface that is
 //! expected and holds the variables that the lambda uses from around it.
 
-use super::call::node;
+use super::call::{node, Call};
 use super::class::CapturedVar;
 use super::infer::{known, Bound};
 use super::*;
@@ -98,6 +98,10 @@ impl<'a> Checker<'a> {
             let e = self.lambda_for(lambda, param, bounds, fallbacks, hint, span);
             return if e.ty.is_error() { e } else { self.construct_implicitly(m, param, e, target) };
         }
+        if self.is_key(lambda, target) {
+            let target = self.close(target, bounds, fallbacks);
+            return self.order_by_key(lambda, target, span);
+        }
         let class = self.types.class_of(target);
         if let Some(c) = class.filter(|c| self.class(*c).has_any && lambda.params.iter().any(|p| p.ty.is_some())) {
             // `Function<?, ?> f = (Integer x) -> x + 1`: the lambda says what `?` is.
@@ -159,6 +163,7 @@ impl<'a> Checker<'a> {
         }
         let want = self.subst(f.ret, &known(bounds));
         let ret = Some(want).filter(|t| !self.types.is_open(*t));
+        self.is_order = ret == Some(Ty::INT) && self.is_comparator(target);
         let code = self.lambda_code(lambda, &types, ret, span);
         self.is_guess |= is_guess;
         if ret.is_none() {
@@ -187,6 +192,47 @@ impl<'a> Checker<'a> {
             }
         }
         self.finish_lambda(ty, types, code, span)
+    }
+
+    /// Whether a type is a `Comparator` in code that is not Java's.
+    fn is_comparator(&self, ty: Ty) -> bool {
+        let class = self.types.class_of(ty).map(|c| self.class(c).template);
+        class.is_some() && class == self.special.comparator && !self.files[self.env.file].is_java
+    }
+
+    /// Whether a lambda such as `p -> p.age` says what to sort by.
+    pub(crate) fn is_key(&self, lambda: &Lambda, target: Ty) -> bool {
+        lambda.params.len() == 1 && self.is_comparator(target)
+    }
+
+    /// `Comparator.comparing(lambda)`
+    fn order_by_key(&mut self, lambda: &Lambda, target: Ty, span: Span) -> Expr {
+        let holder = self.special.comparator.expect("part of the standard library");
+        let holder = self.class_templates[holder.0 as usize].raw;
+        let name = Sym::new("comparing");
+        let found = self.methods_named(holder, name);
+        let args = [Arg { name: None, value: node(Ast::Lambda(Rc::new(lambda.clone())), span) }];
+        let call = Call { name, at: span, explicit: &[], args: &args, want: Some(target), span };
+        let order = self.call_method(&found, None, None, call);
+        self.coerce(order, target)
+    }
+
+    /// What a function returns that compares two values. A difference may be any number, but
+    /// only its sign counts, so 0.5 must not become 0.
+    pub(crate) fn order_value(&mut self, e: &ast::Expr) -> Expr {
+        let value = self.expr(e, Some(Ty::INT));
+        let ty = value.ty;
+        if !(matches!(ty, Ty::LONG | Ty::DOUBLE | Ty::FLOAT) || self.big_kind(ty).is_some()) {
+            return self.coerce(value, Ty::INT);
+        }
+        let holder = self.special.order.expect("part of the standard library");
+        let holder = self.class_templates[holder.0 as usize].raw;
+        let ty = if ty == Ty::FLOAT { Ty::DOUBLE } else { ty };
+        let value = self.coerce(value, ty);
+        let found = self.methods_named(holder, Sym::new("sign"));
+        let method = found.into_iter().find(|m| self.signature(*m).params[..] == [ty]).expect("one for each");
+        let callee = ir::Callee::Func(self.instance(method, Vec::new()));
+        Expr::new(ExprKind::Call(callee, vec![value]), Ty::INT, e.span)
     }
 
     fn lambda_for_any(&mut self, lambda: &Lambda, class: ClassId, target: Ty, span: Span) -> Expr {
@@ -218,7 +264,9 @@ impl<'a> Checker<'a> {
         let unsafe_depth = self.fns.last().map_or(0, |cx| cx.unsafe_depth);
         let has_outer = !self.fns.is_empty();
         let body_want = self.body_want.take();
+        let gives_order = std::mem::take(&mut self.is_order);
         self.enter(ret);
+        self.cx().gives_order = gives_order;
         self.cx().is_lambda = has_outer;
         self.cx().unsafe_depth = unsafe_depth;
         // The object with the captured variables comes first.
@@ -232,6 +280,7 @@ impl<'a> Checker<'a> {
             LambdaBody::Expr(e) => {
                 let is_void = ret == Some(Ty::VOID);
                 let value = match body_want.filter(|_| ret.is_none()) {
+                    _ if gives_order => self.order_value(e),
                     Some(want) => self.expr_wanted(e, Some(want)),
                     None => self.expr(e, ret.filter(|_| !is_void)),
                 };

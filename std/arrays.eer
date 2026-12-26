@@ -6,6 +6,12 @@ final class Order {
     static <T extends Comparable<? super T>> int natural(T a, T b) { return a.compareTo(b); }
     static <T> int natural(T a, T b) { return ((Comparable<T>) (Object) a).compareTo(b); }
 
+    /// -1, 0 or 1, for what a function returns that compares two values.
+    static int sign(long x) { return x < 0 ? -1 : x > 0 ? 1 : 0; }
+    static int sign(double x) { return x < 0 ? -1 : x > 0 ? 1 : 0; }
+    static int sign(bigint x) { return x.signum(); }
+    static int sign(decimal x) { return x.signum(); }
+
     // ----- sorting numbers -----
 
     /// Sorts by `<`. This is quicksort, which changes to other ways where those are better: to
@@ -104,7 +110,7 @@ final class Order {
             if (x == 0 && 1 / x < 0) minus++;
             i++;
         }
-        Order.<double>sortNumbers(a, from, end, 64);
+        Order.<double>sortNumbers(a, from, end, 2 * (32 - Integer.numberOfLeadingZeros(end - from)));
         for (int i = zeros(a, from, end); minus > 0; i++, minus--) a[i] = -0.0;
     }
     /// The first position that does not have a number below 0.

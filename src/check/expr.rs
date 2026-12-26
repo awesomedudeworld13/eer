@@ -856,7 +856,11 @@ impl<'a> Checker<'a> {
         let before = match &place {
             Place::At(e) => e.clone(),
             Place::Operator { object, index, .. } => {
-                self.get_element(object.clone(), index.clone(), span)
+                let value = self.get_element(object.clone(), index.clone(), span);
+                match matches!(op, BinOp::Add | BinOp::Sub) && self.is_map(object.ty) {
+                    true => self.or_nothing(value, &mut stmts),
+                    false => value,
+                }
             }
             Place::Error => return Expr::error(span),
         };
@@ -879,8 +883,38 @@ impl<'a> Checker<'a> {
             Place::Error => return Expr::error(span),
         };
         stmts.push(Stmt { kind: StmtKind::Expr(set), span });
-        let value = if old { before } else { result };
+        let value = if old && before.ty != ty { self.coerce(before, ty) } else if old { before } else { result };
         Expr::new(ExprKind::Block(stmts, Box::new(value)), ty, span)
+    }
+
+    /// Whether something is a `Map` in code that is not Java's.
+    fn is_map(&mut self, ty: Ty) -> bool {
+        let map = self.special.map.expect("part of the standard library");
+        let class = self.types.class_of(ty).filter(|_| !self.files[self.env.file].is_java);
+        class.is_some_and(|c| self.super_instance(c, map).is_some())
+    }
+
+    /// What `counts[word]++` starts from: 0 or an empty text if there is nothing yet.
+    fn or_nothing(&mut self, value: Expr, stmts: &mut Vec<Stmt>) -> Expr {
+        let span = value.span;
+        let nothing = match self.types.unboxed(value.ty) {
+            Some(p) if p.is_numeric() => {
+                let zero = Expr::constant(Const::Int(0), Ty::INT, span);
+                self.cast_number(zero, p)
+            }
+            Some(p) if self.big_kind(p).is_some() => {
+                let zero = Expr::constant(Const::Int(0), Ty::INT, span);
+                self.coerce(zero, p)
+            }
+            _ if value.ty == Ty::STRING => Expr::constant(Const::Str("".into()), Ty::STRING, span),
+            _ => return value,
+        };
+        let value = self.once_into(value, stmts);
+        let null = Expr::constant(Const::Null, value.ty, span);
+        let is_null = self.make_binary(BinOp::Eq, value.clone(), null, Ty::BOOL, span);
+        let ty = nothing.ty;
+        let there = self.unbox(value);
+        Expr::new(ExprKind::Cond(Box::new(is_null), Box::new(nothing), Box::new(there)), ty, span)
     }
 
     fn make_op_assign(

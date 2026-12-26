@@ -391,13 +391,13 @@ pub struct MethodRef {
     pub name: Sym,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Lambda {
     pub params: Vec<Param>,
     pub body: LambdaBody,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum LambdaBody {
     Expr(Expr),
     Block(Block),

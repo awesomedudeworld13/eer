@@ -1,0 +1,88 @@
+// What Eer says in fewer words than Java: sorting by a value, counting, and calls without a class.
+record Person(String name, int age, double height) {}
+class Task { int cost; Task(int cost) { this.cost = cost; } }
+
+void main() {
+    var people = new ArrayList<Person>(List.of(new Person("Ann", 30, 1.6), new Person("Bo", 25, 1.95), new Person("Cleo", 41, 1.7)));
+
+    // One parameter: what to sort by.
+    sort(people, p -> p.age());
+    print(people.map(p -> p.name()));
+    people.sort(p -> -p.height());
+    print(people.map(p -> p.name()));
+    sort(people, p -> { return p.name().length(); });
+    print(people.map(p -> p.name()));
+    print(max(people, p -> p.age()).name(), min(people, p -> p.height()).name());
+    print(people.stream().sorted(p -> p.name()).map(p -> p.name()).toList());
+    Comparator<Person> byAge = p -> p.age();
+    print(people.stream().max(byAge).get().name());
+    var byLength = new TreeMap<String, int>(s -> s.length());
+    byLength["ccc"] = 3;
+    byLength["a"] = 1;
+    print(byLength);
+
+    // Two parameters: any number may say which is first.
+    sort(people, (a, b) -> a.height() - b.height());
+    print(people.map(p -> p.height()));
+    long[] times = {5_000_000_000L, 1, 9_000_000_000L};
+    sort(times, (a, b) -> b - a);
+    print(times);
+    sort(times, (a, b) -> { if (a == b) return 0; return a - b; });
+    print(times);
+    var amounts = new ArrayList<decimal>(List.of("0.3".toDecimal(), "0.1".toDecimal(), "0.2".toDecimal()));
+    sort(amounts, (a, b) -> a - b);
+    print(amounts);
+
+    // Queues
+    var pq = new PriorityQueue<ArrayList<double[]>>((a, b) -> a.getFirst()[2] - b.getFirst()[2]);
+    for (double x : new double[] {0.5, 0.2, 0.4, 0.3}) {
+        var row = new ArrayList<double[]>();
+        row.add(new double[] {0, 0, x});
+        pq.add(row);
+    }
+    while (!pq.isEmpty()) print(pq.poll().getFirst()[2]);
+    PriorityQueue<Task> tasks = new PriorityQueue<>(t -> t.cost);
+    for (int c : new int[] {3, 1, 2}) tasks.add(new Task(c));
+    print(tasks.poll().cost, tasks.poll().cost);
+
+    // Counting starts at 0, and text is empty at first.
+    var counts = new HashMap<String, int>();
+    for (String word : "to be or not to be".split(" ")) counts[word]++;
+    print(counts);
+    counts["new"] += 5;
+    counts["less"]--;
+    print(counts["new"], counts["less"], counts["to"]++, counts["to"], ++counts["to"], ++counts["first"]);
+    var all = new TreeMap<int, String>();
+    for (String word : "a bc d ef".split(" ")) all[word.length()] += word;
+    print(all);
+    var totals = new HashMap<char, double>();
+    totals['x'] += 1.5;
+    totals['x'] += 1.5;
+    print(totals);
+    var big = new HashMap<String, bigint>();
+    big["a"] += 7;
+    print(big);
+
+    // Lists and arrays
+    int[] numbers = {3, 1, 2};
+    print(sum(numbers), max(numbers), min(numbers), sum(new double[] {0.5, 1}), sum(List.of(1, 2)), max(List.of("a", "b")));
+    sort(numbers);
+    print(numbers);
+    reverse(numbers);
+    print(numbers);
+    var words = new ArrayList<String>(List.of("b", "c", "a"));
+    sort(words);
+    print(words);
+    reverse(words);
+    print(words);
+    shuffle(words);
+    shuffle(numbers);
+    print(words.size(), sum(numbers));
+    print(words.filter(w -> !w.equals("a")).size(), new HashSet<int>(List.of(1, 2)).map(x -> x * 1.5));
+    try { max(new int[0]); } catch (NoSuchElementException e) { print(e.getMessage()); }
+
+    // Math
+    print(max(1, 2), max(1.5, 2), min(3L, 4), abs(-3), sqrt(16), pow(2, 10), floor(2.7), ceil(2.1), round(2.5));
+    exit();
+    print("never");
+}

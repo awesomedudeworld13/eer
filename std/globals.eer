@@ -34,6 +34,65 @@
     /// Waits for a number of milliseconds.
     static void sleep(long milliseconds) { Thread.sleep(milliseconds); }
 
+    // ----- lists and arrays -----
+    // `max(a, b)`, `sqrt(x)` and everything else in `Math` can be called without `Math.`, too.
+
+    /// Sorts a list or an array. The time is never worse than n log n, and what is equal keeps its order.
+    static <T extends Comparable<? super T>> void sort(T[] items) { Arrays.sort(items); }
+    static <T extends Comparable<? super T>> void sort(List<T> items) { items.sort(null); }
+    /// Sorts by a value: `sort(people, p -> p.age)`, or by comparing two: `sort(people, (a, b) -> b.age - a.age)`.
+    static <T> void sort(T[] items, Comparator<? super T> order) { Arrays.sort(items, order); }
+    static <T> void sort(List<T> items, Comparator<? super T> order) { items.sort(order); }
+
+    static <T> void reverse(T[] items) {
+        for (int i = 0, j = items.length - 1; i < j; i++, j--) {
+            T item = items[i];
+            items[i] = items[j];
+            items[j] = item;
+        }
+    }
+    static <T> void reverse(List<T> items) { Collections.reverse(items); }
+    static <T> void shuffle(T[] items) {
+        var source = ThreadLocalRandom.current();
+        for (int i = items.length - 1; i > 0; i--) {
+            int j = source.nextInt(i + 1);
+            T item = items[i];
+            items[i] = items[j];
+            items[j] = item;
+        }
+    }
+    static <T> void shuffle(List<T> items) { Collections.shuffle(items, ThreadLocalRandom.current()); }
+
+    static int sum(int[] numbers) { int sum = 0; for (int x : numbers) sum += x; return sum; }
+    static long sum(long[] numbers) { long sum = 0; for (long x : numbers) sum += x; return sum; }
+    static double sum(double[] numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
+    static int sum(Collection<int> numbers) { int sum = 0; for (int x : numbers) sum += x; return sum; }
+    static long sum(Collection<long> numbers) { long sum = 0; for (long x : numbers) sum += x; return sum; }
+    static double sum(Collection<double> numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
+    static int sum(Collection<Integer> numbers) { int sum = 0; for (int x : numbers) sum += x; return sum; }
+    static long sum(Collection<Long> numbers) { long sum = 0; for (long x : numbers) sum += x; return sum; }
+    static double sum(Collection<Double> numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
+
+    /// The largest or smallest item. An empty list or array is an error.
+    static <T extends Comparable<? super T>> T max(T[] items) { return best(items, (a, b) -> a.compareTo(b) > 0); }
+    static <T extends Comparable<? super T>> T min(T[] items) { return best(items, (a, b) -> a.compareTo(b) < 0); }
+    static <T extends Comparable<? super T>> T max(Collection<T> items) { return Collections.max(items); }
+    static <T extends Comparable<? super T>> T min(Collection<T> items) { return Collections.min(items); }
+    /// `max(people, p -> p.age)` is the oldest one.
+    static <T> T max(T[] items, Comparator<? super T> order) { return best(items, (a, b) -> order.compare(a, b) > 0); }
+    static <T> T min(T[] items, Comparator<? super T> order) { return best(items, (a, b) -> order.compare(a, b) < 0); }
+    static <T> T max(Collection<T> items, Comparator<? super T> order) { return Collections.max(items, order); }
+    static <T> T min(Collection<T> items, Comparator<? super T> order) { return Collections.min(items, order); }
+    private static <T> T best(T[] items, (T, T) -> boolean isBetter) {
+        if (items.length == 0) throw new NoSuchElementException("the array is empty");
+        T best = items[0];
+        for (int i = 1; i < items.length; i++) if (isBetter(items[i], best)) best = items[i];
+        return best;
+    }
+
+    /// Ends the program. A number other than 0 tells who started it that something went wrong.
+    static void exit(int code = 0) { System.exit(code); }
+
     // ----- random numbers -----
 
     /// From 0 up to, but not including, 1.

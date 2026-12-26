@@ -329,12 +329,23 @@ impl<'a> Checker<'a> {
             let t = self.template(*m);
             t.is_static && t.ast.mods.vis != ast::Visibility::Private
         });
+        // The functions of `Math` need no `Math.` in front either.
+        if name.as_str() != "random" {
+            let math = self.special.math.expect("part of the standard library");
+            let math = self.class_templates[math.0 as usize].raw;
+            let mut more = self.methods_named(math, name);
+            more.retain(|m| {
+                let t = self.template(*m);
+                t.is_static && t.ast.mods.vis != ast::Visibility::Private
+            });
+            found.extend(more);
+        }
         found
     }
 
     /// Calls the one of these methods that fits best. `parent` is the class to start from in
     /// `super.method()`.
-    fn call_method(
+    pub(crate) fn call_method(
         &mut self,
         found: &[TemplateId],
         object: Option<Expr>,
@@ -706,6 +717,11 @@ impl<'a> Checker<'a> {
                 hints[a] = self.function_hint(&types, &arg.value);
             }
             let mut best = self.pick(&list, args, &values, &hints);
+            if best.is_empty() {
+                let before = std::mem::replace(&mut self.allows_keys, true);
+                best = self.pick(&list, args, &values, &hints);
+                self.allows_keys = before;
+            }
             if let [one] = &best[..] {
                 if self.needs_missing_value(one, &list, args) {
                     let id = one.id;
@@ -1643,13 +1659,13 @@ impl<'a> Checker<'a> {
 }
 
 /// The parts of a call that do not depend on what is called.
-struct Call<'c> {
-    name: Sym,
-    at: Span,
-    explicit: &'c [Ty],
-    args: &'c [Arg],
-    want: Option<Ty>,
-    span: Span,
+pub(crate) struct Call<'c> {
+    pub name: Sym,
+    pub at: Span,
+    pub explicit: &'c [Ty],
+    pub args: &'c [Arg],
+    pub want: Option<Ty>,
+    pub span: Span,
 }
 
 fn count(n: usize, what: &str) -> String {
