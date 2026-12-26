@@ -1,0 +1,58 @@
+[Base static][Derived static][Base x][Base init][Base ctor][Derived hook 0][Derived y][Derived(7)][Derived ctor]
+derivedbasebaseBaseDerived12true
+basederived
+Circle 12.57 1.0
+java.lang.IllegalArgumentException: negative: -1.0
+Pair[first=3, second=x] true 3009
+ADD+1300
+MUL*421-1
+open a
+open b
+body
+close b
+close a
+body[close-b, close-a]
+finally
+1 9
+null!
+int 5
+big 50
+empty
+str 3
+nested 12.5z
+pair Pair[first=1, second=2]
+ints 3
+op *
+java.lang.Double
+16
+longlonglonglongIntegerObjectvarargsvarargsObject
+9zz
+10 21 11
+0 1 2 10 11 12 
+three
+four
+[3, 2, 3, 4]2
+4
+[[1], null, [0, 0]]
+[[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 7]]
+true true true
+1.0
+true
+3345c1.0nulltrue
+100
+d
+c1
+-3 -1 -4 1 -4 15 2 8589934592 1.5 -1.5 NaN Infinity 0 9223372036854775807 -56 2147483647
+deep
+7
+31
+3
+9
+[q]
+4
+anon 1true
+anon 2true
+true
+0
+1
+k2

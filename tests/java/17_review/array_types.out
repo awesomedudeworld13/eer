@@ -1,0 +1,23 @@
+ok 5
+no java.lang.Integer
+ok s
+ok null
+no Main$Square
+ok circle
+ok square
+no java.lang.String
+no
+[null, circle]
+[a, b]
+no [a, null]
+[circle, circle]
+no [circle, null]
+1
+z
+w
+a!
+b!
+12
+2
+q
+[p, q, r]

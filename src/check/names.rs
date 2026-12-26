@@ -340,12 +340,13 @@ impl<'a> Checker<'a> {
             "False" => Some("false"),
             "self" => Some("this"),
             "println" | "echo" | "puts" | "cout" | "printf" => Some("print"),
+            "cin" | "scanf" | "readLine" | "readln" | "gets" => Some("input"),
             _ => None,
         };
         let is_function = what == "function";
         let mut candidates: Vec<&str> = Vec::new();
         if is_function {
-            candidates.push("print");
+            candidates.extend(["print", "input"]);
         } else {
             for cx in &self.fns {
                 candidates.extend(cx.scopes.iter().flatten().map(|(s, _)| s.as_str()));

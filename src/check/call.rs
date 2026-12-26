@@ -138,6 +138,10 @@ impl<'a> Checker<'a> {
         if name.as_str() == "print" {
             return self.print(args, span);
         }
+        if name.as_str() == "input" {
+            let call = Call { name, at, explicit, args, want, span };
+            return self.input(call);
+        }
         self.check_anyway(args);
         if matches!(self.find_type(&[name]), Some(TypeName::Class(..))) {
             self.report(
@@ -499,6 +503,22 @@ impl<'a> Checker<'a> {
             }
         }
         Expr::new(ExprKind::Print(parts, sep, end), Ty::VOID, span)
+    }
+
+    /// `input("Your age: ")` gives the type that is needed where it stands, or else text.
+    fn input(&mut self, call: Call) -> Expr {
+        let holder = self.special.input.expect("part of the standard library");
+        let holder = self.class_templates[holder.0 as usize].raw;
+        let mut readers = self.members(holder).methods.to_vec();
+        readers.retain(|m| self.template(*m).ast.name.as_str().starts_with("read"));
+        let find = |c: &mut Self, ty: Ty| {
+            readers.iter().copied().find(|m| {
+                let sig = c.signature(*m);
+                sig.fallbacks.is_empty() && sig.ret == ty
+            })
+        };
+        let method = call.want.and_then(|ty| find(self, ty)).or_else(|| find(self, Ty::STRING));
+        self.call_method(&[method.unwrap()], None, None, call)
     }
 
     /// Reports a named argument that does not exist. It may have been meant as an assignment.

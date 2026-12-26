@@ -31,6 +31,10 @@ pub(crate) struct Live {
     pub tables: HashMap<ClassId, Vec<Option<FuncId>>>,
     /// The number of each class that objects are tested for, unless a comparison is enough.
     pub tests: BTreeMap<ClassId, usize>,
+    /// Elements of arrays that may in fact be arrays of something more specific, so that storing
+    /// one has to check that it fits.
+    pub shared_elems: HashSet<Ty>,
+    pub checks_elems: bool,
     /// Some code uses memory as another type than the one it has.
     pub reinterprets: bool,
 }
@@ -45,6 +49,10 @@ pub(crate) struct Uses {
     pub globals: Vec<GlobalId>,
     pub assigned: Vec<GlobalId>,
     pub tests: Vec<ClassId>,
+    /// Elements of the arrays that objects are cast to.
+    pub cast_elems: Vec<Ty>,
+    /// Elements are copied between arrays of different types.
+    pub mixes_arrays: bool,
     pub prints: bool,
     pub reinterprets: bool,
 }
@@ -84,7 +92,18 @@ impl Uses {
                 _ => false,
             };
         match &e.kind {
-            ExprKind::Call(callee, _) | ExprKind::Text(_, callee) => self.call(callee),
+            ExprKind::Call(callee, args) => {
+                self.call(callee);
+                let (Callee::Func(f) | Callee::Virtual(f)) = callee;
+                if program.funcs[f.0 as usize].name == "System.arraycopy" {
+                    let array = |e: &Expr| match &e.kind {
+                        ExprKind::Upcast(from) => from.ty,
+                        _ => e.ty,
+                    };
+                    self.mixes_arrays |= array(&args[0]) != array(&args[2]) || program.types.elem(array(&args[0])).is_none();
+                }
+            }
+            ExprKind::Text(_, callee) => self.call(callee),
             ExprKind::Global(id) => self.globals.push(*id),
             ExprKind::New(new) => {
                 if !program.types.is_struct(e.ty) {
@@ -104,7 +123,14 @@ impl Uses {
             }
             ExprKind::ArrayLit(_) => self.arrays.push(e.ty),
             ExprKind::InstanceOf(_, class) => self.tests.push(*class),
-            ExprKind::Downcast(_) => self.tests.extend(program.class_for(e.ty)),
+            ExprKind::Downcast(_) => {
+                self.tests.extend(program.class_for(e.ty));
+                let mut ty = e.ty;
+                while let Some(elem) = program.types.elem(ty) {
+                    self.cast_elems.push(elem);
+                    ty = elem;
+                }
+            }
             ExprKind::Print(..) => self.prints = true,
             _ => {}
         }
@@ -119,6 +145,8 @@ impl Live {
         let mut virtuals = BTreeSet::new();
         let mut globals = BTreeSet::new();
         let mut tests = BTreeSet::new();
+        let mut mixes_arrays = false;
+        let mut shared: HashSet<Ty> = program.shared_elems.clone();
         let mut todo = vec![program.main];
         todo.extend(&program.exported);
         // Variables outside of classes get their values even if nobody uses them, because
@@ -149,6 +177,8 @@ impl Live {
                         live.arrays.insert(ty);
                     }
                     tests.extend(uses.tests);
+                    shared.extend(uses.cast_elems);
+                    mixes_arrays |= uses.mixes_arrays;
                     live.reinterprets |= uses.reinterprets;
                     for g in uses.globals {
                         globals.insert(g);
@@ -177,7 +207,22 @@ impl Live {
         live.classes = classes.into_iter().collect();
         live.globals = globals.into_iter().collect();
         live.find_versions(program, &virtuals);
-        for c in tests {
+        // Only arrays that exist can be used as others.
+        let elems: Vec<Ty> = live.arrays.iter().filter_map(|ty| program.types.elem(*ty)).collect();
+        shared.retain(|s| elems.iter().any(|e| e != s && fits_in_array(program, *e, *s)));
+        let is_shared = |e: &Ty| shared.iter().any(|s| e != s && fits_in_array(program, *e, *s));
+        let checked: BTreeSet<ClassId> = elems
+            .iter()
+            .filter(|e| **e != Ty::OBJECT && program.types.is_ref(**e) && (mixes_arrays || is_shared(e)))
+            .filter_map(|e| program.class_for(*e))
+            .collect();
+        live.shared_elems = shared;
+        live.checks_elems = !checked.is_empty();
+        for &c in &checked {
+            let next = live.tests.len();
+            live.tests.insert(c, next);
+        }
+        for c in tests.difference(&checked).copied() {
             if live.objects_of(program, c).len() > 1 {
                 let next = live.tests.len();
                 live.tests.insert(c, next);
@@ -234,21 +279,31 @@ impl Live {
             if let Some(elem) = program.types.elem(class.ty) {
                 return *other == c || is_array_of(program, *other, elem);
             }
-            let supers = program.classes[other.0 as usize].supertypes();
-            let is_instance = program.instances.get(&c).is_some_and(|all| all.contains(other));
-            is_instance || supers.iter().any(|s| {
-                let same = program.classes[s.0 as usize].template == class.template;
-                *s == c || (same && class.args.is_empty())
-            })
+            belongs_to(program, *other, c)
         };
         self.classes.iter().copied().filter(belongs).collect()
     }
+}
+
+/// Whether objects of the class `own` belong to `c`, which is no array.
+fn belongs_to(program: &Program, own: ClassId, c: ClassId) -> bool {
+    let class = &program.classes[c.0 as usize];
+    let is_instance = program.instances.get(&c).is_some_and(|all| all.contains(&own));
+    is_instance || program.classes[own.0 as usize].supertypes().iter().any(|s| {
+        let same = program.classes[s.0 as usize].template == class.template;
+        *s == c || (same && class.args.is_empty())
+    })
 }
 
 /// Whether arrays of the class `c` can be used as arrays of `elem`: a `Circle[]` is also a
 /// `Shape[]`.
 fn is_array_of(program: &Program, c: ClassId, elem: Ty) -> bool {
     let Some(own) = program.types.elem(program.classes[c.0 as usize].ty) else { return false };
+    fits_in_array(program, own, elem)
+}
+
+/// The same for arrays of `own`.
+fn fits_in_array(program: &Program, own: Ty, elem: Ty) -> bool {
     if own == elem {
         return true;
     }
@@ -257,8 +312,7 @@ fn is_array_of(program: &Program, c: ClassId, elem: Ty) -> bool {
             match program.types.elem(program.classes[wanted.0 as usize].ty) {
                 Some(inner) => is_array_of(program, own, inner),
                 None => {
-                    program.classes[own.0 as usize].supertypes().contains(&wanted)
-                        || program.instances.get(&wanted).is_some_and(|all| all.contains(&own))
+                    belongs_to(program, own, wanted)
                 }
             }
         }

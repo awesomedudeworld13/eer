@@ -279,6 +279,9 @@ final class Failure {
         return ("AEIOU".indexOf(type.charAt(0)) < 0 ? "a " : "an ") + type;
     }
 
+    @Export("eer_fail_store")
+    static void store(Object value) { throw new ArrayStoreException(value.getClass().getName()); }
+
     @Export("eer_fail_size")
     static void size(int length) { throw new NegativeArraySizeException("" + length); }
 

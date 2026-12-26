@@ -196,7 +196,12 @@ impl<'a> Gen<'a> {
                 ".kind = EER_KIND_ARRAY".to_string()
             };
             let class = self.program.array_classes.get(&ty);
-            let parts = class.map_or(String::new(), |c| self.class_parts(*c));
+            let mut parts = class.map_or(String::new(), |c| self.class_parts(*c));
+            // What may be stored in it, for code that only knows it as an array of something else.
+            let test = self.program.class_for(elem).and_then(|c| self.live.tests.get(&c));
+            if let (Some(n), true) = (test, self.live.checks_elems && elem != Ty::OBJECT && self.program.types.is_ref(elem)) {
+                let _ = write!(parts, ", .elem_test = {}", n + 1);
+            }
             let shown = names::c_string(self.type_name(ty).as_bytes());
             let _ = writeln!(
                 out,

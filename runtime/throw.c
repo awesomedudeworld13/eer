@@ -113,6 +113,8 @@ void eer_throw_cast(const void *object, const char *to) {
     eer_fail_cast(eer_string_from(EER_TYPE(object)->name), eer_string_from(to));
 }
 
+void eer_throw_store(const void *object) { eer_fail_store((void *) object); }
+
 void eer_assert_failed(const char *text, const EerString *message) {
     eer_fail_assertion(message ? (EerString *) message : eer_string_from(text));
 }

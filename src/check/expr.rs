@@ -125,6 +125,10 @@ impl<'a> Checker<'a> {
             Ast::Lambda(lambda) => self.lambda(lambda, want, span),
             Ast::MethodRef(r) => self.method_ref(r, want, span),
             Ast::Switch(s) => self.switch_expr(s, Goal::About(want), span),
+            Ast::ClassOf(ty) => {
+                let ty = self.resolve_type(ty);
+                if ty.is_error() { Expr::error(span) } else { self.type_literal(ty, span) }
+            }
             Ast::Sizeof(ty) => {
                 let ty = self.resolve_value_type(ty);
                 Expr::new(ExprKind::Size(ty), Ty::LONG, span)
@@ -573,7 +577,9 @@ impl<'a> Checker<'a> {
         // The digits of an address are taken as they are: `(Uart*) 0xFE20_0000`.
         let is_number = matches!(strip_parens(operand).kind, Ast::Int { .. });
         let want = if is_number && self.types.is_ptr(to) { Ty::ULONG } else { to };
-        let value = self.expr(operand, Some(want));
+        // `(byte) switch (x) { ... }` casts the number that comes out.
+        let is_standalone = to.is_numeric() && matches!(strip_parens(operand).kind, Ast::Switch(_));
+        let value = self.expr(operand, if is_standalone { None } else { Some(want) });
         if value.ty.is_error() || to.is_error() {
             return Expr::error(span);
         }
@@ -606,7 +612,8 @@ impl<'a> Checker<'a> {
         let is_prim = source.is_prim() || from == Ty::VOID;
         let class = self.class_for(to);
         if let (Some(a), Some(b), false) = (self.class_for(from), class, is_prim) {
-            if self.may_be(a, b) {
+            let are_arrays = self.types.elem(from).is_some() && self.types.elem(to).is_some();
+            if self.may_be(a, b) || (are_arrays && self.converts(to, from)) {
                 return self.downcast(value, to);
             }
         }
@@ -756,7 +763,9 @@ impl<'a> Checker<'a> {
         if ty.is_error() || value.ty.is_error() {
             return Expr::error(span);
         }
-        if let Place::At(at) = &place {
+        // In Java, a `char` starts again at 0 after 65535, which takes a cast of its own.
+        let is_short_char = ty == Ty::CHAR && self.files[self.env.file].is_java;
+        if let (Place::At(at), false) = (&place, is_short_char) {
             // The common case: a number, text or a truth value in a variable.
             if ty == Ty::STRING && op == BinOp::Add {
                 let value = self.text_part(value);

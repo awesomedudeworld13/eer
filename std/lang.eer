@@ -696,7 +696,15 @@ final class Class<T> implements Named {
     /// The constants of an enum.
     T[] getEnumConstants() { return T.values(); }
     int hashCode() { return name.hashCode(); }
-    String toString() { return "class " + name; }
+    boolean isArray() { return name.endsWith("[]"); }
+    boolean isPrimitive() {
+        return place.isEmpty() && switch (name) {
+            case "boolean", "char", "byte", "short", "int", "long", "float", "double", "void",
+                 "ubyte", "ushort", "uint", "ulong" -> true;
+            default -> false;
+        };
+    }
+    String toString() { return isPrimitive() ? name : "class " + getName(); }
 }
 
 // ----- classes that the language itself refers to -----
@@ -736,6 +744,7 @@ abstract class Enum<T> implements Comparable<T> {
 
     final String name() { return name; }
     final int ordinal() { return ordinal; }
+    final Class<T> getDeclaringClass() { return T.class; }
     String toString() { return name; }
     final int compareTo(T other) { return ordinal - ((Enum<T>) other).ordinal; }
 

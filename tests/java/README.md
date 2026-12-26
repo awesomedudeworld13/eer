@@ -29,7 +29,6 @@ Never edit an `.out` file by hand.
    - the order of `HashMap`, `HashSet`, `Map.of` and `Set.of`
    - `==` between strings or between boxed numbers
    - the default `toString` and `hashCode` of objects
-   - the size of `char`, which has 32 bits in Eer and 16 in Java
    - all digits of `Math.sin`, `exp`, `log` or `pow` (round them first)
    - reflection, and characters above `\uFFFF`
 4. Run `./record.sh` on it, read the output, and commit both files.

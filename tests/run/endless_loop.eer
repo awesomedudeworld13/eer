@@ -1,0 +1,13 @@
+// A loop that does nothing and never ends really never ends. C compilers may think otherwise.
+void spin() {
+    int reversed = 0;
+    for (int n = -12345; n != 0; n /= 1) reversed = reversed * 10 + n % 10;
+    print("this is never reached", reversed);
+}
+void main() {
+    Thread thread = new Thread(() -> spin());
+    thread.setDaemon(true);
+    thread.start();
+    thread.join(100);
+    print("still running:", thread.isAlive());
+}
