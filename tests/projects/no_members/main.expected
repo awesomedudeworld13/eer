@@ -1,0 +1,22 @@
+--- stderr
+error: `Helper` has no static member `missing`
+ --> tests/projects/no_members/main.eer:1:1
+  |
+1 | import static Helper.missing;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: there is no class `java.util.Lisst`
+ --> tests/projects/no_members/main.eer:3:1
+  |
+3 | import static java.util.Lisst.of;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: cannot use `String` as `int`
+ --> tests/projects/no_members/Helper.eer:3:17
+  |
+3 |     int value = "text";
+  |                 ^^^^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+3 errors
+--- exit code 1

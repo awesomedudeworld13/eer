@@ -210,3 +210,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 19. `parallelStream()` on all processors, faster `bigint` and `decimal`
 - [x] 20. `auto`, `auto&` and [references](docs/references.md) as in C++
 - [x] 21. [Saving models](docs/machine-learning.md#save-models-and-keep-the-best-one): `expModel(forest)`, `loadModel("forest")`, and `expBest(forest, test)`, which keeps only the best one
+- [x] 22. [Programs with several files](docs/projects.md): classes of the same folder without an import, `import shapes.*;`, `import static`, and whole Java projects with packages

@@ -1,0 +1,17 @@
+--- stderr
+error: there is no file `tests/projects/no_files/shapes/Circle.eer`
+ --> tests/projects/no_files/main.eer:1:1
+  |
+1 | import shapes.Circle;
+  | ^^^^^^^^^^^^^^^^^^^^
+  = help: `import a.b;` loads `a/b.eer`, seen from this file or from the main file
+
+error: there is no folder `tests/projects/no_files/tools`
+ --> tests/projects/no_files/main.eer:2:1
+  |
+2 | import tools.*;
+  | ^^^^^^^^^^^^^^
+  = help: `import a.b.*;` loads all files in the folder `a/b`
+
+2 errors
+--- exit code 1

@@ -1,0 +1,1 @@
+class Point { String toString() { return "b.Point"; } }

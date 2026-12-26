@@ -1,0 +1,10 @@
+class Group implements Shape {
+    private final Shape[] parts;
+    Group(Shape... parts) { this.parts = parts; }
+    double area() {
+        double sum = 0;
+        for (Shape s : parts) sum += s.area();
+        return sum;
+    }
+    public String toString() { return "Group of " + parts.length; }
+}

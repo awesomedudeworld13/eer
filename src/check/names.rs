@@ -305,23 +305,100 @@ impl<'a> Checker<'a> {
         false
     }
 
-    /// Finds a variable that is declared outside any function and class.
-    pub(crate) fn find_global(&self, name: Sym) -> Option<GlobalId> {
-        self.search_order().find_map(|f| self.files[f].globals.get(&name).copied())
+    /// Finds a variable that is declared outside any function and class, or imported.
+    pub(crate) fn find_global(&mut self, name: Sym) -> Option<GlobalId> {
+        let own = self.files[self.env.file].globals.get(&name).copied();
+        own.or_else(|| self.imported_static(name)).or_else(|| {
+            self.search_order().find_map(|f| self.files[f].globals.get(&name).copied())
+        })
     }
 
-    /// All functions called `name` in the nearest file that declares one.
-    pub(crate) fn find_functions(&self, name: Sym) -> Vec<TemplateId> {
+    /// All functions called `name` in the nearest file that declares one, or the imported ones.
+    pub(crate) fn find_functions(&mut self, name: Sym) -> Vec<TemplateId> {
+        if let Some(own) = self.files[self.env.file].funcs.get(&name) {
+            return own.clone();
+        }
+        let mut imported = Vec::new();
+        for class in self.classes_with_static(name) {
+            imported.extend(self.static_methods(class, name));
+        }
+        if !imported.is_empty() {
+            return imported;
+        }
         self.search_order().find_map(|f| self.files[f].funcs.get(&name).cloned()).unwrap_or_default()
     }
 
-    /// A file sees its own declarations first and the standard library's last. The standard
-    /// library sees nothing but itself.
+    fn imported_static(&mut self, name: Sym) -> Option<GlobalId> {
+        let classes = self.classes_with_static(name);
+        classes.into_iter().find_map(|c| self.find_static(c, name))
+    }
+
+    pub(crate) fn static_methods(&mut self, class: ClassId, name: Sym) -> Vec<TemplateId> {
+        let mut found = self.methods_named(class, name);
+        found.retain(|m| {
+            let t = self.template(*m);
+            t.is_static && t.ast.mods.vis != Visibility::Private
+        });
+        found
+    }
+
+    /// The classes from which `import static` may take this name. One that asks for just this
+    /// name goes before one that asks for all.
+    fn classes_with_static(&mut self, name: Sym) -> Vec<ClassId> {
+        let imports = &self.files[self.env.file].static_imports;
+        if imports.is_empty() {
+            return Vec::new();
+        }
+        let of = |what: &str| imports.iter().filter(|i| i.1.as_str() == what).map(|i| i.0.clone()).collect();
+        let (named, all): (Vec<Vec<Sym>>, Vec<Vec<Sym>>) = (of(name.as_str()), of("*"));
+        named.iter().chain(&all).filter_map(|path| self.imported_class(path)).collect()
+    }
+
+    /// The class that an import names, seen from outside all classes.
+    pub(crate) fn imported_class(&mut self, path: &[Sym]) -> Option<ClassId> {
+        let env = Env { file: self.env.file, ..Env::default() };
+        let env = std::mem::replace(&mut self.env, env);
+        let before = std::mem::replace(&mut self.in_import, true);
+        let first = path.iter().position(|s| s.as_str().starts_with(char::is_uppercase));
+        let found = first.and_then(|first| self.find_type(&path[first..]));
+        self.env = env;
+        self.in_import = before;
+        match found? {
+            TypeName::Class(id, _) => Some(self.class_templates[id.0 as usize].raw),
+            TypeName::Param(_) => None,
+        }
+    }
+
+    /// Finds `Entry` after `import java.util.Map.Entry;` or `import java.util.Map.*;`.
+    pub(crate) fn imported_type(&mut self, name: Sym) -> Option<TypeName> {
+        // Imports do not depend on each other.
+        if self.in_import {
+            return None;
+        }
+        let scope = &self.files[self.env.file];
+        let imports = scope.imports.iter().chain(&scope.static_imports);
+        let fits = |i: &&(Vec<Sym>, Sym)| i.1 == name || i.1.as_str() == "*";
+        let is_class = |s: &Sym| s.as_str().starts_with(char::is_uppercase);
+        let paths: Vec<Vec<Sym>> = imports
+            .filter(fits)
+            .filter(|i| i.0.iter().any(is_class) && !i.0.contains(&name))
+            .map(|i| i.0.clone())
+            .collect();
+        paths.iter().find_map(|path| {
+            let class = self.imported_class(path)?;
+            self.nested_type(class, name)
+        })
+    }
+
+    /// A file sees its own declarations first, then those of the files that it imports, those of
+    /// all others, and the standard library's last. The standard library sees nothing but itself.
     pub(crate) fn search_order(&self) -> impl Iterator<Item = usize> + '_ {
         let own = self.env.file;
+        let near = &self.files[own].near;
         let others = 1..if own == STD { 1 } else { self.files.len() };
+        let others = others.filter(move |f| *f != own && !near.contains(f));
         let std = if own == STD { None } else { Some(STD) };
-        std::iter::once(own).chain(others.filter(move |&f| f != own)).chain(std)
+        std::iter::once(own).chain(near.iter().copied()).chain(others).chain(std)
     }
 
     // ----- access -----

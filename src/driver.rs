@@ -3,9 +3,10 @@
 use crate::build::{self, Options};
 use crate::check::{self, Program};
 use crate::diag::{self, Diagnostic, Severity};
-use crate::source::SourceMap;
-use crate::{ast, codegen, lexer, parser};
-use std::collections::HashSet;
+use crate::source::{SourceMap, Sym};
+use crate::lexer::{self, Kw, Tok, Token};
+use crate::{ast, codegen, parser};
+use std::collections::{HashMap, HashSet};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -175,17 +176,23 @@ struct Files {
     sources: SourceMap,
     modules: Vec<(u32, ast::Module)>,
     diags: Vec<Diagnostic>,
-    seen: HashSet<PathBuf>,
+    /// The folder of the main file.
+    start: PathBuf,
+    /// The files that were loaded, by their full paths.
+    seen: HashMap<PathBuf, u32>,
+    /// The files in every folder that was looked at: names without the ending, and paths.
+    folders: HashMap<PathBuf, Vec<(Sym, PathBuf)>>,
 }
 
-/// Reads and checks a program and the files that it imports.
+/// Reads and checks a program and the files that it needs.
 fn compile(file: &Path) -> Result<(SourceMap, Option<Program>, Vec<Diagnostic>), String> {
     let mut files = Files::default();
     for (name, text) in STD {
         let (id, module) = files.parse(name.to_string(), text.to_string(), true);
         files.modules.push((id, module));
     }
-    files.load(file)?;
+    files.start = file.parent().unwrap_or(Path::new("")).to_path_buf();
+    files.load(file, None)?;
     let Files { sources, modules, mut diags, .. } = files;
     let mut program = None;
     if diags.is_empty() {
@@ -197,41 +204,164 @@ fn compile(file: &Path) -> Result<(SourceMap, Option<Program>, Vec<Diagnostic>),
 impl Files {
     fn parse(&mut self, name: String, text: String, is_std: bool) -> (u32, ast::Module) {
         let id = self.sources.add(name, text, is_std);
-        let (tokens, errors) = lexer::lex(&self.sources.file(id).text, id);
-        self.diags.extend(errors);
-        let (module, errors) = parser::parse(tokens, is_std || self.sources.file(id).is_java());
-        self.diags.extend(errors);
-        (id, module)
+        let tokens = self.lex(id);
+        (id, self.parse_tokens(id, tokens, is_std))
     }
 
-    /// Loads a file after the ones that it imports.
-    fn load(&mut self, file: &Path) -> Result<(), String> {
-        if !self.seen.insert(file.canonicalize().unwrap_or_else(|_| file.to_path_buf())) {
-            return Ok(());
+    fn lex(&mut self, id: u32) -> Vec<Token> {
+        let (tokens, errors) = lexer::lex(&self.sources.file(id).text, id);
+        self.diags.extend(errors);
+        tokens
+    }
+
+    fn parse_tokens(&mut self, id: u32, tokens: Vec<Token>, is_std: bool) -> ast::Module {
+        let (module, errors) = parser::parse(tokens, is_std || self.sources.file(id).is_java());
+        self.diags.extend(errors);
+        module
+    }
+
+    /// Loads a file after the ones that it needs. With `class`, only if it declares that class.
+    fn load(&mut self, file: &Path, class: Option<Sym>) -> Result<Option<u32>, String> {
+        let full = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+        if let Some(id) = self.seen.get(&full) {
+            return Ok(Some(*id));
         }
         let bytes = std::fs::read(file).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
         let text = String::from_utf8(bytes)
             .map_err(|_| format!("`{}` is not UTF-8 text", file.display()))?;
-        let (id, module) = self.parse(file.display().to_string(), text, false);
-        let dir = file.parent().unwrap_or(Path::new(""));
-        for import in &module.imports {
-            let names: Vec<&str> = import.path.iter().map(|s| s.as_str()).collect();
-            // `import java.util.*;` is harmless: the standard library is always there.
-            if matches!(names[0], "java" | "javax" | "eer") {
-                continue;
-            }
-            let path = dir.join(names.join("/")).with_extension("eer");
-            if path.is_file() {
-                self.load(&path)?;
-                continue;
-            }
-            let msg = format!("there is no file `{}`", path.display());
-            self.diags.push(
-                Diagnostic::error(import.span, msg)
-                    .help("`import a.b;` loads `a/b.eer` next to this file"),
-            );
+        if class.is_some_and(|c| !text.contains(c.as_str())) {
+            return Ok(None);
         }
+        let id = self.sources.add(file.display().to_string(), text, false);
+        let before = self.diags.len();
+        let tokens = self.lex(id);
+        let names = Mentioned::of(&tokens);
+        if class.is_some_and(|c| !names.declared.contains(&c)) {
+            self.diags.truncate(before);
+            return Ok(None);
+        }
+        let mut module = self.parse_tokens(id, tokens, false);
+        self.seen.insert(full.clone(), id);
+        let folder = file.parent().unwrap_or(Path::new("")).to_path_buf();
+        let full_folder = full.parent().unwrap_or(Path::new("")).to_path_buf();
+        let root = root_of(&folder, &full_folder, &module.package);
+        for import in &module.imports {
+            // `import java.util.*;` is harmless: the standard library is always there.
+            if matches!(import.path[0].as_str(), "java" | "javax" | "eer") {
+                continue;
+            }
+            let found = self.imported(import, &folder).or_else(|| self.imported(import, &root));
+            let found = found.or_else(|| self.imported(import, &self.start.clone()));
+            let Some(found) = found else {
+                self.missing(import, &root);
+                continue;
+            };
+            for path in found {
+                module.near.extend(self.load(&path, None)?);
+            }
+        }
+        // As in Java, the classes of the same folder are there without an import.
+        for (name, path) in self.files_in(&folder) {
+            if names.used.contains(&name) && !names.declared.contains(&name) {
+                module.near.extend(self.load(&path, Some(name))?);
+            }
+        }
+        module.near.retain(|n| *n != id);
         self.modules.push((id, module));
-        Ok(())
+        Ok(Some(id))
     }
+
+    /// The files that an import below this folder stands for.
+    fn imported(&mut self, import: &ast::Import, folder: &Path) -> Option<Vec<PathBuf>> {
+        let names: Vec<&str> = import.path.iter().map(|s| s.as_str()).collect();
+        if let Some(("*", parts)) = names.split_last().map(|(last, parts)| (*last, parts)) {
+            let inside = folder.join(parts.join("/"));
+            if !import.is_static && inside.is_dir() {
+                return Some(self.files_in(&inside).into_iter().map(|(_, path)| path).collect());
+            }
+        }
+        // `import a.B.C;` can also mean the class or the member C in the file a/B.eer.
+        (1..=names.len()).rev().filter(|n| names[n - 1] != "*").find_map(|n| {
+            let path = folder.join(names[..n].join("/"));
+            ENDINGS.iter().map(|e| path.with_extension(e)).find(|p| p.is_file()).map(|p| vec![p])
+        })
+    }
+
+    fn missing(&mut self, import: &ast::Import, root: &Path) {
+        let names: Vec<&str> = import.path.iter().map(|s| s.as_str()).collect();
+        let error = if names.last() == Some(&"*") {
+            let path = root.join(names[..names.len() - 1].join("/"));
+            Diagnostic::error(import.span, format!("there is no folder `{}`", path.display()))
+                .help("`import a.b.*;` loads all files in the folder `a/b`")
+        } else {
+            let path = root.join(names.join("/")).with_extension("eer");
+            Diagnostic::error(import.span, format!("there is no file `{}`", path.display()))
+                .help("`import a.b;` loads `a/b.eer`, seen from this file or from the main file")
+        };
+        self.diags.push(error);
+    }
+
+    /// The program files directly in a folder, in alphabetical order.
+    fn files_in(&mut self, folder: &Path) -> Vec<(Sym, PathBuf)> {
+        if let Some(files) = self.folders.get(folder) {
+            return files.clone();
+        }
+        let place = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
+        let mut files: Vec<(Sym, PathBuf)> = Vec::new();
+        for entry in std::fs::read_dir(place).into_iter().flatten().flatten() {
+            let path = folder.join(entry.file_name());
+            let is_program = path.extension().is_some_and(|e| ENDINGS.iter().any(|x| e == *x));
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()).filter(|_| is_program) {
+                files.push((Sym::new(stem), path));
+            }
+        }
+        files.sort_by(|a, b| a.1.cmp(&b.1));
+        // `A.eer` goes before `A.java`.
+        files.dedup_by_key(|f| f.0);
+        self.folders.insert(folder.to_path_buf(), files.clone());
+        files
+    }
+}
+
+const ENDINGS: [&str; 2] = ["eer", "java"];
+
+/// The names in a file.
+struct Mentioned {
+    used: HashSet<Sym>,
+    /// Those of classes that it declares, also inside others.
+    declared: HashSet<Sym>,
+}
+
+impl Mentioned {
+    fn of(tokens: &[Token]) -> Mentioned {
+        let mut m = Mentioned { used: HashSet::new(), declared: HashSet::new() };
+        for (i, token) in tokens.iter().enumerate() {
+            let Tok::Ident(name) = token.tok else { continue };
+            m.used.insert(name);
+            let declares = match i.checked_sub(1).map(|b| &tokens[b].tok) {
+                Some(Tok::Kw(k)) => matches!(k, Kw::Class | Kw::Interface | Kw::Enum | Kw::Struct),
+                Some(Tok::Ident(s)) => s.as_str() == "record",
+                _ => false,
+            };
+            if declares {
+                m.declared.insert(name);
+            }
+        }
+        m
+    }
+}
+
+/// Where the packages of a file begin: for `package a.b;`, two folders above it.
+fn root_of(folder: &Path, full: &Path, package: &[Sym]) -> PathBuf {
+    let names: Vec<&str> = package.iter().map(|s| s.as_str()).collect();
+    if !full.ends_with(names.join("/")) {
+        return folder.to_path_buf();
+    }
+    let mut root = folder.to_path_buf();
+    for _ in package {
+        if root.file_name().is_none() || !root.pop() {
+            root.push("..");
+        }
+    }
+    root
 }

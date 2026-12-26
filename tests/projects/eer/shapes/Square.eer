@@ -1,0 +1,6 @@
+import tools.texts;             // from the folder of the main file
+
+record Square(double side) implements Shape {
+    double area() { return side * side; }
+    public String toString() { return "Square" + repeated("!", (int) side); }
+}

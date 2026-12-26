@@ -1,0 +1,12 @@
+// Classes of the same folder are just there. Folders and functions are imported.
+import shapes.*;
+import tools.texts;
+import static Settings.scale;
+
+void main() {
+    List<Shape> all = List.of(new Circle(1), new Square(2), new Group(new Square(1), new Circle(0)));
+    for (Shape s : all) print(framed(s.toString()), round(s.area() * scale, 2));
+    print(Settings.scale, new Settings().other(), count);
+    Counter.next();
+    print(Counter.next());
+}

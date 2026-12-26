@@ -1,0 +1,2 @@
+class Point { String toString() { return "a.Point"; } }
+class List { String toString() { return "my own list"; } }

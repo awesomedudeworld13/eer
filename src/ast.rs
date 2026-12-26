@@ -10,6 +10,10 @@ pub type NodeId = u32;
 #[derive(Debug, Default)]
 pub struct Module {
     pub imports: Vec<Import>,
+    /// The names in `package a.b;`.
+    pub package: Vec<Sym>,
+    /// The files that this one imports, and those beside it whose classes it uses.
+    pub near: Vec<u32>,
     pub funcs: Vec<Rc<FuncDecl>>,
     pub classes: Vec<Rc<ClassDecl>>,
     /// Variables declared outside any class.
@@ -18,7 +22,9 @@ pub struct Module {
 
 #[derive(Debug)]
 pub struct Import {
+    /// The last name can be `*`.
     pub path: Vec<Sym>,
+    pub is_static: bool,
     pub span: Span,
 }
 

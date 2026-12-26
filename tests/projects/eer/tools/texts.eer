@@ -1,0 +1,8 @@
+int count = 0;
+
+String framed(String text) {
+    count++;
+    return repeated("*", 2) + text + repeated("*", 2);
+}
+String repeated(String text, int times) { return text.repeat(times); }
+void main() { print("not this one either"); }

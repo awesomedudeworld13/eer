@@ -1,0 +1,4 @@
+class Settings {
+    static double scale = 10;
+    int other() { return Counter.next(); }       // which knows this class, too
+}

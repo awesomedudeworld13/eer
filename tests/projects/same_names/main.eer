@@ -1,0 +1,4 @@
+import b.UsesB;
+import a.Point;
+
+void main() { print(new Point(), new UsesB().make(), new List()); }

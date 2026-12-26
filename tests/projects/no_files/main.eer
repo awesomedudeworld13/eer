@@ -1,0 +1,4 @@
+import shapes.Circle;
+import tools.*;
+
+void main() { print(1); }

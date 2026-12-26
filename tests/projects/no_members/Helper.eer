@@ -1,0 +1,4 @@
+class Helper {
+    static int twice(int x) { return 2 * x; }
+    int value = "text";
+}

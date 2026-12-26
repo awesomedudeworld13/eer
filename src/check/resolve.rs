@@ -587,6 +587,11 @@ impl<'a> Checker<'a> {
                 return Some(found);
             }
         }
+        if !self.files[self.env.file].classes.contains_key(&name) {
+            if let Some(found) = self.imported_type(name) {
+                return Some(found);
+            }
+        }
         let find = |c: &Self, name: Sym| c.search_order().find_map(|f| c.files[f].classes.get(&name).copied());
         let is_java = self.files[self.env.file].is_java;
         let id = find(self, name)

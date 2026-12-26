@@ -129,6 +129,11 @@ pub(crate) struct FileScope {
     pub classes: HashMap<Sym, ClassTemplateId>,
     /// In a `.java` file, `BigInteger` and `float` mean what they do in Java.
     pub is_java: bool,
+    /// The files that this one imports, and those beside it whose classes it uses.
+    pub near: Vec<usize>,
+    /// The paths of all imports, without the ones that are only a file.
+    pub imports: Vec<(Vec<Sym>, Sym)>,
+    pub static_imports: Vec<(Vec<Sym>, Sym)>,
 }
 
 /// Index of the standard library in `Checker::files`.
@@ -277,6 +282,10 @@ pub struct Checker<'a> {
     trials: u32,
     /// Mistakes in declarations, found while something was tried out.
     late_diags: Vec<Diagnostic>,
+    /// Whether the class of an import is being looked for.
+    in_import: bool,
+    /// The file with `main`.
+    main_file: u32,
     fns: Vec<FnCtx>,
     pub(crate) env: Env,
     /// While the parameters of a function are read, each `?` becomes a type parameter.
@@ -364,6 +373,8 @@ pub fn check(
         twins: HashSet::new(),
         trials: 0,
         late_diags: Vec::new(),
+        in_import: false,
+        main_file: modules.last().map_or(0, |m| m.0),
         fns: Vec::new(),
         env: Env::default(),
         wildcards: None,
@@ -389,7 +400,9 @@ pub fn check(
     for (file, module) in &modules {
         c.declare(*file, module);
     }
+    c.declare_near(&modules);
     c.find_special_classes();
+    c.check_static_imports(&modules);
     let exported = c.check_all();
     let main = c.find_main();
     c.drain_queue();
@@ -483,6 +496,45 @@ impl<'a> Checker<'a> {
     }
 
     // ----- declarations -----
+
+    /// Notes what every file imports.
+    fn declare_near(&mut self, modules: &[(u32, ast::Module)]) {
+        let programs = modules.iter().filter(|m| !self.sources.file(m.0).is_std);
+        let index: HashMap<u32, usize> = programs.clone().enumerate().map(|(i, m)| (m.0, i + 1)).collect();
+        for (file, module) in programs {
+            let scope = &mut self.files[index[file]];
+            scope.near = module.near.iter().filter_map(|n| index.get(n).copied()).collect();
+            for import in &module.imports {
+                let Some((last, path)) = import.path.split_last() else { continue };
+                let list = if import.is_static { &mut scope.static_imports } else { &mut scope.imports };
+                list.push((path.to_vec(), *last));
+            }
+        }
+    }
+
+    /// Reports static imports of members that do not exist.
+    fn check_static_imports(&mut self, modules: &[(u32, ast::Module)]) {
+        let programs = modules.iter().filter(|m| !self.sources.file(m.0).is_std);
+        for (i, (_, module)) in programs.enumerate() {
+            self.env = Env { file: i + 1, ..Env::default() };
+            for import in module.imports.iter().filter(|i| i.is_static) {
+                let Some((last, path)) = import.path.split_last() else { continue };
+                let name = path.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(".");
+                let Some(class) = self.imported_class(path) else {
+                    self.error(import.span, format!("there is no class `{name}`"));
+                    continue;
+                };
+                let is_known = last.as_str() == "*"
+                    || self.find_static(class, *last).is_some()
+                    || !self.static_methods(class, *last).is_empty()
+                    || self.nested_type(class, *last).is_some();
+                if !is_known {
+                    self.error(import.span, format!("`{name}` has no static member `{last}`"));
+                }
+            }
+        }
+        self.env = Env::default();
+    }
 
     fn declare(&mut self, file: u32, module: &ast::Module) {
         let index = if self.sources.file(file).is_std {
@@ -636,7 +688,7 @@ impl<'a> Checker<'a> {
             }
         }
         let Some(&id) = found.first() else {
-            let span = Span::new(self.sources.files.len() as u32 - 1, 0, 0);
+            let span = Span::new(self.main_file, 0, 0);
             self.report(
                 Diagnostic::error(span, "this program has no `main` function")
                     .help("add one: `void main() { ... }`"),

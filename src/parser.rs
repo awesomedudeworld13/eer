@@ -323,9 +323,10 @@ impl Parser {
                 continue;
             }
             if self.at_kw(Kw::Import) || self.at_kw(Kw::Package) {
+                let is_package = self.at_kw(Kw::Package);
                 match self.import() {
-                    Ok(Some(i)) => m.imports.push(i),
-                    Ok(None) => {}
+                    Ok(i) if is_package => m.package = i.path,
+                    Ok(i) => m.imports.push(i),
                     Err(Reported) => self.recover(start),
                 }
                 continue;
@@ -344,11 +345,10 @@ impl Parser {
         m
     }
 
-    /// `import a.b.C;`. A `package` line is read and ignored.
-    fn import(&mut self) -> PResult<Option<Import>> {
-        let is_package = self.at_kw(Kw::Package);
+    /// `import a.b.C;`, or a `package` line.
+    fn import(&mut self) -> PResult<Import> {
         let start = self.bump().span;
-        self.eat_kw(Kw::Static);
+        let is_static = self.eat_kw(Kw::Static);
         let mut path = vec![self.expect_name("a name to import")?.0];
         while self.eat(P::Dot) {
             if self.at(P::Star) {
@@ -360,7 +360,7 @@ impl Parser {
         }
         let span = start.to(self.prev_span());
         self.expect_semi();
-        Ok(if is_package { None } else { Some(Import { path, span }) })
+        Ok(Import { path, is_static, span })
     }
 
     fn modifiers(&mut self) -> PResult<Modifiers> {

@@ -140,6 +140,16 @@ fn programs() {
     check_all(files(&root().join("tests/run"), "eer"), transcript);
 }
 
+/// Programs of several files. Those with something expected are the main files.
+#[test]
+fn projects() {
+    let dir = root().join("tests/projects");
+    let mut found = files(&dir, "eer");
+    found.extend(files(&dir, "java"));
+    found.retain(|f| f.file_stem().is_some_and(|s| s.eq_ignore_ascii_case("main")));
+    check_all(found, transcript);
+}
+
 #[test]
 fn mistakes() {
     check_all(files(&root().join("tests/errors"), "eer"), |file| eer(&["check"], file).stderr);
