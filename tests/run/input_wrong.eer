@@ -1,0 +1,10 @@
+// Nobody can be asked again, so a word where a number belongs is an error.
+void main() {
+    try {
+        int n = input("n? ");
+        print("not reached", n);
+    } catch (InputMismatchException e) {
+        print(e.getMessage());
+    }
+    int[] row = input();
+}

@@ -1,0 +1,25 @@
+// An array of something specific stays one, even where the code only sees an `Object[]`.
+void put(Object[] array, Object value) {
+    try {
+        array[0] = value;
+        print("stored", array[0]);
+    } catch (ArrayStoreException e) {
+        print("refused", e.getMessage());
+    }
+}
+void main() {
+    String[] words = {"x"};
+    put(words, 5);
+    put(words, "y");
+    put(words, null);
+    put(new Object[1], 5);
+    Object hidden = words;
+    put((Object[]) hidden, 'c');
+    print(hidden instanceof Object[], hidden instanceof String[], (Object[]) hidden instanceof String[]);
+    try {
+        System.arraycopy(new Object[] {"a", 5}, 0, new String[2], 0, 2);
+    } catch (ArrayStoreException e) {
+        print("not copied");
+    }
+    print(int.class, int[].class.getSimpleName(), void.class, String.class, Integer.class == int.class);
+}

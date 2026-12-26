@@ -1,0 +1,6 @@
+n? expected a whole number but got "x7"
+--- stderr
+InputMismatchException: expected whole numbers but got "1 2 three"
+    at Input.readInts
+    at main(input_wrong.eer:9)
+--- exit code 1

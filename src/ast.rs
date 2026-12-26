@@ -367,6 +367,8 @@ pub enum ExprKind {
     MethodRef(Box<MethodRef>),
     Switch(Rc<Switch>),
     Sizeof(TypeExpr),
+    /// `int.class` and `String[].class`
+    ClassOf(TypeExpr),
     /// `default(T)`: what a field of that type holds at first.
     Default(TypeExpr),
 }

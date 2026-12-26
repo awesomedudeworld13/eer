@@ -282,7 +282,9 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         };
         let is_raw = self.class_template(class).raw == class;
+        let are_arrays = self.types.elem(from).is_some() && self.types.elem(to).is_some();
         let is_always = self.is_subclass(own, class)
+            || (are_arrays && self.converts(from, to))
             || (is_raw && self.super_instance(own, self.class(class).template).is_some());
         if self.types.is_value(from) {
             return constant(is_always);
@@ -292,7 +294,7 @@ impl<'a> Checker<'a> {
             let null = Expr::constant(Const::Null, from, span);
             return self.make_binary(ast::BinOp::Ne, value, null, Ty::BOOL, span);
         }
-        if self.types.unboxed(from).is_some() || !self.may_be(own, class) {
+        if self.types.unboxed(from).is_some() || !(self.may_be(own, class) || are_arrays && self.converts(to, from)) {
             let (f, t) = (self.show(from), self.show(to));
             if !self.in_generic_code() {
                 self.error(span, format!("a `{f}` can never be a `{t}`"));

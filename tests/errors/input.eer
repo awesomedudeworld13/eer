@@ -1,0 +1,7 @@
+class Dog {}
+void main() {
+    Dog d = input();
+    int x = input(5);
+    int y = cin();
+    String s = input("a", "b");
+}

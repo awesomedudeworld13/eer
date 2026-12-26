@@ -137,6 +137,7 @@ fn report(sources: &SourceMap, diags: &[Diagnostic]) -> bool {
 /// The standard library, which is part of the compiler.
 const STD: &[(&str, &str)] = &[
     ("std/lang.eer", include_str!("../std/lang.eer")),
+    ("std/input.eer", include_str!("../std/input.eer")),
     ("std/bigint.eer", include_str!("../std/bigint.eer")),
     ("std/decimal.eer", include_str!("../std/decimal.eer")),
     ("std/concurrent.eer", include_str!("../std/concurrent.eer")),

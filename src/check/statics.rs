@@ -310,7 +310,7 @@ fn set_global(id: GlobalId, value: Expr) -> Stmt {
 pub(super) fn may_be_constant(e: &ast::Expr) -> bool {
     match &strip_parens(e).kind {
         Ast::Int { .. } | Ast::Float { .. } | Ast::Str(_) | Ast::Char(_) | Ast::Bool(_) => true,
-        Ast::Name(_) | Ast::Sizeof(_) | Ast::Default(_) => true,
+        Ast::Name(_) | Ast::Sizeof(_) | Ast::ClassOf(_) | Ast::Default(_) => true,
         Ast::Field { base, .. } => may_be_constant(base),
         Ast::Unary(_, a) | Ast::Cast(_, a) => may_be_constant(a),
         Ast::Binary(_, a, b) | Ast::And(a, b) | Ast::Or(a, b) => may_be_constant(a) && may_be_constant(b),

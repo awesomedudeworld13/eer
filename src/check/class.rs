@@ -1296,7 +1296,7 @@ impl<'a> Checker<'a> {
                     continue;
                 }
                 // An enum may leave a method to its constants.
-                if !(s == c && constants_have_bodies) {
+                if !(constants_have_bodies && (s == c || in_interface)) {
                     missing.push((s, m));
                 }
             }

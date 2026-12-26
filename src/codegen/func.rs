@@ -1347,7 +1347,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Index(a, i) if types.elem(a.ty).is_some() => {
                 let [av, iv, v] = self.operands([a, i, value]);
                 let (av, iv) = self.check_index((a, av), (i, iv));
-                (self.element(place.ty, &av.c, &iv.c), v)
+                if self.g.live.shared_elems.contains(&place.ty) && !matches!(value.kind, ExprKind::Const(_)) {
+                    let v = self.atom(v, place.ty);
+                    self.emit(format!("eer_check_store({}, {});", av.c, v.c));
+                    (self.element(place.ty, &av.c, &iv.c), v)
+                } else {
+                    (self.element(place.ty, &av.c, &iv.c), v)
+                }
             }
             _ => {
                 let p = self.place(place, "change");

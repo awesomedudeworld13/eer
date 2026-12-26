@@ -5,7 +5,7 @@ Eer is a Java-like programming language that compiles to native code. If you kno
 - **Hardware access.** Inside an `unsafe` block you get raw pointers, inline assembly and direct calls into C.
 - **Built-in AI.** `RandomForest`, `GradientBoost`, `XGBoost` and others are part of the language. One can extend them by subclassing.
 - **Better lambdas.** Functions have their own types, lambdas can do more than in Java, and every part of model training accepts one.
-- **`print()`.** It takes any number of values, as in Python.
+- **`print()` and `input()`.** They work with any type, and as many values as you like.
 
 > **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions with stack traces, collections, streams, numbers of any size, files, regular expressions, garbage collection, hardware access, threads and machine learning work today. The [roadmap](#roadmap) shows how far along Eer is.
 
@@ -49,6 +49,14 @@ class Dog extends Animal {
     @Override
     String speak() { return name + " says woof"; }
 }
+```
+
+`input()` reads what someone types, as whatever type you need:
+
+```java
+int age = input("How old are you? ");           // asks again if it is no number
+String name = input("And your name? ");         // a whole line
+double[] sizes = input("Three sizes: ");        // "1.5 2 3" on one line
 ```
 
 Machine learning needs no imports or packages:
@@ -137,6 +145,7 @@ unsafe {
 | Generics | `List<Integer>` stores objects | `List<int>` stores plain integers |
 | Arrays of a type parameter | Need a cast | `new T[10]`; and `default(T)` is what its elements start with |
 | `HashMap` and `HashSet` | Any order | The order in which things were added |
+| Input | `new Scanner(System.in).nextInt()` | `int n = input();` ([more](docs/input.md)) |
 | Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
 | Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
 | Captured variables | Must never change | Can change |
@@ -177,4 +186,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 7. Speed: over 22 [benchmarks](bench/README.md#results), Eer takes 0.87 times as long as Java
 - [x] 8. Threads: `synchronized`, pools, futures, concurrent collections, and training on all processors
 - [x] 9. Wildcard types: `List<?>`, `Map<String, ? extends Shape>`, `instanceof Map<?, ?>`
-- [x] 10. Fewer and better number types: `bigint` and `decimal`; `short` and `float` only for hardware
+- [x] 10. `input()`, fewer and better number types: `bigint` and `decimal`; `short` and `float` only for hardware

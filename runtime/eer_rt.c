@@ -48,6 +48,14 @@ void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count) {
             || (i64) to_at + count > EER_LENGTH(to))) {
         eer_fail_copy(from, at, EER_LENGTH(from), to, to_at, EER_LENGTH(to), count);
     }
+    if (EER_UNLIKELY(a != b && b->elem_test)) {
+        for (i32 i = 0; i < count; i++) {
+            void *object = EER_AT(ref, from, at + i);
+            eer_check_store(to, object);
+            EER_AT(ref, to, to_at + i) = object;
+        }
+        return;
+    }
     memmove((char *) EER_DATA(to) + (size_t) to_at * size,
         (const char *) EER_DATA(from) + (size_t) at * size, (size_t) count * size);
 }

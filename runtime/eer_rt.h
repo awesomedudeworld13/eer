@@ -54,6 +54,7 @@ typedef struct EerType {
     u32 size;        /* bytes of the fixed part, with the pointer to the type */
     u32 elem_size;   /* arrays: bytes per element */
     u8 kind;
+    u32 elem_test;   /* arrays: elements must have this bit of `is`, counted from 1; 0 if all fit */
     u32 ref_count;   /* length of `refs` */
     const u32 *refs; /* offsets in the object or, for arrays, in one element */
     const u32 *is;   /* one bit for each class that the program tests objects for */
@@ -168,6 +169,7 @@ void eer_write_text(i32 file, const EerString *s, bool line);
 void eer_write_long(i32 file, i64 v, bool line);
 void eer_write_double(i32 file, f64 v, bool line);
 void eer_flush(i32 file);
+bool eer_is_terminal(i32 file);
 
 /* ----- failures ----- */
 
@@ -209,6 +211,12 @@ EER_NORETURN void eer_throw_null(const char *message);
 /* An array that is `null` ends up here too; `what` is how the program calls it. */
 EER_NORETURN void eer_throw_index(const void *array, i32 index, const char *what);
 EER_NORETURN void eer_throw_cast(const void *object, const char *to);
+EER_NORETURN void eer_throw_store(const void *object);
+/* A `Shape[]` may in fact be a `Circle[]`, which only takes circles. */
+EER_INLINE void eer_check_store(const void *array, const void *object) {
+    u32 test = object ? EER_TYPE(array)->elem_test : 0;
+    if (test && EER_UNLIKELY(!(EER_TYPE(object)->is[(test - 1) / 32] >> (test - 1) % 32 & 1))) eer_throw_store(object);
+}
 EER_NORETURN void eer_assert_failed(const char *text, const EerString *message);
 
 /* These are written in Eer, see the class `Failure`. */
@@ -218,6 +226,7 @@ EER_NORETURN void eer_fail_index(i32 index, i32 length);
 EER_NORETURN void eer_fail_position(i32 index, i32 length);
 EER_NORETURN void eer_fail_range(i32 from, i32 to, i32 length);
 EER_NORETURN void eer_fail_cast(EerString *from, EerString *to);
+EER_NORETURN void eer_fail_store(void *value);
 EER_NORETURN void eer_fail_size(i32 length);
 EER_NORETURN void eer_fail_assertion(EerString *message);
 EER_NORETURN void eer_fail_copy(void *from, i32 at, i32 length, void *to, i32 to_at, i32 to_length, i32 count);

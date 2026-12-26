@@ -25,6 +25,7 @@ pub(crate) struct Special {
     pub iterator: Option<ClassTemplateId>,
     pub throwable: Option<ClassTemplateId>,
     pub locks: Option<ClassTemplateId>,
+    pub input: Option<ClassTemplateId>,
     pub closeable: Option<ClassTemplateId>,
     /// `(A, B) -> R` is short for the interface `Fn2<A, B, R>`. This lists them by the number
     /// of their parameters.
@@ -85,6 +86,7 @@ impl<'a> Checker<'a> {
         self.special.iterable = find(self, "Iterable");
         self.special.iterator = find(self, "Iterator");
         self.special.locks = find(self, "Locks");
+        self.special.input = find(self, "Input");
         self.special.throwable = find(self, "Throwable");
         self.special.closeable = find(self, "AutoCloseable");
         for n in 0..10 {
@@ -594,6 +596,7 @@ impl<'a> Checker<'a> {
             }
         };
         let mut all_fit = true;
+        let waiting = self.bound_checks.len();
         for (p, arg) in params.iter().zip(args) {
             if arg.is_error() || self.types.is_open(arg) || self.types.is_any(arg) {
                 continue;
@@ -612,6 +615,8 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        // `class Shape<T extends Shape<T>>`: the bound itself would be checked again and again.
+        self.bound_checks.truncate(waiting);
         match check {
             _ if all_fit => {}
             BoundCheck::Class(c, _) => {

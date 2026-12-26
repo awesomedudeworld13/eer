@@ -945,18 +945,21 @@ impl Parser {
             // `(int, int) -> int`, or a type in parentheses.
             self.bump();
             let mut params = Vec::new();
+            let mut has_names = false;
             while !self.at(P::RParen) {
                 params.push(self.ty()?);
                 // Names are allowed, as documentation: `(double actual, double guess) -> double`.
                 if matches!(self.tok(), Tok::Ident(_)) {
                     self.bump();
+                    has_names = true;
                 }
                 if !self.eat(P::Comma) {
                     break;
                 }
             }
             self.expect(P::RParen)?;
-            if !self.at(P::Arrow) && params.len() == 1 {
+            // `(a * b)` is no type.
+            if !self.at(P::Arrow) && params.len() == 1 && !has_names {
                 let mut ty = params.pop().unwrap();
                 ty.span = start.to(self.prev_span());
                 return Ok(ty);
@@ -1822,7 +1825,7 @@ impl Parser {
                 Tok::Kw(k) => matches!(
                     k,
                     Kw::This | Kw::Super | Kw::New | Kw::True | Kw::False | Kw::Null | Kw::Switch
-                ),
+                ) || (p.prim().is_some() && *p.tok_at(1) == Tok::P(P::Dot)),
                 _ => false,
             };
             if operand_follows {
@@ -1916,6 +1919,12 @@ impl Parser {
                         self.bump();
                         let span = start.to(self.bump().span);
                         ty = TypeExpr { kind: TypeExprKind::Array(Box::new(ty)), span };
+                    }
+                    if self.at(P::Dot) && *self.tok_at(1) == Tok::Kw(Kw::Class) {
+                        self.bump();
+                        let span = start.to(self.bump().span);
+                        e = self.make(ExprKind::ClassOf(ty), span);
+                        continue;
                     }
                     self.expect(P::ColonColon)?;
                     e = self.method_ref(Some(ty), None, start)?;
@@ -2048,6 +2057,16 @@ impl Parser {
                 // `int[]::new`
                 if let Some(e) = self.type_method_ref(span) {
                     return Ok(e);
+                }
+                // `int.class` and `int[].class`
+                let ty = self.attempt(|p| {
+                    let ty = p.ty()?;
+                    p.expect(P::Dot)?;
+                    if p.at_kw(Kw::Class) { Ok(ty) } else { Err(Reported) }
+                });
+                if let Some(ty) = ty {
+                    let end = self.bump().span;
+                    return Ok(self.make(ExprKind::ClassOf(ty), span.to(end)));
                 }
                 let word = self.tok().describe();
                 let mut d = Diagnostic::error(span, format!("expected a value, found the type {word}"));

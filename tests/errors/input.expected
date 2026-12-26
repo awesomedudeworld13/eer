@@ -1,0 +1,28 @@
+error: cannot use `String` as `Dog`
+ --> tests/errors/input.eer:3:13
+  |
+3 |     Dog d = input();
+  |             ^^^^^^^ expected `Dog`, found `String`
+
+error: cannot use `int` as `String`
+ --> tests/errors/input.eer:4:19
+  |
+4 |     int x = input(5);
+  |                   ^ expected `String`, found `int`
+  = help: write `String.valueOf(value)` to turn it into text
+
+error: there is no function called `cin`
+ --> tests/errors/input.eer:5:13
+  |
+5 |     int y = cin();
+  |             ^^^
+  = help: did you mean `input`?
+
+error: `input` takes at most 1 argument, but got 2
+ --> tests/errors/input.eer:6:27
+  |
+6 |     String s = input("a", "b");
+  |                           ^^^
+  = help: its declaration is `String readLine(String prompt = "")`
+
+4 errors
