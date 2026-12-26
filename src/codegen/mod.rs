@@ -298,8 +298,8 @@ impl<'a> Gen<'a> {
         match c {
             Const::Bool(b) => b.to_string(),
             Const::Null => match self.program.types.unboxed(ty) {
-                Some(_) => format!("(({}) {{0}})", self.cty(ty)),
-                None => "NULL".into(),
+                None if !self.program.types.is_struct(ty) => "NULL".into(),
+                _ => format!("(({}) {{0}})", self.cty(ty)),
             },
             Const::Str(s) => self.literal(s),
             Const::Float(v) => names::float(*v, ty == Ty::FLOAT),

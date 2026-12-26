@@ -38,8 +38,8 @@
         table = new Node<K, V>[size];
         for (int i = 0; i < LOCKS; i++) parts[i] = new Part();
     }
-    ConcurrentHashMap(int capacity, float load) { this(capacity); }
-    ConcurrentHashMap(int capacity, float load, int threads) { this(capacity); }
+    ConcurrentHashMap(int capacity, double load) { this(capacity); }
+    ConcurrentHashMap(int capacity, double load, int threads) { this(capacity); }
     ConcurrentHashMap(Map<? extends K, ? extends V> others) {
         this(others.size());
         putAll(others);

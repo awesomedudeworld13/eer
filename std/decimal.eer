@@ -1,0 +1,421 @@
+// Exact numbers with a fraction.
+
+/// A number with a fraction that is exactly what it says, unlike a `double`, which can only be
+/// close to numbers such as 0.1:
+///
+///     decimal price = 19.99, total = price * 3;   // 59.97
+///
+/// It is a number like `int` and `double`: it starts at 0 and is never `null`. `Decimal` is the
+/// same with `null`. An `int`, a `long`, a `bigint` or a number written in the program becomes a
+/// `decimal` where one is needed; a `double` takes a cast, `(decimal) x`, as it may not be exact.
+///
+/// `+`, `-` and `*` are always exact. `/` is rounded to 34 digits if it needs more. Numbers keep the zeros they were written with: 1.50 + 1.50 is 3.00.
+@Package("java.math") struct decimal implements Comparable<decimal> {
+    /// The number is `digits` / 10^`scale`.
+    private final bigint digits;
+    private final int scale;
+
+    static final decimal ZERO = 0, ONE = 1, TWO = 2, TEN = 10;
+
+    @Implicit @Inline decimal(long value) { this((bigint) value, 0); }
+    @Implicit decimal(ulong value) { this((bigint) value, 0); }
+    @Implicit decimal(bigint value) { this(value, 0); }
+    decimal(bigint digits, int scale) {
+        this.digits = digits;
+        this.scale = scale;
+    }
+    decimal(String text) { this(parse(text)); }
+    decimal(String text, MathContext how) { this(parse(text).round(how)); }
+    /// Exactly what the `double` holds, which often has many more digits than one would expect.
+    /// `(decimal) x` gives the digits that printing it shows.
+    decimal(double x) { this(exactly(x)); }
+    private decimal(decimal other) { this(other.digits, other.scale); }
+
+    static decimal valueOf(long value) { return value; }
+    static decimal valueOf(long digits, int scale) { return new decimal((bigint) digits, scale); }
+    static decimal valueOf(double x) { return parse(Double.toString(x)); }
+    static decimal valueOf(String text) { return parse(text); }
+
+    // Numbers written in a program.
+    @Inline private static decimal literal(long digits, int scale) { return new decimal((bigint) digits, scale); }
+    private static decimal longLiteral(String digits, int scale) { return new decimal(new bigint(digits), scale); }
+    /// `(decimal) x`: the digits that printing the `double` shows.
+    private static decimal from(double x) {
+        if (!Double.isFinite(x)) throw new ArithmeticException(x + " is not a number that a decimal can hold");
+        decimal value = parse(Double.toString(x));
+        return value.scale < 0 || value.digits % 10 == 0 ? value.stripTrailingZeros().plain() : value;
+    }
+    private static decimal exactly(double x) {
+        if (!Double.isFinite(x)) throw new NumberFormatException("Infinite or NaN");
+        if (x == 0) return 0;
+        long bits = Double.doubleToLongBits(x) & 0xFFFFFFFFFFFFFL;
+        int power = Math.max(Math.getExponent(x), -1022) - 52;
+        if (Math.abs(x) >= Double.MIN_NORMAL) bits |= 1L << 52;
+        int twos = Long.numberOfTrailingZeros(bits);
+        bits >>= twos;
+        power += twos;
+        bigint digits = x < 0 ? -bits : bits;
+        return power >= 0 ? new decimal(digits << power, 0) : new decimal(digits * ((bigint) 5).pow(-power), -power);
+    }
+
+    // ----- powers of ten -----
+
+    private static final long[] TENS = powersOfTen();
+    private static long[] powersOfTen() {
+        long[] all = new long[19];
+        all[0] = 1;
+        for (int i = 1; i < 19; i++) all[i] = 10 * all[i - 1];
+        return all;
+    }
+    private static bigint ten(int power) { return power < 19 ? (bigint) TENS[power] : ((bigint) 10).pow(power); }
+    private static int fit(long scale) {
+        if (scale > Integer.MAX_VALUE) throw new ArithmeticException("Underflow");
+        if (scale < Integer.MIN_VALUE) throw new ArithmeticException("Overflow");
+        return (int) scale;
+    }
+    /// The digits of this number with a larger scale.
+    @Inline private bigint digitsAt(int newScale) {
+        return newScale == scale ? digits : digits * ten(Math.subtractExact(newScale, scale));
+    }
+
+    // ----- operators -----
+
+    static decimal operator+(decimal a, decimal b) {
+        int scale = Math.max(a.scale, b.scale);
+        return new decimal(a.digitsAt(scale) + b.digitsAt(scale), scale);
+    }
+    static decimal operator-(decimal a, decimal b) {
+        int scale = Math.max(a.scale, b.scale);
+        return new decimal(a.digitsAt(scale) - b.digitsAt(scale), scale);
+    }
+    static decimal operator*(decimal a, decimal b) { return new decimal(a.digits * b.digits, fit((long) a.scale + b.scale)); }
+    /// Exact if 34 digits are enough, and rounded to 34 digits if not.
+    static decimal operator/(decimal a, decimal b) { return a.divide(b, MathContext.DECIMAL128).plain(); }
+    /// Has the sign of `a`, like `%` for an `int`.
+    static decimal operator%(decimal a, decimal b) {
+        return a - a.divideToIntegralValue(b) * b;
+    }
+    static decimal operator-(decimal a) { return new decimal(-a.digits, a.scale); }
+    static decimal operator+(decimal a) { return a; }
+    static boolean operator<(decimal a, decimal b) { return a.compareTo(b) < 0; }
+    /// 1.5 and 1.50 are the same number.
+    static boolean operator==(decimal a, decimal b) { return a.compareTo(b) == 0; }
+
+    // ----- what a number is like -----
+
+    int signum() { return digits.signum(); }
+    boolean isZero() { return digits.isZero(); }
+    boolean isNegative() { return digits.isNegative(); }
+    int scale() { return scale; }
+    bigint unscaledValue() { return digits; }
+    /// How many digits the number has, without zeros in front.
+    int precision() { return precisionOf(digits); }
+    private static int precisionOf(bigint digits) {
+        if (digits.isZero()) return 1;
+        bigint all = digits.abs();
+        // 2^n has at least this many digits, and at most one more.
+        int count = (int) ((all.bitLength() - 1) * 1292913986L >> 32) + 1;
+        return all >= ten(count) ? count + 1 : count;
+    }
+    int compareTo(decimal other) {
+        if (scale == other.scale) return digits.compareTo(other.digits);
+        int sign = signum(), otherSign = other.signum();
+        if (sign != otherSign || sign == 0) return Integer.compare(sign, otherSign);
+        // Numbers of different sizes need no exact comparison, which could take long.
+        long size = (long) precision() - scale, otherSize = (long) other.precision() - other.scale;
+        if (size != otherSize) return size < otherSize ? -sign : sign;
+        int common = Math.max(scale, other.scale);
+        return digitsAt(common).compareTo(other.digitsAt(common));
+    }
+    boolean equals(Object other) { return other instanceof decimal d && this == d; }
+    int hashCode() {
+        decimal shortest = stripTrailingZeros();
+        return 31 * shortest.digits.hashCode() + shortest.scale;
+    }
+
+    // ----- arithmetic -----
+
+    decimal add(decimal other) { return this + other; }
+    decimal add(decimal other, MathContext how) { return (this + other).round(how); }
+    decimal subtract(decimal other) { return this - other; }
+    decimal subtract(decimal other, MathContext how) { return (this - other).round(how); }
+    decimal multiply(decimal other) { return this * other; }
+    decimal multiply(decimal other, MathContext how) { return (this * other).round(how); }
+    decimal negate() { return -this; }
+    decimal plus() { return this; }
+    decimal abs() { return isNegative() ? -this : this; }
+    decimal min(decimal other) { return other < this ? other : this; }
+    decimal max(decimal other) { return this < other ? other : this; }
+
+    private static void checkDivisor(decimal a, decimal b) {
+        if (!b.digits.isZero()) return;
+        throw new ArithmeticException(a.digits.isZero() ? "Division undefined" : "Division by zero");
+    }
+
+    /// The exact result. Fails if it has no end, like 1 / 3.
+    decimal divide(decimal by) {
+        checkDivisor(this, by);
+        int wanted = fit((long) scale - by.scale);
+        if (digits.isZero()) return new decimal(0, wanted);
+        // A fraction ends if its lower half is made of twos and fives.
+        bigint gcd = digits.gcd(by.digits);
+        bigint low = by.digits.abs() / gcd;
+        int twos = low.lowestOneBit(), fives = 0;
+        low >>= twos;
+        while (true) {
+            BigInt[] parts = low.divideAndRemainder(5);
+            if (!parts[1].isZero()) break;
+            low = parts[0];
+            fives++;
+        }
+        if (low != 1) {
+            throw new ArithmeticException("Non-terminating decimal expansion; no exact representable decimal result.");
+        }
+        int more = Math.max(twos, fives);
+        return new decimal(digits * ten(more) / by.digits, fit((long) wanted + more));
+    }
+    /// The result with so many digits behind the point.
+    decimal divide(decimal by, int scale, RoundingMode how) {
+        checkDivisor(this, by);
+        long shift = (long) scale - this.scale + by.scale;
+        bigint a = digits, b = by.digits;
+        if (shift >= 0) a *= ten(fit(shift));
+        else b *= ten(fit(-shift));
+        return new decimal(roundedDivision(a, b, how), scale);
+    }
+    decimal divide(decimal by, RoundingMode how) { return divide(by, scale, how); }
+    /// The result with as many digits as `how` says.
+    decimal divide(decimal by, MathContext how) {
+        if (how.precision == 0) return divide(by);
+        checkDivisor(this, by);
+        int wanted = fit((long) scale - by.scale);
+        if (digits.isZero()) return new decimal(0, wanted);
+        // One digit more than needed, or two. Then rounding a second time would go wrong, so the
+        // last digit says if anything was cut off.
+        int more = how.precision + 2 - precision() + by.precision();
+        bigint a = digits, b = by.digits;
+        if (more > 0) a *= ten(more);
+        else b *= ten(-more);
+        BigInt[] parts = a.divideAndRemainder(b);
+        if (parts[1].isZero()) return new decimal(parts[0], fit((long) wanted + more)).round(how).stripTo(wanted);
+        bigint marked = parts[0] * 10 + (a.signum() * b.signum());
+        return new decimal(marked, fit((long) wanted + more + 1)).round(how);
+    }
+    /// The result without what is behind the point.
+    decimal divideToIntegralValue(decimal by) {
+        checkDivisor(this, by);
+        int wanted = fit((long) scale - by.scale), common = Math.max(scale, by.scale);
+        decimal whole = new decimal(digitsAt(common) / by.digitsAt(common), 0);
+        return wanted >= 0 ? whole.setScale(wanted) : whole.stripTo(wanted);
+    }
+    decimal remainder(decimal by) { return this % by; }
+    Decimal[] divideAndRemainder(decimal by) {
+        decimal whole = divideToIntegralValue(by);
+        return new Decimal[] {whole, this - whole * by};
+    }
+
+    decimal pow(int exponent) {
+        if (exponent < 0) throw new ArithmeticException("Invalid operation");
+        return new decimal(digits.pow(exponent), fit((long) scale * exponent));
+    }
+    /// The square root, with 34 digits unless it is exact before.
+    decimal sqrt() { return sqrt(MathContext.DECIMAL128).plain(); }
+    decimal sqrt(MathContext how) {
+        if (isNegative()) throw new ArithmeticException("Attempted square root of negative BigDecimal");
+        int wanted = scale / 2;
+        if (isZero()) return new decimal(0, wanted);
+        int places = how.precision == 0 ? precision() / 2 + 1 : how.precision;
+        // An even scale, and digits for a root with two places more than needed.
+        int more = Math.max(2 * places + 4 - precision(), 0);
+        if (((scale + more) & 1) != 0) more++;
+        bigint square = digits * ten(more), root = square.sqrt();
+        int rootScale = (scale + more) / 2;
+        if (root * root == square) {
+            decimal exact = new decimal(root, rootScale).stripTo(wanted);
+            return how.precision == 0 ? exact : exact.round(how);
+        }
+        if (how.precision == 0) throw new ArithmeticException("Computed square root not exact.");
+        return new decimal(root * 10 + 1, rootScale + 1).round(how).stripTo(wanted);
+    }
+
+    // ----- rounding -----
+
+    /// a / b as a whole number.
+    private static bigint roundedDivision(bigint a, bigint b, RoundingMode how) {
+        bigint quotient = a / b, rest = a - quotient * b;
+        if (rest.isZero()) return quotient;
+        int sign = a.signum() * b.signum(), half = (rest.abs() * 2).compareTo(b.abs());
+        boolean away = switch (how) {
+            case UP -> true;
+            case DOWN -> false;
+            case CEILING -> sign > 0;
+            case FLOOR -> sign < 0;
+            case HALF_UP -> half >= 0;
+            case HALF_DOWN -> half > 0;
+            case HALF_EVEN -> half > 0 || half == 0 && !quotient.isEven();
+            case UNNECESSARY -> throw new ArithmeticException("Rounding necessary");
+        };
+        return away ? quotient + sign : quotient;
+    }
+
+    /// Rounds to so many digits behind the point, and up if in doubt: 2.345 becomes 2.35.
+    decimal round(int places) { return setScale(places, RoundingMode.HALF_UP); }
+    decimal round(int places, RoundingMode how) { return setScale(places, how); }
+    /// Rounds to so many digits in total.
+    decimal round(MathContext how) {
+        decimal value = this;
+        // Rounding 99.9 up gives one more digit, which takes a second time.
+        while (how.precision > 0 && value.precision() > how.precision) {
+            int less = value.precision() - how.precision;
+            value = new decimal(roundedDivision(value.digits, ten(less), how.rounding), fit((long) value.scale - less));
+        }
+        return value;
+    }
+    /// Changes how many digits are behind the point, which must not lose any.
+    decimal setScale(int scale) { return setScale(scale, RoundingMode.UNNECESSARY); }
+    decimal setScale(int scale, RoundingMode how) {
+        if (scale >= this.scale) return new decimal(digitsAt(scale), scale);
+        return new decimal(roundedDivision(digits, ten(Math.subtractExact(this.scale, scale)), how), scale);
+    }
+    decimal floor() { return setScale(0, RoundingMode.FLOOR); }
+    decimal ceil() { return setScale(0, RoundingMode.CEILING); }
+
+    /// Removes zeros at the end, but keeps at least this scale.
+    private decimal stripTo(int least) {
+        if (digits.isZero()) return new decimal(0, least);
+        bigint rest = digits;
+        int scale = this.scale;
+        // Large steps first, as numbers can have very many zeros.
+        for (int step = 16; step > 0; step /= 4) {
+            while ((long) scale - step >= least) {
+                BigInt[] parts = rest.divideAndRemainder(ten(step));
+                if (!parts[1].isZero()) break;
+                rest = parts[0];
+                scale -= step;
+            }
+        }
+        return new decimal(rest, scale);
+    }
+    /// The same number without zeros at the end: 100 becomes 1E+2, and 1.50 becomes 1.5.
+    decimal stripTrailingZeros() { return isZero() ? 0 : stripTo(Integer.MIN_VALUE); }
+    /// 1E+2 as 100, if that is not too long.
+    private decimal plain() { return scale < 0 && scale > -100 ? setScale(0) : this; }
+
+    decimal movePointLeft(int by) {
+        decimal moved = new decimal(digits, fit((long) scale + by));
+        return moved.scale < 0 ? moved.setScale(0) : moved;
+    }
+    decimal movePointRight(int by) { return movePointLeft(-by); }
+    decimal scaleByPowerOfTen(int power) { return new decimal(digits, fit((long) scale - power)); }
+    /// What one more in the last digit adds.
+    decimal ulp() { return new decimal(1, scale); }
+
+    // ----- to and from other numbers -----
+
+    /// Cuts off what is behind the point.
+    bigint toBigInt() { return scale <= 0 ? digitsAt(0) : precision() <= scale ? 0 : digits / ten(scale); }
+    bigint toBigInteger() { return toBigInt(); }
+    bigint toBigIntegerExact() { return setScale(0).digits; }
+    long longValue() { return toBigInt().longValue(); }
+    int intValue() { return (int) longValue(); }
+    long longValueExact() {
+        bigint whole = toBigIntegerExact();
+        if (whole.bitLength() > 63) throw new ArithmeticException("Overflow");
+        return whole.longValue();
+    }
+    int intValueExact() {
+        long whole = longValueExact();
+        if (whole != (int) whole) throw new ArithmeticException("Overflow");
+        return (int) whole;
+    }
+    double doubleValue() {
+        // Both parts are exact, so the result is rounded only once.
+        if (digits.abs().bitLength() <= 53 && Math.abs(scale) <= 22) {
+            double top = digits.doubleValue(), ten = 1;
+            for (int i = Math.abs(scale); i > 0; i--) ten *= 10;
+            return scale > 0 ? top / ten : top * ten;
+        }
+        return Double.parseDouble(toString());
+    }
+    float floatValue() { return Float.parseFloat(toString()); }
+
+    // ----- text -----
+
+    /// Very small and very large numbers have an exponent, as in Java.
+    String toString() {
+        String text = digits.abs().toString();
+        long exponent = -(long) scale + text.length() - 1;
+        if (scale >= 0 && exponent >= -6) return toPlainString();
+        String sign = isNegative() ? "-" : "";
+        if (text.length() > 1) text = text.charAt(0) + "." + text.substring(1);
+        return exponent == 0 ? sign + text : sign + text + "E" + (exponent > 0 ? "+" : "") + exponent;
+    }
+    String toPlainString() {
+        if (scale == 0) return digits.toString();
+        String text = digits.abs().toString(), sign = isNegative() ? "-" : "";
+        if (scale < 0) return isZero() ? "0" : sign + text + "0".repeat(-scale);
+        if (text.length() <= scale) text = "0".repeat(scale - text.length() + 1) + text;
+        int point = text.length() - scale;
+        return sign + text.substring(0, point) + "." + text.substring(point);
+    }
+
+    static decimal parse(String text) {
+        try {
+            String number = text;
+            long power = 0;
+            int e = Math.max(text.indexOf('e'), text.indexOf('E'));
+            if (e >= 0) {
+                number = text.substring(0, e);
+                power = Integer.parseInt(text.substring(e + 1));
+            }
+            int point = number.indexOf('.');
+            if (point < 0) return new decimal(new bigint(number), fit(-power));
+            String part = number.substring(point + 1);
+            if (part.startsWith("-") || part.startsWith("+")) throw new NumberFormatException();
+            return new decimal(new bigint(number.substring(0, point) + part), fit(part.length() - power));
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw new NumberFormatException("`" + text + "` is not a decimal number");
+        }
+    }
+}
+
+/// What to do with digits that are cut off.
+@Package("java.math") enum RoundingMode {
+    /// Away from 0.
+    UP,
+    /// Towards 0.
+    DOWN,
+    CEILING,
+    FLOOR,
+    /// To the closest number, and away from 0 if there are two.
+    HALF_UP,
+    HALF_DOWN,
+    /// To the closest number, and to an even one if there are two.
+    HALF_EVEN,
+    /// There must be nothing to cut off.
+    UNNECESSARY
+}
+
+/// How many digits a result has, and how to round to them.
+@Package("java.math") final class MathContext {
+    static final MathContext UNLIMITED = new MathContext(0, RoundingMode.HALF_UP);
+    static final MathContext DECIMAL32 = new MathContext(7, RoundingMode.HALF_EVEN);
+    static final MathContext DECIMAL64 = new MathContext(16, RoundingMode.HALF_EVEN);
+    static final MathContext DECIMAL128 = new MathContext(34, RoundingMode.HALF_EVEN);
+
+    /// 0 stands for as many as needed.
+    final int precision;
+    final RoundingMode rounding;
+
+    MathContext(int precision) { this(precision, RoundingMode.HALF_UP); }
+    MathContext(int precision, RoundingMode rounding) {
+        if (precision < 0) throw new IllegalArgumentException("Digits < 0");
+        this.precision = precision;
+        this.rounding = rounding;
+    }
+    int getPrecision() { return precision; }
+    RoundingMode getRoundingMode() { return rounding; }
+    boolean equals(Object other) { return other instanceof MathContext m && m.precision == precision && m.rounding == rounding; }
+    int hashCode() { return precision + rounding.hashCode() * 59; }
+    String toString() { return "precision=" + precision + " roundingMode=" + rounding; }
+}

@@ -22,6 +22,7 @@ impl Default for Options {
 
 /// The runtime, which is part of the compiler. The first file includes the others.
 const RUNTIME: &[(&str, &str)] = &[
+    ("bigint.c", include_str!("../runtime/bigint.c")),
     ("eer_rt.c", include_str!("../runtime/eer_rt.c")),
     ("eer_rt.h", include_str!("../runtime/eer_rt.h")),
     ("fdlibm.c", include_str!("../runtime/fdlibm.c")),

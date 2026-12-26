@@ -859,6 +859,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 let v = self.expr(a);
                 let v = self.atom(v, a.ty);
                 let class = self.g.program.types.class_of(a.ty).expect("a wrapper class");
+                if self.g.live.classes.binary_search(&class).is_err() {
+                    // The program never makes such an object, so that this is always `null`.
+                    return Val::stable(format!("(({}) {{0}})", self.g.cty(e.ty)));
+                }
                 let value = self.g.held(&v.c, class);
                 if self.g.program.types.is_ptr(e.ty) {
                     return Val { c: format!("({} ? {value} : NULL)", v.c), stable: v.stable };

@@ -14,6 +14,7 @@ mod expr;
 mod infer;
 mod lambda;
 mod names;
+mod numbers;
 mod overload;
 mod pattern;
 mod resolve;
@@ -27,6 +28,7 @@ pub(crate) use unsafe_code::is_volatile;
 
 pub use class::Class;
 
+use self::resolve::Big;
 use crate::ast::{self, ClassKind};
 use crate::diag::Diagnostic;
 use crate::ir::{self, CellId, FuncId, GlobalId, LocalId, TargetId};
@@ -123,6 +125,8 @@ pub(crate) struct FileScope {
     pub funcs: HashMap<Sym, Vec<TemplateId>>,
     pub globals: HashMap<Sym, GlobalId>,
     pub classes: HashMap<Sym, ClassTemplateId>,
+    /// In a `.java` file, `BigInteger` and `float` mean what they do in Java.
+    pub is_java: bool,
 }
 
 /// Index of the standard library in `Checker::files`.
@@ -455,7 +459,7 @@ impl<'a> Checker<'a> {
         let index = if self.sources.file(file).is_std {
             STD
         } else {
-            self.files.push(FileScope::default());
+            self.files.push(FileScope { is_java: self.sources.file(file).is_java(), ..FileScope::default() });
             self.files.len() - 1
         };
         let env = Env { file: index, ..Env::default() };
@@ -914,6 +918,8 @@ impl<'a> Checker<'a> {
         }
         match self.types.kind(t) {
             TyKind::Class(c) | TyKind::Struct(c) => self.class(*c).name.clone(),
+            TyKind::Boxed(s) if self.big_number(*s) == Some(Big::Int) => "BigInt".into(),
+            TyKind::Boxed(s) if self.big_number(*s) == Some(Big::Decimal) => "Decimal".into(),
             TyKind::Boxed(s) if self.types.is_struct(*s) => format!("Nullable<{}>", self.show(*s)),
             TyKind::Boxed(p) => wrapper_name(*p).to_string(),
             TyKind::Nullable(t) => self.show(*t),

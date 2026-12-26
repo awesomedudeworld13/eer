@@ -132,8 +132,7 @@ void main() {
     print(text);
     Object o = switch (calls) { case 1 -> 5; case 2 -> "five"; default -> 5.0; };
     print(o instanceof Integer, o);
-    double d = switch (calls) { case 1 -> 5; case 2 -> 5L; default -> 5.5f; };
-    print(d);
+    unsafe { double d = switch (calls) { case 1 -> 5; case 2 -> 5L; default -> 5.5f; }; print(d); }
     switch (calls) {}
     switch (calls) { default: }
     switch (calls) { case 1: }

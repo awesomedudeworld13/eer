@@ -380,6 +380,40 @@ static void put_hex(Writer *w, f64 v) {
     put_text(w, exponent, (i32) strlen(exponent));
 }
 
+static void put_number(Writer *w, char *digits, i32 count, i32 point, i32 places) {
+    switch (w->spec->conversion) {
+        case 'f':
+            count = round_digits(digits, count, (i64) point + places, &point);
+            put_plain(w, digits, count, point, places);
+            break;
+        case 'e':
+            count = round_digits(digits, count, (i64) places + 1, &point);
+            put_scientific(w, digits, count, point, places);
+            break;
+        default:
+            if (places == 0) places = 1;
+            count = round_digits(digits, count, places, &point);
+            if (count == 0) point = 1;
+            if (point >= -3 && point <= places) put_plain(w, digits, count, point, places - point);
+            else put_scientific(w, digits, count, point, places - 1);
+    }
+}
+
+/* A `decimal`, which is 0.d1d2d3... * 10^point. There has to be room for its digits before the
+ * point, those after it, the width, and 48 more bytes. */
+i32 eer_Formatter_writeDecimal(void *to, i32 at, const void *how, bool negative, const EerString *text, i32 point) {
+    const Spec *spec = EER_DATA(how);
+    i32 count = eer_string_size(text);
+    char *digits = malloc((size_t) count + (size_t) (point > 0 ? point : 0) + 1);
+    if (!digits) abort();
+    memcpy(digits, text->data, (size_t) count);
+    if (count == 1 && digits[0] == '0') count = 0;
+    Writer w = begin(to, at, how, negative);
+    put_number(&w, digits, count, point, spec->precision < 0 ? 6 : spec->precision);
+    free(digits);
+    return finish(&w);
+}
+
 /* Returns how many bytes it wrote. If there is too little room it writes nothing, and returns how
  * many it needs as a negative number. */
 i32 eer_Formatter_writeDouble(void *to, i32 at, const void *how, f64 v) {
@@ -405,23 +439,7 @@ i32 eer_Formatter_writeDouble(void *to, i32 at, const void *how, f64 v) {
         }
         return finish(&w);
     }
-    switch (spec->conversion) {
-        case 'f':
-            count = round_digits(digits, count, (i64) point + places, &point);
-            put_plain(&w, digits, count, point, places);
-            break;
-        case 'e':
-            count = round_digits(digits, count, (i64) places + 1, &point);
-            put_scientific(&w, digits, count, point, places);
-            break;
-        case 'g':
-            if (places == 0) places = 1;
-            count = round_digits(digits, count, places, &point);
-            if (count == 0) point = 1;
-            if (point >= -3 && point <= places) put_plain(&w, digits, count, point, places - point);
-            else put_scientific(&w, digits, count, point, places - 1);
-            break;
-        default: put_hex(&w, __builtin_fabs(v));
-    }
+    if (spec->conversion == 'a') put_hex(&w, __builtin_fabs(v));
+    else put_number(&w, digits, count, point, places);
     return finish(&w);
 }

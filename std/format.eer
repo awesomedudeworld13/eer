@@ -134,6 +134,8 @@
             writeDouble(spec, d);
         } else if (value instanceof Float f) {
             writeDouble(spec, f);
+        } else if (value instanceof decimal d && conversion != 'a') {
+            writeDecimal(spec, d);
         } else {
             throw new IllegalFormatConversionException(conversion, value.getClass());
         }
@@ -189,6 +191,14 @@
         size += writeLong(bytes, size, spec, ((Number) value).longValue(), bits);
     }
 
+    private void writeDecimal(int[] spec, decimal value) {
+        String digits = value.unscaledValue().abs().toString();
+        int point = digits.length() - value.scale();
+        reserve(Math.addExact(Math.max(spec[WIDTH], 0) + Math.max(spec[PRECISION], 6) + 48,
+            2 * (digits.length() + Math.max(point, 0))));
+        size += writeDecimal(bytes, size, spec, value.signum() < 0, digits, point);
+    }
+
     private void writeDouble(int[] spec, double value) {
         int written = writeDouble(bytes, size, spec, value);
         if (written < 0) {
@@ -203,6 +213,7 @@
     private static native int parse(String format, int at, int[] spec);
     @Pure private static native int writeLong(ubyte[] to, int at, int[] spec, long value, int bits);
     @Pure private static native int writeDigits(ubyte[] to, int at, int[] spec, boolean negative, String digits);
+    @Pure private static native int writeDecimal(ubyte[] to, int at, int[] spec, boolean negative, String digits, int point);
     /// Returns how much more room it needs as a negative number if there is too little.
     @Pure private static native int writeDouble(ubyte[] to, int at, int[] spec, double value);
 

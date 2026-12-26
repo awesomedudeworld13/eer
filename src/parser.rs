@@ -22,6 +22,8 @@ pub struct Parser {
     quiet: usize,
     /// True in `case` labels, where `x ->` starts the body and not a lambda.
     in_case_label: bool,
+    /// The parts of the file, as positions of tokens, that may use `short` and `float`.
+    hardware: Vec<std::ops::Range<usize>>,
 }
 
 thread_local! {
@@ -37,9 +39,13 @@ pub fn fresh_id() -> NodeId {
     })
 }
 
-pub fn parse(tokens: Vec<Token>) -> (Module, Vec<Diagnostic>) {
-    let mut p = Parser { toks: tokens, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false };
+/// With `all_types`, `short` and `float` are allowed everywhere and not just in code for hardware.
+pub fn parse(tokens: Vec<Token>, all_types: bool) -> (Module, Vec<Diagnostic>) {
+    let mut p = Parser::new(tokens);
     let module = p.module();
+    if !all_types && p.diags.is_empty() {
+        p.reject_exact_types();
+    }
     (module, p.diags)
 }
 
@@ -48,13 +54,33 @@ pub fn parse(tokens: Vec<Token>) -> (Module, Vec<Diagnostic>) {
 pub fn parse_members(source: &str, class: Sym, kind: ClassKind, span: Span) -> ClassDecl {
     let (mut tokens, _) = crate::lexer::lex(&format!("{{ {source} }}"), span.file);
     tokens.iter_mut().for_each(|t| t.span = span);
-    let mut p = Parser { toks: tokens, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false };
+    let mut p = Parser::new(tokens);
     let mut decl = ClassDecl::empty(class, span);
     // Only a class body with constants is parsed differently.
     decl.kind = if kind == ClassKind::Enum { ClassKind::Class } else { kind };
     let result = p.class_body(&mut decl);
     debug_assert!(result.is_ok() && p.diags.is_empty(), "{source}\n{:?}", p.diags);
     decl
+}
+
+fn prim_of(tok: &Tok) -> Option<Prim> {
+    let Tok::Kw(k) = tok else { return None };
+    Some(match k {
+        Kw::Void => Prim::Void,
+        Kw::Boolean => Prim::Boolean,
+        Kw::Char => Prim::Char,
+        Kw::Byte => Prim::Byte,
+        Kw::Short => Prim::Short,
+        Kw::Int => Prim::Int,
+        Kw::Long => Prim::Long,
+        Kw::Ubyte => Prim::Ubyte,
+        Kw::Ushort => Prim::Ushort,
+        Kw::Uint => Prim::Uint,
+        Kw::Ulong => Prim::Ulong,
+        Kw::Float => Prim::Float,
+        Kw::Double => Prim::Double,
+        _ => return None,
+    })
 }
 
 /// What one declaration in a file or class body turned out to be.
@@ -66,6 +92,42 @@ enum Member {
 }
 
 impl Parser {
+    fn new(toks: Vec<Token>) -> Parser {
+        Parser { toks, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false, hardware: Vec::new() }
+    }
+
+    /// `short`, `ushort` and `float` only exist for code that has to match hardware or C, where
+    /// the exact size matters: structs, pointers, `native` functions and `unsafe` code.
+    fn reject_exact_types(&mut self) {
+        let mut at = 0;
+        while at < self.toks.len() {
+            if let Some(end) = self.hardware.iter().filter(|r| r.contains(&at)).map(|r| r.end).max() {
+                at = end;
+                continue;
+            }
+            let span = self.toks[at].span;
+            let is_pointer = self.toks.get(at + 1).is_some_and(|t| t.tok == Tok::P(P::Star));
+            let found = match self.toks[at].tok {
+                Tok::Kw(k @ (Kw::Short | Kw::Ushort)) if !is_pointer => Some((k.text(), "int")),
+                Tok::Kw(k @ Kw::Float) if !is_pointer => Some((k.text(), "double")),
+                Tok::Float { single: true, .. } => {
+                    let d = Diagnostic::error(span, "the suffix `f` is only for hardware code")
+                        .help("write the number without it: it is a `double`");
+                    self.diags.push(d);
+                    None
+                }
+                _ => None,
+            };
+            if let Some((name, instead)) = found {
+                self.diags.push(
+                    Diagnostic::error(span, format!("`{name}` is only for hardware code; use `{instead}`"))
+                        .help("structs, pointers, `native` functions and `unsafe` code can use it"),
+                );
+            }
+            at += 1;
+        }
+    }
+
     // ----- token access -----
 
     fn tok(&self) -> &Tok {
@@ -363,7 +425,17 @@ impl Parser {
 
     /// Parses one declaration. `class` is the name of the class it is in, if any.
     fn member(&mut self, class: Option<(Sym, ClassKind)>) -> PResult<Member> {
-        let mut mods = self.modifiers()?;
+        let start = self.pos;
+        let mods = self.modifiers()?;
+        let is_hardware = mods.is_native || mods.is_unsafe || mods.attr("Export").is_some();
+        let member = self.member_after(mods, class);
+        if is_hardware {
+            self.hardware.push(start..self.pos);
+        }
+        member
+    }
+
+    fn member_after(&mut self, mut mods: Modifiers, class: Option<(Sym, ClassKind)>) -> PResult<Member> {
         if self.at_class_start() {
             return Ok(Member::Class(self.class(mods)?));
         }
@@ -753,7 +825,11 @@ impl Parser {
             mods,
             names: Vec::new(),
         };
+        let start = self.pos;
         self.class_body(&mut decl)?;
+        if kind == ClassKind::Struct {
+            self.hardware.push(start..self.pos);
+        }
         // C and C++ end a class with `};`.
         self.eat(P::Semi);
         Ok(Rc::new(decl))
@@ -844,23 +920,7 @@ impl Parser {
     // ----- types -----
 
     fn prim(&self) -> Option<Prim> {
-        let Tok::Kw(k) = self.tok() else { return None };
-        Some(match k {
-            Kw::Void => Prim::Void,
-            Kw::Boolean => Prim::Boolean,
-            Kw::Char => Prim::Char,
-            Kw::Byte => Prim::Byte,
-            Kw::Short => Prim::Short,
-            Kw::Int => Prim::Int,
-            Kw::Long => Prim::Long,
-            Kw::Ubyte => Prim::Ubyte,
-            Kw::Ushort => Prim::Ushort,
-            Kw::Uint => Prim::Uint,
-            Kw::Ulong => Prim::Ulong,
-            Kw::Float => Prim::Float,
-            Kw::Double => Prim::Double,
-            _ => return None,
-        })
+        prim_of(self.tok())
     }
 
     fn ty(&mut self) -> PResult<TypeExpr> {
@@ -1155,7 +1215,10 @@ impl Parser {
             }
             Kw::Unsafe => {
                 self.bump();
-                StmtKind::Unsafe(self.block()?)
+                let start = self.pos;
+                let block = self.block()?;
+                self.hardware.push(start..self.pos);
+                StmtKind::Unsafe(block)
             }
             Kw::Synchronized => {
                 self.bump();
@@ -1746,7 +1809,9 @@ impl Parser {
             p.expect(P::RParen)?;
             // `(a) + b` adds, but `(int) +b` casts.
             let unmistakable = match &ty.kind {
-                TypeExprKind::Named { args, .. } => !args.is_empty(),
+                TypeExprKind::Named { path, args } => {
+                    !args.is_empty() || matches!(path[..], [name] if p.is_big_number(name))
+                }
                 _ => true,
             };
             let operand_follows = match p.tok() {
@@ -1766,6 +1831,16 @@ impl Parser {
                 Err(Reported)
             }
         })
+    }
+
+    /// Whether a name means the type of numbers without a limit. In a program that has a variable
+    /// called `decimal`, `(decimal) - 1` is a subtraction.
+    fn is_big_number(&self, name: Sym) -> bool {
+        matches!(name.as_str(), "bigint" | "decimal" | "BigInt" | "Decimal")
+            && !self.toks.windows(2).any(|t| {
+                let after_type = matches!(t[0].tok, Tok::Ident(_) | Tok::P(P::Gt | P::RBracket)) || prim_of(&t[0].tok).is_some();
+                after_type && t[1].tok == Tok::Ident(name)
+            })
     }
 
     fn check_assignable(&mut self, e: &Expr) -> PResult<()> {

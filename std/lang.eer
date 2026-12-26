@@ -1572,6 +1572,12 @@ class Math {
     static long max(long a, long b) { return a > b ? a : b; }
     static float max(float a, float b) { return a != a ? a : a > b || (a == b && b == 0 && 1 / b < 0) ? a : b; }
     static double max(double a, double b) { return a != a ? a : a > b || (a == b && b == 0 && 1 / b < 0) ? a : b; }
+    static bigint abs(bigint x) { return x.abs(); }
+    static bigint max(bigint a, bigint b) { return a.max(b); }
+    static bigint min(bigint a, bigint b) { return a.min(b); }
+    static decimal abs(decimal x) { return x.abs(); }
+    static decimal max(decimal a, decimal b) { return a.max(b); }
+    static decimal min(decimal a, decimal b) { return a.min(b); }
     static int min(int a, int b) { return a < b ? a : b; }
     static long min(long a, long b) { return a < b ? a : b; }
     static float min(float a, float b) { return a != a ? a : a < b || (a == b && b == 0 && 1 / a < 0) ? a : b; }

@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include "memory.c"
 #include "number.c"
+#include "bigint.c"
 #include "string.c"
 #include "trace.c"
 #include "stack.c"

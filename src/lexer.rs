@@ -79,6 +79,8 @@ pub enum IntSuffix {
     Uint,
     /// `10UL`
     Ulong,
+    /// More than 64 bits. The source text has the digits.
+    Big,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -364,6 +366,9 @@ impl<'a> Lexer<'a> {
         self.reject_suffix(start);
         let value = match u64::from_str_radix(digits, radix) {
             Ok(v) => v,
+            Err(e) if suffix == IntSuffix::None && *e.kind() == std::num::IntErrorKind::PosOverflow => {
+                return Tok::Int { value: u64::MAX, suffix: IntSuffix::Big, decimal: radix == 10 };
+            }
             Err(e) => {
                 let span = self.span_from(start);
                 let mut d = match e.kind() {

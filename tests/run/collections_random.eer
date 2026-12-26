@@ -48,7 +48,7 @@ class SlowMap {
 }
 
 void maps(boolean byAccess, int range, int steps) {
-    Map<int, String> map = new LinkedHashMap<>(4, 0.75f, byAccess);
+    Map<int, String> map = new LinkedHashMap<>(4, 0.75, byAccess);
     SlowMap slow = new SlowMap();
     for (int step = 0; step < steps; step++) {
         // Keys that differ only in their upper bits collide more often.
