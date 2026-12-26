@@ -191,6 +191,8 @@ impl<'a> Checker<'a> {
 
     /// Checks an expression whose value nobody sees.
     pub(crate) fn effect(&mut self, e: &ast::Expr) -> Expr {
+        self.is_unused = matches!(&e.kind, ast::ExprKind::Call { callee, .. }
+            if matches!(&callee.kind, ast::ExprKind::Name(n) if n.as_str() == "multithread"));
         let mut value = self.expr(e, None);
         // Then `i++` can work like `++i`.
         if let ExprKind::OpAssign { old, .. } = &mut value.kind {

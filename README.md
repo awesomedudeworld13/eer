@@ -103,7 +103,7 @@ class CautiousBoost extends XGBoost {
 }
 ```
 
-There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost. The [guide](docs/machine-learning.md) shows how to use and change them. Training uses all processors, and the [threads guide](docs/threads.md) shows how your own code can.
+There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost. The [guide](docs/machine-learning.md) shows how to use and change them. Training uses all processors, and with [`multithread(images, image -> resize(image))`](docs/threads.md), so does your own code.
 
 Hardware access goes in an `unsafe` block (see the [guide](docs/hardware.md)):
 
@@ -190,3 +190,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 10. `input()`, fewer and better number types: `bigint` and `decimal`; `short` and `float` only for hardware
 - [x] 11. Arrays stored in place: `byte name[16]` in structs, objects and variables
 - [x] 12. `string`: text that can change, and that copies like a number
+- [x] 13. `multithread(...)`: any work on all processors with one call

@@ -276,6 +276,8 @@ pub struct Checker<'a> {
     bound_checks: Vec<resolve::BoundCheck>,
     /// Whether the type of the last value was partly guessed, for lack of a type it should have.
     is_guess: bool,
+    /// Nothing uses the value of the call of `multithread` that is checked next.
+    is_unused: bool,
     /// The type that the body of the next lambda should have if possible.
     body_want: Option<Ty>,
     /// The class that the result of the last call that was wrong would have had.
@@ -354,6 +356,7 @@ pub fn check(
         special: resolve::Special::default(),
         bound_checks: Vec::new(),
         is_guess: false,
+        is_unused: false,
         body_want: None,
         failed: None,
         misused: resolve::Misused::default(),
