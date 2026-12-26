@@ -183,7 +183,7 @@
     void fit(Matrix x, double[] y, int classes) {
         begin(x, y, classes);
         checkComplete(x);
-        if (classes < 2) throw new IllegalArgumentException("logistic regression needs classes");
+        if (classes < 2) throw new IllegalArgumentException("logistic regression needs to know how many classes there are, as in fit(x, y, 2)");
         outputs = classes == 2 ? 1 : classes;
         width = x.cols + 1;
         boolean small = outputs * width <= 1000;     // Newton needs a matrix of this size
@@ -380,7 +380,7 @@
     void fit(Matrix x, double[] y, int classes) {
         begin(x, y, classes);
         checkComplete(x);
-        if (classes == 0) throw new IllegalArgumentException("naive Bayes needs classes");
+        if (classes == 0) throw new IllegalArgumentException("naive Bayes needs to know how many classes there are, as in fit(x, y, 2)");
         prior = new double[classes];
         mean = new Matrix(classes, x.cols);
         variance = new Matrix(classes, x.cols);

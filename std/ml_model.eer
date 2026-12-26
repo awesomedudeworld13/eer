@@ -86,6 +86,7 @@
 
     /// Every prediction begins with this.
     void checkFeatures(Matrix x) {
+        if (features == 0) throw new IllegalStateException("the model has to learn first: call fit(...)");
         if (x.cols != features) {
             throw new IllegalArgumentException("the model was trained on " + features + " features, not " + x.cols);
         }

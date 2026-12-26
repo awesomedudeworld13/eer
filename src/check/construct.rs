@@ -149,15 +149,27 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let open = fields.iter().filter(|(_, vis)| *vis != ast::Visibility::Private);
-            let known = open.map(|(f, _)| f.as_str()).chain(params.iter().map(|p| p.as_str()));
-            match closest(name.as_str(), known) {
-                Some(n) => {
-                    let message = format!("`{}` has no parameter or field `{name}`", ast.name);
-                    self.report(Diagnostic::error(span, message).help(format!("did you mean `{n}`?")));
-                    self.expr(&arg.value, None);
+            let mut known: Vec<&str> = params.iter().map(|p| p.as_str()).collect();
+            for (f, _) in open {
+                if !known.contains(&f.as_str()) {
+                    known.push(f.as_str());
                 }
-                None => own.push(arg.clone()),
             }
+            let help = match closest(name.as_str(), known.iter().copied()) {
+                Some(n) => format!("did you mean `{n}`?"),
+                None if known.len() > params.len() => {
+                    let more = if known.len() > 20 { ", ..." } else { "" };
+                    let shown: Vec<String> = known.iter().take(20).map(|n| format!("`{n}`")).collect();
+                    format!("it has {}{more}", shown.join(", "))
+                }
+                None => {
+                    own.push(arg.clone());
+                    continue;
+                }
+            };
+            let message = format!("`{}` has no parameter or field `{name}`", ast.name);
+            self.report(Diagnostic::error(span, message).help(help));
+            self.expr(&arg.value, None);
         }
         (own, set)
     }
