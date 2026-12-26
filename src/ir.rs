@@ -39,8 +39,6 @@ pub struct Local {
     pub cell: Option<CellId>,
     /// The variable is assigned after its declaration.
     pub mutated: bool,
-    /// Assigned inside a `try`, so its value must survive an exception.
-    pub in_try: bool,
     /// Declared inside an expression, as in `x instanceof Point p`.
     pub hoisted: bool,
 }
@@ -306,7 +304,6 @@ pub struct InitId(pub u32);
 pub struct Init {
     /// The class, unless this sets a variable outside of one.
     pub class: Option<u32>,
-    pub name: String,
     pub func: FuncId,
     /// The class that this one extends goes first.
     pub parent: Option<InitId>,

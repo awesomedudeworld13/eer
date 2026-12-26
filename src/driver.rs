@@ -2,7 +2,7 @@
 
 use crate::build::{self, Options};
 use crate::check::{self, Program};
-use crate::diag::{self, Diagnostic, Severity};
+use crate::diag::{self, Diagnostic};
 use crate::source::{SourceMap, Sym};
 use crate::lexer::{self, Kw, Tok, Token};
 use crate::{ast, codegen, parser};
@@ -118,10 +118,9 @@ fn fail(message: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Prints all messages and returns true if none of them is an error.
+/// Prints all mistakes and returns true if there are none.
 fn report(sources: &SourceMap, diags: &[Diagnostic]) -> bool {
     let color = std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-    let errors = diags.iter().filter(|d| d.severity == Severity::Error).count();
     const MOST: usize = 20;
     for d in diags.iter().take(MOST) {
         eprintln!("{}", diag::render(sources, d, color));
@@ -129,10 +128,12 @@ fn report(sources: &SourceMap, diags: &[Diagnostic]) -> bool {
     if diags.len() > MOST {
         eprintln!("... and {} more", diags.len() - MOST);
     }
-    if errors > 0 {
-        eprintln!("{errors} error{}", if errors == 1 { "" } else { "s" });
+    match diags.len() {
+        0 => {}
+        1 => eprintln!("1 error"),
+        n => eprintln!("{n} errors"),
     }
-    errors == 0
+    diags.is_empty()
 }
 
 /// The standard library, which is part of the compiler.

@@ -411,7 +411,7 @@ pub fn check(
         c.report(d);
     }
     let instances = c.find_instances();
-    let failed = c.diags.iter().any(|d| d.severity == crate::diag::Severity::Error);
+    let failed = !c.diags.is_empty();
     let classes = c.classes.iter().enumerate();
     let array_classes = classes
         .filter(|(_, class)| c.types.elem(class.ty).is_some())

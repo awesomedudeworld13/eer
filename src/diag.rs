@@ -3,15 +3,8 @@
 use crate::source::{SourceMap, Span};
 use std::fmt::Write;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Severity {
-    Error,
-    Warning,
-}
-
 #[derive(Clone, Debug)]
 pub struct Diagnostic {
-    pub severity: Severity,
     pub span: Span,
     pub message: String,
     /// Short text printed beside the underlined code.
@@ -25,17 +18,12 @@ pub struct Diagnostic {
 impl Diagnostic {
     pub fn error(span: Span, message: impl Into<String>) -> Diagnostic {
         Diagnostic {
-            severity: Severity::Error,
             span,
             message: message.into(),
             label: String::new(),
             help: Vec::new(),
             notes: Vec::new(),
         }
-    }
-
-    pub fn warning(span: Span, message: impl Into<String>) -> Diagnostic {
-        Diagnostic { severity: Severity::Warning, ..Diagnostic::error(span, message) }
     }
 
     pub fn label(mut self, label: impl Into<String>) -> Self {
@@ -80,12 +68,9 @@ impl Style {
 /// ```
 pub fn render(sources: &SourceMap, d: &Diagnostic, color: bool) -> String {
     let style = Style { color };
-    let (name, code) = match d.severity {
-        Severity::Error => ("error", "1;31"),
-        Severity::Warning => ("warning", "1;33"),
-    };
+    let code = "1;31";
     let mut out = String::new();
-    let _ = writeln!(out, "{}: {}", style.paint(code, name), style.paint("1", &d.message));
+    let _ = writeln!(out, "{}: {}", style.paint(code, "error"), style.paint("1", &d.message));
     render_snippet(&mut out, sources, d.span, &d.label, code, &style);
     for (span, note) in &d.notes {
         let _ = writeln!(out, "{}: {}", style.paint("1;36", "note"), note);

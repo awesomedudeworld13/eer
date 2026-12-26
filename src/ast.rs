@@ -4,9 +4,6 @@ use crate::lexer::IntSuffix;
 use crate::source::{Span, Sym};
 use std::rc::Rc;
 
-/// Identifies one place in the source tree, for facts the checker records about it.
-pub type NodeId = u32;
-
 #[derive(Debug, Default)]
 pub struct Module {
     pub imports: Vec<Import>,
@@ -333,7 +330,6 @@ impl UnOp {
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
-    pub id: NodeId,
 }
 
 #[derive(Debug, Clone)]
@@ -451,8 +447,6 @@ pub enum StmtKind {
 
 #[derive(Debug, Clone)]
 pub struct VarDecl {
-    /// `None` for `var`.
-    pub ty: Option<TypeExpr>,
     pub is_final: bool,
     pub vars: Vec<Declarator>,
 }

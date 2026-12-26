@@ -116,8 +116,8 @@ impl<'a> Checker<'a> {
     pub(crate) fn alias_at(&mut self, depth: usize, name: Sym, alias: Rc<Alias>) -> LocalId {
         let cx = &mut self.fns[depth];
         let id = LocalId(cx.locals.len() as u32);
-        let (cell, mutated, in_try, hoisted) = (None, false, false, false);
-        cx.locals.push(ir::Local { name, ty: Ty::ERROR, cell, mutated, in_try, hoisted });
+        let (cell, mutated, hoisted) = (None, false, false);
+        cx.locals.push(ir::Local { name, ty: Ty::ERROR, cell, mutated, hoisted });
         cx.info.push(LocalInfo {
             is_final: alias.is_final,
             loop_depth: 0,

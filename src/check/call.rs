@@ -9,7 +9,7 @@ use crate::ast::{Arg, BinOp, ExprKind as Ast, FuncKind, StmtKind as AstStmt, Typ
 use crate::ast::UnOp as AstUnOp;
 use crate::diag::closest;
 use crate::ir::{Callee, Expr, ExprKind, Stmt, UnOp};
-use crate::parser::{self, strip_parens};
+use crate::parser::strip_parens;
 
 /// Where the value of one parameter comes from.
 #[derive(Clone, Debug, PartialEq)]
@@ -1658,7 +1658,7 @@ impl<'a> Checker<'a> {
             let given = if is_method { &operands[1..] } else { &operands[..] };
             let args: Vec<Arg> = given
                 .iter()
-                .map(|e| Arg { name: None, value: ast::Expr { kind: Ast::Null, span: e.span, id: 0 } })
+                .map(|e| Arg { name: None, value: ast::Expr { kind: Ast::Null, span: e.span } })
                 .collect();
             let values: Vec<Option<Expr>> = given.iter().cloned().map(Some).collect();
             let mut list = Vec::new();
@@ -1758,7 +1758,7 @@ pub(crate) fn returns_value(stmts: &[ast::Stmt]) -> bool {
 
 /// Makes a syntax node for code that the compiler adds itself.
 pub(crate) fn node(kind: Ast, span: Span) -> ast::Expr {
-    ast::Expr { kind, span, id: parser::fresh_id() }
+    ast::Expr { kind, span }
 }
 
 /// Lets a statement run before an expression.

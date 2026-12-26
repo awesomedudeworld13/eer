@@ -166,7 +166,7 @@ impl<'a> Checker<'a> {
             has_effects: false,
         };
         let func = self.add_func(func, origin);
-        self.inits.push(ir::Init { class, name, func, parent });
+        self.inits.push(ir::Init { class, func, parent });
         InitId(self.inits.len() as u32 - 1)
     }
 

@@ -5,7 +5,6 @@ use crate::ast::*;
 use crate::diag::Diagnostic;
 use crate::lexer::{Kw, Tok, Token, P};
 use crate::source::{Span, Sym};
-use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -24,19 +23,6 @@ pub struct Parser {
     in_case_label: bool,
     /// The parts of the file, as positions of tokens, that may use `short` and `float`.
     hardware: Vec<std::ops::Range<usize>>,
-}
-
-thread_local! {
-    static NEXT_ID: Cell<NodeId> = const { Cell::new(1) };
-}
-
-/// Returns an id that no other syntax node has.
-pub fn fresh_id() -> NodeId {
-    NEXT_ID.with(|n| {
-        let id = n.get();
-        n.set(id + 1);
-        id
-    })
 }
 
 /// With `all_types`, `short` and `float` are allowed everywhere and not just in code for hardware.
@@ -1356,16 +1342,15 @@ impl Parser {
                 break;
             }
         }
-        if let (Tok::P(P::LParen), Some(t)) = (self.tok(), &ty) {
+        if let (Tok::P(P::LParen), Some(_)) = (self.tok(), &ty) {
             // `Point p(1, 2);` from C++, or a function inside a function.
             let name = vars[0].name;
             let d = Diagnostic::error(self.span(), "expected `=` or `;` after the variable name")
                 .help(format!("to create an object: `var {name} = new Type(...);`"))
                 .help(format!("to define a local function: `() -> int {name} = () -> {{ ... }};`"));
-            let _ = t;
             return self.fail(d);
         }
-        Ok(VarDecl { ty, is_final: mods.is_final, vars })
+        Ok(VarDecl { is_final: mods.is_final, vars })
     }
 
     /// The value after `=` in a declaration, where `{1, 2, 3}` makes an array.
@@ -1661,7 +1646,7 @@ impl Parser {
     // ----- expressions -----
 
     fn make(&self, kind: ExprKind, span: Span) -> Expr {
-        Expr { kind, span, id: fresh_id() }
+        Expr { kind, span }
     }
 
     pub fn expr(&mut self) -> PResult<Expr> {
