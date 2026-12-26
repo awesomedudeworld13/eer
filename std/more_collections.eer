@@ -162,6 +162,24 @@
     synchronized void sort(Comparator<? super T> order) { super.sort(order); }
     synchronized String toString() { return super.toString(); }
 
+    int capacity() { return Math.max(size(), 10); }
+    synchronized void setSize(int size) {
+        while (size() > size) remove(size() - 1);
+        while (size() < size) super.add((T) null);
+    }
+    synchronized void copyInto(T[] to) {
+        for (int i = 0; i < size(); i++) to[i] = get(i);
+    }
+    synchronized int indexOf(T item, int from) {
+        for (int i = from; i < size(); i++) if (Objects.equals(get(i), item)) return i;
+        return -1;
+    }
+    synchronized int lastIndexOf(T item, int from) {
+        if (from >= size()) throw new IndexOutOfBoundsException(from + " >= " + size());
+        for (int i = from; i >= 0; i--) if (Objects.equals(get(i), item)) return i;
+        return -1;
+    }
+    Enumeration<T> elements() { return new WalkEnumeration<T>(iterator()); }
     void addElement(T item) { add(item); }
     T elementAt(int index) { return get(index); }
     synchronized T firstElement() { return getFirst(); }
@@ -209,6 +227,9 @@
         return super.put(key, Objects.requireNonNull(value));
     }
     synchronized Nullable<V> putIfAbsent(K key, V value) { return super.putIfAbsent(key, Objects.requireNonNull(value)); }
+    boolean contains(V value) { return containsValue(value); }
+    Enumeration<K> keys() { return new WalkEnumeration<K>(keySet().iterator()); }
+    Enumeration<V> elements() { return new WalkEnumeration<V>(values().iterator()); }
     synchronized Nullable<V> remove(K key) { return super.remove(key); }
     synchronized void clear() { super.clear(); }
     synchronized Nullable<V> computeIfAbsent(K key, Function<? super K, ? extends Nullable<V>> make) { return super.computeIfAbsent(key, make); }
@@ -362,6 +383,27 @@
         return false;
     }
 
+    /// The numbers that are on.
+    IntStream stream() {
+        int[] all = new int[cardinality()];
+        for (int i = nextSetBit(0), k = 0; i >= 0; i = nextSetBit(i + 1)) all[k++] = i;
+        return Arrays.stream(all);
+    }
+    static BitSet valueOf(long[] words) {
+        BitSet made = new BitSet();
+        made.words = words.clone();
+        return made;
+    }
+    static BitSet valueOf(byte[] bytes) {
+        BitSet made = new BitSet(bytes.length * 8);
+        for (int i = 0; i < bytes.length; i++) made.words[i / 8] |= (bytes[i] & 255L) << i % 8 * 8;
+        return made;
+    }
+    byte[] toByteArray() {
+        byte[] bytes = new byte[(length() + 7) / 8];
+        for (int i = 0; i < bytes.length; i++) bytes[i] = (byte) (words[i / 8] >>> i % 8 * 8);
+        return bytes;
+    }
     long[] toLongArray() { return Arrays.copyOf(words, (length() + 63) / 64); }
     BitSet clone() {
         BitSet copy = new BitSet();
@@ -441,6 +483,43 @@
 @Package("java.util") interface Enumeration<T> {
     boolean hasMoreElements();
     T nextElement();
+    default Iterator<T> asIterator() { return Collections.list(this).iterator(); }
+}
+@Package("java.util") final class WalkEnumeration<T> implements Enumeration<T> {
+    private final Iterator<T> items;
+    WalkEnumeration(Iterator<T> items) { this.items = items; }
+    boolean hasMoreElements() { return items.hasNext(); }
+    T nextElement() { return items.next(); }
+}
+@Package("java.util") final class SetFromMap<T> extends AbstractSet<T> {
+    private final Map<T, Boolean> map;
+    SetFromMap(Map<T, Boolean> map) {
+        if (!map.isEmpty()) throw new IllegalArgumentException("Map is non-empty");
+        this.map = map;
+    }
+    int size() { return map.size(); }
+    boolean contains(T item) { return map.containsKey(item); }
+    boolean add(T item) { return map.put(item, true) == null; }
+    boolean remove(T item) { return map.remove(item) != null; }
+    void clear() { map.clear(); }
+    Iterator<T> iterator() { return map.keySet().iterator(); }
+}
+@Package("java.util") final class LifoQueue<T> extends AbstractCollection<T> implements Queue<T> {
+    private final Deque<T> items;
+    LifoQueue(Deque<T> items) { this.items = Objects.requireNonNull(items); }
+    int size() { return items.size(); }
+    boolean add(T item) {
+        items.addFirst(item);
+        return true;
+    }
+    boolean offer(T item) { return items.offerFirst(item); }
+    T remove() { return items.removeFirst(); }
+    Nullable<T> poll() { return items.pollFirst(); }
+    T element() { return items.getFirst(); }
+    Nullable<T> peek() { return items.peekFirst(); }
+    boolean remove(T item) { return items.remove(item); }
+    void clear() { items.clear(); }
+    Iterator<T> iterator() { return items.iterator(); }
 }
 
 // ----- enums as keys -----

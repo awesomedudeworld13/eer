@@ -47,6 +47,12 @@ i64 eer_System_currentTimeMillis(void) {
     return t.tv_sec * 1000ll + t.tv_nsec / 1000000;
 }
 
+extern char **environ;
+EerString *eer_environment(i32 index) {
+    const char *line = environ[index];
+    return line ? eer_string_checked(line, (i32) strlen(line)) : NULL;
+}
+
 i64 eer_wall_nanos(void) {
     struct timespec t;
     clock_gettime(CLOCK_REALTIME, &t);

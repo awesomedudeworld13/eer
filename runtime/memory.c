@@ -1128,6 +1128,13 @@ void eer_gc_add_thread_roots(void *start, void *end) {
 }
 
 /* Reads a number or a size such as `512m` from an environment variable. */
+/* For the class Runtime: the memory of the heap, what of it is free, and how large it may become. */
+i64 eer_gc_memory(i32 what) {
+    i64 total = (i64) heap.used * BLOCK, taken = (i64) (heap.live + heap.allocated);
+    if (what == 0) return total;
+    return what == 1 ? (total > taken ? total - taken : 0) : (i64) heap.max * BLOCK;
+}
+
 static size_t from_env(const char *name, size_t otherwise) {
     const char *text = getenv(name);
     if (!text || !*text) return otherwise;

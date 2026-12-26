@@ -219,6 +219,9 @@ final class Order {
         else Order.merge(a, from, to, order);
     }
     static <T> void parallelSort(T[] a) { sort(a); }
+    static <T> void parallelSort(T[] a, int from, int to) { sort(a, from, to); }
+    static <T> void parallelSort(T[] a, Comparator<? super T> order) { sort(a, order); }
+    static <T> void parallelSort(T[] a, int from, int to, Comparator<? super T> order) { sort(a, from, to, order); }
 
     /// Finds a value in a sorted array. If it is not there, the result is below 0.
     static <T> int binarySearch(T[] a, T value) { return binarySearch(a, 0, a.length, value); }
@@ -234,8 +237,10 @@ final class Order {
         }
         return -(low + 1);
     }
-    static <T> int binarySearch(T[] a, T value, Comparator<? super T> order) {
-        int low = 0, high = a.length - 1;
+    static <T> int binarySearch(T[] a, T value, Comparator<? super T> order) { return binarySearch(a, 0, a.length, value, order); }
+    static <T> int binarySearch(T[] a, int from, int to, T value, Comparator<? super T> order) {
+        checkRange(a.length, from, to);
+        int low = from, high = to - 1;
         while (low <= high) {
             int middle = (low + high) >>> 1;
             int found = order.compare(a[middle], value);
@@ -255,6 +260,14 @@ final class Order {
     }
     static <T> void setAll(T[] a, IntFunction<? extends T> make) {
         for (int i = 0; i < a.length; i++) a[i] = make.apply(i);
+    }
+    /// Sets all elements on all processors at the same time.
+    static <T> void parallelSetAll(T[] a, IntFunction<? extends T> make) { Parallel.run(a.length, i -> { a[i] = make.apply(i); }); }
+    /// Combines every element with all in front of it: sums become running totals.
+    static <T> void parallelPrefix(T[] a, BinaryOperator<T> combine) { parallelPrefix(a, 0, a.length, combine); }
+    static <T> void parallelPrefix(T[] a, int from, int to, BinaryOperator<T> combine) {
+        checkRange(a.length, from, to);
+        for (int i = from + 1; i < to; i++) a[i] = combine.apply(a[i - 1], a[i]);
     }
 
     /// A new array with the same elements and another length.
@@ -318,6 +331,25 @@ final class Order {
         int common = Math.min(a.length, b.length);
         for (int i = 0; i < common; i++) if (!Objects.equals(a[i], b[i])) return i;
         return a.length == b.length ? -1 : common;
+    }
+    /// The same for parts of arrays. The result counts from their beginning.
+    static <T> int mismatch(T[] a, int from, int to, T[] b, int fromB, int toB) {
+        checkRange(a.length, from, to);
+        checkRange(b.length, fromB, toB);
+        return mismatch(copyOfRange(a, from, to), copyOfRange(b, fromB, toB));
+    }
+    static <T> boolean equals(T[] a, int from, int to, T[] b, int fromB, int toB) { return mismatch(a, from, to, b, fromB, toB) < 0; }
+    static <T extends Comparable<? super T>> int compare(T[] a, int from, int to, T[] b, int fromB, int toB) {
+        checkRange(a.length, from, to);
+        checkRange(b.length, fromB, toB);
+        return compare(copyOfRange(a, from, to), copyOfRange(b, fromB, toB));
+    }
+    static <T> int compare(T[] a, T[] b, Comparator<? super T> order) {
+        for (int i = 0; i < Math.min(a.length, b.length); i++) {
+            int found = order.compare(a[i], b[i]);
+            if (found != 0) return found;
+        }
+        return a.length - b.length;
     }
     static <T extends Comparable<? super T>> int compare(T[] a, T[] b) {
         for (int i = 0; i < Math.min(a.length, b.length); i++) {
@@ -496,6 +528,18 @@ final class Order {
     static <T> List<T> emptyList() { return ArrayList.fixed(new T[0], true); }
     static <T> Set<T> emptySet() { return new HashSet<T>().freeze(); }
     static <K, V> Map<K, V> emptyMap() { return new HashMap<K, V>().freeze(); }
+    static <T> Iterator<T> emptyIterator() { return Collections.<T>emptyList().iterator(); }
+    static <T> ListIterator<T> emptyListIterator() { return Collections.<T>emptyList().listIterator(); }
+    static <T> Enumeration<T> enumeration(Collection<T> items) { return new WalkEnumeration<T>(items.iterator()); }
+    static <T> ArrayList<T> list(Enumeration<T> items) {
+        ArrayList<T> all = new ArrayList<T>();
+        while (items.hasMoreElements()) all.add(items.nextElement());
+        return all;
+    }
+    /// A set that keeps its items as the keys of a map.
+    static <T> Set<T> newSetFromMap(Map<T, Boolean> map) { return new SetFromMap<T>(map); }
+    /// A queue from which the last item comes first.
+    static <T> Queue<T> asLifoQueue(Deque<T> items) { return new LifoQueue<T>(items); }
     static <T> List<T> singletonList(T item) { return nCopies(1, item); }
     static <T> Set<T> singleton(T item) {
         HashSet<T> set = new HashSet<>();
