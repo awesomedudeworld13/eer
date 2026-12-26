@@ -629,7 +629,7 @@
 
     HashSet() { map = new HashMap<>(); }
     HashSet(int capacity) { map = new HashMap<>(capacity); }
-    HashSet(int capacity, float load) { map = new HashMap<>(capacity); }
+    HashSet(int capacity, double load) { map = new HashMap<>(capacity); }
     HashSet(Collection<? extends T> items) {
         map = new HashMap<>(items.size());
         for (T item : items) map.addKey(item, true);
@@ -1023,7 +1023,7 @@
         if (capacity < 0) throw new IllegalArgumentException("Illegal initial capacity: " + capacity);
         if (capacity > 0) reserve(capacity);
     }
-    HashMap(int capacity, float load) { this(capacity); }
+    HashMap(int capacity, double load) { this(capacity); }
     HashMap(Map<? extends K, ? extends V> others) {
         this(others.size());
         putAll(others);
@@ -1476,8 +1476,8 @@
 @Package("java.util") class LinkedHashMap<K, V> extends HashMap<K, V> implements SequencedMap<K, V> {
     LinkedHashMap() {}
     LinkedHashMap(int capacity) { super(capacity); }
-    LinkedHashMap(int capacity, float load) { super(capacity); }
-    LinkedHashMap(int capacity, float load, boolean accessOrder) {
+    LinkedHashMap(int capacity, double load) { super(capacity); }
+    LinkedHashMap(int capacity, double load, boolean accessOrder) {
         super(capacity);
         byAccess = accessOrder;
     }

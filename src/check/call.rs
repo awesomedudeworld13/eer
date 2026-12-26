@@ -3,6 +3,7 @@
 use super::access::Base;
 use super::infer::{known, Bound};
 use super::overload::Hint;
+use super::resolve::Big;
 use super::*;
 use crate::ast::{Arg, BinOp, ExprKind as Ast, FuncKind, StmtKind as AstStmt, TypeExpr};
 use crate::ast::UnOp as AstUnOp;
@@ -908,6 +909,15 @@ impl<'a> Checker<'a> {
                 if p.signed && !q.signed && !self.fits_strictly(y, x) {
                     continue;
                 }
+            }
+            // Every number that fits in a `long` fits in a `bigint`, and those in a `decimal`.
+            let size = |c: &Self, t: Ty| match c.big_kind(t) {
+                Some(Big::Decimal) => 2,
+                Some(Big::Int) => 1,
+                None => i32::from(!c.types.unboxed(t).unwrap_or(t).is_integral()) * 3,
+            };
+            if size(self, x) < size(self, y) && size(self, y) < 3 {
+                continue;
             }
             if !is_deferred(&arg.value) || !self.prefers_function(x, y, &hints[i]) {
                 return false;

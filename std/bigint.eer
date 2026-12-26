@@ -1,0 +1,637 @@
+// Whole numbers of any size.
+
+/// A whole number that can be as large as it needs to be, so that it never overflows:
+///
+///     bigint total = 1;
+///     for (int i = 1; i <= 100; i++) total *= i;
+///
+/// It is a number like `int` and `long`: it starts at 0 and is never `null`. `BigInt` is the same
+/// with `null`, as `Integer` is for `int`. An `int` or a `long` becomes a `bigint` where one is
+/// needed; the other way round takes a cast, which keeps the lowest bits.
+///
+/// Numbers that fit in a `long` are stored as one, which takes no memory of its own.
+@Package("java.math") struct bigint implements Comparable<bigint>, LongNumber {
+    /// The number, or only its sign (1 or -1) if it is too large for a `long`.
+    private final long value;
+    /// The 64-bit digits of a large number without its sign, the lowest one first.
+    private final ulong[] digits;
+
+    static final bigint ZERO = 0, ONE = 1, TWO = 2, TEN = 10;
+    private static final ulong[] NONE = {};
+    /// As in runtime/bigint.c.
+    private static final int KARATSUBA = 40;
+
+    @Implicit @Inline bigint(long value) { this(value, null); }
+    @Implicit bigint(ulong value) { this(of(1, new ulong[] {value})); }
+    bigint(String text) { this(parse(text, 10)); }
+    bigint(String text, int base) { this(parse(text, base)); }
+    /// A random number with at most this many bits.
+    bigint(int bits, Random random) { this(random(bits, random)); }
+    /// Reads what `toByteArray` gives.
+    bigint(byte[] bytes) { this(ofBytes(bytes)); }
+    private @Inline bigint(bigint other) { this(other.value, other.digits); }
+    private @Inline bigint(long value, ulong[] digits) {
+        this.value = value;
+        this.digits = digits;
+    }
+
+    static bigint valueOf(long value) { return value; }
+    static bigint valueOf(String text) { return parse(text, 10); }
+
+    // ----- between the two ways to store a number -----
+
+    /// The number with these digits, of which the highest can be 0.
+    private static bigint of(long sign, ulong[] digits) {
+        int n = digits.length;
+        while (n > 0 && digits[n - 1] == 0) n--;
+        if (n == 0) return 0L;
+        if (n == 1) {
+            ulong low = digits[0];
+            if (low <= 0x7FFF_FFFF_FFFF_FFFFUL) return sign < 0 ? -(long) low : (long) low;
+            if (sign < 0 && low == 0x8000_0000_0000_0000UL) return Long.MIN_VALUE;
+        }
+        return new bigint(sign, n == digits.length ? digits : cut(digits, n));
+    }
+    private static ulong[] cut(ulong[] digits, int size) {
+        ulong[] part = new ulong[size];
+        System.arraycopy(digits, 0, part, 0, Math.min(size, digits.length));
+        return part;
+    }
+    private ulong[] magnitude() {
+        if (digits != null) return digits;
+        return value == 0 ? NONE : new ulong[] {(ulong) (value < 0 ? -value : value)};
+    }
+
+    @Pure @Symbol("eer_big_compare") private static native int compare(ulong[] a, ulong[] b);
+    @Pure @Symbol("eer_big_add") private static native ulong add(ulong[] to, ulong[] a, ulong[] b);
+    @Pure @Symbol("eer_big_subtract") private static native void subtract(ulong[] to, ulong[] a, ulong[] b);
+    @Pure @Symbol("eer_big_multiply") private static native void multiply(ulong[] to, ulong[] a, ulong[] b, ulong[] space);
+    @Pure @Symbol("eer_big_divideBy") private static native ulong divideBy(ulong[] to, ulong[] a, ulong by);
+    @Pure @Symbol("eer_big_divide") private static native void divide(ulong[] to, ulong[] rest, ulong[] a, ulong[] b, ulong[] space);
+    @Pure @Symbol("eer_big_shiftLeft") private static native void shiftLeft(ulong[] to, ulong[] a, int by);
+    @Pure @Symbol("eer_big_shiftRight") private static native void shiftRight(ulong[] to, ulong[] a, int by);
+    @Pure @Symbol("eer_big_encode") private static native void encode(ubyte[] to, int start, int end, ulong[] number, int base);
+    @Pure @Symbol("eer_big_decode") private static native void decode(ulong[] to, String text, int from, int end, int base);
+    @Pure @Symbol("eer_big_multiplyMod") private static native ulong multiplyMod(ulong a, ulong b, ulong m);
+
+    // ----- operators -----
+
+    @Inline static bigint operator+(bigint a, bigint b) {
+        long sum = a.value + b.value;
+        if (a.digits == null && b.digits == null && ((a.value ^ sum) & (b.value ^ sum)) >= 0) return new bigint(sum);
+        return addLarge(a, b, b.signum());
+    }
+    @Inline static bigint operator-(bigint a, bigint b) {
+        long rest = a.value - b.value;
+        if (a.digits == null && b.digits == null && ((a.value ^ b.value) & (a.value ^ rest)) >= 0) return new bigint(rest);
+        return addLarge(a, b, -b.signum());
+    }
+    @Inline static bigint operator*(bigint a, bigint b) {
+        if (a.digits == null && b.digits == null) {
+            long product = a.value * b.value;
+            if (Math.multiplyHigh(a.value, b.value) == product >> 63) return new bigint(product);
+        }
+        return multiplyLarge(a, b);
+    }
+    /// Rounds towards 0, like `/` for an `int`.
+    @Inline static bigint operator/(bigint a, bigint b) {
+        if (a.digits == null && b.digits == null && b.value != 0 && b.value != -1) return new bigint(a.value / b.value);
+        return divideLarge(a, b, false);
+    }
+    /// Has the sign of `a`, like `%` for an `int`.
+    @Inline static bigint operator%(bigint a, bigint b) {
+        if (a.digits == null && b.digits == null && b.value != 0 && b.value != -1) return new bigint(a.value % b.value);
+        return divideLarge(a, b, true);
+    }
+    static bigint operator-(bigint a) {
+        if (a.digits == null) return a.value == Long.MIN_VALUE ? new bigint((ulong) a.value) : new bigint(-a.value);
+        return of(-a.value, a.digits);
+    }
+
+    static bigint operator+(bigint a) { return a; }
+
+    @Inline static boolean operator<(bigint a, bigint b) {
+        return a.digits == null && b.digits == null ? a.value < b.value : a.compareTo(b) < 0;
+    }
+    @Inline static boolean operator==(bigint a, bigint b) {
+        return a.value == b.value && (a.digits == null) == (b.digits == null)
+            && (a.digits == null || compare(a.digits, b.digits) == 0);
+    }
+
+    static bigint operator<<(bigint a, int by) {
+        if (by < 0) return a >> -by;
+        if (a.digits == null) {
+            if (a.value == 0) return a;
+            if (by < 63 && a.value << by >> by == a.value) return a.value << by;
+        }
+        ulong[] digits = a.magnitude();
+        ulong[] result = new ulong[Math.addExact(digits.length, by / 64 + 1)];
+        shiftLeft(result, digits, by);
+        return of(a.signum(), result);
+    }
+    /// Rounds down, like `>>` for an `int`.
+    static bigint operator>>(bigint a, int by) {
+        if (by < 0) return a << -by;
+        if (a.digits == null) return a.value >> Math.min(by, 63);
+        if (a.value < 0) return ~(~a >> by);
+        int size = a.digits.length - by / 64;
+        if (size <= 0) return 0;
+        ulong[] result = new ulong[size];
+        shiftRight(result, a.digits, by);
+        return of(1, result);
+    }
+
+    // These see a negative number as one with endless ones in front, like those for an `int`.
+    static bigint operator~(bigint a) { return a.digits == null ? new bigint(~a.value) : -a - 1; }
+    static bigint operator&(bigint a, bigint b) {
+        if (a.digits == null && b.digits == null) return a.value & b.value;
+        return combine(a, b, (x, y) -> x & y);
+    }
+    static bigint operator|(bigint a, bigint b) {
+        if (a.digits == null && b.digits == null) return a.value | b.value;
+        return combine(a, b, (x, y) -> x | y);
+    }
+    static bigint operator^(bigint a, bigint b) {
+        if (a.digits == null && b.digits == null) return a.value ^ b.value;
+        return combine(a, b, (x, y) -> x ^ y);
+    }
+
+    // ----- the same for large numbers -----
+
+    private static bigint addLarge(bigint a, bigint b, int bSign) {
+        int aSign = a.signum();
+        if (bSign == 0) return a;
+        ulong[] x = a.magnitude(), y = b.magnitude();
+        if (aSign == 0) return of(bSign, y);
+        if (aSign == bSign) {
+            if (x.length < y.length) {
+                ulong[] longer = y;
+                y = x;
+                x = longer;
+            }
+            ulong[] sum = new ulong[x.length];
+            ulong carry = add(sum, x, y);
+            if (carry != 0) {
+                sum = cut(sum, x.length + 1);
+                sum[x.length] = carry;
+            }
+            return of(aSign, sum);
+        }
+        int order = compare(x, y);
+        if (order == 0) return 0;
+        ulong[] rest = new ulong[Math.max(x.length, y.length)];
+        if (order > 0) subtract(rest, x, y);
+        else subtract(rest, y, x);
+        return of(order > 0 ? aSign : bSign, rest);
+    }
+
+    private static bigint multiplyLarge(bigint a, bigint b) {
+        if (a.isZero() || b.isZero()) return 0;
+        return of(a.signum() * b.signum(), product(a.magnitude(), b.magnitude()));
+    }
+    private static ulong[] product(ulong[] x, ulong[] y) {
+        if (x.length < y.length) return product(y, x);
+        ulong[] result = new ulong[Math.addExact(x.length, y.length)];
+        multiply(result, x, y, y.length < KARATSUBA ? NONE : new ulong[6 * y.length + 400]);
+        return result;
+    }
+
+    private static bigint divideLarge(bigint a, bigint b, boolean wantsRest) {
+        if (b.isZero()) throw new ArithmeticException("BigInteger divide by zero");
+        ulong[] x = a.magnitude(), y = b.magnitude();
+        int sign = a.signum() * b.signum();
+        if (compare(x, y) < 0) return wantsRest ? a : 0;
+        if (y.length == 1) {
+            ulong[] quotient = new ulong[x.length];
+            ulong rest = divideBy(quotient, x, y[0]);
+            return wantsRest ? of(a.signum(), new ulong[] {rest}) : of(sign, quotient);
+        }
+        ulong[] quotient = new ulong[x.length - y.length + 1], rest = new ulong[x.length + 1];
+        divide(quotient, rest, x, y, new ulong[y.length]);
+        return wantsRest ? of(a.signum(), rest) : of(sign, quotient);
+    }
+
+    /// The 64-bit digit at some place of a number with endless ones or zeros in front.
+    private ulong digit(int at) {
+        if (digits == null) return (ulong) (at == 0 ? value : value >> 63);
+        if (value > 0) return at < digits.length ? digits[at] : 0UL;
+        if (at >= digits.length) return ~0UL;
+        for (int i = 0; i < at; i++) if (digits[i] != 0) return ~digits[at];
+        return (ulong) -(long) digits[at];
+    }
+    @Inline private static bigint combine(bigint a, bigint b, (ulong, ulong) -> ulong how) {
+        int size = Math.max(a.magnitude().length, b.magnitude().length) + 1;
+        ulong[] result = new ulong[size];
+        ulong[] x = a.twos(size), y = b.twos(size);
+        for (int i = 0; i < size; i++) result[i] = how(x[i], y[i]);
+        return ofTwos(result);
+    }
+    private ulong[] twos(int size) {
+        ulong[] all = new ulong[size];
+        ulong[] mine = magnitude();
+        boolean carry = value < 0;
+        for (int i = 0; i < size; i++) {
+            ulong digit = i < mine.length ? mine[i] : 0UL;
+            if (value < 0) {
+                digit = ~digit;
+                if (carry) digit += 1;
+                carry = carry && digit == 0;
+            }
+            all[i] = digit;
+        }
+        return all;
+    }
+    /// A number from its digits with endless ones or zeros in front.
+    private static bigint ofTwos(ulong[] result) {
+        if ((long) result[result.length - 1] >= 0) return of(1, result);
+        boolean carry = true;
+        for (int i = 0; i < result.length; i++) {
+            result[i] = ~result[i];
+            if (carry) {
+                result[i] += 1;
+                carry = result[i] == 0;
+            }
+        }
+        return of(-1, result);
+    }
+
+    // ----- what a number is like -----
+
+    int signum() { return digits != null ? (int) value : Long.signum(value); }
+    boolean isZero() { return value == 0; }
+    boolean isNegative() { return value < 0; }
+    boolean isEven() { return digits == null ? (value & 1) == 0 : (digits[0] & 1) == 0; }
+    int compareTo(bigint other) {
+        if (digits == null && other.digits == null) return Long.compare(value, other.value);
+        if (digits == null) return other.value > 0 ? -1 : 1;
+        if (other.digits == null || value != other.value) return value > 0 ? 1 : -1;
+        return value > 0 ? compare(digits, other.digits) : compare(other.digits, digits);
+    }
+    boolean equals(Object other) { return other instanceof bigint b && this == b; }
+    int hashCode() {
+        ulong[] all = magnitude();
+        int hash = 0;
+        for (int i = all.length - 1; i >= 0; i--) {
+            int high = (int) (all[i] >> 32), low = (int) all[i];
+            if (hash != 0 || high != 0) hash = hash * 31 + high;
+            hash = hash * 31 + low;
+        }
+        return hash * signum();
+    }
+
+    /// How many bits the number needs without a sign, so that it is less than 2 to this power.
+    int bitLength() {
+        if (digits == null) return 64 - Long.numberOfLeadingZeros(value < 0 ? ~value : value);
+        int n = digits.length, bits = 64 * n - Long.numberOfLeadingZeros((long) digits[n - 1]);
+        // -8 needs as many bits as 7.
+        return value < 0 && lowestOneBit() == bits - 1 ? bits - 1 : bits;
+    }
+    /// How many bits differ from the sign.
+    int bitCount() {
+        if (digits == null) return Long.bitCount(value < 0 ? ~value : value);
+        int count = 0;
+        for (ulong digit : digits) count += Long.bitCount((long) digit);
+        return value < 0 ? count + lowestOneBit() - 1 : count;
+    }
+    /// The place of the lowest 1, or -1 for the number 0.
+    int lowestOneBit() {
+        if (digits == null) return value == 0 ? -1 : Long.numberOfTrailingZeros(value);
+        int i = 0;
+        while (digits[i] == 0) i++;
+        return 64 * i + Long.numberOfTrailingZeros((long) digits[i]);
+    }
+    int getLowestSetBit() { return lowestOneBit(); }
+    boolean testBit(int at) {
+        checkBit(at);
+        return (digit(at / 64) >> at % 64 & 1) != 0;
+    }
+    bigint setBit(int at) { return testBit(at) ? this : this + (ONE << at); }
+    bigint clearBit(int at) { return testBit(at) ? this - (ONE << at) : this; }
+    bigint flipBit(int at) { return testBit(at) ? clearBit(at) : setBit(at); }
+    private static void checkBit(int at) {
+        if (at < 0) throw new ArithmeticException("Negative bit address");
+    }
+
+    // ----- arithmetic -----
+
+    bigint add(bigint other) { return this + other; }
+    bigint subtract(bigint other) { return this - other; }
+    bigint multiply(bigint other) { return this * other; }
+    bigint divide(bigint other) { return this / other; }
+    bigint remainder(bigint other) { return this % other; }
+    BigInt[] divideAndRemainder(bigint other) {
+        bigint quotient = this / other;
+        return new BigInt[] {quotient, this - quotient * other};
+    }
+    bigint negate() { return -this; }
+    bigint abs() { return isNegative() ? -this : this; }
+    bigint min(bigint other) { return other < this ? other : this; }
+    bigint max(bigint other) { return this < other ? other : this; }
+    bigint and(bigint other) { return this & other; }
+    bigint or(bigint other) { return this | other; }
+    bigint xor(bigint other) { return this ^ other; }
+    bigint not() { return ~this; }
+    bigint andNot(bigint other) { return this & ~other; }
+    bigint shiftLeft(int by) { return this << by; }
+    bigint shiftRight(int by) { return this >> by; }
+
+    bigint pow(int exponent) {
+        if (exponent < 0) throw new ArithmeticException("Negative exponent");
+        if (digits == null && value == 2) return ONE << exponent;
+        bigint result = 1, base = this;
+        while (true) {
+            if ((exponent & 1) != 0) result *= base;
+            exponent >>= 1;
+            if (exponent == 0) return result;
+            base *= base;
+        }
+    }
+
+    /// The remainder that is never negative.
+    bigint mod(bigint m) {
+        if (m.signum() <= 0) throw new ArithmeticException("BigInteger: modulus not positive");
+        bigint rest = this % m;
+        return rest.isNegative() ? rest + m : rest;
+    }
+
+    /// `pow(exponent).mod(m)`, without ever holding a number much larger than `m`.
+    bigint modPow(bigint exponent, bigint m) {
+        if (m.signum() <= 0) throw new ArithmeticException("BigInteger: modulus not positive");
+        if (exponent.isNegative()) return modInverse(m).modPow(-exponent, m);
+        if (m == 1) return 0;
+        bigint base = mod(m), result = 1;
+        if (m.digits == null) {
+            ulong mod = (ulong) m.value, b = (ulong) base.value, r = 1;
+            for (int i = exponent.bitLength() - 1; i >= 0; i--) {
+                r = multiplyMod(r, r, mod);
+                if (exponent.testBit(i)) r = multiplyMod(r, b, mod);
+            }
+            return (long) r;
+        }
+        for (int i = exponent.bitLength() - 1; i >= 0; i--) {
+            result = result * result % m;
+            if (exponent.testBit(i)) result = result * base % m;
+        }
+        return result;
+    }
+
+    /// The number that gives 1 when multiplied with this one, modulo `m`.
+    bigint modInverse(bigint m) {
+        if (m.signum() <= 0) throw new ArithmeticException("BigInteger: modulus not positive");
+        if (m == 1) return 0;
+        bigint a = mod(m), b = m, x = 1, y = 0;
+        while (!a.isZero()) {
+            bigint q = b / a;
+            bigint nextA = b - q * a, nextX = y - q * x;
+            b = a;
+            a = nextA;
+            y = x;
+            x = nextX;
+        }
+        if (b != 1) throw new ArithmeticException("BigInteger not invertible.");
+        return y.isNegative() ? y + m : y;
+    }
+
+    /// The largest number that divides both. It is never negative.
+    bigint gcd(bigint other) {
+        bigint a = abs(), b = other.abs();
+        while (!b.isZero()) {
+            if (a.digits == null && b.digits == null) {
+                long x = a.value, y = b.value;
+                while (y != 0) {
+                    long rest = x % y;
+                    x = y;
+                    y = rest;
+                }
+                return x;
+            }
+            bigint rest = a % b;
+            a = b;
+            b = rest;
+        }
+        return a;
+    }
+    /// The smallest number that both divide.
+    bigint lcm(bigint other) { return isZero() || other.isZero() ? 0 : (this / gcd(other) * other).abs(); }
+
+    /// The largest number whose square is not above this one.
+    bigint sqrt() {
+        if (isNegative()) throw new ArithmeticException("Negative BigInteger");
+        if (isZero()) return 0;
+        // Each step of Newton's method gets closer from above.
+        bigint guess = ONE << (bitLength() + 1) / 2;
+        while (true) {
+            bigint next = (guess + this / guess) >> 1;
+            if (next >= guess) return guess;
+            guess = next;
+        }
+    }
+
+    private static final int[] SMALL_PRIMES = {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71};
+
+    /// Whether this is a prime number. The answer is certain for numbers below 3 * 10^24. Above
+    /// that, it is wrong with a chance of less than one in 2^`certainty`.
+    boolean isProbablePrime(int certainty) {
+        bigint n = abs();
+        if (n < 2) return false;
+        for (int p : SMALL_PRIMES) if ((n % p).isZero()) return n == p;
+        if (n < 5041) return true;
+        // Miller and Rabin's test.
+        bigint less = n - 1;
+        int twos = less.lowestOneBit();
+        bigint odd = less >> twos;
+        int rounds = Math.max(13, Math.min(certainty / 2 + 1, 64));
+        for (int i = 0; i < rounds; i++) {
+            bigint base = i < SMALL_PRIMES.length ? SMALL_PRIMES[i] : random(n.bitLength() - 1, new Random(i)) + 2;
+            bigint x = base.modPow(odd, n);
+            boolean isFine = x == 1 || x == less;
+            for (int j = 1; j < twos && !isFine; j++) {
+                x = x * x % n;
+                isFine = x == less;
+            }
+            if (!isFine) return false;
+        }
+        return true;
+    }
+    boolean isPrime() { return isProbablePrime(100); }
+    bigint nextProbablePrime() {
+        if (isNegative()) throw new ArithmeticException("start < 0: " + this);
+        if (this < 2) return 2;
+        bigint next = this + (isEven() ? 1 : 2);
+        while (!next.isProbablePrime(100)) next += 2;
+        return next;
+    }
+    static bigint probablePrime(int bits, Random random) {
+        if (bits < 2) throw new ArithmeticException("bitLength < 2");
+        while (true) {
+            bigint candidate = random(bits, random).setBit(bits - 1);
+            if (bits > 2) candidate = candidate.setBit(0);
+            if (candidate.isProbablePrime(100)) return candidate;
+        }
+    }
+
+    /// A random number of at most so many bits.
+    static bigint random(int bits, Random random) {
+        if (bits < 0) throw new IllegalArgumentException("numBits must be non-negative");
+        ulong[] digits = new ulong[(bits + 63) / 64];
+        for (int i = 0; i < digits.length; i++) digits[i] = (ulong) random.nextLong();
+        if (bits % 64 != 0) digits[digits.length - 1] >>= 64 - bits % 64;
+        return of(1, digits);
+    }
+
+    // ----- to and from other numbers -----
+
+    long longValue() { return digits == null ? value : (long) digit(0); }
+    int intValue() { return (int) longValue(); }
+    short shortValue() { return (short) longValue(); }
+    byte byteValue() { return (byte) longValue(); }
+    double doubleValue() {
+        if (digits == null) return value;
+        int more = 64 * digits.length - Long.numberOfLeadingZeros((long) digits[digits.length - 1]) - 64;
+        if (more > 1000) return value * Double.POSITIVE_INFINITY;
+        // The highest 64 bits, of which the last says whether anything follows, so that the
+        // result is rounded only once and correctly.
+        ulong top = (abs() >> more).magnitude()[0];
+        if (lowestOneBit() < more) top |= 1;
+        return Math.scalb((double) top, more) * value;
+    }
+    float floatValue() {
+        if (digits == null) return value;
+        int more = abs().bitLength() - 64;
+        if (more > 100) return (float) (value * Double.POSITIVE_INFINITY);
+        ulong top = (abs() >> more).magnitude()[0];
+        if (lowestOneBit() < more) top |= 1;
+        return (float) Math.scalb((float) top, more) * value;
+    }
+    /// Cuts off what is behind the point.
+    static bigint from(double x) {
+        if (!Double.isFinite(x)) throw new ArithmeticException(x + " is not a number that a bigint can hold");
+        if (Math.abs(x) < 9e18) return (long) x;
+        int power = Math.getExponent(x) - 52;
+        return (bigint) (long) Math.scalb(x, -power) << power;
+    }
+
+    private void check(boolean fits, String type) {
+        if (!fits) throw new ArithmeticException("BigInteger out of " + type + " range");
+    }
+    long longValueExact() {
+        check(digits == null, "long");
+        return value;
+    }
+    int intValueExact() {
+        check(digits == null && value == (int) value, "int");
+        return (int) value;
+    }
+    short shortValueExact() {
+        check(digits == null && value == (short) value, "short");
+        return (short) value;
+    }
+    byte byteValueExact() {
+        check(digits == null && value == (byte) value, "byte");
+        return (byte) value;
+    }
+
+    /// The bytes of the number, the highest one first. The first bit is the sign.
+    byte[] toByteArray() {
+        byte[] bytes = new byte[bitLength() / 8 + 1];
+        for (int i = 0; i < bytes.length; i++) bytes[bytes.length - 1 - i] = (byte) (digit(i / 8) >> 8 * (i % 8));
+        return bytes;
+    }
+    private static bigint ofBytes(byte[] bytes) {
+        if (bytes.length == 0) throw new NumberFormatException("Zero length BigInteger");
+        ulong[] all = new ulong[bytes.length / 8 + 1];
+        if (bytes[0] < 0) Arrays.fill(all, ~0UL);
+        for (int i = 0; i < bytes.length; i++) {
+            int shift = 8 * (i % 8);
+            all[i / 8] = all[i / 8] & ~(0xFFUL << shift) | (ulong) (ubyte) bytes[bytes.length - 1 - i] << shift;
+        }
+        return ofTwos(all);
+    }
+
+    // ----- text -----
+
+    String toString() { return digits == null ? String.valueOf(value) : toString(10); }
+    String toString(int base) {
+        if (base < 2 || base > 36) base = 10;
+        if (digits == null) return Long.toString(value, base);
+        return value < 0 ? "-" + digits(base) : digits(base);
+    }
+
+    /// How many places of a base fit in 64 bits.
+    private static int placesOf(int base) {
+        int places = 0;
+        for (ulong rest = ~0UL; rest >= (ulong) base; rest /= (ulong) base) places++;
+        return places;
+    }
+
+    /// The digits without a sign.
+    String digits(int base) {
+        ulong[] all = magnitude();
+        if (all.length == 0) return "0";
+        // Numbers are split into halves with this many places, then those into halves and so on.
+        int places = placesOf(base);
+        ArrayList<bigint> powers = new ArrayList<bigint>();
+        bigint rest = abs(), power = ((bigint) base).pow(places);
+        while (power <= rest) {
+            powers.add(power);
+            if (2 * power.bitLength() - 1 > rest.bitLength()) break;
+            power *= power;
+        }
+        int size = Math.multiplyExact(places, 1 << powers.size());
+        ubyte[] text = new ubyte[size];
+        rest.write(text, 0, size, powers, base);
+        int start = 0;
+        while (text[start] == '0') start++;
+        return String.fromBytes(text, start, size);
+    }
+    private void write(ubyte[] text, int from, int to, ArrayList<bigint> powers, int base) {
+        ulong[] all = magnitude();
+        int places = placesOf(base);
+        if (all.length <= 30 || to - from <= places) {
+            encode(text, from, to, all == digits ? all.clone() : all, base);
+            return;
+        }
+        int middle = (from + to) >>> 1, level = 0;
+        for (int half = (to - from) / 2; half > places; half /= 2) level++;
+        bigint quotient = this / powers[level];
+        quotient.write(text, from, middle, powers, base);
+        (this - quotient * powers[level]).write(text, middle, to, powers, base);
+    }
+
+    static bigint parse(String text) { return parse(text, 10); }
+    static bigint parse(String text, int base) {
+        int size = text.length();
+        if (base < 2 || base > 36) throw new NumberFormatException("Radix out of range");
+        if (size == 0) throw new NumberFormatException("Zero length BigInteger");
+        char first = text.charAt(0);
+        int start = first == '-' || first == '+' ? 1 : 0;
+        if (start == size) throw new NumberFormatException("Zero length BigInteger");
+        for (int i = start; i < size; i++) {
+            char c = text.charAt(i);
+            if (c == '-' || c == '+') throw new NumberFormatException("Illegal embedded sign character");
+            if (Character.digit(c, base) < 0) throw new NumberFormatException("For input string: \"" + text + "\"");
+            if (c > 'z') return parse(plain(text), base); // digits of another script
+        }
+        if (size - start <= 11) return Long.parseLong(text, base);
+        bigint result = read(text, start, size, base, placesOf(base));
+        return first == '-' ? -result : result;
+    }
+    private static String plain(String text) {
+        StringBuilder out = new StringBuilder();
+        for (char c : text.toCharArray()) out.append(c > 'z' ? Character.forDigit(Character.digit(c, 36), 36) : c);
+        return out.toString();
+    }
+    private static bigint read(String text, int from, int to, int base, int places) {
+        int count = to - from;
+        if (count <= 1500) {
+            ulong[] digits = new ulong[count / places + 1];
+            decode(digits, text, from, to, base);
+            return of(1, digits);
+        }
+        int low = places;
+        while (low * 2 < count) low *= 2;
+        return read(text, from, to - low, base, places) * ((bigint) base).pow(low) + read(text, to - low, to, base, places);
+    }
+    /// A number in a program that is too large for a `long`.
+    private static bigint literal(String text, int base) { return parse(text, base); }
+}

@@ -32,6 +32,26 @@ pub(crate) struct Special {
     /// `Integer` for `int` and so on.
     pub wrappers: HashMap<Ty, ClassTemplateId>,
     pub wrapped: HashMap<ClassTemplateId, Ty>,
+    pub bigint: Option<ClassTemplateId>,
+    pub decimal: Option<ClassTemplateId>,
+}
+
+/// The numbers of any size, which are structs in the standard library.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Big {
+    Int,
+    Decimal,
+}
+
+/// The struct for a name that can also be `null`. The last two are for Java's code.
+fn big_wrapper(name: &str, is_java: bool) -> Option<&'static str> {
+    match name {
+        "BigInt" => Some("bigint"),
+        "Decimal" => Some("decimal"),
+        "BigInteger" if is_java => Some("bigint"),
+        "BigDecimal" if is_java => Some("decimal"),
+        _ => None,
+    }
 }
 
 /// A generic class or function whose type arguments must keep to the bounds of its declaration.
@@ -59,6 +79,8 @@ impl<'a> Checker<'a> {
         self.special.arrays = find(self, "Arrays");
         self.special.collections = find(self, "Collections");
         self.special.converted = ["Collection", "Map"].into_iter().filter_map(|n| find(self, n)).collect();
+        self.special.bigint = find(self, "bigint");
+        self.special.decimal = find(self, "decimal");
         self.special.enumeration = find(self, "Enum");
         self.special.iterable = find(self, "Iterable");
         self.special.iterator = find(self, "Iterator");
@@ -100,6 +122,13 @@ impl<'a> Checker<'a> {
                         self.types.plain(ty)
                     }
                     TypeName::Class(id, outer) => {
+                        // `BigInt` is a `bigint` that can be `null`.
+                        let is_big = Some(id) == self.special.bigint || Some(id) == self.special.decimal;
+                        if is_big && big_wrapper(path.last().unwrap().as_str(), true).is_some() {
+                            let ty = self.class_type(id, outer, args, t.span);
+                            return self.types.nullable(ty);
+                        }
+                        self.reject_exact_wrapper(id, t.span);
                         if !used && args.iter().any(|a| self.types.is_any(*a)) {
                             self.settle_wildcards(id, outer, written, &mut args);
                         }
@@ -144,6 +173,31 @@ impl<'a> Checker<'a> {
                 self.error(t.span, "`?` is only allowed between `<` and `>`");
                 Ty::ERROR
             }
+        }
+    }
+
+    /// `Short` and `Float` go with `short` and `float`, which are only for hardware code.
+    fn reject_exact_wrapper(&mut self, id: ClassTemplateId, span: Span) {
+        if self.env.file == STD || self.files[self.env.file].is_java || self.sources.is_std(span) {
+            return;
+        }
+        let instead = match self.special.wrapped.get(&id) {
+            Some(&(Ty::SHORT | Ty::USHORT)) => "Integer",
+            Some(&Ty::FLOAT) => "Double",
+            _ => return,
+        };
+        let name = &self.class_templates[id.0 as usize].name;
+        self.error(span, format!("`{name}` is only for hardware code; use `{instead}`"));
+    }
+
+    /// Which number of any size a type is.
+    pub(crate) fn big_number(&self, ty: Ty) -> Option<Big> {
+        let TyKind::Struct(c) = self.types.kind(ty) else { return None };
+        let template = Some(self.class(*c).template);
+        match () {
+            _ if template == self.special.bigint => Some(Big::Int),
+            _ if template == self.special.decimal => Some(Big::Decimal),
+            _ => None,
         }
     }
 
@@ -465,7 +519,10 @@ impl<'a> Checker<'a> {
                 return Some(found);
             }
         }
-        let id = self.search_order().find_map(|f| self.files[f].classes.get(&name).copied())?;
+        let find = |c: &Self, name: Sym| c.search_order().find_map(|f| c.files[f].classes.get(&name).copied());
+        let is_java = self.files[self.env.file].is_java;
+        let id = find(self, name)
+            .or_else(|| find(self, Sym::new(big_wrapper(name.as_str(), is_java)?)))?;
         Some(TypeName::Class(id, None))
     }
 
@@ -495,14 +552,15 @@ impl<'a> Checker<'a> {
             "u64" | "uint64_t" | "size_t" => Some("ulong"),
             "i8" | "int8_t" => Some("byte"),
             "i16" | "int16_t" => Some("short"),
+            "BigInteger" => Some("bigint"),
+            "BigDecimal" => Some("decimal"),
             "i32" | "int32_t" => Some("int"),
             "i64" | "int64_t" => Some("long"),
             "f32" => Some("float"),
             "f64" => Some("double"),
             _ => {
                 let mut known = vec![
-                    "boolean", "char", "byte", "short", "int", "long", "ubyte", "ushort", "uint",
-                    "ulong", "float", "double",
+                    "boolean", "char", "byte", "int", "long", "ubyte", "uint", "ulong", "double",
                 ];
                 for f in &self.files {
                     known.extend(f.classes.keys().map(|s| s.as_str()));

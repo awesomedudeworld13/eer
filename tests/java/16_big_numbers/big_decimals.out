@@ -1,0 +1,48 @@
+-7555610556204766605
+-7760094994214569919
+-2021827996588676950
+8321632078809302934
+6063428489484976068
+-8136464567609693966
+0 -> 0 0 0 1 0
+0.00 -> 0.00 0.00 2 1 0
+1 -> 1 1 0 1 1
+-1.50 -> -1.50 -1.50 2 3 -1.5
+100 -> 100 100 0 3 1E+2
+1E3 -> 1E+3 1000 -3 1 1E+3
+1.23E-10 -> 1.23E-10 0.000000000123 12 3 1.23E-10
+0.000001 -> 0.000001 0.000001 6 1 0.000001
+0.0000001 -> 1E-7 0.0000001 7 1 1E-7
+123.4e5 -> 1.234E+7 12340000 -4 4 1.234E+7
+-.5 -> -0.5 -0.5 1 1 -0.5
+5. -> 5 5 0 1 5
+0E7 -> 0E+7 0 -7 1 0
+UP: 6 3 2 2 1 -1 -2 -2 -3 -6
+DOWN: 5 2 1 1 1 -1 -1 -1 -2 -5
+CEILING: 6 3 2 2 1 -1 -1 -1 -2 -5
+FLOOR: 5 2 1 1 1 -1 -2 -2 -3 -6
+HALF_UP: 6 3 2 1 1 -1 -1 -2 -3 -6
+HALF_DOWN: 5 2 2 1 1 -1 -1 -2 -2 -5
+HALF_EVEN: 6 2 2 1 1 -1 -1 -2 -2 -6
+UNNECESSARY:  (Rounding necessary)  (Rounding necessary)  (Rounding necessary)  (Rounding necessary) 1 -1  (Rounding necessary)  (Rounding necessary)  (Rounding necessary)  (Rounding necessary)
+0.125 2.00 2.5E+4
+0.33333 0.3333333333333333 1
+0.1 100.0 12.34 5
+0.1000000000000000055511151231257827021181583404541015625 -2.5 99999999999999991611392 3
+1.4142135623730950488016887242096980785696718753769 0.5 4.00
+true 0
+[-5.0, 2.5] 0.01
+precision=7 roundingMode=HALF_EVEN | precision=5 roundingMode=HALF_UP 1.23457E+8
+1516.22 1516.22 1,516.22     1516.2|1516.2    |001516.220|+1516|1.516220e+03|1516
+[null, null]
+4.20 -2
+[3.10, 3.1, 0, -2]
+third: java.lang.ArithmeticException: Non-terminating decimal expansion; no exact representable decimal result.
+zero: java.lang.ArithmeticException: Division by zero
+zeros: java.lang.ArithmeticException: Division undefined
+rounding: java.lang.ArithmeticException: Rounding necessary
+exact: java.lang.ArithmeticException: Rounding necessary
+root: java.lang.ArithmeticException: Attempted square root of negative BigDecimal
+inexact root: java.lang.ArithmeticException: Computed square root not exact.
+nan: java.lang.NumberFormatException: Infinite or NaN
+42 9223372036854775807

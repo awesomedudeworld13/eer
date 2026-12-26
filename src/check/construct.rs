@@ -80,6 +80,12 @@ impl<'a> Checker<'a> {
             self.check_anyway(args);
             return Expr::error(span);
         }
+        // `new BigInt("5")` makes a `bigint`.
+        if let Some(value) = self.types.unboxed(ty).filter(|t| self.types.is_struct(*t)) {
+            let class = self.types.class_of(value).unwrap();
+            let value = self.construct(class, args, outer, span).unwrap_or_else(|| Expr::error(span));
+            return self.coerce(value, ty);
+        }
         // `new Integer(5)` is just the number.
         if let (Some(prim), [arg]) = (self.types.unboxed(ty), args) {
             let value = self.expr_to(&arg.value, prim);

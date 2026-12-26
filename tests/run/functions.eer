@@ -48,8 +48,8 @@ void countdown(int n) {
 void main() {
     print(fib(20), isEven(10), isOdd(7), gcd(1071, 462));
     byte b = 1;
-    print(kind(1), kind(1L), kind(1.0), kind("a"), kind(1, 2), kind(b), kind('c'), kind(1f));
-    print(wide(1), wide(1f));
+    unsafe { print(kind(1), kind(1L), kind(1.0), kind("a"), kind(1, 2), kind(b), kind('c'), kind(1f)); }
+    unsafe { print(wide(1), wide(1f)); }
     print(box(3));
     print(box(3, 4));
     print(box(3, fill = "#"));

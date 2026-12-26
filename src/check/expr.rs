@@ -2,6 +2,7 @@
 
 use super::access::Place;
 use super::names::Named;
+use super::resolve::Big;
 use super::switch::Goal;
 use super::*;
 use crate::ast::{BinOp, ExprKind as Ast, TypeExpr, TypeExprKind, UnOp as AstUnOp};
@@ -148,6 +149,7 @@ impl<'a> Checker<'a> {
             IntSuffix::Long => Ty::LONG,
             IntSuffix::Uint => Ty::UINT,
             IntSuffix::Ulong => Ty::ULONG,
+            IntSuffix::Big => return self.big_literal(negative, span),
         };
         // Hexadecimal and binary literals may set the sign bit, as in Java: 0xFFFFFFFF is -1.
         let sets_sign = |ty: Ty| {
@@ -156,6 +158,13 @@ impl<'a> Checker<'a> {
         };
         let want = want.map(|w| self.types.unboxed(w).unwrap_or(w));
         if let (IntSuffix::None, Some(want)) = (suffix, want) {
+            if self.big_kind(want).is_some() {
+                let ty = [Ty::INT, Ty::LONG, Ty::ULONG].into_iter().find(|t| t.int_ty().unwrap().fits(v));
+                return match ty {
+                    Some(ty) => Expr::constant(Const::Int(v), ty, span),
+                    None => self.big_literal(negative, span),
+                };
+            }
             let like_java = want == Ty::LONG && sets_sign(Ty::INT);
             if want != Ty::CHAR && want.int_ty().is_some_and(|t| t.fits(v)) && !like_java {
                 return Expr::constant(Const::Int(v), want, span);
@@ -233,7 +242,7 @@ impl<'a> Checker<'a> {
         if op == AstUnOp::AddrOf {
             return self.pointer_to(operand, span);
         }
-        let value = self.expr(operand, want.filter(|w| w.is_numeric()));
+        let value = self.expr(operand, want.filter(|w| w.is_numeric() || self.big_kind(*w).is_some()));
         if op == AstUnOp::Deref && !value.ty.is_error() {
             return self.pointee_of(value, span);
         }
@@ -282,7 +291,8 @@ impl<'a> Checker<'a> {
         };
         let adapts = |c: &Self, t: Ty| {
             let t = c.types.unboxed(t).unwrap_or(t);
-            (t == Ty::LONG || t == Ty::UINT || t == Ty::ULONG).then_some(t)
+            let is_big = c.big_kind(t).is_some();
+            (t == Ty::LONG || t == Ty::UINT || t == Ty::ULONG || is_big).then_some(t)
         };
         if is_literal(l) && !is_literal(r) {
             let r = self.expr(r, None);
@@ -403,6 +413,9 @@ impl<'a> Checker<'a> {
             d = d.help("one side can be negative and the other cannot; cast one of them");
         } else if lt == Ty::STRING && rt == Ty::STRING && op.is_comparison() {
             d = d.help(format!("write `a.compareTo(b) {} 0`", op.text()));
+        } else if let (true, Some(big)) = (lt.is_floating() || rt.is_floating(), self.big_kind(lt).or(self.big_kind(rt))) {
+            let name = if big == Big::Int { "bigint" } else { "decimal" };
+            d = d.help(format!("a `double` is not exact, so cast one side: `({name}) x` or `(double) x`"));
         } else if matches!(op, BinOp::BitAnd | BinOp::BitOr) && (lt == Ty::BOOL) != (rt == Ty::BOOL) {
             // `x & 1 == 0` groups as `x & (1 == 0)`, as in Java and C.
             d = d.help(format!("comparisons bind tighter than `{}`; add parentheses", op.text()));
@@ -580,6 +593,9 @@ impl<'a> Checker<'a> {
             let value = self.cast_number(value, target);
             return self.coerce(value, to);
         }
+        if let Some(result) = self.cast_big(&value, to, span) {
+            return result;
+        }
         let value = match self.try_coerce(value, to) {
             Ok(v) => return v,
             Err(v) => v,
@@ -702,7 +718,8 @@ impl<'a> Checker<'a> {
             Place::Error => Ty::ERROR,
         };
         let prim = self.types.unboxed(ty).unwrap_or(ty);
-        let adapts = (prim == Ty::LONG || prim == Ty::UINT || prim == Ty::ULONG) && !op.is_shift();
+        let is_long = prim == Ty::LONG || prim == Ty::UINT || prim == Ty::ULONG;
+        let adapts = (is_long || self.big_kind(prim).is_some()) && !op.is_shift();
         let value = self.expr(value, adapts.then_some(prim));
         self.update(op, place, ty, value, false, span)
     }
@@ -715,7 +732,10 @@ impl<'a> Checker<'a> {
             Place::Error => return Expr::error(span),
         };
         let prim = self.types.unboxed(ty).unwrap_or(ty);
-        if !prim.is_numeric() && !self.types.is_ptr(ty) {
+        let name = Sym::new(if inc { "operator+" } else { "operator-" });
+        let class = self.types.class_of(prim).filter(|_| ty != Ty::STRING);
+        let has_operator = class.is_some_and(|c| !self.methods_named(c, name).is_empty());
+        if !prim.is_numeric() && !self.types.is_ptr(ty) && !has_operator {
             let t = self.show(ty);
             let sign = if inc { "++" } else { "--" };
             self.error(span, format!("`{sign}` does not work on `{t}`"));
@@ -723,7 +743,11 @@ impl<'a> Checker<'a> {
         }
         let op = if inc { BinOp::Add } else { BinOp::Sub };
         let one = Expr::constant(Const::Int(1), Ty::INT, span);
-        let one = self.cast_number(one, if prim.is_numeric() { prim.promoted() } else { Ty::LONG });
+        let one = match prim.is_numeric() {
+            true => self.cast_number(one, prim.promoted()),
+            false if has_operator => one,
+            false => self.cast_number(one, Ty::LONG),
+        };
         self.update(op, place, ty, one, !prefix, span)
     }
 

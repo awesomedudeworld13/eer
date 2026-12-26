@@ -7,7 +7,7 @@ Eer is a Java-like programming language that compiles to native code. If you kno
 - **Better lambdas.** Functions have their own types, lambdas can do more than in Java, and every part of model training accepts one.
 - **`print()`.** It takes any number of values, as in Python.
 
-> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions with stack traces, collections, streams, files, regular expressions, garbage collection, hardware access, threads and machine learning work today. The [roadmap](#roadmap) shows how far along Eer is.
+> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions with stack traces, collections, streams, numbers of any size, files, regular expressions, garbage collection, hardware access, threads and machine learning work today. The [roadmap](#roadmap) shows how far along Eer is.
 
 ## Try it
 
@@ -133,6 +133,7 @@ unsafe {
 | | Java | Eer |
 |---|---|---|
 | Compiles to | Bytecode for a virtual machine | Native code |
+| Numbers | `byte short int long float double`, and classes for large ones | `byte int long double bigint decimal`, all with `+ - * /` ([more](docs/numbers.md)) |
 | Generics | `List<Integer>` stores objects | `List<int>` stores plain integers |
 | Arrays of a type parameter | Need a cast | `new T[10]`; and `default(T)` is what its elements start with |
 | `HashMap` and `HashSet` | Any order | The order in which things were added |
@@ -176,4 +177,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 7. Speed: over 22 [benchmarks](bench/README.md#results), Eer takes 0.87 times as long as Java
 - [x] 8. Threads: `synchronized`, pools, futures, concurrent collections, and training on all processors
 - [x] 9. Wildcard types: `List<?>`, `Map<String, ? extends Shape>`, `instanceof Map<?, ?>`
-- [ ] 10. `BigInteger` and `BigDecimal`
+- [x] 10. Fewer and better number types: `bigint` and `decimal`; `short` and `float` only for hardware

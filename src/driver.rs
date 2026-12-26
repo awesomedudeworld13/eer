@@ -137,6 +137,8 @@ fn report(sources: &SourceMap, diags: &[Diagnostic]) -> bool {
 /// The standard library, which is part of the compiler.
 const STD: &[(&str, &str)] = &[
     ("std/lang.eer", include_str!("../std/lang.eer")),
+    ("std/bigint.eer", include_str!("../std/bigint.eer")),
+    ("std/decimal.eer", include_str!("../std/decimal.eer")),
     ("std/concurrent.eer", include_str!("../std/concurrent.eer")),
     ("std/dual.eer", include_str!("../std/dual.eer")),
     ("std/exceptions.eer", include_str!("../std/exceptions.eer")),
@@ -192,7 +194,7 @@ impl Files {
         let id = self.sources.add(name, text, is_std);
         let (tokens, errors) = lexer::lex(&self.sources.file(id).text, id);
         self.diags.extend(errors);
-        let (module, errors) = parser::parse(tokens);
+        let (module, errors) = parser::parse(tokens, is_std || self.sources.file(id).is_java());
         self.diags.extend(errors);
         (id, module)
     }

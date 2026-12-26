@@ -317,6 +317,18 @@ impl<'a> Checker<'a> {
         if value(self, a) == value(self, b) {
             return Some(self.types.nullable(value(self, a)));
         }
+        // Any number that is not exact would be an error later, which is better than an `Object`.
+        for (big, other) in [(a, b), (b, a)] {
+            let fits = |c: &Self, t: Ty| match c.big_kind(big) {
+                Some(Big::Int) => value(c, t).is_integral(),
+                Some(Big::Decimal) => value(c, t).is_numeric() || c.big_kind(t) == Some(Big::Int),
+                None => false,
+            };
+            if value(self, other) != Ty::CHAR && fits(self, other) {
+                let is_nullable = self.types.unboxed(a).is_some() || self.types.unboxed(b).is_some();
+                return Some(if is_nullable { self.types.nullable(value(self, big)) } else { big });
+            }
+        }
         let (a, b) = (self.class_for(a)?, self.class_for(b)?);
         let above: Vec<ClassId> = self.supertypes(b).to_vec();
         let shared: Vec<ClassId> = self.supertypes(a).iter().copied().filter(|c| above.contains(c)).collect();

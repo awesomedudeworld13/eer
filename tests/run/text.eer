@@ -4,7 +4,7 @@ void main() {
     print(1 + 2 + "3" + 4 + 5, 'a' + 'b' + "c", "" + 'a' + 'b', 'a' + 1);
     String nothing = null;
     print("null:", nothing, nothing + "x", "x" + null);
-    print("true: " + true, "char: " + 'x', "float: " + 1.5f, "double: " + 1e100, "long: " + (1L << 62));
+    unsafe { print("true: " + true, "char: " + 'x', "float: " + 1.5f, "double: " + 1e100, "long: " + (1L << 62)); }
     String a = "ab", b = "a";
     b += "b";
     print(a == b, a != b, a == "abc", nothing == null, a == nothing);
@@ -17,6 +17,6 @@ void main() {
         and \
         joins lines.""");
     print();
-    print("numbers:", 0.1, 1e21, 1234567.0, 12345678.0, 0.001, 0.0001, 100.0f, 3.4e38f, -0.0, 1.0 / 3);
+    unsafe { print("numbers:", 0.1, 1e21, 1234567.0, 12345678.0, 0.001, 0.0001, 100.0f, 3.4e38f, -0.0, 1.0 / 3); }
     print("specials:", 1 / 0.0, -1 / 0.0, 0.0 / 0.0, 5e-324, 1.7976931348623157e308);
 }
