@@ -143,11 +143,10 @@ impl<'a> Checker<'a> {
             let call = Call { name, at, explicit, args, want, span };
             return self.input(call);
         }
-        if name.as_str() == "multithread" {
-            let holder = self.special.parallel.expect("part of the standard library");
-            let holder = self.class_templates[holder.0 as usize].raw;
-            let mut found = self.methods_named(holder, name);
-            // Without a list of results that nobody wants, `i -> a[i] = i` is much faster.
+        let mut found = self.global_functions(name);
+        if !found.is_empty() {
+            // Without a list of results that nobody wants, `multithread(n, i -> a[i] = i)` is much
+            // faster.
             let is_action = |a: &Arg| match &strip_parens(&a.value).kind {
                 Ast::Lambda(l) => matches!(&l.body, ast::LambdaBody::Expr(e) if is_statement(e)),
                 _ => false,
@@ -316,6 +315,18 @@ impl<'a> Checker<'a> {
         };
         let call = Call { name, at: f.span, explicit: &[], args, want, span };
         self.call_method(&method, Some(f), None, call)
+    }
+
+    /// The methods of `Globals` with this name, which can be called from anywhere.
+    fn global_functions(&mut self, name: Sym) -> Vec<TemplateId> {
+        let holder = self.special.globals.expect("part of the standard library");
+        let holder = self.class_templates[holder.0 as usize].raw;
+        let mut found = self.methods_named(holder, name);
+        found.retain(|m| {
+            let t = self.template(*m);
+            t.is_static && t.ast.mods.vis != ast::Visibility::Private
+        });
+        found
     }
 
     /// Calls the one of these methods that fits best. `parent` is the class to start from in

@@ -28,6 +28,8 @@ void save(String name) {}
 - If a call throws an exception, `multithread` throws it, too, and the work that has not begun yet is left out.
 - One `multithread` inside another shares the same threads.
 
+`sleep(500)` waits for 500 milliseconds.
+
 `Parallel` has more for special cases:
 
 ```java

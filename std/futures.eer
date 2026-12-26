@@ -310,8 +310,7 @@
     static Executor delayedExecutor(long delay, TimeUnit unit) { return task -> after(delay, unit, () -> pool().execute(task)); }
 }
 
-/// What is behind `multithread(...)`, which uses all processors, and more for special cases:
-/// `multithread(images, image -> resize(image))`.
+/// What is behind `multithread(...)`, which uses all processors, and more for special cases.
 ///
 /// The calls happen in any order and at the same time, so they should not change the same things.
 @Package("eer") final class Parallel {
@@ -353,33 +352,6 @@
     static <T> void forEach(Collection<T> items, (T) -> void action) {
         List<T> all = new ArrayList<T>(items);
         run(all.size(), i -> action(all.get(i)));
-    }
-
-    /// `multithread(1000, i -> ...)` calls the function with 0 to 999, on all processors at the same time,
-    /// and returns when everything is done.
-    static void multithread(int count, (int) -> void action) { run(count, action); }
-
-    /// If the function gives a value, all of them come back as a list, in the usual order.
-    static <R> List<R> multithread(int count, (int) -> R make) { return map(count, make); }
-
-    /// `multithread(names, name -> ...)` does the same with everything in a list or another collection.
-    static <T> void multithread(Collection<? extends T> items, (T) -> void action) {
-        List<T> all = new ArrayList<T>(items);
-        run(all.size(), i -> action(all.get(i)));
-    }
-    static <T, R> List<R> multithread(Collection<? extends T> items, (T) -> R change) {
-        List<T> all = new ArrayList<T>(items);
-        return map(all.size(), i -> change(all.get(i)));
-    }
-    static <T> void multithread(T[] items, (T) -> void action) { run(items.length, i -> action(items[i])); }
-    static <T, R> List<R> multithread(T[] items, (T) -> R change) { return map(items.length, i -> change(items[i])); }
-
-    /// `multithread(() -> load(), () -> draw())` does different things at the same time.
-    static void multithread(() -> void... jobs) { run(jobs.length, 1, (from, to) -> jobs[from]()); }
-    static <R> List<R> multithread(() -> R... jobs) {
-        R[] results = new R[jobs.length];
-        run(jobs.length, 1, (from, to) -> { results[from] = jobs[from](); });
-        return new ArrayList<R>(Arrays.asList(results));
     }
 
     /// The sum of `value` for every number from 0 up to `count`. It is the same for any number of threads.

@@ -1,0 +1,19 @@
+false
+first
+zweite é 漢
+
+[first, zweite é 漢] 2
+a|b|1|2|
+changed!
+built
+[1, 2, 3, 4]
+/data.bin
+/notes.txt
+true
+0 []
+java.nio.file.NoSuchFileException: no/such/file.txt
+java.nio.file.NoSuchFileException: no/such/file.txt
+java.nio.file.NotDirectoryException: /notes.txt
+[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+false true false
+true
