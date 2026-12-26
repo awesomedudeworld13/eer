@@ -13,6 +13,9 @@ class Object {
 
     @Pure final native String className();
     @Pure final native String packageName();
+    /// Writes all fields as JSON. The compiler adds this to the classes of a program that uses JSON.
+    boolean $save($JsonOutput out) { return false; }
+
     /// A number that stays the same as long as the object exists.
     @Pure final native int identity();
 

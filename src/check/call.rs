@@ -143,6 +143,21 @@ impl<'a> Checker<'a> {
         if name.as_str() == "print" {
             return self.print(args, span);
         }
+        if matches!(name.as_str(), "fromJson" | "$fromJson") {
+            let call = Call { name, at, explicit, args, want, span };
+            return self.from_json(call);
+        }
+        if name.as_str() == "$constant" {
+            let found = self.readers("constant");
+            let call = Call { name, at, explicit, args, want, span };
+            return self.call_method(&found, None, None, call);
+        }
+        if name.as_str() == "$json" {
+            let holder = self.special.json.expect("part of the standard library");
+            let found = self.static_methods(self.class_templates[holder.0 as usize].raw, Sym::new("of"));
+            let call = Call { name: Sym::new("fromJson"), at, explicit, args, want, span };
+            return self.call_method(&found, None, None, call);
+        }
         if name.as_str() == "input" {
             let call = Call { name, at, explicit, args, want, span };
             return self.input(call);

@@ -185,6 +185,17 @@
     /// The date and the time.
     static LocalDateTime now() { return LocalDateTime.now(); }
 
+    // ----- JSON -----
+
+    /// `toJson(player)` writes all fields of an object, and also works for lists, maps, arrays, dates
+    /// and so on. With `pretty = true`, every field gets a line. `fromJson` is the way back; the
+    /// compiler takes care of it, because it depends on the type that is needed.
+    static <T> String toJson(T value, boolean pretty = false) {
+        $JsonOutput out = new $JsonOutput(pretty);
+        out.add(value);
+        return out.toString();
+    }
+
     // ----- trained models -----
 
     /// `expModel(forest)` saves a trained model as `forest.json` in the folder where the program runs,

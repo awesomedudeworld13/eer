@@ -153,7 +153,11 @@ impl<'a> Checker<'a> {
         base: Option<Ty>,
         captures: Vec<CapturedVar>,
     ) -> ClassTemplateId {
-        let ast = synth::expand(ast, base.is_some());
+        let mut ast = synth::expand(ast, base.is_some());
+        let has_fields = matches!(ast.kind, ClassKind::Class | ClassKind::Record | ClassKind::Struct);
+        if self.uses_json && env.file != STD && has_fields {
+            ast = synth::add_save(&ast, self.has_own_parent(&ast));
+        }
         let id = ClassTemplateId(self.class_templates.len() as u32);
         for (i, m) in ast.methods.iter().enumerate() {
             let same = |o: &Rc<FuncDecl>| o.name == m.name && o.params.len() == m.params.len();
@@ -331,7 +335,7 @@ impl<'a> Checker<'a> {
 
     /// Where the code of a class looks up names.
     pub(crate) fn class_env(&self, c: ClassId) -> Env {
-        Env { file: self.class_template(c).env.file, class: Some(c), names: None }
+        Env { file: self.class_template(c).env.file, class: Some(c), names: None, sees_all: false }
     }
 
     pub(crate) fn class(&self, c: ClassId) -> &Class {

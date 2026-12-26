@@ -148,6 +148,7 @@ unsafe {
 | Text | `String`, and `StringBuilder` for changes | `String`, and `string` that can change: `s += "!"; s[0] = 'J';` ([more](docs/text.md)) |
 | Input | `new Scanner(System.in).nextInt()` | `int n = input();` ([more](docs/input.md)) |
 | Files | `Files.readString(Path.of("a.txt"))` | `readFile("a.txt")` ([more](docs/files.md)) |
+| JSON | a library such as Gson or Jackson | `toJson(player)`, `Player p = fromJson(text)` ([more](docs/json.md)) |
 | Numbers from text | `Integer.parseInt(text)` | `text.toInt()`, or `text.toInt(0)` in case it is none ([more](docs/numbers.md#numbers-from-text)) |
 | Random numbers | `new Random().nextInt(6) + 1` | `random(1, 6)` ([more](docs/numbers.md#random-numbers)) |
 | All processors | `ExecutorService`, `parallelStream()` | `multithread(images, i -> resize(i));` ([more](docs/threads.md)) |
@@ -211,3 +212,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 20. `auto`, `auto&` and [references](docs/references.md) as in C++
 - [x] 21. [Saving models](docs/machine-learning.md#save-models-and-keep-the-best-one): `expModel(forest)`, `loadModel("forest")`, and `expBest(forest, test)`, which keeps only the best one
 - [x] 22. [Programs with several files](docs/projects.md): classes of the same folder without an import, `import shapes.*;`, `import static`, and whole Java projects with packages
+- [x] 23. [JSON](docs/json.md): `toJson(player)` and `Player p = fromJson(text)`, for any class

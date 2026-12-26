@@ -1,0 +1,723 @@
+// JSON: `toJson(anything)` and `Player p = fromJson(text);`.
+
+/// Something is wrong with JSON: the text itself, or it does not fit what it should become.
+@Package("eer") class JsonException extends RuntimeException {}
+
+/// A value in JSON of which the type is not known: an object, a list, text, a number, `true`,
+/// `false` or `null`. `json["players"][0]["name"]` goes to a part of it. A part that does not exist
+/// only gives an error when it is used, so `json["name"].or("nobody")` is possible.
+@Package("eer") final class Json implements Iterable<Json> {
+    static final int MISSING = 0, NULL = 1, BOOLEAN = 2, NUMBER = 3, TEXT = 4, LIST = 5, OBJECT = 6;
+
+    final int kind;
+    /// The digits of a number, a text, a `List<Json>`, a `Map<String, Json>`, or the name of what is
+    /// missing.
+    private final Object value;
+    private Json around;             // what this is a part of
+    private final boolean isKey;     // a name in an object, which can also stand for a number
+
+    Json(int kind, Object value, Json around = null, boolean isKey = false) {
+        this.kind = kind;
+        this.value = value;
+        this.around = around;
+        this.isKey = isKey;
+    }
+
+    static Json of(Json json) { return json == null ? new Json(NULL, null) : json; }
+    static Json of(CharSequence text) { return new JsonParser(text.toString()).read(); }
+
+    // ----- what it is -----
+
+    boolean isNull() { return kind <= NULL; }
+    /// Whether an object has this name.
+    boolean has(String name) { return kind == OBJECT && fields().containsKey(name); }
+    /// How many values a list or an object has.
+    int size() { return kind == OBJECT ? fields().size() : items().size(); }
+
+    // ----- its parts -----
+
+    /// A value of an object. In a list or something else, this is a mistake.
+    Json operator[](String name) { return get(name); }
+    Json get(String name) {
+        if (kind == MISSING) throw missing();
+        Json found = fields().get(name);
+        return found == null ? new Json(MISSING, name, this) : found;
+    }
+    Json operator[](int index) { return get(index); }
+    Json get(int index) {
+        List<Json> all = items();
+        if (index < 0 || index >= all.size()) {
+            throw new JsonException(place("the list") + " has " + all.size() + " items, so there is no [" + index + "]");
+        }
+        return all[index];
+    }
+
+    /// The names in an object, in the order of the text.
+    Set<String> keys() { return Collections.unmodifiableSet(fields().keySet()); }
+    /// The values of a list, or those of an object.
+    public Iterator<Json> iterator() {
+        return kind == OBJECT ? fields().values().iterator() : items().iterator();
+    }
+    Stream<Json> stream() { return new ArrayList<Json>(kind == OBJECT ? fields().values() : items()).stream(); }
+
+    Map<String, Json> fields() {
+        if (kind == OBJECT) return (Map<String, Json>) value;
+        throw wrong("an object");
+    }
+    List<Json> items() {
+        if (kind == LIST) return (List<Json>) value;
+        throw wrong("a list");
+    }
+
+    // ----- as a value -----
+
+    int toInt() {
+        long whole = toLong();
+        if (whole != (int) whole) throw wrong("an int");
+        return (int) whole;
+    }
+    long toLong() {
+        String digits = digits("a whole number");
+        try {
+            return Long.parseLong(digits);
+        } catch (NumberFormatException e) {
+            // 3.0 and 1e3 are whole numbers, too.
+            bigint whole = toBigInt();
+            if (whole.bitLength() > 63) throw wrong("a long");
+            return whole.longValue();
+        }
+    }
+    double toDouble() {
+        String digits = digits("a number");
+        try {
+            return Double.parseDouble(digits);
+        } catch (NumberFormatException e) {
+            throw wrong("a number");
+        }
+    }
+    boolean toBoolean() {
+        if (kind == BOOLEAN) return value.equals("true");
+        if (isKey && (value.equals("true") || value.equals("false"))) return value.equals("true");
+        throw wrong("true or false");
+    }
+    bigint toBigInt() {
+        decimal exact = toDecimal();
+        // Else a few digits like 1e999999999 could ask for all the memory there is.
+        if (Math.abs(exact.scale()) > 10000) throw wrong("a whole number of a usual size");
+        try {
+            return exact.toBigIntegerExact();
+        } catch (ArithmeticException e) {
+            throw wrong("a whole number");
+        }
+    }
+    decimal toDecimal() {
+        String digits = digits("a number");
+        try {
+            return new decimal(digits);
+        } catch (NumberFormatException e) {
+            throw wrong("a number");
+        }
+    }
+    /// What a text says. For other values, see `toString()`.
+    String text() {
+        if (kind == TEXT) return (String) value;
+        throw wrong("text");
+    }
+
+    /// The value, or another one if this is `null` or missing.
+    int or(int other) { return isNull() ? other : toInt(); }
+    long or(long other) { return isNull() ? other : toLong(); }
+    double or(double other) { return isNull() ? other : toDouble(); }
+    boolean or(boolean other) { return isNull() ? other : toBoolean(); }
+    String or(String other) { return isNull() ? other : text(); }
+
+    private String digits(String what) {
+        if (kind == NUMBER || isKey) return (String) value;
+        throw wrong(what);
+    }
+
+    /// How a number, `true` or `false` was written.
+    String source() {
+        if (kind == MISSING) throw missing();
+        return (String) value;
+    }
+
+    /// A text without its quotes, and JSON for everything else.
+    public String toString() {
+        if (kind == MISSING) throw missing();
+        return kind == TEXT ? (String) value : toJson(this);
+    }
+    public boolean equals(Object other) {
+        return other instanceof Json j && kind == j.kind && Objects.equals(value, j.value);
+    }
+    public int hashCode() { return kind * 31 + Objects.hashCode(value); }
+
+    // ----- mistakes -----
+
+    private JsonException missing() { return new JsonException(place("a value") + " is missing"); }
+
+    JsonException wrong(String expected) {
+        if (kind == MISSING) return missing();
+        String found = switch (kind) {
+            case OBJECT -> "an object";
+            case LIST -> "a list";
+            case TEXT -> "\"" + shortened() + "\"";
+            case NULL -> "null";
+            default -> shortened();
+        };
+        return new JsonException(place("the JSON") + " should be " + expected + ", but is " + found);
+    }
+    private String shortened() {
+        String text = (String) value;
+        return text.length() > 40 ? text.substring(0, 40) + "..." : text;
+    }
+
+    /// Where this is, such as `players[2].name`.
+    private String place(String instead) {
+        String path = path();
+        return path.isEmpty() ? instead : path;
+    }
+    private String path() {
+        if (around == null) return "";
+        String before = around.path();
+        if (around.kind == LIST) {
+            int i = 0;
+            for (Json item : around.items()) {
+                if (item == this) return before + "[" + i + "]";
+                i++;
+            }
+        }
+        String name = "";
+        if (kind == MISSING || isKey) name = (String) value;
+        else {
+            for (var field : around.fields().entrySet()) {
+                if (field.getValue() == this) name = field.getKey();
+            }
+        }
+        return before.isEmpty() ? name : before + "." + name;
+    }
+
+    // ----- help for the compiler and the readers -----
+
+    void belongTo(Json around) { this.around = around; }
+    Json key(String name) { return new Json(TEXT, name, this, true); }
+
+    /// Whether an object says that it is of this class.
+    boolean isClass(String name) {
+        return kind == OBJECT && fields().get("class") instanceof Json j && j.kind == TEXT && j.value.equals(name);
+    }
+    JsonException noClass(String wanted, String known) {
+        if (kind != OBJECT) return wrong("an object");
+        return new JsonException(place("the JSON") + " should say which " + wanted + " it is, with \"class\": " + known);
+    }
+}
+
+// ----- reading text -----
+
+/// The words of JSON.
+@Package("eer") class JsonScanner {
+    private final String text;
+    private final ubyte[] bytes;             // with a zero at the end
+    private int at;
+
+    JsonScanner(String text) {
+        this.text = text;
+        bytes = new ubyte[text.byteSize() + 1];
+        text.copyPart(0, text.byteSize(), bytes, 0);
+    }
+
+    JsonException wrong(String expected) {
+        int line = 1, start = 0, end = Math.min(at, bytes.length - 1);
+        for (int i = 0; i < end; i++) {
+            if (bytes[i] == '\n') {
+                line++;
+                start = i + 1;
+            }
+        }
+        int column = 1 + part(start, end).length();
+        String found = "the text ends";
+        if (end < bytes.length - 1) {
+            int stop = end + 1;
+            while ((bytes[stop] & 0xC0) == 0x80) stop++;
+            found = bytes[end] < ' ' ? "got a line break or a tab" : "got `" + part(end, stop) + "`";
+        }
+        return new JsonException("line " + line + ", column " + column + ": expected " + expected + ", but " + found);
+    }
+
+    private String part(int from, int to) { return String.fromBytes(bytes, from, to); }
+
+    private void skip() {
+        while (bytes[at] == ' ' || bytes[at] == '\n' || bytes[at] == '\r' || bytes[at] == '\t') at++;
+    }
+    /// The next character that is no space, or 0 at the end.
+    int next() {
+        skip();
+        return bytes[at];
+    }
+    boolean eat(char c) {
+        if (next() != c) return false;
+        at++;
+        return true;
+    }
+    boolean eatWord(String word) {
+        skip();
+        int size = word.byteSize();
+        for (int i = 0; i < size; i++) {
+            if (bytes[at + i] != word.byteAt(i)) return false;       // at the latest at the zero
+        }
+        if (Character.isLetterOrDigit((char) bytes[at + size])) return false;
+        at += size;
+        return true;
+    }
+    void end() {
+        if (next() != 0 || at < bytes.length - 1) throw wrong("the end");
+    }
+
+    private boolean isDigit() { return '0' <= bytes[at] && bytes[at] <= '9'; }
+    private void eatDigits() {
+        if (!isDigit()) throw wrong("a digit");
+        while (isDigit()) at++;
+    }
+    String number() {
+        skip();
+        int from = at;
+        if (bytes[at] == '-') at++;
+        if (!isDigit()) throw wrong("a value");
+        if (bytes[at] == '0') at++;
+        else eatDigits();
+        if (bytes[at] == '.') {
+            at++;
+            eatDigits();
+        }
+        if (bytes[at] == 'e' || bytes[at] == 'E') {
+            at++;
+            if (bytes[at] == '+' || bytes[at] == '-') at++;
+            eatDigits();
+        }
+        return part(from, at);
+    }
+
+    String string() {
+        if (!eat('"')) throw wrong("a text in quotes");
+        int from = at;
+        while (bytes[at] >= ' ' && bytes[at] != '"' && bytes[at] != '\\') at++;
+        if (bytes[at] == '"') return part(from, at++);
+        StringBuilder made = new StringBuilder(part(from, at));
+        while (true) {
+            int c = bytes[at];
+            if (c < ' ') throw wrong(at < bytes.length - 1 ? "`\\n` and not a line break inside a text" : "`\"`");
+            at++;
+            if (c == '"') return made.toString();
+            if (c == '\\') {
+                made.append(escaped());
+                continue;
+            }
+            from = at - 1;
+            while (bytes[at] >= ' ' && bytes[at] != '"' && bytes[at] != '\\') at++;
+            made.append(part(from, at));
+        }
+    }
+    private char escaped() {
+        char c = switch (bytes[at]) {
+            case '"' -> '"';
+            case '\\' -> '\\';
+            case '/' -> '/';
+            case 'n' -> '\n';
+            case 't' -> '\t';
+            case 'r' -> '\r';
+            case 'b' -> '\b';
+            case 'f' -> '\f';
+            case 'u' -> 'u';
+            default -> throw wrong("one of \\\" \\\\ \\/ \\n \\t \\r \\b \\f \\u");
+        };
+        at++;
+        if (c != 'u') return c;
+        int code = hex();
+        // Characters beyond 16 bits come in two halves.
+        if (0xD800 <= code && code < 0xDC00 && bytes[at] == '\\' && bytes[at + 1] == 'u') {
+            int before = at;
+            at += 2;
+            int low = hex();
+            if (0xDC00 <= low && low < 0xE000) return (char) (0x10000 + (code - 0xD800 << 10) + (low - 0xDC00));
+            at = before;
+        }
+        return 0xD800 <= code && code < 0xE000 ? '\uFFFD' : (char) code;
+    }
+    private int hex() {
+        int code = 0;
+        for (int i = 0; i < 4; i++) {
+            int digit = Character.digit((char) bytes[at], 16);
+            if (digit < 0) throw wrong("four hexadecimal digits");
+            code = code * 16 + digit;
+            at++;
+        }
+        return code;
+    }
+}
+
+@Package("eer") final class JsonParser extends JsonScanner {
+    private static final int DEEPEST = 1000;
+
+    JsonParser(String text) { super(text); }
+
+    Json read() {
+        Json json = value(0);
+        end();
+        return json;
+    }
+
+    private Json value(int depth) {
+        if (depth > DEEPEST) throw wrong("no more than " + DEEPEST + " levels");
+        switch (next()) {
+            case '{': return object(depth);
+            case '[': return list(depth);
+            case '"': return new Json(Json.TEXT, string());
+        }
+        if (eatWord("true")) return new Json(Json.BOOLEAN, "true");
+        if (eatWord("false")) return new Json(Json.BOOLEAN, "false");
+        if (eatWord("null")) return new Json(Json.NULL, null);
+        return new Json(Json.NUMBER, number());
+    }
+
+    private Json object(int depth) {
+        eat('{');
+        Map<String, Json> fields = new LinkedHashMap<>();
+        Json made = new Json(Json.OBJECT, fields);
+        if (eat('}')) return made;
+        do {
+            if (next() != '"') throw wrong("a name in quotes");
+            String name = string();
+            if (!eat(':')) throw wrong("`:`");
+            Json value = value(depth + 1);
+            value.belongTo(made);
+            fields.put(name, value);
+        } while (eat(','));
+        if (!eat('}')) throw wrong("`,` or `}`");
+        return made;
+    }
+
+    private Json list(int depth) {
+        eat('[');
+        List<Json> items = new ArrayList<>();
+        Json made = new Json(Json.LIST, items);
+        if (eat(']')) return made;
+        do {
+            Json value = value(depth + 1);
+            value.belongTo(made);
+            items.add(value);
+        } while (eat(','));
+        if (!eat(']')) throw wrong("`,` or `]`");
+        return made;
+    }
+}
+
+// ----- from JSON to a type -----
+
+/// The compiler picks the method that gives the type that is needed. For `List<Player>`, that is
+/// `readList`, and the `fromJson` in it then needs a `Player`.
+@Package("eer") final class JsonReader {
+    static Json readJson(Json v) { return v; }
+    static Object readObject(Json v) {
+        return switch (v.kind) {
+            case Json.MISSING, Json.NULL -> null;
+            case Json.BOOLEAN -> (Object) v.toBoolean();
+            case Json.TEXT -> v.text();
+            case Json.LIST -> JsonReader.<Object>readList(v);
+            case Json.OBJECT -> JsonReader.<String, Object>readMap(v);
+            default -> anyNumber(v);
+        };
+    }
+    private static Object anyNumber(Json v) {
+        String digits = v.source();
+        if (digits.contains(".") || digits.contains("e") || digits.contains("E")) return (Object) v.toDouble();
+        bigint whole = v.toBigInt();
+        if (whole.bitLength() > 63) return (Object) whole;
+        return whole.bitLength() > 31 ? (Object) whole.longValue() : (Object) whole.intValue();
+    }
+
+    static boolean readBoolean(Json v) { return v.toBoolean(); }
+    static int readInt(Json v) { return v.toInt(); }
+    static long readLong(Json v) { return v.toLong(); }
+    static double readDouble(Json v) { return v.toDouble(); }
+    static float readFloat(Json v) { return (float) v.toDouble(); }
+    static bigint readBigInt(Json v) { return v.toBigInt(); }
+    static decimal readDecimal(Json v) { return v.toDecimal(); }
+    static byte readByte(Json v) { return (byte) within(v, Byte.MIN_VALUE, Byte.MAX_VALUE, "a byte"); }
+    static short readShort(Json v) { return (short) within(v, Short.MIN_VALUE, Short.MAX_VALUE, "a short"); }
+    static ubyte readUbyte(Json v) { return (ubyte) within(v, 0, 255, "a ubyte"); }
+    static ushort readUshort(Json v) { return (ushort) within(v, 0, 65535, "a ushort"); }
+    static uint readUint(Json v) { return (uint) within(v, 0, 4294967295L, "a uint"); }
+    private static long within(Json v, long low, long high, String what) {
+        long x = v.toLong();
+        if (x < low || x > high) throw v.wrong(what);
+        return x;
+    }
+    static char readChar(Json v) {
+        String text = v.text();
+        if (text.length() != 1) throw v.wrong("one character");
+        return text.charAt(0);
+    }
+
+    /// `Integer`, `Nullable<Point>` and so on.
+    static <T> Nullable<T> readNullable(Json v) {
+        if (v.isNull()) return null;
+        T value = fromJson(v);
+        return value;
+    }
+
+    static String readString(Json v) { return v.isNull() ? null : v.text(); }
+    static CharSequence readText(Json v) { return readString(v); }
+    static string readChangeable(Json v) { return new string(v.text()); }
+
+    static <T> T[] readArray(Json v) {
+        if (v.isNull()) return null;
+        List<Json> items = v.items();
+        T[] all = new T[items.size()];
+        int count = 0;
+        for (Json item : items) all[count++] = fromJson(item);
+        return all;
+    }
+
+    private static <T, C extends Collection<T>> C fill(Json v, C made) {
+        if (v.isNull()) return null;
+        for (Json item : v.items()) {
+            T value = fromJson(item);
+            made.add(value);
+        }
+        return made;
+    }
+    static <T> Iterable<T> readIterable(Json v) { return JsonReader.<T>readArrayList(v); }
+    static <T> Collection<T> readCollection(Json v) { return JsonReader.<T>readArrayList(v); }
+    static <T> List<T> readList(Json v) { return JsonReader.<T>readArrayList(v); }
+    static <T> ArrayList<T> readArrayList(Json v) { return JsonReader.<T, ArrayList<T>>fill(v, new ArrayList<T>()); }
+    static <T> LinkedList<T> readLinkedList(Json v) { return JsonReader.<T, LinkedList<T>>fill(v, new LinkedList<T>()); }
+    static <T> Set<T> readSet(Json v) { return JsonReader.<T>readLinkedHashSet(v); }
+    static <T> HashSet<T> readHashSet(Json v) { return JsonReader.<T, HashSet<T>>fill(v, new HashSet<T>()); }
+    static <T> LinkedHashSet<T> readLinkedHashSet(Json v) { return JsonReader.<T, LinkedHashSet<T>>fill(v, new LinkedHashSet<T>()); }
+    static <T> TreeSet<T> readTreeSet(Json v) { return JsonReader.<T, TreeSet<T>>fill(v, new TreeSet<T>()); }
+    static <T> Queue<T> readQueue(Json v) { return JsonReader.<T>readArrayDeque(v); }
+    static <T> Deque<T> readDeque(Json v) { return JsonReader.<T>readArrayDeque(v); }
+    static <T> ArrayDeque<T> readArrayDeque(Json v) { return JsonReader.<T, ArrayDeque<T>>fill(v, new ArrayDeque<T>()); }
+    static <T> PriorityQueue<T> readPriorityQueue(Json v) { return JsonReader.<T, PriorityQueue<T>>fill(v, new PriorityQueue<T>()); }
+
+    private static <K, V, M extends Map<K, V>> M fillMap(Json v, M made) {
+        if (v.isNull()) return null;
+        for (var field : v.fields().entrySet()) {
+            K key = fromJson(v.key(field.getKey()));
+            V value = fromJson(field.getValue());
+            made.put(key, value);
+        }
+        return made;
+    }
+    static <K, V> Map<K, V> readMap(Json v) { return JsonReader.<K, V>readLinkedHashMap(v); }
+    static <K, V> HashMap<K, V> readHashMap(Json v) { return JsonReader.<K, V, HashMap<K, V>>fillMap(v, new HashMap<K, V>()); }
+    static <K, V> LinkedHashMap<K, V> readLinkedHashMap(Json v) { return JsonReader.<K, V, LinkedHashMap<K, V>>fillMap(v, new LinkedHashMap<K, V>()); }
+    static <K, V> TreeMap<K, V> readTreeMap(Json v) { return JsonReader.<K, V, TreeMap<K, V>>fillMap(v, new TreeMap<K, V>()); }
+    static <K, V> SortedMap<K, V> readSortedMap(Json v) { return JsonReader.<K, V>readTreeMap(v); }
+
+    static <T> Optional<T> readOptional(Json v) {
+        if (v.isNull()) return Optional.empty();
+        T value = fromJson(v);
+        return Optional.of(value);
+    }
+
+    // Everything that is written as text.
+    private static <T> T parsed(Json v, String what, (String) -> T parse) {
+        if (v.isNull()) return null;
+        String text = v.text();
+        try {
+            return parse(text);
+        } catch (RuntimeException e) {
+            throw v.wrong(what);
+        }
+    }
+    static LocalDate readDate(Json v) { return parsed(v, "a date", s -> LocalDate.parse(s)); }
+    static LocalTime readTime(Json v) { return parsed(v, "a time", s -> LocalTime.parse(s)); }
+    static LocalDateTime readDateTime(Json v) { return parsed(v, "a date and time", s -> LocalDateTime.parse(s)); }
+    static Instant readInstant(Json v) { return parsed(v, "a moment", s -> Instant.parse(s)); }
+    static Duration readDuration(Json v) { return parsed(v, "a duration", s -> Duration.parse(s)); }
+    static UUID readUUID(Json v) { return parsed(v, "a UUID", s -> UUID.fromString(s)); }
+    static Path readPath(Json v) { return parsed(v, "a path", s -> Path.of(s)); }
+
+    static <E extends Enum<E>> E constant(Json v, E[] all) {
+        if (v.isNull()) return null;
+        String name = v.text();
+        for (E e : all) if (e.name().equals(name)) return e;
+        throw v.wrong("one of " + String.join(", ", List.of(all).map(e -> e.name())));
+    }
+
+    /// Makes an object of a class of the program. The compiler writes the body for every class.
+    static <T> T make(Json v) { return null; }
+}
+
+// ----- from anything to JSON -----
+
+@Package("eer") final class $JsonOutput {
+    private static final int DEEPEST = 1000;
+
+    private final StringBuilder out = new StringBuilder();
+    private final boolean isPretty;
+    private int depth = 0;
+    private boolean isFirst = true;          // nothing was written since the last `{` or `[`
+
+    $JsonOutput(boolean isPretty) { this.isPretty = isPretty; }
+
+    public String toString() { return out.toString(); }
+
+    // ----- values whose type is known -----
+
+    void add(long x) { out.append(x); }
+    void add(boolean x) { out.append(x); }
+    void add(char x) { quote(out, String.valueOf(x)); }
+    void add(double x) {
+        if (Double.isNaN(x) || Double.isInfinite(x)) throw new JsonException("JSON has no number for " + x);
+        out.append(x);
+    }
+    void add(float x) {
+        if (Float.isNaN(x) || Float.isInfinite(x)) throw new JsonException("JSON has no number for " + x);
+        out.append(x);
+    }
+    void add(String text) {
+        if (text == null) out.append("null");
+        else quote(out, text);
+    }
+    <T> void add(T[] all) {
+        if (all == null) {
+            out.append("null");
+            return;
+        }
+        open('[');
+        boolean isLong = false;
+        for (int i = 0; i < all.length; i++) {
+            if (i == 0) isLong = isWide(all[i]);
+            item(isLong);
+            add(all[i]);
+        }
+        close(']', isLong);
+    }
+    <T> void add(Iterable<T> all) {
+        if (all == null) {
+            out.append("null");
+            return;
+        }
+        open('[');
+        boolean isLong = false;
+        for (T item : all) {
+            if (isFirst) isLong = isWide(item);
+            item(isLong);
+            add(item);
+        }
+        close(']', isLong);
+    }
+    <K, V> void add(Map<K, V> map) {
+        if (map == null) {
+            out.append("null");
+            return;
+        }
+        open('{');
+        for (Map.Entry<K, V> entry : map.entrySet()) field(String.valueOf(entry.getKey()), entry.getValue());
+        close('}', true);
+    }
+
+    // ----- others -----
+
+    void add(Object x) {
+        if (x == null || x instanceof Boolean || x instanceof Integer || x instanceof Long
+                || x instanceof BigInt || x instanceof Decimal || x instanceof Byte) out.append(x);
+        else if (x instanceof Double d) add((double) d);
+        else if (x instanceof Float f) add((float) f);
+        else if (x instanceof Number) out.append(x);
+        else if (x instanceof Character || x instanceof CharSequence || x instanceof LocalDate || x instanceof LocalTime
+                || x instanceof LocalDateTime || x instanceof Instant || x instanceof Duration || x instanceof UUID
+                || x instanceof Path) quote(out, x.toString());
+        else if (x instanceof Enum<?> e) quote(out, e.name());
+        else if (x instanceof Json json) add(json);
+        else if (x instanceof Map<?, ?> map) add(map);
+        else if (x instanceof Optional<?> o) add(o.isPresent() ? (Object) o.get() : null);
+        else if (x instanceof int[] a) this.<int>add(a);
+        else if (x instanceof long[] a) this.<long>add(a);
+        else if (x instanceof double[] a) this.<double>add(a);
+        else if (x instanceof boolean[] a) this.<boolean>add(a);
+        else if (x instanceof char[] a) this.<char>add(a);
+        else if (x instanceof byte[] a) this.<byte>add(a);
+        else if (x instanceof String[] a) this.<String>add(a);
+        else if (x instanceof Object[] a) this.<Object>add(a);
+        else if (x instanceof Iterable<?> all) add(all);
+        else {
+            open('{');
+            if (!x.$save(this)) throw new JsonException("JSON cannot hold a " + x.getClass().getSimpleName());
+            close('}', true);
+        }
+    }
+    void add(Json x) {
+        switch (x.kind) {
+            case Json.NULL -> out.append("null");
+            case Json.TEXT -> quote(out, x.text());
+            case Json.LIST -> this.<Json>add(x.items());
+            case Json.OBJECT -> this.<String, Json>add(x.fields());
+            default -> out.append(x.source());
+        }
+    }
+
+    // ----- objects -----
+
+    /// Says which class an object has, if a variable could also hold others. Its parent, whose
+    /// fields come next, then does not.
+    void type(String name) { if (isFirst && !name.isEmpty()) field("class", name); }
+
+    <T> void field(String name, T value) {
+        item(true);
+        quote(out, name);
+        out.append(isPretty ? ": " : ":");
+        add(value);
+    }
+
+    // ----- the text -----
+
+    private void open(char c) {
+        if (++depth > DEEPEST) throw new JsonException("there are too many levels; does an object contain itself?");
+        out.append(c);
+        isFirst = true;
+    }
+    private void close(char c, boolean isLong) {
+        depth--;
+        if (isPretty && isLong && !isFirst) line();
+        out.append(c);
+        isFirst = false;
+    }
+    /// Before an item. Long ones get a line each.
+    private void item(boolean isLong) {
+        if (!isFirst) out.append(',');
+        if (isPretty && isLong) line();
+        else if (isPretty && !isFirst) out.append(' ');
+        isFirst = false;
+    }
+    private void line() { out.append('\n').append("  ".repeat(depth)); }
+    private static <T> boolean isWide(T item) {
+        Object x = item;
+        return !(x == null || x instanceof Number || x instanceof Boolean || x instanceof Character || x instanceof Json j && j.kind < Json.LIST);
+    }
+
+    static void quote(StringBuilder out, String s) {
+        out.append('"');
+        int length = s.byteSize();
+        boolean isPlain = true;
+        for (int i = 0; i < length && isPlain; i++) {
+            int c = s.byteAt(i);
+            isPlain = c != '"' && c != '\\' && c >= ' ';
+        }
+        if (isPlain) {
+            out.append(s).append('"');
+            return;
+        }
+        for (char c : s.toCharArray()) {
+            if (c == '"' || c == '\\') out.append('\\').append(c);
+            else if (c == '\n') out.append("\\n");
+            else if (c == '\t') out.append("\\t");
+            else if (c == '\r') out.append("\\r");
+            else if (c < ' ') out.append(String.format("\\u%04x", (int) c));
+            else out.append(c);
+        }
+        out.append('"');
+    }
+}

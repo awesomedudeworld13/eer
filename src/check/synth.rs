@@ -22,6 +22,38 @@ pub(crate) fn expand(ast: &Rc<ClassDecl>, is_anonymous: bool) -> Rc<ClassDecl> {
     }
 }
 
+/// The hidden method that writes all fields as JSON. With `is_typed`, the class is mentioned, too.
+pub(crate) fn add_save(ast: &Rc<ClassDecl>, is_typed: bool) -> Rc<ClassDecl> {
+    let mut source = "boolean $save($JsonOutput out) { ".to_string();
+    if is_typed {
+        let _ = write!(source, "out.type(\"{}\"); ", ast.name);
+    }
+    if ast.kind == ClassKind::Class {
+        source.push_str("super.$save(out); ");
+    }
+    for f in ast.fields.iter().filter(|f| !f.mods.is_static && !f.mods.is_transient) {
+        let value = match f.ty.as_ref().map(|t| &t.kind) {
+            Some(TypeExprKind::Fn(..) | TypeExprKind::Ptr(..)) => continue,
+            Some(TypeExprKind::Fixed(..)) => format!("this.{}.clone()", f.name),
+            _ => format!("this.{}", f.name),
+        };
+        let _ = write!(source, "out.field({}, {value}); ", quoted(json_name(f)));
+    }
+    source.push_str("return true; }");
+    let mut decl = (**ast).clone();
+    add(&mut decl, &source);
+    Rc::new(decl)
+}
+
+/// What a field is called in JSON: `@Name("first_name") String firstName;`.
+pub(crate) fn json_name(f: &FieldDecl) -> &str {
+    f.mods.text("Name").unwrap_or(f.name.as_str())
+}
+
+pub(crate) fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n"))
+}
+
 /// A constructor that only passes its parameters on to one of the parent.
 pub(crate) fn passing_constructor(class: &ClassDecl, parent: &FuncDecl) -> Rc<FuncDecl> {
     let args: Vec<&str> = parent.params.iter().map(|p| p.name.as_str()).collect();

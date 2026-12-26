@@ -1,0 +1,203 @@
+// `toJson` and `fromJson` for everything that a program can hold.
+
+enum Color { RED, GREEN { String nice() { return "leaf"; } }; String nice() { return name().toLowerCase(); } }
+
+class Player {
+    private String name;
+    int score = 100;
+    private double[] times;
+    List<Item> items = new ArrayList<>();
+    Map<Color, Integer> counts = new HashMap<>();
+    transient int cache = 7;
+    (int) -> int rule = x -> x + 1;
+    static int made = 0;
+    Color favourite;
+    Player friend;
+
+    Player(String name) { this.name = name; made++; }
+    void setTimes(double... times) { this.times = times; }
+    String toString() { return name + " " + score + " " + times + " " + items + " " + counts + " " + cache + " " + rule(1) + " " + favourite; }
+}
+
+record Item(String name, int count = 1, Optional<String> note) {}
+struct Point { double x, y; }
+
+interface Shape { double area(); }
+record Circle(double r) implements Shape { double area() -> 3 * r * r; }
+record Named(String name, Shape inner) implements Shape { double area() -> inner.area(); }
+abstract class Sided implements Shape {
+    private final int sides;
+    protected String label = "none";
+    Sided(int sides) { this.sides = sides; }
+    int sides() { return sides; }
+}
+class Square extends Sided {
+    double side;
+    Square(double side) { super(4); this.side = side; }
+    double area() { return side * side; }
+}
+class Animal { String name = "?"; String sound() { return "..."; } }
+class Dog extends Animal { boolean good = true; String sound() { return name + " says woof"; } }
+
+class Box<T> {
+    T value;
+    List<T> more = new ArrayList<>();
+}
+
+class Api {
+    @Name("first_name") String firstName = "";
+    @Name("a \"b\"") int odd;
+}
+struct Header {
+    byte magic[4];
+    ushort size;
+    uint flags;
+}
+class Limits {
+    final int low, high;
+    Limits(int low, int high) {
+        if (low > high) throw new IllegalArgumentException(low + " is above " + high);
+        this.low = low;
+        this.high = high;
+    }
+}
+class Node { int value; Node next; }
+
+void fails(() -> void job) {
+    try {
+        job();
+        print("no error");
+    } catch (Exception e) {
+        print(e.getClass().getSimpleName() + ":", e.getMessage());
+    }
+}
+
+/// There and back again, twice.
+<T> T back(T value) {
+    String text = toJson(value);
+    print(text);
+    T copy = fromJson(text);
+    if (!toJson(copy).equals(text)) print("  DIFFERENT:", toJson(copy));
+    T other = fromJson(toJson(value, pretty = true));
+    if (!toJson(other).equals(text)) print("  DIFFERENT:", toJson(other));
+    return copy;
+}
+
+void main() {
+    print("--- a class");
+    var ada = new Player("Ada");
+    ada.setTimes(1.5, 2);
+    ada.items.add(new Item("sword", 2, Optional.of("sharp \"very\"")));
+    ada.items.add(new Item("shield", 1, Optional.empty()));
+    ada.counts[Color.GREEN] = 3;
+    ada.favourite = Color.GREEN;
+    ada.friend = new Player("Bob");
+    ada.cache = 55;
+    Player copy = back(ada);
+    print(copy);
+    print(copy.friend, Player.made);
+    print(toJson(ada, pretty = true));
+    Player small = fromJson("{\"name\": \"Cy\", \"unknown\": [1, {}], \"score\": 5}");
+    print(small);
+
+    print("--- numbers and text");
+    print(back(5), back(-7L), back(1.25), back(true), back('x'), back("tab\t\"é😀\"\n\u0001"));
+    print(back(new bigint("123456789012345678901234567890")), back(0.1d), back(new decimal("1.50")));
+    byte b = back((byte) -5);
+    Integer none = fromJson("null");
+    Integer some = fromJson("12");
+    print(b, none, some);
+    int whole = fromJson("3.0");
+    int thousand = fromJson("1e3");
+    long large = fromJson("9223372036854775807");
+    print(whole, thousand, large);
+    String escaped = fromJson("\"\\u0041\\ud83d\\ude00\\/\\ud83d.\"");
+    print(escaped, escaped.length());
+
+    print("--- collections");
+    print(back(new int[] {1, 2, 3}), back(new int[][] {{1}, {}, {2, 3}}), back(new String[] {"a", null}));
+    print(back(List.of(1, 2)), back(Set.of("one")), back(new TreeSet<>(List.of(3, 1))), back(new ArrayDeque<>(List.of(1.5))));
+    print(back(new TreeMap<>(Map.of("b", List.of(1), "a", List.<Integer>of()))), back(Map.of(3, true)));
+    print(back(new Point[] {new Point(1, 2), new Point()}), back(new Point(3, 4)));
+    Nullable<Point> nowhere = fromJson("null"), there = fromJson("{\"x\": 1, \"y\": 2}");
+    print(nowhere == null, there);
+
+    print("--- one of several classes");
+    List<Shape> shapes = List.of(new Circle(1), new Square(2), new Named("n", new Circle(2)));
+    List<Shape> read = back(shapes);
+    for (Shape s : read) print(s.area(), s.getClass().getSimpleName());
+    print(((Square) read[1]).sides(), ((Square) read[1]).label);
+    Shape[] array = back(new Shape[] {new Circle(5)});
+    Dog rex = new Dog();
+    rex.name = "Rex";
+    Animal plain = new Animal();
+    for (Animal a : back(List.of(rex, plain))) print(a.sound());
+
+    print("--- others");
+    var box = new Box<Point>();
+    box.value = new Point(1, 1);
+    box.more.add(new Point(2, 2));
+    print(back(box).more);
+    Api api = fromJson("{\"first_name\": \"Ada\", \"a \\\"b\\\"\": 3}");
+    back(api);
+    var header = new Header();
+    header.magic[1] = 69;
+    header.size = 65535;
+    header.flags = 4000000000u;
+    print(back(header));
+    Limits limits = back(new Limits(1, 5));
+    print(limits.high);
+    print(back(LocalDate.of(2026, 12, 26)), back(LocalDateTime.of(2026, 12, 26, 8, 30)), back(Duration.ofMinutes(90)));
+
+    print("--- any JSON");
+    var json = fromJson("{\"players\": [{\"name\": \"Ada\", \"age\": 36}, {\"name\": \"Bob\"}], \"ok\": true, \"pi\": 3.14}");
+    print(json["players"][0]["name"], json["players"].size(), json["ok"].toBoolean(), json["pi"].toDouble());
+    for (Json p : json["players"]) print(p["name"].text(), p["age"].or(-1), p.has("age"), p.keys());
+    print(json);
+    Item first = fromJson("{\"name\": \"x\"}");
+    Player ada2 = fromJson(json["players"][0]);
+    print(first, ada2);
+    Object anything = fromJson("[1, 2.5, \"a\", null, {\"b\": [true]}, 12345678901]");
+    print(anything, toJson(anything));
+    Map<String, Object> mixed = fromJson("{\"a\": 1, \"b\": [\"c\"]}");
+    print(mixed, mixed.get("a") instanceof Integer);
+    print(toJson(Map.of("k", new Object[] {1, "two", null, List.of(new Circle(1))})));
+    print(toJson(json["players"][1]), json["ok"].equals(fromJson("[true]")[0]));
+
+    print("--- mistakes in the text");
+    for (String text : List.of("", "{", "[1, 2", "[1,]", "{\"a\" 1}", "{a: 1}", "[1] 2", "nul", "\"abc", "01", "1.", "-", "\"\\x\"", "\"a\nb\"", "[\n  1,\n  é\n]", "+1", "\"\\u12G4\"", "truefalse", "\u0000")) {
+        fails(() -> { Json j = fromJson(text); });
+    }
+    fails(() -> { Json j = fromJson("[".repeat(100000)); });
+
+    print("--- values that do not fit");
+    fails(() -> { int x = fromJson("\"5\""); });
+    fails(() -> { int x = fromJson("2.5"); });
+    fails(() -> { int x = fromJson("3000000000"); });
+    fails(() -> { int x = fromJson("1e999999999"); });
+    fails(() -> { int x = fromJson("1e-999999999"); });
+    fails(() -> { long x = fromJson("9223372036854775808"); });
+    fails(() -> { byte x = fromJson("200"); });
+    fails(() -> { boolean x = fromJson("1"); });
+    fails(() -> { int x = fromJson("null"); });
+    fails(() -> { Color x = fromJson("\"BLUE\""); });
+    fails(() -> { Player x = fromJson("[1]"); });
+    fails(() -> { Player x = fromJson("{\"items\": [{\"name\": \"a\"}, {\"name\": 5}]}"); });
+    fails(() -> { Player x = fromJson("{\"friend\": {\"score\": \"many\"}}"); });
+    fails(() -> { Map<String, List<Point>> x = fromJson("{\"p\": [{\"x\": 1, \"y\": 2}, {\"x\": true}]}"); });
+    fails(() -> { Map<Integer, Integer> x = fromJson("{\"one\": 1}"); });
+    fails(() -> { Shape x = fromJson("{\"r\": 1}"); });
+    fails(() -> { Shape x = fromJson("{\"class\": \"Cube\"}"); });
+    fails(() -> { Limits x = fromJson("{\"low\": 1}"); });
+    fails(() -> { Limits x = fromJson("{\"low\": 3, \"high\": 1}"); });
+    fails(() -> { LocalDate x = fromJson("\"tomorrow\""); });
+    fails(() -> { print(json["players"][2]); });
+    fails(() -> { print(json["players"][1]["age"].toInt()); });
+    fails(() -> { print(json["player"][1]); });
+    fails(() -> { print(json["ok"]["x"]); });
+    fails(() -> toJson(0.0 / 0));
+    fails(() -> toJson(new Thread(() -> {})));
+    Node loop = new Node();
+    loop.next = loop;
+    fails(() -> toJson(loop));
+}

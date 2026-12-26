@@ -29,6 +29,10 @@ pub(crate) struct Special {
     pub throwable: Option<ClassTemplateId>,
     pub locks: Option<ClassTemplateId>,
     pub input: Option<ClassTemplateId>,
+    pub json: Option<ClassTemplateId>,
+    pub json_reader: Option<ClassTemplateId>,
+    /// `JsonReader.make`, whose code is made for every type.
+    pub make_json: Option<TemplateId>,
     pub globals: Option<ClassTemplateId>,
     pub math: Option<ClassTemplateId>,
     pub comparator: Option<ClassTemplateId>,
@@ -100,6 +104,9 @@ impl<'a> Checker<'a> {
         self.special.iterator = find(self, "Iterator");
         self.special.locks = find(self, "Locks");
         self.special.input = find(self, "Input");
+        self.special.json = find(self, "Json");
+        self.special.json_reader = find(self, "JsonReader");
+        self.special.make_json = self.readers("make").first().copied();
         self.special.globals = find(self, "Globals");
         self.special.math = find(self, "Math");
         self.special.comparator = find(self, "Comparator");

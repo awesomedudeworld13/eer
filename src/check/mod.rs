@@ -12,6 +12,7 @@ mod convert;
 mod exceptions;
 mod expr;
 mod infer;
+mod json;
 mod lambda;
 mod names;
 mod numbers;
@@ -98,6 +99,8 @@ pub(crate) struct Env {
     pub class: Option<ClassId>,
     /// Type parameters and classes that the surrounding functions declare.
     pub names: Option<Rc<TypeNames>>,
+    /// The code is the compiler's own and may use what is private.
+    pub sees_all: bool,
 }
 
 #[derive(Debug)]
@@ -282,6 +285,9 @@ pub struct Checker<'a> {
     trials: u32,
     /// Mistakes in declarations, found while something was tried out.
     late_diags: Vec<Diagnostic>,
+    /// Whether the program mentions JSON, and the names of all its classes.
+    uses_json: bool,
+    own_classes: HashSet<Sym>,
     /// Whether the class of an import is being looked for.
     in_import: bool,
     /// The file with `main`.
@@ -373,6 +379,8 @@ pub fn check(
         twins: HashSet::new(),
         trials: 0,
         late_diags: Vec::new(),
+        uses_json: false,
+        own_classes: HashSet::new(),
         in_import: false,
         main_file: modules.last().map_or(0, |m| m.0),
         fns: Vec::new(),
@@ -397,6 +405,7 @@ pub fn check(
         shared_elems: HashSet::new(),
         libraries: BTreeSet::new(),
     };
+    c.find_json(&modules);
     for (file, module) in &modules {
         c.declare(*file, module);
     }
@@ -903,11 +912,15 @@ impl<'a> Checker<'a> {
     fn check_function(&mut self, func: FuncId, id: TemplateId, args: &[Ty]) {
         let t = self.template(id);
         let (ast, owner, is_static) = (t.ast.clone(), t.owner, t.is_static);
-        let Some(body) = &ast.body else { return };
+        let Some(mut body) = ast.body.clone() else { return };
         let mut env = t.env.clone();
         for (p, ty) in ast.type_params.iter().zip(args) {
             env.declare(p.name, TypeName::Param(*ty));
         }
+        if Some(id) == self.special.make_json {
+            body = self.reader_body(args[0], &mut env);
+        }
+        let body = &body;
         let types = self.funcs[func.0 as usize].params.clone();
         let ret = self.funcs[func.0 as usize].ret;
         let mut params = Vec::new();

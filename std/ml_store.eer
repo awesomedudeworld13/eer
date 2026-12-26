@@ -223,7 +223,7 @@
 
     /// Writes a new file first and then gives it its name, so that no mistake can destroy an old one.
     void write(Path path) {
-        byte[] bytes = isText(path) ? (new JsonWriter().write(items) + "\n").getBytes() : new ModelBytes().write(items);
+        byte[] bytes = isText(path) ? (new ModelText().write(items) + "\n").getBytes() : new ModelBytes().write(items);
         Path folder = path.toAbsolutePath().getParent();
         if (folder != null) Files.createDirectories(folder);
         Path fresh = Path.of(path + ".new");
@@ -235,9 +235,11 @@
         byte[] bytes = Files.readAllBytes(path);
         Object all;
         try {
-            all = ModelBytes.fits(bytes) ? new ModelBytes(bytes).read() : new JsonReader(new String(bytes)).read();
+            all = ModelBytes.fits(bytes) ? new ModelBytes(bytes).read() : new ModelTextReader(new String(bytes)).read();
         } catch (IndexOutOfBoundsException e) {
             throw new IllegalArgumentException(path + " ends too early");
+        } catch (JsonException | NumberFormatException e) {
+            throw new IllegalArgumentException(path + " is not a saved model: " + e.getMessage());
         }
         if (all instanceof Map<String, Object> fields && FORMAT.equals(fields.get("format"))) {
             return new ModelFile(true, fields, new HashMap<String, Object>());
@@ -342,7 +344,7 @@
 // ----- text -----
 
 /// Writes JSON. `null` stands for NaN among numbers, because JSON has none, and 1e999 for infinity.
-@Package("eer.ml") final class JsonWriter {
+@Package("eer.ml") final class ModelText {
     private final StringBuilder out = new StringBuilder();
 
     String write(Object value) {
@@ -400,64 +402,17 @@
         else out.append(value);
     }
 
-    private void text(String s) {
-        out.append('"');
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '"' || c == '\\') out.append('\\').append(c);
-            else if (c == '\n') out.append("\\n");
-            else if (c < ' ') out.append(String.format("\\u%04x", (int) c));
-            else out.append(c);
-        }
-        out.append('"');
-    }
+    private void text(String s) { $JsonOutput.quote(out, s); }
 }
 
 /// Reads JSON. A list of numbers becomes a `double[]`, and any other list an `Object[]`.
-@Package("eer.ml") final class JsonReader {
-    private final String text;
-    private int at;
-
-    JsonReader(String text) { this.text = text; }
+@Package("eer.ml") final class ModelTextReader extends JsonScanner {
+    ModelTextReader(String text) { super(text); }
 
     Object read() {
         Object value = value();
-        skip();
-        if (at < text.byteSize()) throw wrong();
+        end();
         return value;
-    }
-
-    private String part(int from, int to) {
-        ubyte[] bytes = new ubyte[to - from];
-        text.copyPart(from, to, bytes, 0);
-        return String.fromBytes(bytes, 0, bytes.length);
-    }
-
-    private IllegalArgumentException wrong() {
-        return new IllegalArgumentException("this is not JSON (at byte " + at + ")");
-    }
-
-    private void skip() {
-        while (at < text.byteSize() && (text.byteAt(at) == ' ' || 9 <= text.byteAt(at) && text.byteAt(at) <= 13)) at++;
-    }
-    private int next() {
-        skip();
-        return at < text.byteSize() ? text.byteAt(at) : -1;
-    }
-    private boolean eat(char c) {
-        if (next() != c) return false;
-        at++;
-        return true;
-    }
-    private void expect(char c) {
-        if (!eat(c)) throw wrong();
-    }
-    private boolean eatWord(String word) {
-        for (int i = 0; i < word.length(); i++) {
-            if (at + i >= text.byteSize() || text.byteAt(at + i) != word.byteAt(i)) return false;
-        }
-        at += word.length();
-        return true;
     }
 
     private Object value() {
@@ -468,45 +423,26 @@
         if (eatWord("null")) return null;
         if (eatWord("true")) return (Object) true;
         if (eatWord("false")) return (Object) false;
-        String digits = digits();
-        try {
-            for (int i = 0; i < digits.length(); i++) {
-                char d = digits.charAt(i);
-                if (d == '.' || d == 'e' || d == 'E') return (Object) Double.parseDouble(digits);
-            }
-            return (Object) Long.parseLong(digits);
-        } catch (NumberFormatException e) {
-            throw wrong();
-        }
-    }
-
-    private String digits() {
-        int from = at;
-        while (at < text.byteSize()) {
-            int c = text.byteAt(at);
-            if (!('0' <= c && c <= '9' || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E')) break;
-            at++;
-        }
-        if (at == from) throw wrong();
-        return part(from, at);
+        String digits = number();
+        if (digits.contains(".") || digits.contains("e") || digits.contains("E")) return (Object) Double.parseDouble(digits);
+        return (Object) Long.parseLong(digits);
     }
 
     private Map<String, Object> fields() {
         Map<String, Object> fields = new LinkedHashMap<>();
-        expect('{');
+        eat('{');
         if (eat('}')) return fields;
         do {
-            if (next() != '"') throw wrong();
             String name = string();
-            expect(':');
+            if (!eat(':')) throw wrong("`:`");
             fields.put(name, value());
         } while (eat(','));
-        expect('}');
+        if (!eat('}')) throw wrong("`,` or `}`");
         return fields;
     }
 
     private Object list() {
-        expect('[');
+        eat('[');
         double[] numbers = new double[8];
         int count = 0;
         if (eat(']')) return new double[0];
@@ -514,13 +450,9 @@
             int c = next();
             if (c == '{' || c == '[' || c == '"' || c == 't' || c == 'f') return others(numbers, count);
             if (count == numbers.length) numbers = Arrays.copyOf(numbers, count * 2);
-            try {
-                numbers[count++] = eatWord("null") ? Double.NaN : Double.parseDouble(digits());
-            } catch (NumberFormatException e) {
-                throw wrong();
-            }
+            numbers[count++] = eatWord("null") ? Double.NaN : Double.parseDouble(number());
         } while (eat(','));
-        expect(']');
+        if (!eat(']')) throw wrong("`,` or `]`");
         return Arrays.copyOf(numbers, count);
     }
 
@@ -528,41 +460,12 @@
     private Object[] others(double[] before, int count) {
         List<Object> all = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            if (!Double.isNaN(before[i])) throw wrong();
+            if (!Double.isNaN(before[i])) throw wrong("a number");
             all.add(null);
         }
         do all.add(value()); while (eat(','));
-        expect(']');
+        if (!eat(']')) throw wrong("`,` or `]`");
         return all.toArray();
-    }
-
-    private String string() {
-        expect('"');
-        StringBuilder made = new StringBuilder();
-        int from = at;
-        while (true) {
-            if (at >= text.byteSize()) throw wrong();
-            int c = text.byteAt(at++);
-            if (c != '"' && c != '\\') continue;
-            made.append(part(from, at - 1));
-            if (c == '"') return made.toString();
-            int e = at < text.byteSize() ? text.byteAt(at++) : -1;
-            switch (e) {
-                case '"', '\\', '/' -> made.append((char) e);
-                case 'n' -> made.append('\n');
-                case 't' -> made.append('\t');
-                case 'r' -> made.append('\r');
-                case 'b' -> made.append('\b');
-                case 'f' -> made.append('\f');
-                case 'u' -> {
-                    if (at + 4 > text.byteSize()) throw wrong();
-                    made.append((char) Integer.parseInt(part(at, at + 4), 16));
-                    at += 4;
-                }
-                default -> throw wrong();
-            }
-            from = at;
-        }
     }
 }
 

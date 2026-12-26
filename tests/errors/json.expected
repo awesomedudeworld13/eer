@@ -1,0 +1,69 @@
+error: `fromJson` cannot make a `Thread`
+  --> tests/errors/json.eer:18:16
+   |
+18 |     Thread a = fromJson("{}");
+   |                ^^^^^^^^^^^^^^
+
+error: `fromJson` cannot make a `Thread`
+  --> tests/errors/json.eer:19:16
+   |
+19 |     Server b = fromJson("{}");
+   |                ^^^^^^^^^^^^^^
+   = help: the field `worker` of `Server` has this type; with `transient` in front, JSON leaves it out
+
+error: `fromJson` cannot make a `Thread`
+  --> tests/errors/json.eer:20:22
+   |
+20 |     List<Server> c = fromJson("[]");
+   |                      ^^^^^^^^^^^^^^
+   = help: the field `worker` of `Server` has this type; with `transient` in front, JSON leaves it out
+
+error: `fromJson` cannot make a `Hidden`
+  --> tests/errors/json.eer:21:16
+   |
+21 |     Hidden d = fromJson("{}");
+   |                ^^^^^^^^^^^^^^
+   = help: it needs a constructor without parameters, or one whose parameters are called like the fields
+
+error: `fromJson` cannot make a `Outside.Inside`
+  --> tests/errors/json.eer:22:24
+   |
+22 |     Outside.Inside e = fromJson("{}");
+   |                        ^^^^^^^^^^^^^^
+   = help: an object of `Outside.Inside` needs one of the class around it; make it `static`
+
+error: `fromJson` cannot make a `Empty`
+  --> tests/errors/json.eer:23:15
+   |
+23 |     Empty f = fromJson("{}");
+   |               ^^^^^^^^^^^^^^
+   = help: no class of the program is a `Empty`
+
+error: `fromJson` takes one value: the text
+  --> tests/errors/json.eer:24:13
+   |
+24 |     int g = fromJson("1", 2);
+   |             ^^^^^^^^^^^^^^^^
+
+error: no `fromJson` takes these arguments: (int)
+  --> tests/errors/json.eer:25:13
+   |
+25 |     int h = fromJson(5);
+   |             ^^^^^^^^^^^
+   = help: there is `Json of(Json json)`
+   = help: there is `Json of(CharSequence text)`
+
+error: there is no function called `fromjson`
+  --> tests/errors/json.eer:26:16
+   |
+26 |     String i = fromjson("{}");
+   |                ^^^^^^^^
+   = help: did you mean `fromJson`?
+
+error: `Json` has no field `age`
+  --> tests/errors/json.eer:27:26
+   |
+27 |     print(fromJson("{}").age);
+   |                          ^^^
+
+10 errors

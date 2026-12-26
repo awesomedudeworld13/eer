@@ -1,0 +1,150 @@
+--- a class
+{"name":"Ada","score":100,"times":[1.5,2.0],"items":[{"name":"sword","count":2,"note":"sharp \"very\""},{"name":"shield","count":1,"note":null}],"counts":{"GREEN":3},"favourite":"GREEN","friend":{"name":"Bob","score":100,"times":null,"items":[],"counts":{},"favourite":null,"friend":null}}
+Ada 100 [1.5, 2.0] [Item[name=sword, count=2, note=Optional[sharp "very"]], Item[name=shield, count=1, note=Optional.empty]] {GREEN=3} 7 2 GREEN
+Bob 100 null [] {} 7 2 null 6
+{
+  "name": "Ada",
+  "score": 100,
+  "times": [1.5, 2.0],
+  "items": [
+    {
+      "name": "sword",
+      "count": 2,
+      "note": "sharp \"very\""
+    },
+    {
+      "name": "shield",
+      "count": 1,
+      "note": null
+    }
+  ],
+  "counts": {
+    "GREEN": 3
+  },
+  "favourite": "GREEN",
+  "friend": {
+    "name": "Bob",
+    "score": 100,
+    "times": null,
+    "items": [],
+    "counts": {},
+    "favourite": null,
+    "friend": null
+  }
+}
+Cy 5 null [] {} 7 2 null
+--- numbers and text
+5
+-7
+1.25
+true
+"x"
+"tab\t\"é😀\"\n\u0001"
+5 -7 1.25 true x tab	"é😀"
+
+123456789012345678901234567890
+0.1
+1.50
+123456789012345678901234567890 0.1 1.50
+-5
+-5 null 12
+3 1000 9223372036854775807
+A😀/�. 5
+--- collections
+[1,2,3]
+[[1],[],[2,3]]
+["a",null]
+[1, 2, 3] [[1], [], [2, 3]] [a, null]
+[1,2]
+["one"]
+[1,3]
+[1.5]
+[1, 2] [one] [1, 3] [1.5]
+{"a":[],"b":[1]}
+{"3":true}
+{a=[], b=[1]} {3=true}
+[{"x":1.0,"y":2.0},{"x":0.0,"y":0.0}]
+{"x":3.0,"y":4.0}
+[Point[x=1.0, y=2.0], Point[x=0.0, y=0.0]] Point[x=3.0, y=4.0]
+true Point[x=1.0, y=2.0]
+--- one of several classes
+[{"class":"Circle","r":1.0},{"class":"Square","sides":4,"label":"none","side":2.0},{"class":"Named","name":"n","inner":{"class":"Circle","r":2.0}}]
+3.0 Circle
+4.0 Square
+12.0 Named
+4 none
+[{"class":"Circle","r":5.0}]
+[{"class":"Dog","name":"Rex","good":true},{"name":"?"}]
+Rex says woof
+...
+--- others
+{"value":{"x":1.0,"y":1.0},"more":[{"x":2.0,"y":2.0}]}
+[Point[x=2.0, y=2.0]]
+{"first_name":"Ada","a \"b\"":3}
+{"magic":[0,69,0,0],"size":65535,"flags":4000000000}
+Header[magic=[0, 69, 0, 0], size=65535, flags=4000000000]
+{"low":1,"high":5}
+5
+"2026-12-26"
+"2026-12-26T08:30"
+"PT1H30M"
+2026-12-26 2026-12-26T08:30 PT1H30M
+--- any JSON
+Ada 2 true 3.14
+Ada 36 true [name, age]
+Bob -1 false [name]
+{"players":[{"name":"Ada","age":36},{"name":"Bob"}],"ok":true,"pi":3.14}
+Item[name=x, count=1, note=Optional.empty] Ada 100 null [] {} 7 2 null
+[1, 2.5, a, null, {b=[true]}, 12345678901] [1,2.5,"a",null,{"b":[true]},12345678901]
+{a=1, b=[c]} true
+{"k":[1,"two",null,[{"class":"Circle","r":1.0}]]}
+{"name":"Bob"} true
+--- mistakes in the text
+JsonException: line 1, column 1: expected a value, but the text ends
+JsonException: line 1, column 2: expected a name in quotes, but the text ends
+JsonException: line 1, column 6: expected `,` or `]`, but the text ends
+JsonException: line 1, column 4: expected a value, but got `]`
+JsonException: line 1, column 6: expected `:`, but got `1`
+JsonException: line 1, column 2: expected a name in quotes, but got `a`
+JsonException: line 1, column 5: expected the end, but got `2`
+JsonException: line 1, column 1: expected a value, but got `n`
+JsonException: line 1, column 5: expected `"`, but the text ends
+JsonException: line 1, column 2: expected the end, but got `1`
+JsonException: line 1, column 3: expected a digit, but the text ends
+JsonException: line 1, column 2: expected a value, but the text ends
+JsonException: line 1, column 3: expected one of \" \\ \/ \n \t \r \b \f \u, but got `x`
+JsonException: line 1, column 3: expected `\n` and not a line break inside a text, but got a line break or a tab
+JsonException: line 3, column 3: expected a value, but got `é`
+JsonException: line 1, column 1: expected a value, but got `+`
+JsonException: line 1, column 6: expected four hexadecimal digits, but got `G`
+JsonException: line 1, column 1: expected a value, but got `t`
+JsonException: line 1, column 1: expected a value, but got a line break or a tab
+JsonException: line 1, column 1002: expected no more than 1000 levels, but got `[`
+--- values that do not fit
+JsonException: the JSON should be a whole number, but is "5"
+JsonException: the JSON should be a whole number, but is 2.5
+JsonException: the JSON should be an int, but is 3000000000
+JsonException: the JSON should be a whole number of a usual size, but is 1e999999999
+JsonException: the JSON should be a whole number of a usual size, but is 1e-999999999
+JsonException: the JSON should be a long, but is 9223372036854775808
+JsonException: the JSON should be a byte, but is 200
+JsonException: the JSON should be true or false, but is 1
+JsonException: the JSON should be a whole number, but is null
+JsonException: the JSON should be one of RED, GREEN, but is "BLUE"
+JsonException: the JSON should be an object, but is a list
+JsonException: items[1].name should be text, but is 5
+JsonException: friend.score should be a whole number, but is "many"
+JsonException: p[1].x should be a number, but is true
+JsonException: one should be a number, but is "one"
+JsonException: the JSON should say which Shape it is, with "class": "Circle" or "Named" or "Square"
+JsonException: the JSON should say which Shape it is, with "class": "Circle" or "Named" or "Square"
+JsonException: high is missing
+IllegalArgumentException: 3 is above 1
+JsonException: the JSON should be a date, but is "tomorrow"
+JsonException: players has 2 items, so there is no [2]
+JsonException: players[1].age is missing
+JsonException: player is missing
+JsonException: ok should be an object, but is true
+JsonException: JSON has no number for NaN
+JsonException: JSON cannot hold a Thread
+JsonException: there are too many levels; does an object contain itself?

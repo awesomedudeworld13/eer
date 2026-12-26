@@ -1,0 +1,28 @@
+// Types that cannot come from JSON.
+
+class Server {
+    String name;
+    Thread worker;
+    Server() {}
+}
+class Hidden {
+    int size;
+    Hidden(int width) { size = width; }
+}
+class Outside {
+    class Inside { int x; }
+}
+interface Empty { void run(int x); }
+
+void main() {
+    Thread a = fromJson("{}");
+    Server b = fromJson("{}");
+    List<Server> c = fromJson("[]");
+    Hidden d = fromJson("{}");
+    Outside.Inside e = fromJson("{}");
+    Empty f = fromJson("{}");
+    int g = fromJson("1", 2);
+    int h = fromJson(5);
+    String i = fromjson("{}");
+    print(fromJson("{}").age);
+}

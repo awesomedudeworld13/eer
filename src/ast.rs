@@ -52,6 +52,7 @@ pub struct Modifiers {
     pub is_volatile: bool,
     pub is_sealed: bool,
     pub is_synchronized: bool,
+    pub is_transient: bool,
     pub attrs: Vec<Attr>,
 }
 

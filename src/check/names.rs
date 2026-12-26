@@ -406,7 +406,7 @@ impl<'a> Checker<'a> {
     /// Whether this code may use a member with the given visibility. Everything inside one
     /// outermost class shares its private members.
     pub(crate) fn may_use(&self, owner: ClassId, vis: Visibility) -> bool {
-        if vis != Visibility::Private {
+        if vis != Visibility::Private || self.env.sees_all {
             return true;
         }
         let Some(own) = self.env.class else { return false };
@@ -447,7 +447,7 @@ impl<'a> Checker<'a> {
         let is_function = what == "function";
         let mut candidates: Vec<&str> = Vec::new();
         if is_function {
-            candidates.extend(["print", "input"]);
+            candidates.extend(["print", "input", "fromJson"]);
             for holder in [self.special.globals, self.special.math] {
                 let holder = self.class_templates[holder.expect("part of the standard library").0 as usize].raw;
                 for m in self.members(holder).methods.clone() {

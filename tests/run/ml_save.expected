@@ -111,7 +111,7 @@ ClassCastException: a RandomForest is not a XGBoost
 IllegalArgumentException: the file has a RandomForest, not a XGBoost
 IllegalArgumentException: the file has a PCA; to load it, say what to put it into: loadModel(name, new PCA())
 IllegalArgumentException: there are both both.json and both.bin; say which one
-IllegalArgumentException: this is not JSON (at byte 0)
+IllegalArgumentException: text.json is not a saved model: line 1, column 1: expected a value, but got `h`
 IllegalArgumentException: text.json is not a saved model
 IllegalArgumentException: this is no complete model: "features" is missing or wrong
 true

@@ -363,7 +363,7 @@ impl Parser {
                 Tok::Kw(Kw::Default) => m.is_default = true,
                 Tok::Kw(Kw::Volatile) => m.is_volatile = true,
                 Tok::Kw(Kw::Synchronized) => m.is_synchronized = true,
-                Tok::Kw(Kw::Transient) => {}
+                Tok::Kw(Kw::Transient) => m.is_transient = true,
                 Tok::Ident(s) if s.as_str() == "sealed" && self.is_modifier(1) => m.is_sealed = true,
                 Tok::Ident(s) if s.as_str() == "non" && self.is_non_sealed() => {
                     self.bump();
