@@ -70,7 +70,7 @@ error: cannot use `String` as `int`
    |
 55 |         case "two": break;
    |              ^^^^^ expected `int`, found `String`
-   = help: to read a number from text, write `Integer.parseInt(text)`
+   = help: to read a number from text, write `text.toInt()`
 
 error: there is already a case for this value
   --> tests/errors/switch.eer:57:14

@@ -90,7 +90,7 @@ error: cannot use `String` as `int`
    |
 22 |     perimeter("a");
    |               ^^^ expected `int`, found `String`
-   = help: to read a number from text, write `Integer.parseInt(text)`
+   = help: to read a number from text, write `text.toInt()`
 
 error: no `same` takes these arguments: (String)
   --> tests/errors/names.eer:23:5

@@ -34,6 +34,40 @@
     /// Waits for a number of milliseconds.
     static void sleep(long milliseconds) { Thread.sleep(milliseconds); }
 
+    // ----- random numbers -----
+
+    /// From 0 up to, but not including, 1.
+    static double random() { return ThreadLocalRandom.current().nextDouble(); }
+    /// A whole number from the first to the last one; both are possible: `random(1, 6)` rolls a die.
+    static int random(int first, int last) {
+        if (first > last) throw wrongOrder(first, last);
+        var source = ThreadLocalRandom.current();
+        return last < Integer.MAX_VALUE ? source.nextInt(first, last + 1) : (int) source.nextLong(first, last + 1L);
+    }
+    static long random(long first, long last) {
+        if (first > last) throw wrongOrder(first, last);
+        var source = ThreadLocalRandom.current();
+        if (last < Long.MAX_VALUE) return source.nextLong(first, last + 1);
+        return first > Long.MIN_VALUE ? source.nextLong(first - 1, last) + 1 : source.nextLong();
+    }
+    /// Any number between the two.
+    static double random(double from, double to) {
+        if (from > to) throw wrongOrder(from, to);
+        return from == to ? from : ThreadLocalRandom.current().nextDouble(from, to);
+    }
+    /// One of these items.
+    static <T> T random(List<T> items) {
+        if (items.isEmpty()) throw new IllegalArgumentException("there is nothing to choose from: the list is empty");
+        return items.get(ThreadLocalRandom.current().nextInt(items.size()));
+    }
+    static <T> T random(T[] items) {
+        if (items.length == 0) throw new IllegalArgumentException("there is nothing to choose from: the array is empty");
+        return items[ThreadLocalRandom.current().nextInt(items.length)];
+    }
+    private static RuntimeException wrongOrder(Object from, Object to) {
+        return new IllegalArgumentException("the smaller number comes first, but this is random(" + from + ", " + to + ")");
+    }
+
     // ----- files -----
 
     /// The text in a file.

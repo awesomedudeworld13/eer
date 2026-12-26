@@ -238,17 +238,17 @@ impl<'a> Checker<'a> {
                 Big::Decimal => "a `double` is not exact; write `(decimal) value` for the number that it prints".to_string(),
             });
         } else if from == Ty::STRING && self.big_kind(to).is_some() {
-            let p = self.show(to_prim);
-            d = d.help(format!("to read a number from text, write `new {p}(text)`"));
+            let parse = if self.big_kind(to) == Some(Big::Int) { "toBigint" } else { "toDecimal" };
+            d = d.help(format!("to read a number from text, write `text.{parse}()`"));
         } else if self.is_string(to) && from_prim.is_prim() {
             d = d.help("write `\"\" + value` to turn it into text");
         } else if to == Ty::STRING && from_prim.is_prim() {
             d = d.help("write `String.valueOf(value)` to turn it into text");
         } else if (from == Ty::STRING || self.may_be_string(from)) && to_prim.is_numeric() {
             let parse = match to_prim {
-                Ty::INT => "Integer.parseInt(text)",
-                Ty::LONG => "Long.parseLong(text)",
-                _ => "Double.parseDouble(text)",
+                Ty::INT => "text.toInt()",
+                Ty::LONG => "text.toLong()",
+                _ => "text.toDouble()",
             };
             d = d.help(format!("to read a number from text, write `{parse}`"));
         } else if to == Ty::BOOL && from.is_numeric() {

@@ -10,7 +10,7 @@ error: cannot use `String` as `int`
    |
 11 |     new A(size = "x");
    |                  ^^^ expected `int`, found `String`
-   = help: to read a number from text, write `Integer.parseInt(text)`
+   = help: to read a number from text, write `text.toInt()`
 
 error: `hidden` is private in `A`
   --> tests/errors/field_arguments.eer:12:11

@@ -71,3 +71,35 @@ void main() {
 ## Java code
 
 Files that end in `.java` have all of Java's types: `short` and `float` everywhere, and `BigInteger` and `BigDecimal` with their methods. The methods exist for `bigint` and `decimal`, too. One thing is different: `equals` says that 1.5 and 1.50 are the same `decimal`, while in Java they are not.
+
+## Numbers from text
+
+```java
+void main() {
+    int n = "42".toInt();
+    double d = " 2.5 ".toDouble();          // spaces around it do not matter
+    bigint big = "123456789012345678901234567890".toBigint();
+    decimal price = "0.10".toDecimal();
+    print(n, d, big, price);
+
+    print("abc".toInt(0));                  // 0, because this is no number
+}
+```
+
+There is `toLong()`, too. Without a number to fall back on, text that is no number throws a `NumberFormatException`. `Integer.parseInt(text)` and the like work as in Java.
+
+## Random numbers
+
+```java
+void main() {
+    int die = random(1, 6);                 // 1, 2, 3, 4, 5 or 6
+    double height = random(1.5, 2.0);       // anything between the two
+    double chance = random();               // from 0 up to 1
+    String name = random(List.of("ann", "bo", "cleo"));     // one of them; arrays work, too
+    print(die >= 1, height < 2, chance < 1, name.length() > 1);
+}
+```
+
+With whole numbers, both ends are possible. In Java's `nextInt(1, 6)`, the 6 is not.
+
+`random` also works inside `multithread`. To get the same numbers in every run, make a generator with a seed: `var numbers = new Random(42);`, and then `numbers.nextInt(6)`.

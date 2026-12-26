@@ -58,7 +58,7 @@ error: cannot use `string` as `int`
    |
 13 |     int n = t;
    |             ^ expected `int`, found `string`
-   = help: to read a number from text, write `Integer.parseInt(text)`
+   = help: to read a number from text, write `text.toInt()`
 
 error: `==` does not work on `string` and `null`
   --> tests/errors/string.eer:14:9

@@ -128,7 +128,7 @@ error: cannot use `String` as `byte`
    |
 31 |     b.data[0] = "x";
    |                 ^^^ expected `byte`, found `String`
-   = help: to read a number from text, write `Double.parseDouble(text)`
+   = help: to read a number from text, write `text.toDouble()`
 
 error: this `byte[16]` is stored in place, so nothing can refer to it
   --> tests/errors/arrays_in_place.eer:32:9
