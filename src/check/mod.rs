@@ -214,6 +214,8 @@ pub(crate) struct FnCtx {
     pub reported_unsafe: bool,
     /// A lambda also sees the variables of the function below it on the stack.
     pub is_lambda: bool,
+    /// Only the sign of what it returns matters: `(a, b) -> a.size - b.size`.
+    pub gives_order: bool,
     /// The class that is being constructed: its `final` fields get their values here.
     pub constructs: Option<ClassId>,
     /// In the arguments of `super(...)`, before the object is ready.
@@ -278,6 +280,10 @@ pub struct Checker<'a> {
     is_guess: bool,
     /// Nothing uses the value of the call of `multithread` that is checked next.
     is_unused: bool,
+    /// The next lambda compares two values, so it may return any number.
+    is_order: bool,
+    /// Whether `x -> x.age` can stand for a `Comparator`, because nothing else fits.
+    allows_keys: bool,
     /// The type that the body of the next lambda should have if possible.
     body_want: Option<Ty>,
     /// The class that the result of the last call that was wrong would have had.
@@ -357,6 +363,8 @@ pub fn check(
         bound_checks: Vec::new(),
         is_guess: false,
         is_unused: false,
+        is_order: false,
+        allows_keys: false,
         body_want: None,
         failed: None,
         misused: resolve::Misused::default(),
@@ -890,6 +898,7 @@ impl<'a> Checker<'a> {
             unsafe_depth: 0,
             reported_unsafe: false,
             is_lambda: false,
+            gives_order: false,
             constructs: None,
             before_super: false,
             initializing: None,

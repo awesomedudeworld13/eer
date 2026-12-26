@@ -497,6 +497,7 @@ impl<'a> Checker<'a> {
                 );
                 StmtKind::Return(None)
             }
+            Some(e) if self.cx().gives_order => StmtKind::Return(Some(self.order_value(e))),
             Some(e) => StmtKind::Return(Some(self.expr_to(e, ret))),
         }
     }

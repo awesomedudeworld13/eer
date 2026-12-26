@@ -30,6 +30,10 @@ pub(crate) struct Special {
     pub locks: Option<ClassTemplateId>,
     pub input: Option<ClassTemplateId>,
     pub globals: Option<ClassTemplateId>,
+    pub math: Option<ClassTemplateId>,
+    pub comparator: Option<ClassTemplateId>,
+    pub order: Option<ClassTemplateId>,
+    pub map: Option<ClassTemplateId>,
     pub closeable: Option<ClassTemplateId>,
     /// `(A, B) -> R` is short for the interface `Fn2<A, B, R>`. This lists them by the number
     /// of their parameters.
@@ -95,6 +99,10 @@ impl<'a> Checker<'a> {
         self.special.locks = find(self, "Locks");
         self.special.input = find(self, "Input");
         self.special.globals = find(self, "Globals");
+        self.special.math = find(self, "Math");
+        self.special.comparator = find(self, "Comparator");
+        self.special.order = find(self, "Order");
+        self.special.map = find(self, "Map");
         self.special.throwable = find(self, "Throwable");
         self.special.closeable = find(self, "AutoCloseable");
         for n in 0..10 {

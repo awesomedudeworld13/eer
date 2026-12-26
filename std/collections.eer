@@ -56,6 +56,19 @@
     default boolean retainAll(Collection<T> items) { return removeIf(item -> !items.contains(item)); }
     default void clear() { removeIf(item -> true); }
 
+    /// The results of a function for all items: `people.map(p -> p.name)`.
+    default <R> List<R> map(Function<? super T, ? extends R> change) {
+        var results = new ArrayList<R>(size());
+        for (T item : this) results.add(change.apply(item));
+        return results;
+    }
+    /// The items for which this is true: `people.filter(p -> p.age > 17)`.
+    default List<T> filter(Predicate<? super T> test) {
+        var found = new ArrayList<T>();
+        for (T item : this) if (test.test(item)) found.add(item);
+        return found;
+    }
+
     /// The items as the start of a chain of functions.
     default Stream<T> stream() { return new Stream<T>(new CollectionSource<T>(this)); }
     default Stream<T> parallelStream() { return stream(); }

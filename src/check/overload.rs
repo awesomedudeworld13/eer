@@ -221,7 +221,8 @@ impl<'a> Checker<'a> {
             let methods = methods.clone();
             return methods.iter().any(|m| self.can_mean(*m, f.params.len()));
         };
-        if f.params.len() != l.params.len() {
+        let is_key = self.allows_keys && self.is_key(l, ty);
+        if f.params.len() != l.params.len() && !is_key {
             return false;
         }
         // `None` if it can be used both with and without its value.
@@ -235,6 +236,9 @@ impl<'a> Checker<'a> {
         let is_void = f.ret == Ty::VOID;
         if gives_value.is_some_and(|v| v == is_void) {
             return false;
+        }
+        if is_key {
+            return true;
         }
         let Hint::Lambda { params: Some(params), ret } = hint else { return true };
         let same = |c: &Self, a: Ty, b: Ty| a == b || c.types.is_open(b);

@@ -347,12 +347,13 @@ impl<'a> Checker<'a> {
         let mut candidates: Vec<&str> = Vec::new();
         if is_function {
             candidates.extend(["print", "input"]);
-            let globals = self.special.globals.expect("part of the standard library");
-            let globals = self.class_templates[globals.0 as usize].raw;
-            for m in self.members(globals).methods.clone() {
-                let t = self.template(m);
-                if t.is_static && t.ast.mods.vis != ast::Visibility::Private {
-                    candidates.push(t.ast.name.as_str());
+            for holder in [self.special.globals, self.special.math] {
+                let holder = self.class_templates[holder.expect("part of the standard library").0 as usize].raw;
+                for m in self.members(holder).methods.clone() {
+                    let t = self.template(m);
+                    if t.is_static && t.ast.mods.vis != ast::Visibility::Private {
+                        candidates.push(t.ast.name.as_str());
+                    }
                 }
             }
         } else {

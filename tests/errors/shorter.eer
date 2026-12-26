@@ -1,0 +1,16 @@
+// Mistakes with the short calls for sorting and counting.
+class A {}
+void main() {
+    var list = new ArrayList<A>();
+    sort(list);
+    sort(list, a -> a);
+    sort(list, (a, b) -> "x");
+    sort(list, a -> {});
+    sort(5);
+    List<String> texts = List.of("a");
+    texts.sort(a -> a.foo());
+    print(sum(texts));
+    var map = new HashMap<String, A>();
+    map["x"]++;
+    sqroot(2);
+}
