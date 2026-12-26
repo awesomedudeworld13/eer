@@ -21,7 +21,7 @@ A target of text gives a classification, a target of numbers a regression. For c
 Data does not have to come from a file:
 
 ```java
-var x = Matrix.of(new double[][] {{1, 2}, {2, 1}, {3, 5}, {4, 3}});
+double[][] x = {{1, 2}, {2, 1}, {3, 5}, {4, 3}};
 double[] y = {5, 4, 13, 10};
 var model = new LinearRegression();
 model.fit(x, y);

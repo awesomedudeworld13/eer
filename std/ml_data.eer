@@ -19,11 +19,13 @@
         this.data = data;
     }
 
-    static Matrix of(double[][] rows) {
-        Matrix m = new Matrix(rows.length, rows.length == 0 ? 0 : rows[0].length);
-        for (int r = 0; r < m.rows; r++) m.setRow(r, rows[r]);
-        return m;
+    /// One array for each row. This happens by itself where a matrix is needed.
+    @Implicit Matrix(double[][] rows) {
+        this(rows.length, rows.length == 0 ? 0 : rows[0].length);
+        for (int r = 0; r < rows.length; r++) setRow(r, rows[r]);
     }
+
+    static Matrix of(double[][] rows) { return new Matrix(rows); }
 
     static Matrix identity(int n) {
         Matrix m = new Matrix(n, n);
