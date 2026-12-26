@@ -110,6 +110,7 @@ impl<'a> Checker<'a> {
         want: Option<Ty>,
         span: Span,
     ) -> Expr {
+        let is_unused = std::mem::take(&mut self.is_unused);
         if let Some(id) = self.find_local(name) {
             let ty = self.cx().locals[id.0 as usize].ty;
             // Java never calls a variable, so there, a method may share its name.
@@ -141,6 +142,21 @@ impl<'a> Checker<'a> {
         if name.as_str() == "input" {
             let call = Call { name, at, explicit, args, want, span };
             return self.input(call);
+        }
+        if name.as_str() == "multithread" {
+            let holder = self.special.parallel.expect("part of the standard library");
+            let holder = self.class_templates[holder.0 as usize].raw;
+            let mut found = self.methods_named(holder, name);
+            // Without a list of results that nobody wants, `i -> a[i] = i` is much faster.
+            let is_action = |a: &Arg| match &strip_parens(&a.value).kind {
+                Ast::Lambda(l) => matches!(&l.body, ast::LambdaBody::Expr(e) if is_statement(e)),
+                _ => false,
+            };
+            if is_unused && args.last().is_some_and(is_action) {
+                found.retain(|m| self.signature(*m).ret == Ty::VOID);
+            }
+            let call = Call { name, at, explicit, args, want, span };
+            return self.call_method(&found, None, None, call);
         }
         self.check_anyway(args);
         if matches!(self.find_type(&[name]), Some(TypeName::Class(..))) {
@@ -675,7 +691,17 @@ impl<'a> Checker<'a> {
                     .collect();
                 hints[a] = self.function_hint(&types, &arg.value);
             }
-            let best = self.pick(&list, args, &values, &hints);
+            let mut best = self.pick(&list, args, &values, &hints);
+            if let [one] = &best[..] {
+                if self.needs_missing_value(one, &list, args) {
+                    let id = one.id;
+                    let others: Vec<Candidate> = list.iter().filter(|c| c.id != id).cloned().collect();
+                    let instead = self.pick(&others, args, &values, &hints);
+                    if !instead.is_empty() {
+                        best = instead;
+                    }
+                }
+            }
             if best.len() != 1 {
                 let is_mistake = |h: &Hint| matches!(h, Hint::Waiting { is_mistake: true, .. });
                 if hints.iter().any(is_mistake) {
@@ -789,6 +815,25 @@ impl<'a> Checker<'a> {
             want = Some(ty);
         }
         want
+    }
+
+    /// Whether a function needs the value of a lambda such as `x -> save(x)` that turns out to
+    /// have none, while another function does without. In Java, such a call is ambiguous.
+    fn needs_missing_value(&mut self, one: &Candidate, list: &[Candidate], args: &[Arg]) -> bool {
+        args.iter().enumerate().any(|(i, arg)| {
+            let Ast::Lambda(l) = &strip_parens(&arg.value).kind else { return false };
+            let ast::LambdaBody::Expr(body) = &l.body else { return false };
+            if l.params.is_empty() || !is_statement(body) {
+                return false;
+            }
+            let function = |c: &mut Self, ty| c.types.class_of(ty).and_then(|class| c.function_of(class));
+            let Some(f) = function(self, one.types[i]).filter(|f| f.ret != Ty::VOID) else { return false };
+            let has_other = list.iter().any(|c| {
+                let ty = self.pairs(c).into_iter().find(|(a, _)| *a == i).map(|(_, ty)| ty);
+                ty.and_then(|ty| function(self, ty)).is_some_and(|f| f.ret == Ty::VOID)
+            });
+            has_other && f.params.len() == l.params.len() && self.lambda_result(l, &f.params, arg.value.span) == Some(Ty::VOID)
+        })
     }
 
     /// The candidates that fit best. More than one is left if the call is ambiguous.

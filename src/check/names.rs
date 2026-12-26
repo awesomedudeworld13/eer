@@ -346,7 +346,7 @@ impl<'a> Checker<'a> {
         let is_function = what == "function";
         let mut candidates: Vec<&str> = Vec::new();
         if is_function {
-            candidates.extend(["print", "input"]);
+            candidates.extend(["print", "input", "multithread"]);
         } else {
             for cx in &self.fns {
                 candidates.extend(cx.scopes.iter().flatten().map(|(s, _)| s.as_str()));

@@ -180,7 +180,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The type of what a lambda returns. The lambda is checked again later on.
-    fn lambda_result(&mut self, l: &Lambda, types: &[Ty], span: Span) -> Option<Ty> {
+    pub(crate) fn lambda_result(&mut self, l: &Lambda, types: &[Ty], span: Span) -> Option<Ty> {
         let ret = self.quietly(|c| c.lambda_code(l, types, None, span).ret);
         ret.filter(|t| !t.is_error())
     }

@@ -1,0 +1,12 @@
+// Calls of `multithread` that do not fit.
+void save(String name) {}
+void main() {
+    multithread();
+    multithread(10);
+    multithread(10, (a, b) -> a + b);
+    multithread("abc", c -> save("x"));
+    int x = multithread(3, i -> i);
+    List<int> y = multithread(3, i -> save("x"));
+    multithread(3, i -> sav("x"));
+    multithreads(3, i -> save("x"));
+}

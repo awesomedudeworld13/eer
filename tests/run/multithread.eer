@@ -1,0 +1,73 @@
+// `multithread`: the same work for many things, or different work, on all processors.
+record Point(int x, int y) {}
+
+void save(String name, Map<String, int> into) { into[name] = name.length(); }
+int slow(int n) { int sum = 0; for (int i = 0; i < n * 100; i++) sum += i % 7; return sum; }
+
+int total(int n) { return n; }
+
+// Functions of one's own can differ only in whether they need a value, too.
+void each(List<String> names, (String) -> void action) { print("without"); for (var n : names) action(n); }
+<R> void each(List<String> names, (String) -> R change) { print("with"); for (var n : names) print(change(n)); }
+
+void main() {
+    // Numbers
+    int[] squares = new int[1000];
+    multithread(squares.length, i -> { squares[i] = i * i; });
+    multithread(squares.length, i -> squares[i]++);
+    print(squares[0], squares[999]);
+    print(multithread(5, i -> i * i), multithread(3, i -> "part " + i));
+    multithread(0, i -> print("never"));
+    print(multithread(0, i -> i), multithread(-3, i -> i));
+
+    // Lists, sets and arrays
+    var names = List.of("ann", "bo", "cleo");
+    var sizes = new ConcurrentHashMap<String, int>();
+    multithread(names, n -> save(n, sizes));
+    print(new TreeMap<String, int>(sizes));
+    multithread(names, n -> sizes.merge(n, 1, (a, b) -> a + b));
+    print(new TreeMap<String, int>(sizes));
+    List<int> lengths = multithread(names, n -> n.length());
+    print(lengths);
+    print(multithread(new TreeSet<int>(List.of(3, 1, 2)), n -> slow(n)));
+    double[] numbers = {1, 4, 9};
+    print(multithread(numbers, x -> Math.sqrt(x)));
+    List<Point> points = multithread(new String[] {"a", "bcd"}, s -> new Point(s.length(), 0));
+    print(points);
+    print(multithread(names, String::toUpperCase));
+
+    // The list of results is only left out if nothing uses it.
+    var all = new ArrayList<List<int>>();
+    all.add(multithread(names, n -> slow(1)));
+    multithread(multithread(names, n -> slow(2)), n -> total(n));
+    multithread(names, n -> n.length() + 1);
+    print(all);
+
+    // Different jobs
+    String left = null, right = null;
+    multithread(() -> { left = "left"; }, () -> { right = "right"; });
+    print(left, right);
+    multithread(() -> save("x", sizes), () -> save("yy", sizes));
+    print(sizes["x"], sizes["yy"]);
+    print(multithread(() -> slow(1), () -> slow(2), () -> slow(3)));
+
+    // Shared things need a lock, or a class made for it.
+    int count = 0;
+    var lock = new Object();
+    multithread(10_000, i -> { synchronized (lock) { count++; } });
+    var total = new AtomicLong();
+    multithread(10_000, i -> total.addAndGet(i));
+    print(count, total);
+
+    // Inside each other, and with exceptions
+    print(multithread(4, i -> multithread(3, k -> i * k)));
+    try {
+        multithread(100, i -> { if (i == 42) throw new IllegalStateException("no " + i); });
+    } catch (IllegalStateException e) {
+        print(e.getMessage());
+    }
+
+    each(names, n -> save(n, sizes));
+    each(names, n -> n.length());
+    each(names, n -> n.toUpperCase());
+}
