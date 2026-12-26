@@ -55,17 +55,17 @@ error: `-1` does not fit in `char`
    = help: `char` holds 0 to 1114111
 
 error: cannot use `double` as `float`
-  --> tests/errors/types.eer:11:15
+  --> tests/errors/types.eer:11:24
    |
-11 |     float f = 1e10 * x;
-   |               ^^^^^^^^ expected `float`, found `double`
+11 |     unsafe { float f = 1e10 * x; }
+   |                        ^^^^^^^^ expected `float`, found `double`
    = help: write `(float) value` if losing digits is fine
 
 error: cannot use `float` as `long`
-  --> tests/errors/types.eer:12:14
+  --> tests/errors/types.eer:12:23
    |
-12 |     long l = 1.5f;
-   |              ^^^^ expected `long`, found `float`
+12 |     unsafe { long l = 1.5f; }
+   |                       ^^^^ expected `long`, found `float`
    = help: write `(long) value` to drop the fraction
 
 error: cannot use `int` as `boolean`

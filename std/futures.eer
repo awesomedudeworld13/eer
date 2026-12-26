@@ -1,0 +1,416 @@
+// Results that lead to other results, and loops that run on all processors.
+
+/// The part of `CompletableFuture` that does not depend on the type of its result.
+@Package("java.util.concurrent") interface AnyFuture {
+    /// Runs `action` when the result is there, or now if it is already.
+    void onResult(Executor executor, Runnable action);
+    /// What went wrong, or `null`.
+    Throwable failure();
+    Object anyResult();
+}
+@Package("java.util.concurrent") interface CompletionStage<T> {
+    CompletableFuture<T> toCompletableFuture();
+}
+
+/// A result that will be there later. Functions can say what happens with it then:
+/// `CompletableFuture.supplyAsync(() -> load()).thenApply(text -> text.length()).thenAccept(n -> print(n))`.
+@Package("java.util.concurrent") class CompletableFuture<T> implements Future<T>, CompletionStage<T>, AnyFuture {
+    private T result;
+    private Throwable error;
+    private volatile boolean isDone;
+    private ArrayList<Runnable> actions;
+
+    static <U> CompletableFuture<U> supplyAsync(Supplier<U> task) { return supplyAsync(task, ForkJoinPool.commonPool()); }
+    static <U> CompletableFuture<U> supplyAsync(Supplier<U> task, Executor executor) {
+        CompletableFuture<U> future = new CompletableFuture<U>();
+        Objects.requireNonNull(task);
+        executor.execute(() -> future.set(task));
+        return future;
+    }
+    static CompletableFuture<Void> runAsync(Runnable task) { return runAsync(task, ForkJoinPool.commonPool()); }
+    static CompletableFuture<Void> runAsync(Runnable task, Executor executor) {
+        Objects.requireNonNull(task);
+        return supplyAsync(() -> nothing(task), executor);
+    }
+    static <U> CompletableFuture<U> completedFuture(U value) {
+        CompletableFuture<U> future = new CompletableFuture<U>();
+        future.complete(value);
+        return future;
+    }
+    static <U> CompletableFuture<U> failedFuture(Throwable error) {
+        CompletableFuture<U> future = new CompletableFuture<U>();
+        future.completeExceptionally(error);
+        return future;
+    }
+    private static Void nothing(Runnable task) {
+        task.run();
+        return null;
+    }
+
+    // ----- setting the result -----
+
+    private boolean finish(T result, Throwable error) {
+        ArrayList<Runnable> actions;
+        synchronized (this) {
+            if (isDone) return false;
+            this.result = result;
+            this.error = error;
+            isDone = true;
+            actions = this.actions;
+            this.actions = null;
+            notifyAll();
+        }
+        if (actions != null) for (Runnable action : actions) action.run();
+        return true;
+    }
+    /// The result is what `task` gives, or its exception.
+    private void set(Supplier<? extends T> task) {
+        if (isDone) return;
+        T value;
+        try {
+            value = task.get();
+        } catch (Throwable e) {
+            finish(default(T), wrap(e));
+            return;
+        }
+        finish(value, null);
+    }
+    private static Throwable wrap(Throwable e) { return e instanceof CompletionException ? e : new CompletionException(e); }
+
+    boolean complete(T value) { return finish(value, null); }
+    boolean completeExceptionally(Throwable error) { return finish(default(T), Objects.requireNonNull(error)); }
+    CompletableFuture<T> completeAsync(Supplier<? extends T> task) {
+        ForkJoinPool.commonPool().execute(() -> set(task));
+        return this;
+    }
+    boolean cancel(boolean mayInterrupt) { return finish(default(T), new CancellationException()) || isCancelled(); }
+
+    // ----- waiting for it -----
+
+    private boolean await(long ns, boolean canInterrupt) {
+        ForkJoinWorkerThread self = ForkJoinPool.self();
+        while (self != null && !isDone) {
+            Runnable task = self.pool.find(self.index);
+            if (task == null) break;
+            task.run();
+        }
+        long end = System.nanoTime() + ns;
+        synchronized (this) {
+            while (!isDone) {
+                long left = ns < 0 ? -1 : end - System.nanoTime();
+                if (ns >= 0 && left <= 0) return false;
+                Locks.await(this, this, left, canInterrupt);
+            }
+        }
+        return true;
+    }
+    T join() {
+        await(-1, false);
+        if (error == null) return result;
+        if (error instanceof CancellationException) throw error;
+        throw wrap(error);
+    }
+    T get() {
+        await(-1, true);
+        return finished();
+    }
+    T get(long time, TimeUnit unit) {
+        if (!await(Math.max(0L, unit.toNanos(time)), true)) throw new TimeoutException();
+        return finished();
+    }
+    private T finished() {
+        if (error == null) return result;
+        if (error instanceof CancellationException) throw error;
+        Throwable cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+        throw new ExecutionException(cause);
+    }
+    T getNow(T instead) { return isDone ? join() : instead; }
+    boolean isDone() { return isDone; }
+    boolean isCancelled() { return isDone && error instanceof CancellationException; }
+    boolean isCompletedExceptionally() { return isDone && error != null; }
+    Throwable exceptionNow() {
+        if (!isCompletedExceptionally()) throw new IllegalStateException("Task has not failed");
+        return error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+    }
+    Throwable failure() { return error; }
+    Object anyResult() { return result; }
+    CompletableFuture<T> toCompletableFuture() { return this; }
+
+    // ----- what happens next -----
+
+    void onResult(Executor executor, Runnable action) {
+        Runnable react = executor == null ? action : () -> executor.execute(action);
+        synchronized (this) {
+            if (!isDone) {
+                if (actions == null) actions = new ArrayList<Runnable>();
+                actions.add(react);
+                return;
+            }
+        }
+        react.run();
+    }
+    /// A future for what `change` makes of the result. If there is none, it fails in the same way.
+    private <U> CompletableFuture<U> next(Executor executor, Supplier<U> change) {
+        CompletableFuture<U> next = new CompletableFuture<U>();
+        onResult(executor, () -> {
+            if (error != null) next.finish(default(U), wrap(error));
+            else next.set(change);
+        });
+        return next;
+    }
+    /// The same, but `change` runs in any case.
+    private <U> CompletableFuture<U> always(Executor executor, Supplier<U> change) {
+        CompletableFuture<U> next = new CompletableFuture<U>();
+        onResult(executor, () -> next.set(change));
+        return next;
+    }
+    private static Executor pool() { return ForkJoinPool.commonPool(); }
+
+    <U> CompletableFuture<U> thenApply(Function<? super T, ? extends U> change) { return next(null, () -> change.apply(result)); }
+    <U> CompletableFuture<U> thenApplyAsync(Function<? super T, ? extends U> change) { return thenApplyAsync(change, pool()); }
+    <U> CompletableFuture<U> thenApplyAsync(Function<? super T, ? extends U> change, Executor executor) {
+        return next(executor, () -> change.apply(result));
+    }
+    CompletableFuture<Void> thenAccept(Consumer<? super T> action) { return next(null, () -> nothing(() -> action.accept(result))); }
+    CompletableFuture<Void> thenAcceptAsync(Consumer<? super T> action) { return thenAcceptAsync(action, pool()); }
+    CompletableFuture<Void> thenAcceptAsync(Consumer<? super T> action, Executor executor) {
+        return next(executor, () -> nothing(() -> action.accept(result)));
+    }
+    CompletableFuture<Void> thenRun(Runnable action) { return next(null, () -> nothing(action)); }
+    CompletableFuture<Void> thenRunAsync(Runnable action) { return next(pool(), () -> nothing(action)); }
+    CompletableFuture<Void> thenRunAsync(Runnable action, Executor executor) { return next(executor, () -> nothing(action)); }
+
+    /// For functions that give a future themselves.
+    <U> CompletableFuture<U> thenCompose(Function<? super T, ? extends CompletionStage<U>> change) { return compose(null, change); }
+    <U> CompletableFuture<U> thenComposeAsync(Function<? super T, ? extends CompletionStage<U>> change) { return compose(pool(), change); }
+    <U> CompletableFuture<U> thenComposeAsync(Function<? super T, ? extends CompletionStage<U>> change, Executor executor) {
+        return compose(executor, change);
+    }
+    private <U> CompletableFuture<U> compose(Executor executor, Function<? super T, ? extends CompletionStage<U>> change) {
+        CompletableFuture<U> next = new CompletableFuture<U>();
+        onResult(executor, () -> {
+            if (error != null) {
+                next.finish(default(U), wrap(error));
+                return;
+            }
+            CompletableFuture<U> inner;
+            try {
+                inner = change.apply(result).toCompletableFuture();
+            } catch (Throwable e) {
+                next.finish(default(U), wrap(e));
+                return;
+            }
+            inner.onResult(null, () -> next.finish(inner.result, inner.error == null ? null : wrap(inner.error)));
+        });
+        return next;
+    }
+
+    /// Waits for two results.
+    <U, V> CompletableFuture<V> thenCombine(CompletionStage<? extends U> other, BiFunction<? super T, ? super U, ? extends V> combine) {
+        return combine(null, other, combine);
+    }
+    <U, V> CompletableFuture<V> thenCombineAsync(CompletionStage<? extends U> other, BiFunction<? super T, ? super U, ? extends V> combine) {
+        return combine(pool(), other, combine);
+    }
+    private <U, V> CompletableFuture<V> combine(Executor executor, CompletionStage<? extends U> stage, BiFunction<? super T, ? super U, ? extends V> combine) {
+        CompletableFuture<V> next = new CompletableFuture<V>();
+        var other = stage.toCompletableFuture();
+        onResult(null, () -> other.onResult(executor, () -> {
+            Throwable failed = error != null ? error : other.failure();
+            if (failed != null) next.finish(default(V), wrap(failed));
+            else next.set(() -> combine.apply(result, other.result));
+        }));
+        return next;
+    }
+    <U> CompletableFuture<Void> thenAcceptBoth(CompletionStage<? extends U> other, BiConsumer<? super T, ? super U> action) {
+        return thenCombine(other, (a, b) -> nothing(() -> action.accept(a, b)));
+    }
+    /// The result that is there first.
+    <U> CompletableFuture<U> applyToEither(CompletionStage<? extends T> stage, Function<? super T, U> change) {
+        CompletableFuture<T> first = new CompletableFuture<T>();
+        var other = stage.toCompletableFuture();
+        onResult(null, () -> first.finish(result, error));
+        other.onResult(null, () -> first.finish(other.result, other.failure()));
+        return first.thenApply(change);
+    }
+    CompletableFuture<Void> acceptEither(CompletionStage<? extends T> other, Consumer<? super T> action) {
+        return applyToEither(other, value -> nothing(() -> action.accept(value)));
+    }
+
+    /// Turns a failure into a result.
+    CompletableFuture<T> exceptionally(Function<Throwable, ? extends T> repair) {
+        return always(null, () -> error == null ? result : repair.apply(error));
+    }
+    /// Gets the result and `null`, or `null` and the exception.
+    <U> CompletableFuture<U> handle(BiFunction<? super T, Throwable, ? extends U> change) { return always(null, () -> change.apply(result, error)); }
+    <U> CompletableFuture<U> handleAsync(BiFunction<? super T, Throwable, ? extends U> change) {
+        return always(pool(), () -> change.apply(result, error));
+    }
+    /// Looks at the result without changing it.
+    CompletableFuture<T> whenComplete(BiConsumer<? super T, ? super Throwable> action) { return look(null, action); }
+    CompletableFuture<T> whenCompleteAsync(BiConsumer<? super T, ? super Throwable> action) { return look(pool(), action); }
+    private CompletableFuture<T> look(Executor executor, BiConsumer<? super T, ? super Throwable> action) {
+        CompletableFuture<T> next = new CompletableFuture<T>();
+        onResult(executor, () -> {
+            Throwable error = this.error;
+            try {
+                action.accept(result, error);
+            } catch (Throwable e) {
+                if (error == null) error = e;
+            }
+            next.finish(result, error == null ? null : wrap(error));
+        });
+        return next;
+    }
+
+    // ----- several futures, and time -----
+
+    /// Has its result when all of them have theirs.
+    static CompletableFuture<Void> allOf(AnyFuture... all) {
+        CompletableFuture<Void> done = new CompletableFuture<Void>();
+        if (all.length == 0) done.complete(null);
+        AtomicInteger left = new AtomicInteger(all.length);
+        for (AnyFuture future : all) {
+            future.onResult(null, () -> {
+                if (left.decrementAndGet() > 0) return;
+                Throwable error = null;
+                for (AnyFuture f : all) if (error == null) error = f.failure();
+                done.finish(null, error == null ? null : wrap(error));
+            });
+        }
+        return done;
+    }
+    static <F extends AnyFuture> CompletableFuture<Void> allOf(Collection<F> all) {
+        AnyFuture[] array = new AnyFuture[all.size()];
+        int i = 0;
+        for (F future : all) array[i++] = future;
+        return allOf(array);
+    }
+    static CompletableFuture<Object> anyOf(AnyFuture... all) {
+        CompletableFuture<Object> done = new CompletableFuture<Object>();
+        for (AnyFuture future : all) {
+            future.onResult(null, () -> done.finish(future.anyResult(), future.failure() == null ? null : wrap(future.failure())));
+        }
+        return done;
+    }
+
+    private static ScheduledExecutorService clock;
+    private static synchronized void after(long time, TimeUnit unit, Runnable action) {
+        if (clock == null) clock = Executors.newScheduledThreadPool(1, Thread.ofPlatform().daemon().name("clock").factory());
+        clock.schedule(action, time, unit);
+    }
+    CompletableFuture<T> orTimeout(long time, TimeUnit unit) {
+        after(time, unit, () -> { completeExceptionally(new TimeoutException()); });
+        return this;
+    }
+    CompletableFuture<T> completeOnTimeout(T value, long time, TimeUnit unit) {
+        after(time, unit, () -> { complete(value); });
+        return this;
+    }
+    static Executor delayedExecutor(long delay, TimeUnit unit) { return task -> after(delay, unit, () -> pool().execute(task)); }
+}
+
+/// Loops that use all processors: `Parallel.run(images.size(), i -> resize(images[i]))`.
+///
+/// The calls happen in any order and at the same time, so they should not change the same things.
+@Package("eer") final class Parallel {
+    /// How many threads there are at most, or 0 for as many as the computer has processors.
+    static volatile int threads = 0;
+
+    static int threadCount() { return threads > 0 ? threads : Cpu.count(); }
+
+    /// Calls `action` with every number from 0 up to `count`, and returns when all calls are done. If one
+    /// throws something, the rest does not begin, and this throws it, too.
+    static void run(int count, (int) -> void action) { run(count, 1, (from, to) -> { for (int i = from; i < to; i++) action(i); }); }
+
+    /// Calls `action` with ranges of up to `size` numbers. That is better if a single one is little work.
+    static void run(int count, int size, (int, int) -> void action) {
+        if (count <= 0) return;
+        if (size <= 0) throw new IllegalArgumentException("the size of a range must be above 0: " + size);
+        int helpers = (int) Math.min((long) threadCount(), ((long) count + size - 1) / size) - 1;
+        if (helpers <= 0) {
+            for (int from = 0; from < count; from += Math.min(size, count - from)) action(from, from + Math.min(size, count - from));
+            return;
+        }
+        ParallelLoop loop = new ParallelLoop(count, size, action);
+        for (int i = 0; i < helpers; i++) ForkJoinPool.commonPool().execute(() -> loop.help());
+        loop.finish();
+    }
+
+    /// The results of `make` for every number from 0 up to `count`, in this order.
+    static <T> List<T> map(int count, (int) -> T make) {
+        T[] results = new T[count];
+        run(count, i -> { results[i] = make(i); });
+        return new ArrayList<T>(Arrays.asList(results));
+    }
+    static <T, R> List<R> map(List<T> items, (T) -> R change) { return map(items.size(), i -> change(items.get(i))); }
+
+    static <T> void forEach(Collection<T> items, (T) -> void action) {
+        List<T> all = new ArrayList<T>(items);
+        run(all.size(), i -> action(all.get(i)));
+    }
+
+    /// The sum of `value` for every number from 0 up to `count`. It is the same for any number of threads.
+    static double sum(int count, (int) -> double value) {
+        int size = 1024;
+        double[] sums = new double[(int) (((long) count + size - 1) / size)];
+        run(count, size, (from, to) -> {
+            double sum = 0;
+            for (int i = from; i < to; i++) sum += value(i);
+            sums[from / size] = sum;
+        });
+        double sum = 0;
+        for (double s : sums) sum += s;
+        return sum;
+    }
+}
+
+@Package("eer") final class ParallelLoop {
+    private final int count, size;
+    private final (int, int) -> void action;
+    private final AtomicLong next = new AtomicLong();
+    private volatile int working;
+    private boolean isClosed;
+    private Throwable error;
+
+    ParallelLoop(int count, int size, (int, int) -> void action) {
+        this.count = count;
+        this.size = size;
+        this.action = action;
+    }
+
+    private void work() {
+        while (true) {
+            long from = next.getAndAdd(size);
+            if (from >= count) return;
+            try {
+                action((int) from, (int) Math.min(from + size, count));
+            } catch (Throwable e) {
+                synchronized (this) {
+                    if (error == null) error = e;
+                }
+                next.set(count);
+            }
+        }
+    }
+    void help() {
+        synchronized (this) {
+            // Helpers that come too late have nothing to do, so nobody has to wait for them.
+            if (isClosed) return;
+            working++;
+        }
+        work();
+        synchronized (this) {
+            if (--working == 0) notifyAll();
+        }
+    }
+    void finish() {
+        work();
+        for (int i = 0; i < 1000 && working > 0; i++) Cpu.pause();
+        synchronized (this) {
+            isClosed = true;
+            while (working > 0) Locks.await(this, this, -1, false);
+        }
+        if (error != null) throw error;
+    }
+}

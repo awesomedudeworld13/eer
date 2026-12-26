@@ -48,6 +48,7 @@ pub struct Modifiers {
     pub is_unsafe: bool,
     pub is_volatile: bool,
     pub is_sealed: bool,
+    pub is_synchronized: bool,
     pub attrs: Vec<Attr>,
 }
 
@@ -366,6 +367,8 @@ pub enum ExprKind {
     MethodRef(Box<MethodRef>),
     Switch(Rc<Switch>),
     Sizeof(TypeExpr),
+    /// `int.class` and `String[].class`
+    ClassOf(TypeExpr),
     /// `default(T)`: what a field of that type holds at first.
     Default(TypeExpr),
 }

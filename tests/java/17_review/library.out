@@ -1,0 +1,53 @@
+-10.0
+Add[l=Num[v=1.0], r=Num[v=2.0]]
+1 3 4 5 7 8 9 
+{Bonn=41.0, Oslo=25.0, Rome=32.5}
+<Dee,Bob,Ann,Cid,Eve>
+{false=[Bob, Dee], true=[Ann, Cid, Eve]}
+IntSummaryStatistics{count=5, sum=156, min=25, average=31.200000, max=41}
+{Rome=65, Oslo=50, Bonn=41}
+Eve
+[1, 3, 9, 5, 25]
+121
+{brown=1, lazy=1, quick=1, the=3}
+{m=1, i=4, s=4, p=2}
+[c, b, a]
+4.146264369941973
+3|4|5|6|7
+[8, 5, 3]
+true
+{a=1, c=3}
+[woof3, meow2, woof1] 2 1 true
+[meow2]
+23416728348467685
+[n1, n2, n3]
+wrapped IOException0trueMain$MyEx: wrapped IOException
+wrapped ClassCastException1trueMain$MyEx: wrapped ClassCastException
+{b=20, c=10, z=260} -1b{b=20, c=10}z{z=260, c=10, b=20}
+__<>;2;01.5cxy
+!_<>;|15_
+40 33 3 10 
+[1, 4, 5, 6]
+CME [4, 5, 6]
+[3, 2, 1]2
+[5, 1, 2, 8]-3true10735078
+[7, 14, 21, 0, 0]
+   42|42   |00042|ff|FF|10|1,234,567|+5|   3.142|2.50    |1.234568e+04|        hi|hi        |c|true|%|
+a-b4trim-1500a+b+cx#y#z4truetruetrue25%1aaaest
+Hello World
+  "quoted" 	 tab
+end
+true Optional[alt]Optional[v]
+{1, 5, 6, 7} 48
+{NEW=1}
+1010ffffffff-1279223372036854775807-21474836484.9E-3243.4028235E38-17true811true11111111364
+1 2 Fizz 4 Buzz Fizz 7 8 Fizz Buzz 11 Fizz 13 14 FizzBuzz
+-1
+Range [5, 3) out of bounds for length 3
+Index 3 out of bounds for length 1
+uns null
+Index 5 out of bounds for length 3
+npe
+nse
+For input string: "9999999999"
+No enum constant java.lang.Thread.State.X

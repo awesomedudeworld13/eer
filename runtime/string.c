@@ -201,6 +201,7 @@ void eer_write_text(i32 file, const EerString *s, bool line) {
 void eer_write_long(i32 file, i64 v, bool line) { write_part(file, (EerPart) EER_PART_LONG(v), line); }
 void eer_write_double(i32 file, f64 v, bool line) { write_part(file, (EerPart) EER_PART_DOUBLE(v), line); }
 void eer_flush(i32 file) { fflush(file == 2 ? stderr : stdout); }
+bool eer_is_terminal(i32 file) { return isatty(file); }
 
 /* ----- characters and parts of a string ----- */
 

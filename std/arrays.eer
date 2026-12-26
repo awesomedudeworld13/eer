@@ -186,6 +186,14 @@ final class Order {
 
 /// Helpers for arrays. They work for arrays of anything.
 @Package("java.util") final class Arrays {
+    /// A copy with elements of another type, for calls through types like `List<?>`.
+    static <A, B> B[] converted(A[] from) {
+        if (from == null) return null;
+        B[] to = new B[from.length];
+        for (int i = 0; i < from.length; i++) to[i] = (B) from[i];
+        return to;
+    }
+
     private static void checkRange(int length, int from, int to) {
         if (from > to) throw new IllegalArgumentException("fromIndex(" + from + ") > toIndex(" + to + ")");
         if (from < 0) throw new ArrayIndexOutOfBoundsException(from);
@@ -339,6 +347,27 @@ final class Order {
 
 /// Helpers for lists and other collections.
 @Package("java.util") final class Collections {
+    /// For calls like `list.addAll(items)` through a `List<?>`, where only the running program
+    /// knows what the list needs.
+    static <T> Collection<T> convertedCollection(Collection<?> from) {
+        if (from == null || from instanceof Collection<T>) return (Collection<T>) from;
+        ArrayList<T> copy = new ArrayList<T>(from.size());
+        for (Object item : from) copy.add((T) item);
+        return copy;
+    }
+    static <K, V> Map<K, V> convertedMap(Map<?, ?> from) {
+        if (from == null || from instanceof Map<K, V>) return (Map<K, V>) from;
+        Map<K, V> copy = new LinkedHashMap<K, V>();
+        for (Map.Entry<?, ?> e : from.entrySet()) copy.put((K) e.getKey(), (V) e.getValue());
+        return copy;
+    }
+
+    // For collections that several threads use. Only one of them gets in at a time.
+    static <T> Collection<T> synchronizedCollection(Collection<T> items) { return items.lockedCollection(); }
+    static <T> List<T> synchronizedList(List<T> list) { return list.lockedList(); }
+    static <T> Set<T> synchronizedSet(Set<T> set) { return set.lockedSet(); }
+    static <K, V> Map<K, V> synchronizedMap(Map<K, V> map) { return map.lockedMap(); }
+
     static <T extends Comparable<? super T>> void sort(List<T> list) { list.sort(null); }
     static <T> void sort(List<T> list, Comparator<? super T> order) { list.sort(order); }
     static <T extends Comparable<? super T>> Comparator<T> reverseOrder() { return Comparator.reverseOrder(); }
@@ -428,10 +457,10 @@ final class Order {
     }
 
     // The same collections, but only for looking at them.
-    static <T> Collection<T> unmodifiableCollection(Collection<T> items) { return new FixedCollection<T>(items); }
-    static <T> List<T> unmodifiableList(List<T> items) { return new FixedList<T>(items); }
-    static <T> Set<T> unmodifiableSet(Set<T> items) { return new FixedSet<T>(items); }
-    static <K, V> Map<K, V> unmodifiableMap(Map<K, V> map) { return new FixedMap<K, V>(map); }
+    static <T> Collection<T> unmodifiableCollection(Collection<T> items) { return items.fixedCollection(); }
+    static <T> List<T> unmodifiableList(List<T> items) { return items.fixedList(); }
+    static <T> Set<T> unmodifiableSet(Set<T> items) { return items.fixedSet(); }
+    static <K, V> Map<K, V> unmodifiableMap(Map<K, V> map) { return map.fixedMap(); }
 
     static <T> int frequency(Collection<T> items, T item) {
         int count = 0;

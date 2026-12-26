@@ -40,6 +40,7 @@ Box<Line>: OBJECT
     value.to.text
     value.any
 Box<Plain>: OBJECT
+Object[]: REF_ARRAY
 long[]: ARRAY
 Line[]: STRUCT_ARRAY
     v.from.text
@@ -63,7 +64,6 @@ Four[]: STRUCT_ARRAY
     v.d.to.text
     v.d.any
 Many[]: CONSERVATIVE
-Object[]: REF_ARRAY
 variable: OBJECT
     v.from.text
     v.to.text

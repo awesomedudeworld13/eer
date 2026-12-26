@@ -11,7 +11,12 @@
 
     /// Learns from the rows of x and their targets. For classification, y holds class indexes from
     /// 0 to classes - 1; classes = 0 means regression.
-    abstract void fit(Matrix x, double[] y, int classes = 0);
+    abstract void fit(Matrix x, double[] y, int classes);
+
+    /// The same for regression.
+    void fit(Matrix x, double[] y) {
+        fit(x, y, 0);
+    }
 
     /// The predicted number for every row.
     double[] predictValues(Matrix x) {
@@ -81,6 +86,7 @@
 
     /// Every prediction begins with this.
     void checkFeatures(Matrix x) {
+        if (features == 0) throw new IllegalStateException("the model has to learn first: call fit(...)");
         if (x.cols != features) {
             throw new IllegalArgumentException("the model was trained on " + features + " features, not " + x.cols);
         }
@@ -656,21 +662,25 @@
 /// and testing it on that part: CrossValidation.scores(data, 5, () -> new RandomForest()).
 @Package("eer.ml") class CrossValidation {
 
-    /// The score of every fold: accuracy or R2.
-    static double[] scores(Dataset data, int folds, () -> Model maker) {
-        return scores(data, folds, maker, null);
+    /// The score of every fold: accuracy or R2. If it is `parallel`, several folds train at the same
+    /// time. Then the lambdas of the models run on several threads, so they must not change anything
+    /// that they share.
+    static double[] scores(Dataset data, int folds, () -> Model maker, boolean parallel = false) {
+        return scores(data, folds, maker, null, parallel);
     }
 
     /// The same with a metric of your own, such as (y, predicted) -> Metrics.f1(y, predicted).
-    static double[] scores(Dataset data, int folds, () -> Model maker, (double[], double[]) -> double metric) {
+    static double[] scores(Dataset data, int folds, () -> Model maker, (double[], double[]) -> double metric, boolean parallel = false) {
         Split[] splits = data.folds(folds);
         double[] scores = new double[folds];
-        for (int i = 0; i < folds; i++) {          // the folds do not depend on each other
-            Model model = maker();
-            model.fit(splits[i].train);
-            Dataset test = splits[i].test;
-            scores[i] = metric == null ? model.score(test) : metric(test.y, model.predict(test));
-        }
+        Parallel.run(folds, parallel ? 1 : folds, (from, to) -> {
+            for (int i = from; i < to; i++) {
+                Model model = maker();
+                model.fit(splits[i].train);
+                Dataset test = splits[i].test;
+                scores[i] = metric == null ? model.score(test) : metric(test.y, model.predict(test));
+            }
+        });
         return scores;
     }
 
@@ -736,6 +746,7 @@
     int folds = 5;
     int samples = 0;                 // tries only so many random combinations; 0: tries all
     long seed = 0;
+    boolean parallel = false;        // trains several models at once; see CrossValidation.scores
     (double[], double[]) -> double metric;            // (y, predictions) -> score, the larger the better; or null
 
     Params best;
@@ -772,14 +783,18 @@
         scores.clear();
         if (samples > 0) sampleParams();
         else collectAll(new Params(), 0);
-        for (int i = 0; i < tried.size(); i++) {
-            Params params = tried.get(i);
-            double[] ofFolds = CrossValidation.scores(data, folds, () -> maker(params), metric);
-            double score = CrossValidation.mean(ofFolds);
-            scores.add(score);
-            if (best == null || i == 0 || score > bestScore) {
-                best = params;
-                bestScore = score;
+        double[] means = new double[tried.size()];
+        Parallel.run(means.length, parallel ? 1 : means.length, (from, to) -> {
+            for (int i = from; i < to; i++) {
+                Params params = tried.get(i);
+                means[i] = CrossValidation.mean(CrossValidation.scores(data, folds, () -> maker(params), metric, parallel));
+            }
+        });
+        for (int i = 0; i < means.length; i++) {
+            scores.add(means[i]);
+            if (i == 0 || means[i] > bestScore) {
+                best = tried.get(i);
+                bestScore = means[i];
             }
         }
         Model model = maker(best);

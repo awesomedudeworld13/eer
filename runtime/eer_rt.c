@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include "memory.c"
 #include "number.c"
+#include "bigint.c"
 #include "string.c"
 #include "trace.c"
 #include "stack.c"
@@ -14,6 +15,7 @@
 #include "throw.c"
 #include "files.c"
 #include "hardware.c"
+#include "threads.c"
 
 /* ----- objects and arrays ----- */
 
@@ -46,6 +48,14 @@ void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count) {
             || (i64) to_at + count > EER_LENGTH(to))) {
         eer_fail_copy(from, at, EER_LENGTH(from), to, to_at, EER_LENGTH(to), count);
     }
+    if (EER_UNLIKELY(a != b && b->elem_test)) {
+        for (i32 i = 0; i < count; i++) {
+            void *object = EER_AT(ref, from, at + i);
+            eer_check_store(to, object);
+            EER_AT(ref, to, to_at + i) = object;
+        }
+        return;
+    }
     memmove((char *) EER_DATA(to) + (size_t) to_at * size,
         (const char *) EER_DATA(from) + (size_t) at * size, (size_t) count * size);
 }
@@ -73,6 +83,7 @@ static __attribute__((noinline)) void run_program(void *p) {
     Program *program = p;
     eer_gc_register_thread(__builtin_frame_address(0));
     program->code = eer_start(program->count, program->args);
+    eer_wait_for_threads();
 }
 
 int main(int count, char **args) {
@@ -83,5 +94,5 @@ int main(int count, char **args) {
     Program program = {count, args};
     if (!eer_run_on_stack(run_program, &program, MAIN_STACK)) run_program(&program);
     fflush(stdout);
-    return program.code;
+    _exit(program.code); /* threads may still run, and use what `exit` would clean up */
 }

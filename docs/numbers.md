@@ -1,0 +1,73 @@
+# Numbers in Eer
+
+| Type | Holds | Can be `null` as |
+|---|---|---|
+| `byte` | -128 to 127 | `Byte` |
+| `int` | whole numbers up to about 2 billion | `Integer` |
+| `long` | whole numbers up to about 9 * 10^18 | `Long` |
+| `bigint` | whole numbers of any size | `BigInt` |
+| `double` | numbers with a fraction, to about 16 digits | `Double` |
+| `decimal` | numbers with a fraction, exactly | `Decimal` |
+
+Use `int` and `double` unless you have a reason not to. They work as in Java. `ubyte`, `uint` and `ulong` are the same sizes without negative numbers.
+
+## bigint
+
+A `bigint` never overflows. It is used like an `int`: there is no `new` and no `add`, and it starts at 0.
+
+```java
+void main() {
+    bigint factorial = 1;
+    for (int i = 1; i <= 25; i++) factorial *= i;
+    print(factorial);                              // 15511210043330985984000000
+
+    bigint p = 170141183460469231731687303715884105727;     // a literal of any length
+    print(p.isPrime(), p % 1000, p > factorial);   // true 727 true
+    print(((bigint) 3).modPow(p - 1, p));          // 1
+}
+```
+
+An `int` or a `long` turns into a `bigint` by itself. The other way round takes a cast, `(int) big`, which keeps the lowest bits, or `big.intValueExact()`, which fails if the number is too large.
+
+Numbers that fit in a `long` are stored as one, so small ones cost little.
+
+## decimal
+
+A `double` can only be close to a number like 0.1. A `decimal` is exactly what you write, which is what you want for money:
+
+```java
+void main() {
+    print(0.1 + 0.2);                              // 0.30000000000000004
+    decimal a = 0.1, b = 0.2;
+    print(a + b, a + b == 0.3);                    // 0.3 true
+
+    decimal price = 19.99, total = price * 3;
+    print(total, (total * 1.19).round(2));         // 59.97 71.36
+    print(total / 7);                              // 8.567142857142857142857142857142857
+}
+```
+
+`+`, `-` and `*` are always exact. `/` is rounded to 34 digits if it needs more. `round(2)` rounds a half up, and `round(2, RoundingMode.HALF_EVEN)` and the other modes work as in Java.
+
+A `decimal` and a `double` do not mix by accident: `price * someDouble` is an error, and you say which one you want with `(decimal) x` or `(double) price`. A number written in the program, like the 1.19 above, is taken as it is written.
+
+## short and float
+
+These two only exist for code that has to match hardware or C, where the exact size matters: in structs, behind pointers, in `native` functions and in `unsafe` code. Everywhere else, `int` and `double` are as fast and hold more.
+
+```java
+struct Sample {                                    // 8 bytes, as a C library expects them
+    short left, right;
+    float gain;
+}
+
+void main() {
+    Sample s = new Sample(1000, -1000, 0.5);
+    double loud = s.left * s.gain;
+    print(loud, sizeof(Sample));                   // 500.0 8
+}
+```
+
+## Java code
+
+Files that end in `.java` have all of Java's types: `short` and `float` everywhere, and `BigInteger` and `BigDecimal` with their methods. The methods exist for `bigint` and `decimal`, too. One thing is different: `equals` says that 1.5 and 1.50 are the same `decimal`, while in Java they are not.

@@ -1,0 +1,36 @@
+error: `float` is only for hardware code; use `double`
+ --> tests/errors/exact_types.eer:2:1
+  |
+2 | float ratio(short a, ushort b) { return 1.5f; }
+  | ^^^^^
+  = help: structs, pointers, `native` functions and `unsafe` code can use it
+
+error: `short` is only for hardware code; use `int`
+ --> tests/errors/exact_types.eer:2:13
+  |
+2 | float ratio(short a, ushort b) { return 1.5f; }
+  |             ^^^^^
+  = help: structs, pointers, `native` functions and `unsafe` code can use it
+
+error: `ushort` is only for hardware code; use `int`
+ --> tests/errors/exact_types.eer:2:22
+  |
+2 | float ratio(short a, ushort b) { return 1.5f; }
+  |                      ^^^^^^
+  = help: structs, pointers, `native` functions and `unsafe` code can use it
+
+error: the suffix `f` is only for hardware code
+ --> tests/errors/exact_types.eer:2:41
+  |
+2 | float ratio(short a, ushort b) { return 1.5f; }
+  |                                         ^^^^
+  = help: write the number without it: it is a `double`
+
+error: `float` is only for hardware code; use `double`
+ --> tests/errors/exact_types.eer:9:12
+  |
+9 |     print((float) 1.0 / 3);
+  |            ^^^^^
+  = help: structs, pointers, `native` functions and `unsafe` code can use it
+
+5 errors

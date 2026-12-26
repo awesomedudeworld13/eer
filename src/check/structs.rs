@@ -220,14 +220,24 @@ impl<'a> Checker<'a> {
 
     /// `==` for two values of which at least one is a struct that can be `null`.
     pub(crate) fn nullable_equality(&mut self, l: &Expr, r: &Expr, span: Span) -> Option<Expr> {
-        let (lt, rt) = (l.ty, r.ty);
         let value = |c: &Self, t: Ty| c.types.unboxed(t).unwrap_or(t);
+        let (mut l, mut r) = (l.clone(), r.clone());
+        // `count == 4` for a `BigInt`
+        for _ in 0..2 {
+            std::mem::swap(&mut l, &mut r);
+            let (a, b) = (&l, &mut r);
+            let ty = value(self, a.ty);
+            if self.types.is_struct(ty) && b.ty != Ty::NULL && value(self, b.ty) != ty && self.can_coerce(b, ty) {
+                *b = self.coerce(b.clone(), ty);
+            }
+        }
+        let (lt, rt) = (l.ty, r.ty);
         let ty = value(self, lt);
         if ty != value(self, rt) || !self.types.is_struct(ty) {
             return None;
         }
-        let (l, first) = self.once(l.clone());
-        let (r, second) = self.once(r.clone());
+        let (l, first) = self.once(l);
+        let (r, second) = self.once(r);
         let exists = |c: &mut Self, e: &Expr| match c.types.unboxed(e.ty) {
             Some(_) => {
                 let null = Expr::constant(Const::Null, e.ty, span);

@@ -211,6 +211,11 @@ class NumberFormatException extends IllegalArgumentException {
     }
 }
 class IllegalStateException extends RuntimeException {}
+class IllegalMonitorStateException extends RuntimeException {}
+class IllegalThreadStateException extends IllegalArgumentException {}
+@Package("java.util.concurrent") class CancellationException extends IllegalStateException {}
+@Package("java.util.concurrent") class CompletionException extends RuntimeException {}
+@Package("java.util.concurrent") class RejectedExecutionException extends RuntimeException {}
 class NegativeArraySizeException extends RuntimeException {}
 class NullPointerException extends RuntimeException {}
 class SecurityException extends RuntimeException {}
@@ -273,6 +278,9 @@ final class Failure {
     private static String named(String type) {
         return ("AEIOU".indexOf(type.charAt(0)) < 0 ? "a " : "an ") + type;
     }
+
+    @Export("eer_fail_store")
+    static void store(Object value) { throw new ArrayStoreException(value.getClass().getName()); }
 
     @Export("eer_fail_size")
     static void size(int length) { throw new NegativeArraySizeException("" + length); }

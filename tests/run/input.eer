@@ -1,0 +1,29 @@
+void main() {
+    int age = input("Age: ");
+    String name = input("Name: ");
+    print(name, age);
+    int a = input(), b = input();
+    print(a + b);
+    double[] row = input();
+    print(row);
+    take(input());
+    var line = input();
+    print(line.length(), (int) input() + 1);
+    boolean ok = input();
+    char c = input(), d = input();
+    bigint big = input();
+    decimal price = input();
+    print(ok, c, d, big * big, price);
+    int[] list = input(); String[] words = input();
+    print(list, words);
+    print(twice(input()), Math.max((long) input(), 3));
+    long sum = 0;
+    Integer n;
+    while ((n = input()) != null) sum += n;
+    print("sum", sum);
+    String none = input();
+    print(none);
+    int last = input();
+}
+void take(double x) { print(x); }
+int twice(int x) -> x * 2;

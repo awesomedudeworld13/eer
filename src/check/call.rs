@@ -3,6 +3,7 @@
 use super::access::Base;
 use super::infer::{known, Bound};
 use super::overload::Hint;
+use super::resolve::Big;
 use super::*;
 use crate::ast::{Arg, BinOp, ExprKind as Ast, FuncKind, StmtKind as AstStmt, TypeExpr};
 use crate::ast::UnOp as AstUnOp;
@@ -37,6 +38,8 @@ struct Candidate {
     bounds: Vec<Bound>,
     /// The arguments for `int... values` are single values and not one array.
     expand: bool,
+    /// The argument for `int... values` waits for its type, but it is known to be an array.
+    is_array: bool,
     /// What each argument is converted to, as far as that is known without its lambdas.
     types: Vec<Ty>,
 }
@@ -134,6 +137,10 @@ impl<'a> Checker<'a> {
         }
         if name.as_str() == "print" {
             return self.print(args, span);
+        }
+        if name.as_str() == "input" {
+            let call = Call { name, at, explicit, args, want, span };
+            return self.input(call);
         }
         self.check_anyway(args);
         if matches!(self.find_type(&[name]), Some(TypeName::Class(..))) {
@@ -297,13 +304,15 @@ impl<'a> Checker<'a> {
             let f = self.instance(m.id, m.type_args.clone());
             return self.finish_call(Callee::Func(f), None, m, span);
         }
-        let owner = owner.unwrap();
         let Some(object) = object else {
             self.no_object(name, at);
             return Expr::error(span);
         };
         let callee = match parent {
             None => {
+                if self.class(owner.unwrap()).has_any {
+                    self.check_known(m.id, &m.values);
+                }
                 let (callee, object) = self.callee_on(object, m.id, m.type_args.clone());
                 return self.finish_call(callee, Some(object), m, span);
             }
@@ -322,6 +331,93 @@ impl<'a> Checker<'a> {
         let owner = self.template(m.id).owner.unwrap();
         let object = self.receiver(object, owner);
         self.finish_call(callee, Some(object), m, span)
+    }
+
+    /// `list.add(1)` is a mistake if all that is known is that it is a `List<?>`.
+    pub(crate) fn check_known(&mut self, m: TemplateId, values: &[Option<Expr>]) {
+        let t = self.template(m);
+        let (ast, owner, env) = (t.ast.clone(), t.owner.unwrap(), t.env.clone());
+        let name = match ast.name.as_str() {
+            "operator[]=" => "[ ]",
+            name => name,
+        };
+        let is_question = env.file == STD && class::asks_for_equal(ast.name.as_str());
+        if self.is_for_wildcard() {
+            return;
+        }
+        let params = self.class_template(owner).ast.type_params.clone();
+        let args = self.class(owner).args.clone();
+        for (i, (p, value)) in ast.params.iter().zip(values).enumerate() {
+            if is_question && !class::is_answer(name, i) {
+                continue;
+            }
+            let (Some(ty), Some(value)) = (&p.ty, value) else { continue };
+            if value.ty == Ty::NULL || matches!(value.kind, ExprKind::Const(ir::Const::Null)) {
+                continue;
+            }
+            for (param, arg) in params.iter().zip(&args) {
+                let TyKind::Any { bound, is_super } = *self.types.kind(*arg) else { continue };
+                if !self.takes_exactly(ty, param, &env) {
+                    continue;
+                }
+                let is_bare = matches!(&ty.kind, ast::TypeExprKind::Named { args, .. } if args.is_empty());
+                if is_super {
+                    // It has been turned into an `Object` already.
+                    let mut given = value;
+                    while let ExprKind::Upcast(e) | ExprKind::Box(e) = &given.kind {
+                        given = &**e;
+                    }
+                    let given = given.ty;
+                    if !is_bare || self.is_within(given, bound) {
+                        continue;
+                    }
+                }
+                let (shown, unknown) = (self.show(self.class(owner).ty), self.show(*arg));
+                let d = match is_super {
+                    true => format!("a `{shown}` only takes values of the type `{}`", self.show(bound)),
+                    false => format!("`{name}` cannot take this, because nobody knows what `{unknown}` in `{shown}` is"),
+                };
+                let mut d = Diagnostic::error(value.span, d);
+                if !is_super {
+                    d = d.help("write the type instead of `?`, or make the function generic: `<T> void f(List<T> list)`");
+                }
+                self.report(d);
+                return;
+            }
+        }
+    }
+
+    /// Whether a parameter of this type needs to know what the type parameter stands for.
+    fn takes_exactly(&mut self, ty: &TypeExpr, param: &ast::TypeParam, env: &Env) -> bool {
+        use ast::TypeExprKind::*;
+        match &ty.kind {
+            Named { path, args } if args.is_empty() => path.len() == 1 && path[0] == param.name,
+            Named { path, args } => {
+                let found = self.in_env(env.clone(), |c| c.find_type(path));
+                // A lambda for it can take any object.
+                let is_function = match found {
+                    Some(TypeName::Class(id, _)) => self.is_plain_function(id),
+                    _ => false,
+                };
+                !is_function && args.iter().any(|a| self.takes_exactly(a, param, env))
+            }
+            Array(of) => self.takes_exactly(of, param, env),
+            Wildcard(Some(of), false) => self.takes_exactly(of, param, env),
+            _ => false,
+        }
+    }
+
+    /// Whether this is the code of a generic function that was called with something like a
+    /// `List<?>`. Its types agree with each other, even if nobody knows what they are.
+    fn is_for_wildcard(&self) -> bool {
+        let mut names = self.env.names.as_ref();
+        while let Some(n) = names {
+            if matches!(n.meaning, TypeName::Param(ty) if self.types.is_any(ty)) {
+                return true;
+            }
+            names = n.next.as_ref();
+        }
+        false
     }
 
     /// Turns a value into the `this` of a method.
@@ -407,6 +503,22 @@ impl<'a> Checker<'a> {
             }
         }
         Expr::new(ExprKind::Print(parts, sep, end), Ty::VOID, span)
+    }
+
+    /// `input("Your age: ")` gives the type that is needed where it stands, or else text.
+    fn input(&mut self, call: Call) -> Expr {
+        let holder = self.special.input.expect("part of the standard library");
+        let holder = self.class_templates[holder.0 as usize].raw;
+        let mut readers = self.members(holder).methods.to_vec();
+        readers.retain(|m| self.template(*m).ast.name.as_str().starts_with("read"));
+        let find = |c: &mut Self, ty: Ty| {
+            readers.iter().copied().find(|m| {
+                let sig = c.signature(*m);
+                sig.fallbacks.is_empty() && sig.ret == ty
+            })
+        };
+        let method = call.want.and_then(|ty| find(self, ty)).or_else(|| find(self, Ty::STRING));
+        self.call_method(&[method.unwrap()], None, None, call)
     }
 
     /// Reports a named argument that does not exist. It may have been meant as an assignment.
@@ -561,7 +673,14 @@ impl<'a> Checker<'a> {
             }
             list = best;
         }
-        self.complete(list.pop().unwrap(), args, values, want, ret, span)
+        let mut only = list.pop().unwrap();
+        if let (Some(Source::Rest(rest)), Some(array)) = (only.map.last(), self.special.array) {
+            only.is_array = rest.iter().any(|a| match hints[*a] {
+                Hint::Waiting { class: Some(c), .. } => self.class(c).template == array,
+                _ => false,
+            });
+        }
+        self.complete(only, args, values, want, ret, span)
     }
 
     /// The arguments without casts to `Object`, if there are any. Java code writes
@@ -607,7 +726,7 @@ impl<'a> Checker<'a> {
             *b = Bound::Exactly(*ty);
         }
         let expand = matches!(map.last(), Some(Source::Rest(rest)) if rest.len() != 1);
-        Candidate { id, sig, map, bounds, expand, types: vec![Ty::ERROR; args] }
+        Candidate { id, sig, map, bounds, expand, is_array: false, types: vec![Ty::ERROR; args] }
     }
 
     /// Which arguments go to which parameters, and the types of those.
@@ -774,6 +893,9 @@ impl<'a> Checker<'a> {
                 c == ClassId::OBJECT || self.super_instance(raw, self.class(c).template).is_some()
             }
             _ => match hint {
+                Hint::Waiting { class: Some(from), .. } if self.types.elem(self.class(*from).ty).is_some() => {
+                    ty == Ty::OBJECT || self.types.elem(ty).is_some()
+                }
                 Hint::Waiting { class: Some(from), .. } => {
                     let Some(c) = self.types.class_of(ty) else { return false };
                     c == ClassId::OBJECT || self.super_instance(*from, self.class(c).template).is_some()
@@ -807,6 +929,15 @@ impl<'a> Checker<'a> {
                 if p.signed && !q.signed && !self.fits_strictly(y, x) {
                     continue;
                 }
+            }
+            // Every number that fits in a `long` fits in a `bigint`, and those in a `decimal`.
+            let size = |c: &Self, t: Ty| match c.big_kind(t) {
+                Some(Big::Decimal) => 2,
+                Some(Big::Int) => 1,
+                None => i32::from(!c.types.unboxed(t).unwrap_or(t).is_integral()) * 3,
+            };
+            if size(self, x) < size(self, y) && size(self, y) < 3 {
+                continue;
             }
             if !is_deferred(&arg.value) || !self.prefers_function(x, y, &hints[i]) {
                 return false;
@@ -889,7 +1020,7 @@ impl<'a> Checker<'a> {
                         }
                         _ => true,
                     },
-                    None => true,
+                    None => !c.is_array,
                 };
             }
         }
@@ -936,6 +1067,9 @@ impl<'a> Checker<'a> {
             || self.is_guess && self.types.is_open(ret);
         let type_args: Vec<Ty> = (0..c.bounds.len())
             .map(|i| {
+                if let Some(ty) = c.bounds[i].ty().filter(|t| self.types.is_any(*t)) {
+                    return ty;
+                }
                 let ty = self.types.infer(i);
                 self.close(ty, &c.bounds, &c.sig.fallbacks)
             })
@@ -1444,7 +1578,7 @@ pub(crate) fn is_deferred(e: &ast::Expr) -> bool {
 /// True for expressions whose type can depend on what they are used for.
 pub(crate) fn is_flexible(e: &ast::Expr) -> bool {
     match &strip_parens(e).kind {
-        Ast::Call { .. } | Ast::Switch(_) => true,
+        Ast::Call { .. } | Ast::Switch(_) | Ast::NewArray { .. } => true,
         Ast::Ternary(_, a, b) => is_flexible(a) || is_flexible(b),
         _ => false,
     }
@@ -1464,8 +1598,6 @@ pub(crate) fn returns_value(stmts: &[ast::Stmt]) -> bool {
     let one = |s: &ast::Stmt| returns_value(std::slice::from_ref(s));
     stmts.iter().any(|s| match &s.kind {
         AstStmt::Return(value) => value.is_some(),
-        // A lambda that only throws fits any type of result.
-        AstStmt::Throw(_) if stmts.len() == 1 => true,
         AstStmt::If { then, els, .. } => one(then) || els.as_ref().is_some_and(|e| one(e)),
         AstStmt::While { body, .. } | AstStmt::DoWhile { body, .. } | AstStmt::For { body, .. } => one(body),
         AstStmt::ForEach(f) => one(&f.body),

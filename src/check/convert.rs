@@ -19,7 +19,9 @@ impl<'a> Checker<'a> {
 
     /// Whether `e` converts to `to` without a cast.
     pub(crate) fn can_coerce(&mut self, e: &Expr, to: Ty) -> bool {
-        self.fits_as_it_is(e, to) || self.implicit_constructor(e, to).is_some()
+        self.fits_as_it_is(e, to)
+            || self.decimal_literal(e, to).is_some()
+            || self.implicit_constructor(e, to).is_some()
     }
 
     /// The constructor of the class `to` that takes `e`, if it is marked with `@Implicit`: then
@@ -100,6 +102,10 @@ impl<'a> Checker<'a> {
     pub(crate) fn try_coerce(&mut self, e: Expr, to: Ty) -> Result<Expr, Expr> {
         let (from, span) = (e.ty, e.span);
         if !self.fits_as_it_is(&e, to) {
+            if let Some((digits, scale)) = self.decimal_literal(&e, to) {
+                let value = self.make_decimal(&digits, scale, span);
+                return Ok(self.coerce(value, to));
+            }
             return match self.implicit_constructor(&e, to) {
                 Some((m, param)) => Ok(self.construct_implicitly(m, param, e, to)),
                 None => Err(e),
@@ -174,6 +180,10 @@ impl<'a> Checker<'a> {
     fn note_array_upcast(&mut self, from: Ty, to: Ty) {
         if let (Some(a), Some(b)) = (self.types.elem(from), self.types.elem(to)) {
             if a != b {
+                // The check needs to know what belongs to each of them.
+                for ty in [from, to, a, b] {
+                    self.class_for(ty);
+                }
                 self.shared_elems.insert(b);
                 self.note_array_upcast(a, b);
             }
@@ -191,7 +201,13 @@ impl<'a> Checker<'a> {
             .label(format!("expected `{t}`, found `{f}`"));
         let (from_prim, to_prim) =
             (self.types.unboxed(from).unwrap_or(from), self.types.unboxed(to).unwrap_or(to));
-        if from_prim.is_numeric() && to_prim.is_numeric() {
+        let has_other_layout = matches!((self.types.elem(from), self.types.elem(to)), (Some(a), Some(b))
+            if self.types.is_value(a) && self.types.is_ref(b) || self.types.unboxed(a).is_some() && b == Ty::OBJECT);
+        if has_other_layout {
+            let elem = self.types.elem(to).unwrap();
+            let elem = self.show(elem);
+            d = d.help(format!("its elements are stored as plain values, so copy them one by one into a `new {elem}[...]`"));
+        } else if from_prim.is_numeric() && to_prim.is_numeric() {
             let p = self.show(to_prim);
             if let (Some(Const::Int(v)), Some(range)) = (e.as_const(), to_prim.int_ty()) {
                 let max = if to_prim == Ty::CHAR { 0x10FFFF } else { range.max() };
@@ -206,6 +222,20 @@ impl<'a> Checker<'a> {
             } else {
                 d = d.help(format!("write `({p}) value` if losing digits is fine"));
             }
+        } else if let (Some(big), true) = (self.big_kind(from), to_prim.is_integral() || self.big_kind(to).is_some()) {
+            let p = self.show(to_prim);
+            d = d.help(match big {
+                Big::Int => format!("write `({p}) value` if it is small enough"),
+                Big::Decimal => format!("write `({p}) value` to drop the fraction"),
+            });
+        } else if let (Some(big), true) = (self.big_kind(to), from_prim.is_floating()) {
+            d = d.help(match big {
+                Big::Int => "write `(bigint) value` to drop the fraction".into(),
+                Big::Decimal => "a `double` is not exact; write `(decimal) value` for the number that it prints".to_string(),
+            });
+        } else if from == Ty::STRING && self.big_kind(to).is_some() {
+            let p = self.show(to_prim);
+            d = d.help(format!("to read a number from text, write `new {p}(text)`"));
         } else if to == Ty::STRING && from_prim.is_prim() {
             d = d.help("write `String.valueOf(value)` to turn it into text");
         } else if from == Ty::STRING && to_prim.is_numeric() {
@@ -246,7 +276,12 @@ impl<'a> Checker<'a> {
                     let (have, need) = (self.class(same).args.clone(), self.class(b).args.clone());
                     let differs = have.iter().zip(&need).find(|(x, y)| x != y);
                     if let Some((x, y)) = differs {
+                        let is_any = self.types.is_any(*y);
                         let (x, y) = (self.show(*x), self.show(*y));
+                        if is_any {
+                            d = d.help(format!("`{x}` does not fit `{y}`"));
+                            return self.report(d);
+                        }
                         d = d.help(format!("the types between `<` and `>` must be equal: `{x}` is not `{y}`"));
                     }
                 }
@@ -259,6 +294,11 @@ impl<'a> Checker<'a> {
     pub(crate) fn cast_number(&mut self, e: Expr, to: Ty) -> Expr {
         if e.ty == to {
             return e;
+        }
+        // Java's `char` has 16 bits. Here it holds any character.
+        if to == Ty::CHAR && e.ty != Ty::USHORT && self.files[self.env.file].is_java {
+            let e = self.cast_number(e, Ty::USHORT);
+            return self.cast_number(e, to);
         }
         if let Some(c) = e.as_const() {
             if let Some(c) = cast_const(c, to) {
@@ -340,7 +380,7 @@ fn cast_const(c: &Const, to: Ty) -> Option<Const> {
         (Const::Float(v), None) if to == Ty::FLOAT => Const::Float((*v as f32) as f64),
         // Like Java: truncate, saturate at the ends of the range, and turn NaN into 0.
         (Const::Float(v), Some(t)) => {
-            if t.bits >= 32 {
+            if t.bits >= 32 && to != Ty::CHAR {
                 Const::Int((*v as i128).clamp(t.min(), t.max()))
             } else {
                 Const::Int(t.wrap((*v as i32) as i128))

@@ -1,0 +1,97 @@
+error: `Float` is only for hardware code; use `Double`
+ --> tests/errors/numbers.eer:3:10
+  |
+3 |     List<Float> list = null;
+  |          ^^^^^
+
+error: `Short` is only for hardware code; use `Integer`
+ --> tests/errors/numbers.eer:4:5
+  |
+4 |     Short small = null;
+  |     ^^^^^
+
+error: there is no type `BigInteger`
+ --> tests/errors/numbers.eer:5:5
+  |
+5 |     BigInteger old = 5;
+  |     ^^^^^^^^^^
+  = help: did you mean `bigint`?
+
+error: cannot use `double` as `decimal`
+ --> tests/errors/numbers.eer:8:36
+  |
+8 |     decimal price = 19.99, wrong = third;
+  |                                    ^^^^^ expected `decimal`, found `double`
+  = help: a `double` is not exact; write `(decimal) value` for the number that it prints
+
+error: `*` does not work on `decimal` and `double`
+ --> tests/errors/numbers.eer:9:11
+  |
+9 |     print(price * third, price + 1.5, price > third);
+  |           ^^^^^^^^^^^^^
+  = help: a `double` is not exact, so cast one side: `(decimal) x` or `(double) x`
+
+error: `>` does not work on `decimal` and `double`
+ --> tests/errors/numbers.eer:9:39
+  |
+9 |     print(price * third, price + 1.5, price > third);
+  |                                       ^^^^^^^^^^^^^
+  = help: a `double` is not exact, so cast one side: `(decimal) x` or `(double) x`
+
+error: cannot use `double` as `decimal`
+  --> tests/errors/numbers.eer:10:24
+   |
+10 |     decimal computed = 0.1 + 0.2;
+   |                        ^^^^^^^^^ expected `decimal`, found `double`
+   = help: a `double` is not exact; write `(decimal) value` for the number that it prints
+
+error: cannot use `double` as `bigint`
+  --> tests/errors/numbers.eer:11:20
+   |
+11 |     bigint count = 1.5, large = 100000000000000000000;
+   |                    ^^^ expected `bigint`, found `double`
+   = help: write `(bigint) value` to drop the fraction
+
+error: cannot use `bigint` as `long`
+  --> tests/errors/numbers.eer:12:17
+   |
+12 |     long less = large;
+   |                 ^^^^^ expected `long`, found `bigint`
+   = help: write `(long) value` if it is small enough
+
+error: cannot use `bigint` as `int`
+  --> tests/errors/numbers.eer:13:16
+   |
+13 |     int none = 100000000000000000000;
+   |                ^^^^^^^^^^^^^^^^^^^^^ expected `int`, found `bigint`
+   = help: write `(int) value` if it is small enough
+
+error: `+` does not work on `bigint` and `double`
+  --> tests/errors/numbers.eer:14:11
+   |
+14 |     print(large + 0.5, 3000000000);
+   |           ^^^^^^^^^^^
+   = help: a `double` is not exact, so cast one side: `(bigint) x` or `(double) x`
+
+error: this number is too large for `int`
+  --> tests/errors/numbers.eer:14:24
+   |
+14 |     print(large + 0.5, 3000000000);
+   |                        ^^^^^^^^^^
+   = help: add `L` to make it a `long`
+
+error: `bigint` is never `null`
+  --> tests/errors/numbers.eer:15:22
+   |
+15 |     bigint missing = null;
+   |                      ^^^^
+   = help: `BigInt` can also be `null`
+
+error: cannot use `String` as `bigint`
+  --> tests/errors/numbers.eer:16:13
+   |
+16 |     large = "5";
+   |             ^^^ expected `bigint`, found `String`
+   = help: to read a number from text, write `new bigint(text)`
+
+14 errors

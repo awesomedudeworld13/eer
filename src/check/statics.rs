@@ -38,15 +38,17 @@ impl<'a> Checker<'a> {
         class: Option<ClassTemplateId>,
     ) -> GlobalId {
         let in_interface = env.class.is_some_and(|c| self.class(c).kind == ClassKind::Interface);
-        let (name, span, is_final) = match &value {
-            Value::Field(f) => (f.name, f.name_span, f.mods.is_final || in_interface),
-            Value::Constant(decl, i) => (decl.constants[*i].name, decl.constants[*i].span, true),
+        let (name, span, is_final, is_volatile) = match &value {
+            Value::Field(f) => {
+                (f.name, f.name_span, f.mods.is_final || in_interface, f.mods.is_volatile)
+            }
+            Value::Constant(decl, i) => (decl.constants[*i].name, decl.constants[*i].span, true, false),
         };
         let name = match class {
             Some(c) => format!("{}.{name}", self.class_templates[c.0 as usize].name),
             None => name.to_string(),
         };
-        self.globals.push(ir::Global { name, ty: Ty::ERROR, value: None, init: None, span });
+        self.globals.push(ir::Global { name, ty: Ty::ERROR, value: None, init: None, is_volatile, span });
         self.global_decls.push(GlobalDecl { value, env, class, is_final, state: Progress::Todo });
         GlobalId(self.globals.len() as u32 - 1)
     }
@@ -308,7 +310,7 @@ fn set_global(id: GlobalId, value: Expr) -> Stmt {
 pub(super) fn may_be_constant(e: &ast::Expr) -> bool {
     match &strip_parens(e).kind {
         Ast::Int { .. } | Ast::Float { .. } | Ast::Str(_) | Ast::Char(_) | Ast::Bool(_) => true,
-        Ast::Name(_) | Ast::Sizeof(_) | Ast::Default(_) => true,
+        Ast::Name(_) | Ast::Sizeof(_) | Ast::ClassOf(_) | Ast::Default(_) => true,
         Ast::Field { base, .. } => may_be_constant(base),
         Ast::Unary(_, a) | Ast::Cast(_, a) => may_be_constant(a),
         Ast::Binary(_, a, b) | Ast::And(a, b) | Ast::Or(a, b) => may_be_constant(a) && may_be_constant(b),

@@ -1,16 +1,17 @@
 //! Runs every program in the test folders and compares what it prints with what is expected.
 //!
-//! - `tests/run/*.eer`: the output of the program is in `*.expected`.
+//! - `tests/run/*.eer`: the output of the program is in `*.expected`, and what is typed in `*.in`.
 //! - `tests/errors/*.eer`: programs with mistakes; the compiler's messages are in `*.expected`.
 //! - `tests/tables/*.eer`: where the garbage collector finds references is in `*.expected`.
 //! - `tests/java/**/*.java`: valid Java programs; `*.out` holds what the real Java printed.
 //!   `tests/java/pending.txt` lists the ones that Eer cannot run yet.
+//! - `docs/*.md`, `examples/*.eer`: these programs only have to run without an error.
 //!
 //! `EER_BLESS=1 cargo test` writes the expected files anew. `EER_TEST=text` runs only the
 //! programs whose path contains that text. `EER_CC=gcc` tests with another C compiler.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -43,6 +44,7 @@ struct Output {
 }
 
 fn eer(args: &[&str], file: &Path) -> Output {
+    let input = std::fs::File::open(file.with_extension("in")).map_or(Stdio::null(), Stdio::from);
     let output = Command::new(env!("CARGO_BIN_EXE_eer"))
         .args(args)
         // Relative paths keep the messages the same on every computer.
@@ -50,6 +52,7 @@ fn eer(args: &[&str], file: &Path) -> Output {
         .current_dir(root())
         .env("EER_CACHE", root().join("target/eer-test-cache"))
         .env("NO_COLOR", "1")
+        .stdin(input)
         .output()
         .unwrap();
     Output {
@@ -202,4 +205,40 @@ fn reference_table(file: &Path) -> String {
 #[test]
 fn reference_tables() {
     check_all(files(&root().join("tests/tables"), "eer"), reference_table);
+}
+
+/// The code between ```java and ``` in a guide. Code without `main` becomes the body of one, in
+/// a program with some `data`.
+fn code_blocks(text: &str) -> Vec<String> {
+    let blocks = text.split("```java\n").skip(1).map(|b| b.split("```").next().unwrap());
+    let program = |b: &str| match b.contains("void main(") {
+        true => b.to_string(),
+        false => format!(
+            "Dataset data = Dataset.load(\"tests/data/ml/small.csv\", target = \"value\");\nvoid main() {{\n{b}}}\n"
+        ),
+    };
+    blocks.map(program).collect()
+}
+
+#[test]
+fn guides_and_examples() {
+    let mut programs = files(&root().join("examples"), "eer");
+    let dir = root().join("target/guides");
+    std::fs::create_dir_all(&dir).unwrap();
+    for guide in files(&root().join("docs"), "md") {
+        let name = guide.file_stem().unwrap().to_string_lossy();
+        for (i, code) in code_blocks(&std::fs::read_to_string(&guide).unwrap()).iter().enumerate() {
+            let path = dir.join(format!("{name}-{}.eer", i + 1));
+            std::fs::write(&path, code).unwrap();
+            // What someone would type.
+            let typed = root().join("tests/data/guides").join(format!("{name}-{}.in", i + 1));
+            let _ = std::fs::copy(typed, path.with_extension("in"));
+            programs.push(path);
+        }
+    }
+    let reports = for_all(&programs, |file| {
+        let output = eer(&["run"], file);
+        (output.code != Some(0)).then(|| format!("{}\n{}{}", file.display(), output.stdout, output.stderr))
+    });
+    assert!(reports.is_empty(), "\n{}", reports.join("\n"));
 }
