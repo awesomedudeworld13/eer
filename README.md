@@ -183,7 +183,7 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 4. Hardware access: structs, pointers, assembly, C calls
 - [x] 5. Lambdas and the standard library: collections, streams, strings, math, files
 - [x] 6. Machine learning: matrices, trees, `RandomForest`, `GradientBoost`, `XGBoost`
-- [x] 7. Speed: over 22 [benchmarks](bench/README.md#results), Eer takes 0.87 times as long as Java
+- [x] 7. Speed: over 22 [benchmarks](bench/README.md#results), Eer takes 0.79 times as long as Java
 - [x] 8. Threads: `synchronized`, pools, futures, concurrent collections, and training on all processors
 - [x] 9. Wildcard types: `List<?>`, `Map<String, ? extends Shape>`, `instanceof Map<?, ?>`
 - [x] 10. `input()`, fewer and better number types: `bigint` and `decimal`; `short` and `float` only for hardware

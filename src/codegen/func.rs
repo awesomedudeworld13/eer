@@ -5,6 +5,7 @@
 //! expression is a C expression that only reads values, and can stand anywhere.
 
 use super::classes::Member;
+use super::fast_loops::Known;
 use super::live::Dispatch;
 use super::tries::{Leave, OpenTry};
 use super::{is_atom, names, Gen};
@@ -55,6 +56,8 @@ pub(crate) struct FnGen<'g, 'a> {
     /// What has already been checked at this point: values that are not `null`, and classes
     /// whose static fields are ready.
     pub(super) checked: HashSet<String>,
+    /// What holds in the loop around this point, if that has checked its indexes before.
+    known: Known,
 }
 
 impl<'g, 'a> FnGen<'g, 'a> {
@@ -83,6 +86,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             pinned: BTreeSet::new(),
             addressed,
             checked: HashSet::new(),
+            known: Known::default(),
         }
     }
 
@@ -200,7 +204,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
         result
     }
 
-    fn new_temp(&mut self) -> String {
+    pub(super) fn new_temp(&mut self) -> String {
         self.temps += 1;
         format!("t{}", self.temps)
     }
@@ -366,6 +370,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
             _ => None,
         };
         let a = self.atom(a, e.ty);
+        if let Some(i) = self.known.indexes.get(&std::ptr::from_ref(index.0)) {
+            return (a, Val::stable(i.clone()));
+        }
         let i = self.atom(index.1, index.0.ty);
         let length = length.unwrap_or_else(|| {
             let is_checked = self.never_null(e) || self.checked.contains(&a.c);
@@ -383,7 +390,8 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     fn element(&self, elem: Ty, array: &str, index: &str) -> String {
-        format!("EER_AT({}, {array}, {index})", self.g.elem_name(elem))
+        let how = if index.starts_with("((i64)") { "EER_AT_KNOWN" } else { "EER_AT" };
+        format!("{how}({}, {array}, {index})", self.g.elem_name(elem))
     }
 
     // ----- statements -----
@@ -430,7 +438,43 @@ impl<'g, 'a> FnGen<'g, 'a> {
             StmtKind::Loop { target, cond, test_first, step, body, fresh } => {
                 self.depths.insert(*target, self.tries.len());
                 let checked = self.checked.clone();
-                self.loop_stmt(*target, cond.as_ref(), *test_first, step, body, fresh);
+                let plan = if *test_first { self.plan_loop(cond.as_ref(), step, body) } else { None };
+                if let Some(plan) = plan {
+                    self.emit("{");
+                    plan.before.iter().for_each(|line| self.emit(line));
+                    self.emit(format!("if ({}) {{", plan.test));
+                    self.known = plan.known;
+                    let (fast, ()) = self.capture(|g| {
+                        g.nested(|g| {
+                            g.emit(&plan.head);
+                            g.nested(|g| g.emit(&plan.count));
+                            g.block(body);
+                            if g.used_continues.contains(target) {
+                                g.emit(format!("continue_{}:;", target.0));
+                            }
+                            g.emit("}");
+                            g.emit(&plan.count);
+                            g.break_label(*target);
+                        })
+                    });
+                    self.known = Known::default();
+                    // Labels have to be different in the two loops.
+                    let t = target.0;
+                    self.out.push_str(
+                        &fast.replace(&format!("break_{t};"), &format!("fast_break_{t};"))
+                            .replace(&format!("break_{t}:"), &format!("fast_break_{t}:"))
+                            .replace(&format!("continue_{t};"), &format!("fast_continue_{t};"))
+                            .replace(&format!("continue_{t}:"), &format!("fast_continue_{t}:")),
+                    );
+                    self.nested(|g| plan.keep.iter().for_each(|name| g.emit(format!("EER_KEEP_ALIVE({name});"))));
+                    self.checked = checked.clone();
+                    self.emit("} else {");
+                    self.nested(|g| g.loop_stmt(*target, cond.as_ref(), true, step, body, fresh));
+                    self.emit("}");
+                    self.emit("}");
+                } else {
+                    self.loop_stmt(*target, cond.as_ref(), *test_first, step, body, fresh);
+                }
                 self.checked = checked;
                 self.keep_arrays(s);
             }
@@ -729,6 +773,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
     }
 
     fn expr_here(&mut self, e: &Expr) -> Val {
+        if let Some(name) = self.known.values.get(&std::ptr::from_ref(e)) {
+            return Val::stable(name.clone());
+        }
+        if let (ExprKind::Call(_, args), Some(i)) = (&e.kind, self.known.indexes.get(&std::ptr::from_ref(e))) {
+            let i = i.clone();
+            let text = self.expr(&args[0]);
+            return Val::stable(format!("((u32) {}->data[{i}])", text.c));
+        }
         let types = &self.g.program.types;
         if e.whole(types).is_some() && e.is_place(types) && self.is_volatile(e) {
             // Only this part of the whole is read, and only once.
