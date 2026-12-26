@@ -1,0 +1,24 @@
+// Changes that nobody would ever see.
+string val() { return "x"; }
+void main() {
+    val().append("x");
+    val()[0] = 'c';
+    List<string> list = new ArrayList<>(List.of("a"));
+    list.get(0).append("x");
+    list.get(0)[0] = 'b';
+    final string f = "a";
+    f[0] = 'c';
+    f.append("x");
+    "abc".append("x");
+}
+class Holder { final string name = "n"; static final string ALL = "all"; string open = ""; Holder() { name.append("fine"); } }
+struct Part { string s; }
+Part part() { return new Part("x"); }
+void more(Holder h) {
+    h.name.append("x");
+    h.name[0] = 'x';
+    Holder.ALL.clear();
+    h.open.append("fine");
+    part().s.append("x");
+    new HashMap<int, string>().get(1).append("x");
+}

@@ -1,0 +1,87 @@
+error: `string` is never `null`
+ --> tests/errors/string.eer:4:16
+  |
+4 |     string s = null;
+  |                ^^^^
+  = help: the empty text is `""`; a `String` can also be `null`
+
+error: cannot use `int` as `string`
+ --> tests/errors/string.eer:5:16
+  |
+5 |     string t = 5;
+  |                ^ expected `string`, found `int`
+  = help: write `"" + value` to turn it into text
+
+error: `<` does not work on `string` and `String`
+ --> tests/errors/string.eer:6:9
+  |
+6 |     if (t < "x") {}
+  |         ^^^^^^^
+  = help: write `a.compareTo(b) < 0`
+
+error: `string` has no method `foo`
+ --> tests/errors/string.eer:7:7
+  |
+7 |     t.foo();
+  |       ^^^
+
+error: `string` has no method `apend`
+ --> tests/errors/string.eer:8:7
+  |
+8 |     t.apend("x");
+  |       ^^^^^
+  = help: did you mean `append`?
+
+error: `String` has no elements to take with `[ ]`
+  --> tests/errors/string.eer:10:5
+   |
+10 |     j[0] = 'x';
+   |     ^^^^
+   = help: write `text.charAt(i)`, or make it a `string`, which can also be changed
+
+error: `String` has no elements to take with `[ ]`
+  --> tests/errors/string.eer:11:14
+   |
+11 |     char c = j[0];
+   |              ^^^^
+   = help: write `text.charAt(i)`, or make it a `string`, which can also be changed
+
+error: `String` has no method `insert`
+  --> tests/errors/string.eer:12:7
+   |
+12 |     j.insert(0, "x");
+   |       ^^^^^^
+   = help: a `String` never changes; make it a `string`, which can
+
+error: cannot use `string` as `int`
+  --> tests/errors/string.eer:13:13
+   |
+13 |     int n = t;
+   |             ^ expected `int`, found `string`
+   = help: to read a number from text, write `Integer.parseInt(text)`
+
+error: `==` does not work on `string` and `null`
+  --> tests/errors/string.eer:14:9
+   |
+14 |     if (t == null) {}
+   |         ^^^^^^^^^
+   = help: `string` is never `null`
+
+error: `-` does not work on `string` and `String`
+  --> tests/errors/string.eer:15:5
+   |
+15 |     t -= "x";
+   |     ^^^^^^^^
+
+error: `f` is `final`, so its value cannot change
+  --> tests/errors/string.eer:17:5
+   |
+17 |     f += "b";
+   |     ^
+note: it is declared here
+  --> tests/errors/string.eer:16:18
+   |
+16 |     final string f = "a";
+   |                  ^
+
+12 errors

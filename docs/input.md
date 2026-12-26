@@ -27,7 +27,7 @@ If someone types something else than a number, `input` says so and asks again. I
 |---|---|
 | `int` `long` `double` `bigint` `decimal` `boolean` | the next word |
 | `char` | the next character that is not a space |
-| `String` | a whole line |
+| `String` `string` | a whole line |
 | `int[]` `long[]` `double[]` `String[]` | a whole line of them |
 
 Where nothing says which type is needed, as in `var x = input();`, it is a `String`. A cast tells it, too: `print((int) input() + 1)`.

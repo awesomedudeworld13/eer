@@ -237,6 +237,11 @@ impl<'a> Checker<'a> {
         };
         let found = self.methods_named(c, name);
         if !found.is_empty() {
+            // The methods without a result are the ones that change the text.
+            if self.may_be_string(object.ty) && self.signature(found[0]).ret == Ty::VOID {
+                let text = self.unbox(object.clone());
+                self.check_text_change(&text, span);
+            }
             return self.call_method(&found, Some(object), None, call);
         }
         // A field that holds a function can be called like a method.
@@ -249,6 +254,12 @@ impl<'a> Checker<'a> {
             self.check_anyway(args);
             self.error(call.at, format!("`{name}` is a field, not a method"));
             return Expr::error(span);
+        }
+        if self.may_be_string(object.ty) && !self.methods_named(ClassId::STRING, name).is_empty() {
+            // The methods of `String`, which change nothing.
+            let text = self.unbox(object);
+            let text = self.as_string(text);
+            return self.call_on(text, call);
         }
         self.check_anyway(args);
         self.unknown_method(c, name, at, &shown);
@@ -533,6 +544,7 @@ impl<'a> Checker<'a> {
                 sig.fallbacks.is_empty() && sig.ret == ty
             })
         };
+        // Text of the kind that is needed comes from a `String`.
         let method = call.want.and_then(|ty| find(self, ty)).or_else(|| find(self, Ty::STRING));
         self.call_method(&[method.unwrap()], None, None, call)
     }
@@ -1405,6 +1417,14 @@ impl<'a> Checker<'a> {
 
     fn unknown_method(&mut self, c: ClassId, name: Sym, at: Span, shown: &str) {
         let mut d = Diagnostic::error(at, format!("`{shown}` has no method `{name}`"));
+        let is_java = self.files[self.env.file].is_java;
+        let string = self.special.string.map(|id| self.class_templates[id.0 as usize].raw);
+        if let Some(string) = string.filter(|_| c == ClassId::STRING && !is_java) {
+            if !self.methods_named(string, name).is_empty() {
+                self.report(d.help("a `String` never changes; make it a `string`, which can"));
+                return;
+            }
+        }
         let mut names: Vec<&str> = Vec::new();
         for s in self.supertypes(c).iter().copied() {
             let methods = self.members(s).methods.clone();

@@ -54,6 +54,7 @@ typedef struct EerType {
     u32 size;        /* bytes of the fixed part, with the pointer to the type */
     u32 elem_size;   /* arrays: bytes per element */
     u8 kind;
+    void (*share)(void *elements, i64 n); /* arrays: called for copies of elements that have a `string` */
     u32 elem_test;   /* arrays: elements must have this bit of `is`, counted from 1; 0 if all fit */
     u32 ref_count;   /* length of `refs` */
     const u32 *refs; /* offsets in the object or, for arrays, in one element */
@@ -341,6 +342,9 @@ u32 eer_bytes_decode(const void *bytes, i32 at);
 void eer_bytes_reverse(void *bytes, i32 size, bool ascii);
 i32 eer_bytes_find(const void *bytes, i32 size, i32 from, const EerString *part);
 i32 eer_bytes_findLast(const void *bytes, i32 size, i32 from, const EerString *part);
+bool eer_bytes_same(const void *a, i32 size, const void *b, i32 other_size);
+bool eer_bytes_are(const void *bytes, i32 size, const EerString *text);
+i32 eer_bytes_hash(const void *bytes, i32 size);
 i32 eer_String_findLineEnd(const EerString *s, i32 from);
 i32 eer_String_compareParts(const EerString *a, i32 a_at, const EerString *b, i32 b_at, i32 count, bool fold);
 i32 eer_String_byteOf(const EerString *s, i32 index);

@@ -21,6 +21,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn can_coerce(&mut self, e: &Expr, to: Ty) -> bool {
         self.fits_as_it_is(e, to)
             || self.decimal_literal(e, to).is_some()
+            || (to == Ty::STRING && self.may_be_string(e.ty))
             || self.implicit_constructor(e, to).is_some()
     }
 
@@ -105,6 +106,9 @@ impl<'a> Checker<'a> {
             if let Some((digits, scale)) = self.decimal_literal(&e, to) {
                 let value = self.make_decimal(&digits, scale, span);
                 return Ok(self.coerce(value, to));
+            }
+            if to == Ty::STRING && self.may_be_string(from) {
+                return Ok(self.as_string(e));
             }
             return match self.implicit_constructor(&e, to) {
                 Some((m, param)) => Ok(self.construct_implicitly(m, param, e, to)),
@@ -236,9 +240,11 @@ impl<'a> Checker<'a> {
         } else if from == Ty::STRING && self.big_kind(to).is_some() {
             let p = self.show(to_prim);
             d = d.help(format!("to read a number from text, write `new {p}(text)`"));
+        } else if self.is_string(to) && from_prim.is_prim() {
+            d = d.help("write `\"\" + value` to turn it into text");
         } else if to == Ty::STRING && from_prim.is_prim() {
             d = d.help("write `String.valueOf(value)` to turn it into text");
-        } else if from == Ty::STRING && to_prim.is_numeric() {
+        } else if (from == Ty::STRING || self.may_be_string(from)) && to_prim.is_numeric() {
             let parse = match to_prim {
                 Ty::INT => "Integer.parseInt(text)",
                 Ty::LONG => "Long.parseLong(text)",
@@ -255,7 +261,9 @@ impl<'a> Checker<'a> {
             d = d.help("write `value ? 1 : 0`");
         } else if from == Ty::NULL {
             d = Diagnostic::error(span, format!("`{t}` is never `null`"));
-            if self.types.is_value(to) {
+            if self.is_string(to) {
+                d = d.help("the empty text is `\"\"`; a `String` can also be `null`");
+            } else if self.types.is_value(to) {
                 let nullable = self.types.nullable(to);
                 d = d.help(format!("`{}` can also be `null`", self.show(nullable)));
             }

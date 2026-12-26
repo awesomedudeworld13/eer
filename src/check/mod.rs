@@ -22,6 +22,7 @@ mod statics;
 mod stmt;
 mod structs;
 mod switch;
+mod text;
 mod synth;
 mod unsafe_code;
 pub(crate) use unsafe_code::is_volatile;
@@ -295,6 +296,8 @@ pub struct Program {
     pub inits: Vec<ir::Init>,
     pub cells: Vec<ir::Cell>,
     pub main: FuncId,
+    /// The text that can be changed.
+    pub string: Option<ClassId>,
     /// For each virtual method that is called: the version each class has.
     pub versions: HashMap<(ClassId, FuncId), FuncId>,
     /// Arrays with these elements may in fact be arrays of something more specific.
@@ -386,6 +389,7 @@ pub fn check(
             cells: c.cells,
             main,
             versions: c.dispatch.versions,
+            string: c.special.string.map(|id| c.class_templates[id.0 as usize].raw),
             shared_elems: c.shared_elems,
             exported,
             libraries: c.libraries,

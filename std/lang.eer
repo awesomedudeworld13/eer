@@ -78,7 +78,9 @@ final class String implements Comparable<String>, CharSequence {
     @Pure native int compareTo(String other);
     @Pure native boolean endsWith(String end);
 
-    boolean equals(Object other) { return other instanceof String text && isEqual(text); }
+    boolean equals(Object other) {
+        return other instanceof String text ? isEqual(text) : other instanceof string text && text.equals(this);
+    }
     boolean equals(String other) { return other != null && isEqual(other); }
     String toString() { return this; }
     String intern() { return this; }
@@ -448,8 +450,18 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
     private int size;
     /// The number of characters, which is `size` unless some are not ASCII.
     private int count;
+    /// Whether several `string` values have this text, so that each needs its own before a change.
+    boolean isShared;
 
     StringBuilder() { this(16); }
+    private StringBuilder(StringBuilder other, int spare) {
+        this(other.size + spare);
+        System.arraycopy(other.bytes, 0, bytes, 0, other.size);
+        size = other.size;
+        count = other.count;
+    }
+    /// Another one with the same text, and with space for more.
+    StringBuilder copy() { return new StringBuilder(this, size / 2 + 16); }
     StringBuilder(int capacity) { bytes = new ubyte[capacity]; }
     StringBuilder(String text) {
         this(text.byteSize() + 16);
@@ -594,6 +606,16 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
     }
     private int indexAt(int at) { return at <= 0 || count == size ? at : String.countChars(bytes, 0, at); }
 
+    @Pure @Symbol("eer_bytes_same") private static native boolean same(ubyte[] a, int size, ubyte[] b, int otherSize);
+    @Pure @Symbol("eer_bytes_are") private static native boolean same(ubyte[] a, int size, String text);
+    @Pure @Symbol("eer_bytes_hash") private static native int hash(ubyte[] bytes, int size);
+
+    /// Whether the text is the same.
+    boolean isLike(StringBuilder other) { return same(bytes, size, other.bytes, other.size); }
+    boolean isLike(String other) { return same(bytes, size, other); }
+    /// What `toString().hashCode()` gives.
+    int hash() { return count == size ? hash(bytes, size) : toString().hashCode(); }
+
     int compareTo(StringBuilder other) { return toString().compareTo(other.toString()); }
 
     void setLength(int length) {
@@ -662,6 +684,90 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
         reverse(bytes, size, count == size);
         return this;
     }
+}
+
+/// Text that can be changed: `s += "more"`, `s[0] = 'J'`. Like a number, it is a value: `b = a` gives
+/// `b` a text of its own, and there is no `null`. Until one of them changes, both use the same
+/// `StringBuilder`. The compiler marks that as shared whenever it copies a `string`.
+///
+/// All methods of `String` work on it as well. They give a new `String` and change nothing.
+struct string implements CharSequence, Comparable<string> {
+    /// `null` for the empty text, which a field or an element of an array starts with.
+    private StringBuilder text;
+
+    string() {}
+    @Implicit string(String value) {
+        if (value == null) throw new NullPointerException("a `string` is never null, but the text for it is");
+        text = new StringBuilder(value);
+    }
+    string(CharSequence value) { text = new StringBuilder(value); }
+    string(char[] chars) { text = new StringBuilder(String.valueOf(chars)); }
+    /// The same character several times.
+    string(char c, int count) { text = new StringBuilder(String.valueOf(c).repeat(count)); }
+
+    /// The text of this value alone, which may be changed.
+    @Inline private StringBuilder own() {
+        StringBuilder now = text;
+        return now != null && !now.isShared ? now : separate();
+    }
+    private StringBuilder separate() {
+        StringBuilder now = text;
+        now = now == null ? new StringBuilder() : now.copy();
+        text = now;
+        return now;
+    }
+
+    int length() { return text == null ? 0 : text.length(); }
+    boolean isEmpty() { return length() == 0; }
+    char charAt(int index) {
+        if (text == null) Text.checkIndex(index, 0);
+        return text.charAt(index);
+    }
+    char operator[](int index) { return charAt(index); }
+    void operator[]=(int index, char c) { own().setCharAt(index, c); }
+
+    String toString() { return text == null ? "" : text.toString(); }
+    String substring(int from) { return text == null ? "".substring(from) : text.substring(from); }
+    String substring(int from, int to) { return text == null ? "".substring(from, to) : text.substring(from, to); }
+    String subSequence(int from, int to) { return substring(from, to); }
+
+    boolean equals(Object other) {
+        return other instanceof String s ? equals(s) : other instanceof string s && equals(s);
+    }
+    boolean equals(String other) { return other != null && (text == null ? other.isEmpty() : text.isLike(other)); }
+    boolean equals(string other) {
+        if (text == null || other.text == null) return length() == other.length();
+        return text == other.text || text.isLike(other.text);
+    }
+    int hashCode() { return text == null ? 0 : text.hash(); }
+    int compareTo(string other) { return toString().compareTo(other.toString()); }
+    int compareTo(String other) { return toString().compareTo(other); }
+
+    // ----- changes -----
+
+    void append(String more) { own().append(more); }
+    void append(char c) { own().append(c); }
+    void append(int value) { own().append(value); }
+    void append(long value) { own().append(value); }
+    void append(ulong value) { own().append(value); }
+    void append(double value) { own().append(value); }
+    void append(boolean value) { own().append(value); }
+    void append(Object value) { own().append(value); }
+
+    void insert(int at, String more) { own().insert(at, more); }
+    void insert(int at, char c) { own().insert(at, c); }
+    void insert(int at, Object value) { own().insert(at, value); }
+
+    void setCharAt(int index, char c) { own().setCharAt(index, c); }
+    /// Takes out the characters from one position up to another.
+    void delete(int from, int to) { own().delete(from, to); }
+    void deleteCharAt(int index) { own().deleteCharAt(index); }
+    void clear() { text = null; }
+    void reverse() { own().reverse(); }
+    /// Cuts the text, or fills it up with the character 0.
+    void setLength(int length) { own().setLength(length); }
+    /// Gets space for this many bytes, so that the text does not have to move while it grows.
+    void ensureCapacity(int capacity) { own().ensureCapacity(capacity); }
 }
 
 /// What `getClass()` returns.

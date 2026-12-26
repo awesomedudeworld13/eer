@@ -1,0 +1,229 @@
+// `string`: text that can be changed, and that is a value of its own like a number.
+
+struct Name { string first; string last; int age; }
+struct Pair { Name a; string tags[2]; }
+class Person {
+    string name;
+    static string log;
+    final List<string> notes = new ArrayList<>();
+    Person(string name) { this.name = name; }
+    void rename(String to) { name = to; }
+    string shout() { string s = name; s += "!"; return s; }
+}
+
+string twice(string s) { s += s; return s; }
+void change(string s) { s += " changed"; s[0] = '#'; }
+void changeAt(string* s) { unsafe { s.append("*"); } }
+String kind(String s) { return "String"; }
+String kind(string s) { return "string"; }
+String kind(Object s) { return "Object"; }
+int size(String s) { return s.length(); }
+string sameBack(string s) { return s; }
+string kept(string s, List<() -> void> later) {
+    later.add(() -> { s += "?"; });
+    return s;
+}
+string withFinally() {
+    string s = "body";
+    try { return s; } finally { s += " finally"; s[0] = 'B'; }
+}
+
+void basics() {
+    string s = "Hello";
+    s += " world";
+    s[0] = 'J';
+    s.insert(5, ",");
+    print(s, s.length(), s[1], s.charAt(2));
+    String done = s;
+    s += '!';
+    print(done, "|", s);
+    s += 1; s += 2.5; s += true; s += 'x'; s += 10L; s += null; s += new int[] {1}.length;
+    print(s);
+    s.clear();
+    print("[" + s + "]", s.isEmpty(), s.length());
+    s.append("abc"); s.append('d'); s.append(5); s.append(1.5);
+    s.deleteCharAt(0); s.delete(0, 1); s.reverse();
+    print(s);
+    s.setLength(2);
+    print(s);
+    string empty;
+    print("[" + empty + "]", empty == "", empty.hashCode(), "".hashCode(), empty.substring(0).length());
+    empty += "now not";
+    print(empty);
+    string uni = "héllo wörld";
+    uni[1] = 'e'; uni[7] = 'ø'; uni += "😀"; uni[0] = 'ß';
+    print(uni, uni.length(), uni[11]);
+    char c = uni[0]; c++;
+    s = "abc"; s[1]++; s[2] += 1;
+    print(s);
+    string x = "a", y = "b";
+    x = y = "c"; y += "d";
+    print(x, y);
+    string z = (x += "1");
+    z += "2";
+    print(x, z);
+    string self = "ab"; self += self; self += self + self;
+    print(self);
+    var v = "text"; string w = v; w += "+";
+    print(v, w);
+    final string f = "final";
+    print(f + 1);
+    string t = true ? s : "other"; t += "t";
+    print(s, t);
+}
+
+void copies() {
+    string a = "hi";
+    string b = a;
+    b += "!";
+    print(a, b);
+    a[0] = 'H';
+    print(a, b);
+    string c = b, d = c;
+    c[0] = 'x'; d[1] = 'y';
+    print(b, c, d);
+    change(a);
+    print(a, twice(a), a);
+    string e = sameBack(a); e += "e"; a += "a";
+    print(a, e);
+    unsafe { changeAt(&a); }
+    print(a);
+
+    Name n = new Name("Ada", "Lovelace", 36);
+    Name m = n;
+    m.first += "2"; m.last[0] = 'l';
+    print(n.first, n.last, m.first, m.last);
+    Pair p = new Pair(n); p.tags[0] = "t"; p.tags[1] = n.first;
+    Pair q = p;
+    q.a.first += "q"; q.tags[1] += "q"; p.tags[0] += "p"; n.first += "n";
+    print(n.first, p.a.first, p.tags[0], p.tags[1], q.a.first, q.tags[0], q.tags[1]);
+    string rest[3];
+    rest[0] = "r"; rest[2] = rest[0]; rest[2] += "2";
+    string[] heap = rest.clone();
+    heap[0] += "h"; rest[2] += "s";
+    print(rest[0], rest[1], rest[2], heap[0], heap[2]);
+
+    string[] array = {"one", "two", "three"};
+    string[] other = array.clone();
+    other[0] += "1"; array[1][0] = 'T'; array[2].append("3");
+    print(array[0], array[1], array[2], other[0], other[1], other[2]);
+    string[] more = Arrays.copyOf(array, 4);
+    more[0][0] = 'O'; more[3] += "new"; array[2] += "?";
+    print(Arrays.toString(array), Arrays.toString(more));
+    Name[] names = {n, m};
+    Name[] again = names.clone();
+    again[0].first += " again"; names[1].first += " names";
+    print(names[0].first, names[1].first, again[0].first, again[1].first);
+
+    Person one = new Person("Eve");
+    Person two = new Person(one.name);
+    one.name += "1"; two.rename("Bob"); two.name += "2";
+    print(one.name, two.name, one.shout(), one.name);
+    Person.log += "a"; string log = Person.log; Person.log += "b"; log += "c";
+    print(Person.log, log);
+
+    Object box = a;
+    a += "after";
+    string out = (string) box;
+    out += "out";
+    print(box, a, out, box instanceof string);
+    Map<int, string> held = new HashMap<>();
+    held.put(1, a);
+    var maybe = held.get(1);
+    print(held.get(2) == null, maybe != null, maybe == a, maybe + "!");
+    a += "2";
+    string sure = maybe;
+    sure += "3";
+    String plain = maybe;
+    print(maybe, a, sure, plain);
+}
+
+void lambdas() {
+    string s = "s";
+    Runnable add = () -> { s += "+"; };
+    add.run(); s += "o"; add.run();
+    print(s);
+    string t = "t";
+    () -> String get = () -> t + "!";
+    string u = t; u += "u";
+    print(get(), t, u);
+    List<() -> void> later = new ArrayList<>();
+    string back = kept(s, later);
+    later.get(0)();
+    back += "b";
+    print(s, back, withFinally());
+    (string) -> string f = x -> { x += "f"; return x; };
+    print(f(s), f("lit"), s);
+    (string, char) -> void push = (x, c) -> { x += c; };
+    push(s, 'c');
+    print(s);
+}
+
+void collections() {
+    List<string> list = new ArrayList<>();
+    string s = "a";
+    for (int i = 0; i < 20; i++) { list.add(s); s += (char) ('a' + i % 3); }
+    print(list.get(0), list.get(3), list.size(), s);
+    string first = list.get(0); first += "?";
+    print(list.get(0), first, list.contains("aab"), list.indexOf("aab"));
+    Map<string, int> counts = new HashMap<>();
+    for (String word : "to be or not to be".split(" ")) counts.merge(word, 1, (a, b) -> a + b);
+    string key = "to";
+    print(counts.get(key), counts.get("be"), counts.containsKey("x"));
+    counts.put(key, 7); key += "o"; counts.put(key, 8);
+    print(new TreeMap<>(counts));
+    Map<String, int> plain = new HashMap<>();
+    plain.put(key, 1);
+    print(plain.get("too"), plain.get(key));
+    Map<int, string> texts = new HashMap<>();
+    texts.put(1, "x");
+    String got = texts.get(1);
+    string mine = texts.get(1); mine += "y";
+    print(got, mine, texts, texts.get(2));
+    Set<string> set = new TreeSet<>(List.of("b", "a", "c"));
+    print(set, list.stream().filter(x -> x.length() < 4).map(x -> x + ".").toList());
+    var sb = new StringBuilder(); sb.append(key).append('-').append(mine); print(sb);
+    Collections.sort(list); print(list.get(19).length());
+}
+
+void like() {
+    string s = "Hello World";
+    print(s.toUpperCase(), s.replace('l', 'L'), s.indexOf("World"), s.contains("lo"), s.startsWith("He"), s);
+    print(s.split(" ").length, s.trim().equals(s), s.equals("Hello World"), "Hello World".equals(s));
+    s = s.toLowerCase();
+    print(s, s == "hello world", "hello world" == s, s != "x", s == s + "", s.compareTo("i") < 0);
+    String nothing = null;
+    print(s == nothing, s != nothing, s.hashCode() == "hello world".hashCode(), "é1".hashCode() == new string("é1").hashCode());
+    print(kind(s), kind("x"), kind(1), size(s), Integer.parseInt(new string("42")) + 1);
+    switch (s) { case "hello world" -> print("yes"); default -> print("no"); }
+    int n = 0;
+    for (char c : s.toCharArray()) if (c == 'l') n++;
+    for (int i = 0; i < s.length(); i++) if (s[i] == 'o') s[i] = '0';
+    print(n, s, String.format("%s|%5s", s, new string("ab")), new string('-', 5));
+    string a = "x";
+    boolean same = a == (a += "y");
+    print(same, a);
+}
+
+void wrong(() -> void run) {
+    try { run(); print("no error"); } catch (RuntimeException e) { print(e); }
+}
+
+void main() {
+    basics();
+    copies();
+    lambdas();
+    collections();
+    like();
+    string s = "abc"; string empty;
+    wrong(() -> { s[3] = 'x'; });
+    wrong(() -> print(s[-1]));
+    wrong(() -> print(empty[0]));
+    wrong(() -> { empty[0] = 'x'; });
+    wrong(() -> s.insert(9, "x"));
+    wrong(() -> { String no = null; string t = no; });
+    wrong(() -> { string t = new HashMap<int, string>().get(1); });
+    string big;
+    for (int i = 0; i < 300_000; i++) { big += (char) ('a' + i % 26); big[i / 2] = 'z'; }
+    print(big.length(), big.hashCode() == big.toString().hashCode());
+}

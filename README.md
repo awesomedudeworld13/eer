@@ -145,6 +145,7 @@ unsafe {
 | Generics | `List<Integer>` stores objects | `List<int>` stores plain integers |
 | Arrays of a type parameter | Need a cast | `new T[10]`; and `default(T)` is what its elements start with |
 | `HashMap` and `HashSet` | Any order | The order in which things were added |
+| Text | `String`, and `StringBuilder` for changes | `String`, and `string` that can change: `s += "!"; s[0] = 'J';` ([more](docs/text.md)) |
 | Input | `new Scanner(System.in).nextInt()` | `int n = input();` ([more](docs/input.md)) |
 | Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
 | Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
@@ -188,3 +189,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 9. Wildcard types: `List<?>`, `Map<String, ? extends Shape>`, `instanceof Map<?, ?>`
 - [x] 10. `input()`, fewer and better number types: `bigint` and `decimal`; `short` and `float` only for hardware
 - [x] 11. Arrays stored in place: `byte name[16]` in structs, objects and variables
+- [x] 12. `string`: text that can change, and that copies like a number

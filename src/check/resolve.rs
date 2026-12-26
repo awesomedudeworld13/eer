@@ -36,6 +36,8 @@ pub(crate) struct Special {
     /// `Integer` for `int` and so on.
     pub wrappers: HashMap<Ty, ClassTemplateId>,
     pub wrapped: HashMap<ClassTemplateId, Ty>,
+    /// The text that can be changed.
+    pub string: Option<ClassTemplateId>,
     pub bigint: Option<ClassTemplateId>,
     pub decimal: Option<ClassTemplateId>,
 }
@@ -83,6 +85,7 @@ impl<'a> Checker<'a> {
         self.special.arrays = find(self, "Arrays");
         self.special.collections = find(self, "Collections");
         self.special.converted = ["Collection", "Map"].into_iter().filter_map(|n| find(self, n)).collect();
+        self.special.string = find(self, "string");
         self.special.bigint = find(self, "bigint");
         self.special.decimal = find(self, "decimal");
         self.special.enumeration = find(self, "Enum");
@@ -575,6 +578,8 @@ impl<'a> Checker<'a> {
         let find = |c: &Self, name: Sym| c.search_order().find_map(|f| c.files[f].classes.get(&name).copied());
         let is_java = self.files[self.env.file].is_java;
         let id = find(self, name)
+            // Java's code can use this name for anything.
+            .filter(|id| !is_java || Some(*id) != self.special.string)
             .or_else(|| find(self, Sym::new(big_wrapper(name.as_str(), is_java)?)))?;
         Some(TypeName::Class(id, None))
     }
@@ -598,7 +603,8 @@ impl<'a> Checker<'a> {
         // Names from other languages that are not close to the right one.
         let instead = match name.as_str() {
             "bool" => Some("boolean"),
-            "str" | "string" => Some("String"),
+            "string" => Some("String"),
+            "str" => Some("string"),
             "u8" | "uint8_t" => Some("ubyte"),
             "u16" | "uint16_t" => Some("ushort"),
             "u32" | "uint32_t" | "unsigned" => Some("uint"),
