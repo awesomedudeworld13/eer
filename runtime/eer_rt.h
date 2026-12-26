@@ -408,6 +408,15 @@ i32 eer_Disk_list(EerString *path, void *names);
 EerString *eer_Disk_reason(i32 error);
 EerString *eer_Disk_current(void);
 
+/* ----- class Web ----- */
+
+i64 eer_Web_send(EerString *url, EerString *method, EerString *headers, void *body, bool has_body, i32 timeout);
+i32 eer_Web_error(i64 answer);
+i32 eer_Web_status(i64 answer);
+i32 eer_Web_size(i64 answer, i32 part);
+void eer_Web_copy(i64 answer, i32 part, void *to);
+void eer_Web_free(i64 answer);
+
 i32 eer_char_type(u32 c);
 i32 eer_char_flags(u32 c);
 u32 eer_char_upper(u32 c);

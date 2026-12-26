@@ -1,0 +1,115 @@
+// `fetch`, with the server in tests/support/server.rs.
+
+String server = System.getenv("EER_TEST_SERVER");
+
+record Player(String name, int score = 1) {}
+
+void fails(() -> void job) {
+    try {
+        job();
+        print("no error");
+    } catch (Exception e) {
+        print(e.getClass().getSimpleName() + ":", ("" + e.getMessage()).replace(server.substring(7), "SERVER"));
+    }
+}
+
+void main() {
+    print("--- getting");
+    print(fetch(server + "/hello").text().strip());
+    Response r = fetch(server + "/players");
+    print(r.status, r.isOk(), r.url.equals(server + "/players"));
+    print(r.json()[0]["name"]);
+    List<Player> players = fromJson(r);
+    print(players);
+    List<Player> again = fromJson(r.text());
+    print(again.equals(players));
+    byte[] bytes = fetch(server + "/bytes").bytes();
+    int sum = 0;
+    for (byte b : bytes) sum += b & 0xFF;
+    print(bytes.length, sum);
+    print(fetch(server + "/large").text().length());
+    print(fetch(server + "/packed").text(), fetch(server + "/latin").text());
+
+    print("--- the address");
+    print(fetch(server + "/echo", query = Map.of("q", "a b&c=d/é?")).text());
+    print(fetch(server + "/echo?x=1#part", query = Map.of("n", 5)).text());
+    print(fetch(server + "/echo", query = Map.<String, String>of()).text());
+
+    print("--- sending");
+    print(fetch(server + "/echo", new Player("Ada", 3)).text());
+    print(fetch(server + "/echo", body = List.of(new Player("Bob"))).text());
+    print(fetch(server + "/echo", body = Map.of("a", 1.5)).text());
+    print(fetch(server + "/echo", body = "just text").text());
+    print(fetch(server + "/echo", body = "{\"is\": \"json\"}").text());
+    print(fetch(server + "/echo", body = new byte[] {65, 0, 66}).text().replace("\0", "-"));
+    print(fetch(server + "/echo", body = "").text());
+    print(fetch(server + "/echo", body = "a=1", headers = Map.of("content-type", "application/x-www-form-urlencoded")).text());
+    print(fetch(server + "/echo", method = "delete").text());
+    print(fetch(server + "/echo", body = "x", method = "PUT", headers = Map.of("X-Key", "secret", "X-None", "")).text());
+    print(fetch(server + "/echo", body = "x", method = "GET").text());
+    print(fetch(server + "/players", new Player("Cy")).status);
+    Player sent = fromJson(fetch(server + "/players", new Player("Cy", 9)));
+    print(sent);
+
+    print("--- the answer");
+    r = fetch(server + "/headers");
+    print(r.header("X-TWO"), "[" + r.header("x-empty") + "]", r.header("x-colon"), r.header("x-three"), r.headers().size());
+    fails(() -> { fetch(server + "/headers").headers().put("a", "b"); });
+    r = fetch(server + "/hello", method = "HEAD");
+    print(r.status, r.header("content-length"), r.body().isEmpty());
+    r = fetch(server + "/moved");
+    print(r.text(), r.header("x-old"), r.url.endsWith("/echo?from=moved"));
+    print(fetch(server + "/moved", body = "x").text());
+    r = fetch(server + "/status/404");
+    print(r.status, r.isOk(), r.body());
+    print(r.toString().replace(server, ""));
+    fails(() -> { r.text(); });
+    fails(() -> { r.bytes(); });
+    fails(() -> { Json j = r.json(); });
+    fails(() -> { Player p = fromJson(r); });
+    fails(() -> { fetch(server + "/status/503").text(); });
+    fails(() -> { fetch(server + "/status/418").text(); });
+    fails(() -> { fetch(server + "/hello").json(); });
+
+    print("--- what goes wrong");
+    fails(() -> { fetch(server + "/slow", timeout = 0.2); });
+    fails(() -> { fetch(server + "/circle"); });
+    fails(() -> { fetch("http://127.0.0.1:1/x"); });
+    fails(() -> { fetch("file:///etc/hostname"); });
+    fails(() -> { fetch("ftp://" + server.substring(7)); });
+    fails(() -> { fetch(""); });
+    fails(() -> { fetch("http://"); });
+    fails(() -> { fetch(server + "/hello\nX-Evil: 1"); });
+    fails(() -> { fetch(server + "/hello", headers = Map.of("X-A", "1\r\nX-Evil: 1")); });
+    fails(() -> { fetch(server + "/hello", headers = Map.of("X-A: 1", "")); });
+    fails(() -> { fetch(server + "/hello", method = "GET / HTTP"); });
+    fails(() -> { fetch(server + "/hello", timeout = 0); });
+    // What libcurl says about these depends on its version.
+    for (String path : List.of("/hang-up", "/short", "/elsewhere")) {
+        try {
+            fetch(server + path);
+            print("no error");
+        } catch (WebException e) {
+            print(path, e.getMessage().startsWith(server.substring(7) + ": "));
+        }
+    }
+
+    print("--- many at once");
+    print(multithread(200, i -> fetch(server + "/echo", body = "n" + i).text().split("n").length).stream().mapToInt(n -> n).sum());
+    // One connection serves many requests.
+    int before = fromJson(fetch(server + "/count")), after = fromJson(fetch(server + "/count"));
+    print(after == before + 1);
+    AtomicInteger good = new AtomicInteger();
+    List<Thread> threads = new ArrayList<>();
+    for (int t = 0; t < 8; t++) {
+        threads.add(new Thread(() -> {
+            for (int i = 0; i < 25; i++) if (fetch(server + "/players").json().size() == 2) good.incrementAndGet();
+        }));
+    }
+    for (Thread t : threads) t.start();
+    // The garbage collector interrupts them again and again.
+    long made = 0;
+    while (threads.stream().anyMatch(t -> t.isAlive())) made += new int[1000].length;
+    for (Thread t : threads) t.join();
+    print(good, made > 0);
+}

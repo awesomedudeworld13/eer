@@ -196,6 +196,20 @@
         return out.toString();
     }
 
+    // ----- the web -----
+
+    /// `fetch("https://example.com").text()` gets a page. With a `body`, it sends something: text,
+    /// bytes, or any object, which then turns into JSON. `query` goes to the end of the address, and
+    /// `timeout` is in seconds.
+    static Response fetch(String url, Object body = null, String method = null, Map<String, ?> query = null,
+            Map<String, String> headers = null, double timeout = 30) {
+        Map<String, String> all = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        if (headers != null) all.putAll(headers);
+        byte[] bytes = body == null ? null : Web.bodyOf(body, all);
+        if (method == null) method = body == null ? "GET" : "POST";
+        return Web.request(Web.withQuery(url, query), method.toUpperCase(), all, bytes, timeout);
+    }
+
     // ----- trained models -----
 
     /// `expModel(forest)` saves a trained model as `forest.json` in the folder where the program runs,

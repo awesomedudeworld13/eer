@@ -1,0 +1,62 @@
+--- getting
+Hello, wörld!
+200 true true
+Ada
+[Player[name=Ada, score=36], Player[name=Bob, score=7]]
+true
+256 32640
+20000000
+packed wörld
+--- the address
+GET /echo [q=a%20b%26c%3Dd%2F%C3%A9%3F] [] 
+GET /echo [x=1&n=5] [] 
+GET /echo [] [] 
+--- sending
+POST /echo [] ["content-type: application/json"] {"name":"Ada","score":3}
+POST /echo [] ["content-type: application/json"] [{"name":"Bob","score":1}]
+POST /echo [] ["content-type: application/json"] {"a":1.5}
+POST /echo [] ["content-type: text/plain; charset=utf-8"] just text
+POST /echo [] ["content-type: application/json"] {"is": "json"}
+POST /echo [] ["content-type: application/octet-stream"] A-B
+POST /echo [] ["content-type: text/plain; charset=utf-8"] 
+POST /echo [] ["content-type: application/x-www-form-urlencoded"] a=1
+DELETE /echo [] [] 
+PUT /echo [] ["content-type: text/plain; charset=utf-8", "x-key: secret", "x-none: "] x
+GET /echo [] ["content-type: text/plain; charset=utf-8"] x
+201
+Player[name=Cy, score=9]
+--- the answer
+a, b [] a:b null 4
+UnsupportedOperationException: null
+200 15 true
+GET /echo [from=moved] []  null true
+GET /echo [from=moved] ["content-type: text/plain; charset=utf-8"] 
+404 false {"problem": "404"}
+Response[status=404, url=/status/404]
+WebException: status 404 (not found) from http://SERVER/status/404
+WebException: status 404 (not found) from http://SERVER/status/404
+WebException: status 404 (not found) from http://SERVER/status/404
+WebException: status 404 (not found) from http://SERVER/status/404
+WebException: status 503 (server not available) from http://SERVER/status/503
+WebException: status 418 from http://SERVER/status/418
+JsonException: line 1, column 1: expected a value, but got `H`
+--- what goes wrong
+WebException: SERVER did not answer within 0.2 seconds; `timeout = 300` would give it more time
+WebException: SERVER sends us from one address to the next without an end
+WebException: cannot connect to 127.0.0.1:1
+WebException: "file:///etc/hostname" is no address like https://example.com/page
+WebException: "ftp://SERVER" is no address like https://example.com/page
+WebException: "" is no address like https://example.com/page
+WebException: "http://" is no address like https://example.com/page
+IllegalArgumentException: the address has a line break or another control character
+IllegalArgumentException: the header X-A has a line break or another control character
+IllegalArgumentException: "X-A: 1" is no name of a header
+IllegalArgumentException: "GET / HTTP" is no method like "GET"
+IllegalArgumentException: the timeout is 0.0 seconds
+/hang-up true
+/short true
+/elsewhere true
+--- many at once
+1000
+true
+200 true

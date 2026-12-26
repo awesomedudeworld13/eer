@@ -51,6 +51,7 @@ error: no `fromJson` takes these arguments: (int)
 25 |     int h = fromJson(5);
    |             ^^^^^^^^^^^
    = help: there is `Json of(Json json)`
+   = help: there is `Json of(Response answer)`
    = help: there is `Json of(CharSequence text)`
 
 error: there is no function called `fromjson`

@@ -16,6 +16,7 @@
 #include "files.c"
 #include "hardware.c"
 #include "threads.c"
+#include "web.c"
 
 /* ----- objects and arrays ----- */
 

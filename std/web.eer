@@ -1,0 +1,182 @@
+// Web requests: `fetch("https://...")`.
+
+final class Web {
+    private static final int BODY = 0, HEADERS = 1, ADDRESS = 2, PROBLEM = 3;
+
+    private static native long send(String url, String method, String headers, byte[] body, boolean hasBody, int timeout);
+    private static native int error(long answer);
+    private static native int status(long answer);
+    private static native int size(long answer, int part);
+    private static native void copy(long answer, int part, byte[] to);
+    private static native void free(long answer);
+
+    private static byte[] part(long answer, int part) {
+        byte[] bytes = new byte[size(answer, part)];
+        copy(answer, part, bytes);
+        return bytes;
+    }
+
+    static Response request(String url, String method, Map<String, String> headers, byte[] body, double seconds) {
+        checkText(url, "the address");
+        if (method.isEmpty() || !method.chars().allMatch(c -> c == '-' || 'A' <= c && c <= 'Z')) {
+            throw new IllegalArgumentException("\"" + method + "\" is no method like \"GET\"");
+        }
+        if (!(seconds > 0)) throw new IllegalArgumentException("the timeout is " + seconds + " seconds");
+        var lines = new StringBuilder();
+        for (var h : headers.entrySet()) {
+            checkText(h.getKey(), "the name of a header");
+            checkText(h.getValue(), "the header " + h.getKey());
+            if (h.getKey().isEmpty() || h.getKey().contains(":")) throw new IllegalArgumentException("\"" + h.getKey() + "\" is no name of a header");
+            // To libcurl, `Name:` means to leave it out, and `Name;` that it is empty.
+            lines.append(h.getKey()).append(h.getValue().isBlank() ? ";" : ": " + h.getValue()).append('\n');
+        }
+        int timeout = (int) Math.min(Integer.MAX_VALUE, Math.ceil(seconds * 1000));
+        long answer = send(url, method, lines.toString(), body == null ? new byte[0] : body, body != null, timeout);
+        if (answer == 0) throw new OutOfMemoryError();
+        try {
+            int error = error(answer);
+            if (error != 0) throw new WebException(reason(error, new String(part(answer, PROBLEM)), url, seconds));
+            return new Response(status(answer), new String(part(answer, ADDRESS)),
+                    headersOf(new String(part(answer, HEADERS))), part(answer, BODY));
+        } finally {
+            free(answer);
+        }
+    }
+
+    /// A line break in a header would start another one.
+    private static void checkText(String text, String what) {
+        for (int i = 0; i < text.byteSize(); i++) {
+            if (text.byteAt(i) < ' ') throw new IllegalArgumentException(what + " has a line break or another control character");
+        }
+    }
+
+    private static String reason(int error, String problem, String url, double seconds) {
+        String server = url.replaceFirst("^[a-zA-Z]+://", "").split("[/?#]", 2)[0].replaceFirst("^.*@", "");
+        if (error == 1 && url.matches("(?i)https?://.+")) return server + ": it sends us to an address that is not on the web";
+        return switch (error) {
+            case -1 -> "web requests need libcurl, which this computer does not have; on Debian or Ubuntu: apt install libcurl4";
+            case 1, 3 -> "\"" + url + "\" is no address like https://example.com/page";
+            case 6 -> "there is no server called " + server;
+            case 7 -> "cannot connect to " + server;
+            case 28 -> server + " did not answer within " + seconds + " seconds; `timeout = 300` would give it more time";
+            case 47 -> server + " sends us from one address to the next without an end";
+            case 23, 27 -> "the answer of " + server + " is too large";
+            case 35, 51, 58, 59, 60, 77, 83 -> "no safe connection to " + server + ": " + problem;
+            default -> server + ": " + problem;
+        };
+    }
+
+    private static Map<String, String> headersOf(String text) {
+        Map<String, String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (String line : text.split("\r?\n")) {
+            int colon = line.indexOf(':');
+            if (colon <= 0) continue;
+            String name = line.substring(0, colon).strip(), value = line.substring(colon + 1).strip();
+            String before = headers.get(name);
+            headers.put(name, before == null ? value : before + ", " + value);
+        }
+        return headers;
+    }
+
+    /// Text for an address, where a space is `%20`.
+    static String escaped(String text) {
+        var made = new StringBuilder();
+        for (byte b : text.getBytes()) {
+            char c = (char) (b & 0xFF);
+            boolean isPlain = 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || "-._~".indexOf(c) >= 0;
+            if (isPlain) made.append(c);
+            else made.append(String.format("%%%02X", b & 0xFF));
+        }
+        return made.toString();
+    }
+    static String withQuery(String url, Map<String, ?> query) {
+        if (query == null || query.isEmpty()) return url;
+        int hash = url.indexOf('#');
+        String end = hash < 0 ? "" : url.substring(hash);
+        var made = new StringBuilder(hash < 0 ? url : url.substring(0, hash));
+        char before = url.contains("?") ? '&' : '?';
+        for (var q : query.entrySet()) {
+            made.append(before).append(escaped(q.getKey())).append('=').append(escaped(String.valueOf(q.getValue())));
+            before = '&';
+        }
+        return made.append(end).toString();
+    }
+
+    /// What to send, and as what kind.
+    static byte[] bodyOf(Object body, Map<String, String> headers) {
+        String type = "application/json";
+        byte[] bytes;
+        if (body instanceof byte[] all) {
+            type = "application/octet-stream";
+            bytes = all;
+        } else if (body instanceof CharSequence || body instanceof string) {
+            String text = body.toString(), start = text.stripLeading();
+            if (!start.startsWith("{") && !start.startsWith("[")) type = "text/plain; charset=utf-8";
+            bytes = text.getBytes();
+        } else {
+            bytes = toJson(body).getBytes();
+        }
+        headers.putIfAbsent("Content-Type", type);
+        return bytes;
+    }
+}
+
+/// A web request got no answer, or one that says that something is wrong.
+@Package("eer") class WebException extends IOException {}
+
+/// The answer to a web request.
+@Package("eer") final class Response {
+    /// 200 if all is well, 404 if there is no such page, and so on.
+    final int status;
+    /// Where the answer came from in the end, after all redirects.
+    final String url;
+    private final Map<String, String> headers;
+    private final byte[] body;
+
+    Response(int status, String url, Map<String, String> headers, byte[] body) {
+        this.status = status;
+        this.url = url;
+        this.headers = headers;
+        this.body = body;
+    }
+
+    boolean isOk() { return 200 <= status && status < 300; }
+
+    /// These throw an exception if the answer is an error, because what it says is not what was
+    /// asked for. To look at it anyway, use `body()`.
+    String text() { return check().body(); }
+    byte[] bytes() { return check().body.clone(); }
+    Json json() { return Json.of(text()); }
+
+    /// What the server sent as text, whatever the status is.
+    String body() {
+        String type = header("Content-Type");
+        boolean isLatin = type != null && type.toLowerCase().contains("charset=iso-8859-1");
+        return isLatin ? new String(body, StandardCharsets.ISO_8859_1) : new String(body);
+    }
+
+    /// For example `header("Content-Type")`, or `null` if there is none. Small and capital letters are the same.
+    String header(String name) { return headers.get(name); }
+    Map<String, String> headers() { return Collections.unmodifiableMap(headers); }
+
+    private Response check() {
+        if (!isOk()) throw new WebException("status " + status + Response.meaning(status) + " from " + url);
+        return this;
+    }
+    private static String meaning(int status) {
+        String text = switch (status) {
+            case 400 -> "bad request";
+            case 401 -> "not logged in";
+            case 403 -> "forbidden";
+            case 404 -> "not found";
+            case 405 -> "wrong method";
+            case 429 -> "too many requests";
+            case 500 -> "error in the server";
+            case 502, 503, 504 -> "server not available";
+            default -> "";
+        };
+        return text.isEmpty() ? "" : " (" + text + ")";
+    }
+
+    public String toString() { return "Response[status=" + status + ", url=" + url + "]"; }
+}

@@ -24,6 +24,7 @@
     }
 
     static Json of(Json json) { return json == null ? new Json(NULL, null) : json; }
+    static Json of(Response answer) { return answer.json(); }
     static Json of(CharSequence text) { return new JsonParser(text.toString()).read(); }
 
     // ----- what it is -----
@@ -640,6 +641,8 @@
         else if (x instanceof boolean[] a) this.<boolean>add(a);
         else if (x instanceof char[] a) this.<char>add(a);
         else if (x instanceof byte[] a) this.<byte>add(a);
+        else if (x instanceof int[][] a) this.<int[]>add(a);
+        else if (x instanceof double[][] a) this.<double[]>add(a);
         else if (x instanceof String[] a) this.<String>add(a);
         else if (x instanceof Object[] a) this.<Object>add(a);
         else if (x instanceof Iterable<?> all) add(all);

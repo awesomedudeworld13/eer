@@ -15,6 +15,9 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+#[path = "support/server.rs"]
+mod server;
+
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
@@ -55,6 +58,8 @@ fn eer(args: &[&str], file: &Path) -> Output {
         .current_dir(&folder)
         .env("EER_CACHE", root().join("target/eer-test-cache"))
         .env("NO_COLOR", "1")
+        .env("EER_TEST_SERVER", server::address())
+        .env("no_proxy", "127.0.0.1")
         .stdin(input)
         .output()
         .unwrap();
@@ -221,7 +226,7 @@ fn reference_tables() {
 }
 
 /// The code between ```java and ``` in a guide. Code without `main` becomes the body of one, in
-/// a program with some `data`.
+/// a program with some `data`. What is at `https://api.example.com` comes from our own server.
 fn code_blocks(text: &str) -> Vec<String> {
     let blocks = text.split("```java\n").skip(1).map(|b| b.split("```").next().unwrap());
     let program = |b: &str| match b.contains("void main(") {
@@ -244,7 +249,7 @@ fn guides_and_examples() {
         let name = guide.file_stem().unwrap().to_string_lossy();
         for (i, code) in code_blocks(&std::fs::read_to_string(&guide).unwrap()).iter().enumerate() {
             let path = dir.join(format!("{name}-{}.eer", i + 1));
-            std::fs::write(&path, code).unwrap();
+            std::fs::write(&path, code.replace("https://api.example.com", server::address())).unwrap();
             // What someone would type.
             let typed = root().join("tests/data/guides").join(format!("{name}-{}.in", i + 1));
             let _ = std::fs::copy(typed, path.with_extension("in"));

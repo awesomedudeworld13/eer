@@ -45,6 +45,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("trace.h", include_str!("../runtime/trace.h")),
     ("unicode.c", include_str!("../runtime/unicode.c")),
     ("unicode_data.h", include_str!("../runtime/unicode_data.h")),
+    ("web.c", include_str!("../runtime/web.c")),
 ];
 
 fn hash(value: impl Hash) -> String {
@@ -105,7 +106,7 @@ pub fn binary(code: &str, options: &Options) -> Result<PathBuf, String> {
         // The code starts with the libraries that it needs.
         let comments = code.lines().take_while(|l| l.starts_with("// "));
         c.args(comments.filter_map(|l| l.strip_prefix("// library: ")).map(|l| format!("-l{l}")));
-        compile(c.args(["-pthread", "-lm", "-o"]).arg(out))
+        compile(c.args(["-pthread", "-lm", "-ldl", "-o"]).arg(out))
     });
     for object in &objects {
         let _ = std::fs::remove_file(object);
