@@ -380,7 +380,11 @@ impl<'a> Checker<'a> {
         let getters = self.operators_on(object.ty, "operator[]");
         if getters.is_empty() {
             index.iter().for_each(|i| drop(self.expr(i, None)));
-            self.error(span, format!("`{shown}` has no elements to take with `[ ]`"));
+            let mut d = Diagnostic::error(span, format!("`{shown}` has no elements to take with `[ ]`"));
+            if object.ty == Ty::STRING {
+                d = d.help("write `text.charAt(i)`, or make it a `string`, which can also be changed");
+            }
+            self.report(d);
             return Place::Error;
         }
         let mut sigs: Vec<_> = getters.into_iter().map(|m| self.signature(m)).collect();
@@ -416,6 +420,9 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn set_element(&mut self, object: Expr, mut index: Vec<Expr>, value: Expr, span: Span) -> Expr {
+        if self.is_string(object.ty) {
+            self.check_text_change(&object, span);
+        }
         index.push(value);
         self.call_operator("operator[]=", object, index, span)
     }
@@ -586,6 +593,37 @@ impl<'a> Checker<'a> {
         };
         if !is_this || self.cx().constructs != Some(owner) || self.cx().is_lambda {
             self.cannot_change(name.as_str(), span, first);
+        }
+    }
+
+    /// Checks that a `string` may be changed where it is, by a method or with `[ ]`.
+    pub(crate) fn check_text_change(&mut self, text: &Expr, span: Span) {
+        self.check_change(text, span);
+        let mut place = text;
+        loop {
+            place = match &place.kind {
+                ExprKind::Field(object, owner, i) => {
+                    self.check_final_field(object, *owner, *i, span);
+                    if !self.types.is_struct(object.ty) {
+                        return;
+                    }
+                    object
+                }
+                ExprKind::Index(array, _) if self.types.fixed(array.ty).is_some() => array,
+                ExprKind::Unwrap(of) => of,
+                ExprKind::Global(id) => return drop(self.global_place(*id, span)),
+                ExprKind::Local(id) => {
+                    let id = *id;
+                    let (is_final, decl) = (self.cx().info[id.0 as usize].is_final, self.cx().info[id.0 as usize].span);
+                    let is_written = self.cx().locals[id.0 as usize].name.as_str() != "this" && decl != Span::default();
+                    if is_written && (is_final || self.is_final_outside(id)) {
+                        let name = self.cx().locals[id.0 as usize].name;
+                        self.cannot_change(name.as_str(), span, decl);
+                    }
+                    return;
+                }
+                _ => return,
+            }
         }
     }
 

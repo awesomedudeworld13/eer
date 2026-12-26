@@ -115,6 +115,7 @@ impl<'a> Checker<'a> {
     fn switch(&mut self, s: &Switch, outcome: Option<Outcome>) -> (Vec<Stmt>, Option<Outcome>) {
         let gives_value = outcome.is_some();
         let value = self.expr(&s.subject, None);
+        let value = self.as_string(value);
         let at = value.span;
         let (value, store) = self.once(value);
         let ty = value.ty;

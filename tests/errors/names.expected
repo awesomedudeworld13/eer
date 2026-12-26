@@ -118,7 +118,7 @@ error: there is no type `str`
    |
 26 |     str s = "a";
    |     ^^^
-   = help: did you mean `String`?
+   = help: did you mean `string`?
 
 error: there is no type `strng`
   --> tests/errors/names.eer:27:5

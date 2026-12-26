@@ -1,0 +1,70 @@
+# Text in Eer
+
+There are two types for text:
+
+| | `String` | `string` |
+|---|---|---|
+| Can the text change? | never, as in Java | yes, as in C++ |
+| `b = a` | both are the same text | `b` gets a text of its own |
+| Can it be `null`? | yes | no; a new one is empty |
+| Good for | names, messages, keys, everything that stays as it is | building and editing text |
+
+```java
+void main() {
+    string s = "Hello";
+    s += " world";                      // adds to the end, without copying the rest
+    s[0] = 'J';                         // changes one character
+    s.insert(5, ",");
+    print(s, s.length(), s[1]);         // Jello, world 12 e
+}
+```
+
+## Both together
+
+They turn into each other by themselves, and `==` compares the text:
+
+```java
+int count(String text) { return text.length(); }
+
+void main() {
+    string s = "abc";
+    String fixed = s;                   // a String with the text of this moment
+    s += 'd';
+    print(fixed, s, count(s));          // abc abcd 4
+    print(s == "abcd", fixed == s);     // true false
+}
+```
+
+`a + b` always gives a `String`, and `var s = "abc";` makes one too.
+
+A `string` also has all methods of `String`. Those change nothing and give a new text, so store the result: `s = s.replace("a", "b");`. These do change it:
+
+| | |
+|---|---|
+| `s += value` or `s.append(value)` | adds anything to the end |
+| `s[i] = 'x'` | changes a character |
+| `s.insert(at, value)` | puts something in between |
+| `s.delete(from, to)`, `s.deleteCharAt(i)` | takes characters out |
+| `s.reverse()` | turns it around |
+| `s.setLength(n)`, `s.clear()` | cuts it, or empties it |
+
+## Copies
+
+A `string` is a value, like an `int`. A method gets a copy, so it cannot change the text of its caller. It can return the new one:
+
+```java
+string twice(string s) {
+    s += s;                             // changes only the copy
+    return s;
+}
+
+void main() {
+    string a = "ab";
+    string b = twice(a);
+    print(a, b);                        // ab abab
+}
+```
+
+A copy costs almost nothing at first. The text itself is only copied when one of the two changes, so passing a long `string` along is cheap. A change that would get lost, such as `list.get(0).append("x")`, is an error.
+
+Java's `StringBuilder` is still there. With that one, `b = a` gives a second name for the same text. In `.java` files there is no `string`.

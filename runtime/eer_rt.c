@@ -58,6 +58,7 @@ void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count) {
     }
     memmove((char *) EER_DATA(to) + (size_t) to_at * size,
         (const char *) EER_DATA(from) + (size_t) at * size, (size_t) count * size);
+    if (EER_UNLIKELY(a->share != NULL)) a->share((char *) EER_DATA(to) + (size_t) to_at * size, count);
 }
 
 /* ----- start ----- */

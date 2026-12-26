@@ -337,8 +337,12 @@ impl<'a> Checker<'a> {
         if l.ty.is_error() || r.ty.is_error() {
             return Expr::error(span);
         }
-        if op == BinOp::Add && (l.ty == Ty::STRING || r.ty == Ty::STRING) {
+        let is_text = |c: &Self, ty: Ty| ty == Ty::STRING || c.may_be_string(ty);
+        if op == BinOp::Add && (is_text(self, l.ty) || is_text(self, r.ty)) {
             return self.concat(l, r, span);
+        }
+        if let Some(result) = self.text_equality(op, &l, &r, span) {
+            return result;
         }
         if let Some(result) = self.pointer_binary(op, &l, &r, span) {
             return result;
@@ -431,10 +435,11 @@ impl<'a> Checker<'a> {
         };
         let mut d = Diagnostic::error(span, msg);
         let unsigned = lt == Ty::ULONG || rt == Ty::ULONG;
-        let is_class = |c: &Self, t: Ty| c.types.class_of(t).is_some() && t != Ty::STRING;
+        let is_text = |c: &Self, t: Ty| t == Ty::STRING || c.may_be_string(t);
+        let is_class = |c: &Self, t: Ty| c.types.class_of(t).is_some() && !is_text(c, t);
         if lt.is_integral() && rt.is_integral() && unsigned {
             d = d.help("one side can be negative and the other cannot; cast one of them");
-        } else if lt == Ty::STRING && rt == Ty::STRING && op.is_comparison() {
+        } else if is_text(self, lt) && is_text(self, rt) && op.is_comparison() {
             d = d.help(format!("write `a.compareTo(b) {} 0`", op.text()));
         } else if let (true, Some(big)) = (lt.is_floating() || rt.is_floating(), self.big_kind(lt).or(self.big_kind(rt))) {
             let name = if big == Big::Int { "bigint" } else { "decimal" };
@@ -812,6 +817,9 @@ impl<'a> Checker<'a> {
         let is_short_char = ty == Ty::CHAR && self.files[self.env.file].is_java;
         if let (Place::At(at), false) = (&place, is_short_char) {
             // The common case: a number, text or a truth value in a variable.
+            if op == BinOp::Add && self.is_string(ty) {
+                return self.append_text(at.clone(), value, span);
+            }
             if ty == Ty::STRING && op == BinOp::Add {
                 let value = self.text_part(value);
                 return self.make_op_assign(op, at.clone(), value, Ty::STRING, false, span);

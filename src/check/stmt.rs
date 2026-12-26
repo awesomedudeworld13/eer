@@ -230,8 +230,8 @@ impl<'a> Checker<'a> {
         self.cx().flow.unset.insert(id);
         let outer = self.cx().initializing.replace(id);
         let mut init = v.init.as_ref().map(|init| self.expr_to(init, ty));
-        if init.is_none() && self.types.fixed(ty).is_some() {
-            // Its elements begin as zero, like those of every array.
+        if init.is_none() && (self.types.fixed(ty).is_some() || self.is_string(ty)) {
+            // Its elements begin as zero, like those of every array. A `string` begins empty.
             init = Some(Expr::constant(Const::Null, ty, v.span));
         }
         self.cx().initializing = outer;
@@ -262,6 +262,7 @@ impl<'a> Checker<'a> {
     /// `for (int x : values)`
     fn for_each(&mut self, f: &ForEach, label: Option<Sym>, span: Span) -> Vec<Stmt> {
         let values = self.expr_part(&f.iter, None);
+        let values = self.as_string(values);
         let mut code = Vec::new();
         let at = values.span;
         let local = |id, ty| Expr::new(ExprKind::Local(id), ty, at);

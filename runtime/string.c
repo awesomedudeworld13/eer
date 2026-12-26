@@ -593,6 +593,22 @@ i32 eer_bytes_find(const void *bytes, i32 size, i32 from, const EerString *part)
     return at ? (i32) (at - start) : -1;
 }
 
+bool eer_bytes_same(const void *a, i32 size, const void *b, i32 other_size) {
+    return size == other_size && !memcmp(part_of(a, 0, size), part_of(b, 0, size), (size_t) size);
+}
+
+bool eer_bytes_are(const void *bytes, i32 size, const EerString *text) {
+    return size == eer_string_size(text) && !memcmp(part_of(bytes, 0, size), text->data, (size_t) size);
+}
+
+/* The hash code of ASCII text. */
+i32 eer_bytes_hash(const void *bytes, i32 size) {
+    const u8 *p = part_of(bytes, 0, size);
+    u32 h = 0;
+    for (i32 i = 0; i < size; i++) h = 31 * h + p[i];
+    return (i32) h;
+}
+
 /* The last place at `from` or before. */
 i32 eer_bytes_findLast(const void *bytes, i32 size, i32 from, const EerString *part) {
     const u8 *start = part_of(bytes, 0, size);

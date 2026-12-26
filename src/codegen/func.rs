@@ -498,7 +498,17 @@ impl<'g, 'a> FnGen<'g, 'a> {
             StmtKind::Break(t) => self.leave(Leave::Break(*t), None),
             StmtKind::Continue(t) => self.leave(Leave::Continue(*t), None),
             StmtKind::Return(value) => {
-                let value = value.as_ref().map(|e| self.expr(e).c);
+                let value = value.as_ref().map(|e| match &e.kind {
+                    // A variable that ends here gives its text away.
+                    ExprKind::Local(id)
+                        if self.tries.is_empty()
+                            && !self.g.is_shared(self.body.local(*id))
+                            && self.g.has_text(e.ty) =>
+                    {
+                        self.variable(*id)
+                    }
+                    _ => self.expr(e).c,
+                });
                 self.leave(Leave::Return, value);
             }
             StmtKind::Asm(asm) => {
@@ -757,6 +767,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
             ExprKind::Upcast(value) => self.effect(value),
             ExprKind::Print(parts, sep, end) => self.print(parts, sep.as_deref(), end.as_deref()),
+            _ if self.g.has_text(e.ty) && e.is_place(&self.g.program.types) => drop(self.place(e, "read")),
             _ => {
                 self.expr(e);
             }
@@ -767,9 +778,33 @@ impl<'g, 'a> FnGen<'g, 'a> {
     pub fn expr(&mut self, e: &Expr) -> Val {
         let place = self.place_of(e);
         let outside = std::mem::replace(&mut self.at, place);
-        let v = self.expr_here(e);
+        let v = match self.reads_text(e) {
+            true => self.copy_text(e),
+            false => self.expr_here(e),
+        };
         self.at = outside;
         v
+    }
+
+    /// Whether this copies something with a `string` in it, or a part of such a thing.
+    fn reads_text(&self, e: &Expr) -> bool {
+        let types = &self.g.program.types;
+        let is_whole = self.g.has_text(e.ty) && (e.is_place(types) || matches!(e.kind, ExprKind::Unbox(_)));
+        is_whole || e.whole(types).is_some_and(|of| self.g.has_text(of.ty) && e.is_place(types))
+    }
+
+    fn copy_text(&mut self, e: &Expr) -> Val {
+        let place = match &e.kind {
+            ExprKind::Unbox(_) => self.expr_here(e).c,
+            _ => self.place(e, "read"),
+        };
+        if !self.g.has_text(e.ty) {
+            // Only this part is read, so the text beside it is not shared.
+            return Val { c: place, stable: false };
+        }
+        let place = if matches!(e.kind, ExprKind::Unbox(_)) { self.store(&place, e.ty).c } else { place };
+        let copy = self.g.copy_function(e.ty);
+        self.store(&format!("{copy}(&{place})"), e.ty)
     }
 
     fn expr_here(&mut self, e: &Expr) -> Val {
@@ -1220,7 +1255,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
             let types = &self.g.program.types;
             let captured = self.g.class(*class).captures[*slot as usize].ty;
             let is_address = types.is_struct(captured) && types.is_ptr(self.body.local(*local).ty);
-            self.emit(format!("{field} = {}{};", if is_address { "*" } else { "" }, self.local(*local)));
+            let address = format!("{}{}", if is_address { "" } else { "&" }, self.local(*local));
+            match !self.g.is_shared(self.body.local(*local)) && self.g.has_text(captured) {
+                true => {
+                    let copy = self.g.copy_function(captured);
+                    self.emit(format!("{field} = {copy}({address});"));
+                }
+                false => self.emit(format!("{field} = {}{};", if is_address { "*" } else { "" }, self.local(*local))),
+            }
         }
         if let Some(f) = new.constructor {
             let mut args = vec![t.c.clone()];
@@ -1330,6 +1372,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
         let t = self.store(&format!("eer_new_array(&{d}, {n})"), ty);
         if !has_rows {
             self.emit(format!("__builtin_memcpy(EER_DATA({}), (const void*) &{place}, sizeof {place});", t.c));
+            if self.g.has_text(inner) {
+                let share = self.g.share_elements(inner);
+                self.emit(format!("{share}(EER_DATA({}), {n});", t.c));
+            }
             return t;
         }
         let i = self.store("0", Ty::INT);
