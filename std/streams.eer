@@ -9,6 +9,15 @@
     abstract boolean next();
     /// How many values there will be, or -1 if only trying it would tell.
     long size() { return -1; }
+
+    // For streams that use all processors. Those cut the chain into pieces, and every piece gets a
+    // chain of its own.
+
+    boolean isParallel;
+    /// How many values the chain starts with if it can be cut, otherwise -1.
+    long length() { return -1; }
+    /// The chain for what makes the values `from` up to `to` at its start.
+    Source<T> part(long from, long to) { throw new UnsupportedOperationException(); }
 }
 
 @Package("java.util.stream") final class ArraySource<T> extends Source<T> {
@@ -28,6 +37,24 @@
         return true;
     }
     long size() { return to - at; }
+    long length() { return to - at; }
+    Source<T> part(long from, long to) { return new ArraySource<T>(items, at + (int) from, at + (int) to); }
+}
+@Package("java.util.stream") final class ListSource<T> extends Source<T> {
+    private final ArrayList<T> items;
+    private int at;
+    private final int to;
+    ListSource(ArrayList<T> items, int at, int to) {
+        this.items = items;
+        this.at = at;
+        this.to = to;
+    }
+    boolean next() {
+        if (at >= to) return false;
+        value = items.get(at++);
+        return true;
+    }
+    long size() { return to - at; }
 }
 @Package("java.util.stream") final class CollectionSource<T> extends Source<T> {
     private final Collection<T> items;
@@ -42,6 +69,17 @@
         return true;
     }
     long size() { return items.size(); }
+
+    private T[] copy;
+    long length() {
+        if (items instanceof ArrayList<T>) return items.size();
+        if (copy == null) copy = Streams.toArray(new CollectionSource<T>(items));
+        return copy.length;
+    }
+    Source<T> part(long from, long to) {
+        if (items instanceof ArrayList<T> list) return new ListSource<T>(list, (int) from, (int) to);
+        return new ArraySource<T>(copy, (int) from, (int) to);
+    }
 }
 @Package("java.util.stream") final class IteratorSource<T> extends Source<T> {
     private final Iterator<T> all;
@@ -65,6 +103,8 @@
         return true;
     }
     long size() { return Math.max(to - at, 0); }
+    long length() { return size(); }
+    Source<int> part(long from, long to) { return new RangeSource(at + from, at + to); }
 }
 @Package("java.util.stream") final class LongRangeSource extends Source<long> {
     private long at;
@@ -83,6 +123,9 @@
         return true;
     }
     long size() { return isDone ? 0 : last - at + 1; }
+    // Without the longest ranges, whose length does not fit in a `long`.
+    long length() { return Math.max(size(), -1); }
+    Source<long> part(long from, long to) { return new LongRangeSource(at + from, at + to - 1); }
 }
 /// `seed`, `change(seed)`, `change(change(seed))` and so on.
 @Package("java.util.stream") final class RepeatSource<T> extends Source<T> {
@@ -120,6 +163,7 @@
     private final (T) -> R change;
     MapSource(Source<T> from, (T) -> R change) {
         this.from = from;
+        isParallel = from.isParallel;
         this.change = change;
     }
     boolean next() {
@@ -128,12 +172,15 @@
         return true;
     }
     long size() { return from.size(); }
+    long length() { return from.length(); }
+    Source<R> part(long first, long last) { return new MapSource<T, R>(from.part(first, last), change); }
 }
 @Package("java.util.stream") final class FilterSource<T> extends Source<T> {
     private final Source<T> from;
     private final (T) -> boolean test;
     FilterSource(Source<T> from, (T) -> boolean test) {
         this.from = from;
+        isParallel = from.isParallel;
         this.test = test;
     }
     boolean next() {
@@ -144,12 +191,15 @@
         }
         return false;
     }
+    long length() { return from.length(); }
+    Source<T> part(long first, long last) { return new FilterSource<T>(from.part(first, last), test); }
 }
 @Package("java.util.stream") final class PeekSource<T> extends Source<T> {
     private final Source<T> from;
     private final (T) -> void action;
     PeekSource(Source<T> from, (T) -> void action) {
         this.from = from;
+        isParallel = from.isParallel;
         this.action = action;
     }
     boolean next() {
@@ -159,12 +209,17 @@
         return true;
     }
     long size() { return from.size(); }
+    long length() { return from.length(); }
+    Source<T> part(long first, long last) { return new PeekSource<T>(from.part(first, last), action); }
 }
 /// All values of several sources that come one after the other.
 @Package("java.util.stream") final class FlatSource<T> extends Source<T> {
     private final Source<Source<T>> all;
     private Source<T> current;
-    FlatSource(Source<Source<T>> all) { this.all = all; }
+    FlatSource(Source<Source<T>> all) {
+        this.all = all;
+        isParallel = all.isParallel;
+    }
     boolean next() {
         while (current == null || !current.next()) {
             if (!all.next()) return false;
@@ -173,6 +228,8 @@
         value = current.value;
         return true;
     }
+    long length() { return all.length(); }
+    Source<T> part(long first, long last) { return new FlatSource<T>(all.part(first, last)); }
 }
 @Package("java.util.stream") final class JoinSource<T> extends Source<T> {
     private final Source<T> first, second;
@@ -180,6 +237,7 @@
     JoinSource(Source<T> first, Source<T> second) {
         this.first = first;
         this.second = second;
+        isParallel = first.isParallel || second.isParallel;
     }
     boolean next() {
         if (!isSecond) {
@@ -199,12 +257,21 @@
 @Package("java.util.stream") final class PartSource<T> extends Source<T> {
     private final Source<T> from;
     private long skip, count;
+    /// All of them, if what comes later is cut into pieces.
+    private T[] items;
+    private int at;
     PartSource(Source<T> from, long skip, long count) {
         this.from = from;
+        isParallel = from.isParallel;
         this.skip = skip;
         this.count = count;
     }
     boolean next() {
+        if (items != null) {
+            if (at == items.length) return false;
+            value = items[at++];
+            return true;
+        }
         for (; skip > 0; skip--) if (!from.next()) return false;
         if (count == 0 || !from.next()) return false;
         count--;
@@ -212,6 +279,16 @@
         return true;
     }
     long size() { return from.size() < 0 ? -1 : Math.min(count, Math.max(from.size() - skip, 0)); }
+    long length() {
+        if (count > 1 << 24) return -1;
+        if (items == null) {
+            var all = new PartSource<T>(from, skip, count);
+            all.isParallel = false;
+            items = Streams.toArray(all);
+        }
+        return items.length;
+    }
+    Source<T> part(long first, long last) { return new ArraySource<T>(items, (int) first, (int) last); }
 }
 @Package("java.util.stream") final class TakeWhileSource<T> extends Source<T> {
     private final Source<T> from;
@@ -219,6 +296,7 @@
     private boolean isDone;
     TakeWhileSource(Source<T> from, (T) -> boolean test) {
         this.from = from;
+        isParallel = from.isParallel;
         this.test = test;
     }
     boolean next() {
@@ -234,6 +312,7 @@
     private boolean isStarted;
     DropWhileSource(Source<T> from, (T) -> boolean test) {
         this.from = from;
+        isParallel = from.isParallel;
         this.test = test;
     }
     boolean next() {
@@ -253,19 +332,97 @@
     private Source<T> sorted;
     SortedSource(Source<T> from, Comparator<? super T> order) {
         this.from = from;
+        isParallel = from.isParallel;
         this.order = order;
     }
+    private void sort() {
+        if (sorted != null) return;
+        T[] items = Streams.toArray(from);
+        if (isParallel) Arrays.parallelSort(items, 0, items.length, order);
+        else Arrays.sort(items, 0, items.length, order);
+        sorted = new ArraySource<T>(items, 0, items.length);
+    }
+    long length() {
+        sort();
+        return sorted.length();
+    }
+    Source<T> part(long first, long last) { return sorted.part(first, last); }
     boolean next() {
-        if (sorted == null) {
-            T[] items = Streams.toArray(from);
-            Arrays.sort(items, 0, items.length, order);
-            sorted = new ArraySource<T>(items, 0, items.length);
-        }
+        sort();
         if (!sorted.next()) return false;
         value = sorted.value;
         return true;
     }
     long size() { return from.size(); }
+}
+
+/// Leaves out values that have come through before.
+@Package("java.util.stream") final class DistinctSource<T> extends Source<T> {
+    private final Source<T> from;
+    private final HashSet<T> seen = new HashSet<>();
+    DistinctSource(Source<T> from) {
+        this.from = from;
+        isParallel = from.isParallel;
+    }
+    boolean next() {
+        while (from.next()) {
+            if (!seen.add(from.value)) continue;
+            value = from.value;
+            return true;
+        }
+        return false;
+    }
+}
+/// Gets values ready on all processors and gives them out in their order. They come in rounds that
+/// become larger, so that little is done in vain if only the first ones are needed.
+@Package("java.util.stream") final class ParallelSource<T> extends Source<T> {
+    private final Source<T> from;
+    private long length = -2, at;
+    private int size = 4;
+    private T[][] ready = new T[0][];
+    private int row, column;
+    ParallelSource(Source<T> from) {
+        this.from = from;
+        isParallel = true;
+    }
+
+    boolean next() {
+        if (length == -2) length = from.length();
+        if (length < 0) {
+            if (!from.next()) return false;
+            value = from.value;
+            return true;
+        }
+        while (true) {
+            if (row < ready.length) {
+                if (column < ready[row].length) {
+                    value = ready[row][column++];
+                    return true;
+                }
+                ready[row++] = null;
+                column = 0;
+            } else if (at < length) {
+                prepare();
+            } else {
+                return false;
+            }
+        }
+    }
+    private void prepare() {
+        long left = length - at, start = at;
+        int size = (int) Math.min((long) this.size, (left + Streams.PIECES - 1) / Streams.PIECES);
+        int count = (int) Math.min((long) Streams.PIECES, (left + size - 1) / size);
+        T[][] made = new T[count][];
+        Parallel.run(count, 1, (i, end) -> {
+            long first = start + (long) i * size;
+            made[i] = Streams.toArray(from.part(first, Math.min(first + size, length)));
+        });
+        ready = made;
+        row = 0;
+        at = Math.min(length, start + (long) count * size);
+        this.size = Math.min(this.size * 2, 1 << 16);
+    }
+    long size() { return length == -2 ? from.size() : -1; }
 }
 
 /// Lets a loop go through a stream.
@@ -288,7 +445,61 @@
 }
 
 @Package("java.util.stream") final class Streams {
+    /// Into how many pieces parallel streams are cut. It does not depend on the number of processors,
+    /// so sums with rounding errors are the same everywhere.
+    static final int PIECES = 64;
+
+    /// What `work` makes of every piece, in their order, or `null` if the stream only uses one thread.
+    static <T, A> A[] inParts(Source<T> from, (Source<T>) -> A work) {
+        if (!from.isParallel) return null;
+        long length = from.length();
+        if (length < 2) return null;
+        int count = (int) Math.min(length, (long) PIECES);
+        long size = length / count, more = length % count;
+        A[] results = new A[count];
+        Parallel.run(count, 1, (i, end) -> {
+            long first = i * size + Math.min((long) i, more);
+            results[i] = work(from.part(first, first + size + (i < more ? 1 : 0)));
+        });
+        return results;
+    }
+    static <T> boolean any(Source<T> from, (T) -> boolean test) {
+        AtomicBoolean isFound = new AtomicBoolean();
+        Source<T> all = from;
+        var parts = inParts(from, part -> {
+            while (!isFound.get() && part.next()) if (test(part.value)) isFound.set(true);
+            return true;
+        });
+        if (parts != null) return isFound.get();
+        while (all.next()) if (test(all.value)) return true;
+        return false;
+    }
+    static <T> Holder<T> reduce(Source<T> from, (T, T) -> T combine) {
+        Holder<T>[] parts = inParts(from, part -> reduceOne(part, combine));
+        if (parts == null) return reduceOne(from, combine);
+        Holder<T> all = null;
+        for (Holder<T> part : parts) {
+            if (all == null) all = part;
+            else if (part != null) all.value = combine(all.value, part.value);
+        }
+        return all;
+    }
+    private static <T> Holder<T> reduceOne(Source<T> from, (T, T) -> T combine) {
+        if (!from.next()) return null;
+        T result = from.value;
+        while (from.next()) result = combine(result, from.value);
+        return new Holder<T>(result);
+    }
+
     static <T> T[] toArray(Source<T> from) {
+        T[][] parts = inParts(from, part -> toArray(part));
+        if (parts != null) {
+            int[] starts = new int[parts.length + 1];
+            for (int i = 0; i < parts.length; i++) starts[i + 1] = Math.addExact(starts[i], parts[i].length);
+            T[] all = new T[starts[parts.length]];
+            Parallel.run(parts.length, 1, (i, end) -> System.arraycopy(parts[i], 0, all, starts[i], parts[i].length));
+            return all;
+        }
         T[] items = new T[(int) Math.max(from.size(), 0)];
         int count = 0;
         while (from.next()) {
@@ -297,10 +508,6 @@
         }
         return count == items.length ? items : Arrays.copyOf(items, count);
     }
-    static <T> Source<T> distinct(Source<T> from) {
-        HashSet<T> seen = new HashSet<>();
-        return new FilterSource<T>(from, x -> seen.add(x));
-    }
     static long positive(long count) {
         if (count < 0) throw new IllegalArgumentException(String.valueOf(count));
         return count;
@@ -308,7 +515,10 @@
     static <T> long count(Source<T> from) {
         long count = from.size();
         if (count >= 0) return count;
-        for (count = 0; from.next(); ) count++;
+        long[] parts = inParts(from, part -> count(part));
+        count = 0;
+        if (parts != null) for (long n : parts) count += n;
+        else while (from.next()) count++;
         return count;
     }
 }
@@ -327,7 +537,17 @@
         source = null;
         return taken;
     }
-    boolean isParallel() { return false; }
+    /// The values for something that needs them one after the other. If the stream is parallel, the
+    /// functions before it still run on all processors.
+    final Source<T> flow() {
+        Source<T> all = take();
+        return all.isParallel ? new ParallelSource<T>(all) : all;
+    }
+    protected final void use(boolean isParallel) {
+        if (source == null) throw new IllegalStateException("stream has already been operated upon or closed");
+        source.isParallel = isParallel;
+    }
+    boolean isParallel() { return source != null && source.isParallel; }
     void close() {
         source = null;
         if (closers == null) return;
@@ -355,7 +575,7 @@
     }
     static <T> Stream<T> generate(Supplier<? extends T> make) { return new Stream<T>(new MadeSource<T>(() -> make.get())); }
     static <T> Stream<T> concat(Stream<? extends T> a, Stream<? extends T> b) {
-        return new Stream<T>(new JoinSource<T>(a.map(x -> (T) x).take(), b.map(x -> (T) x).take()));
+        return new Stream<T>(new JoinSource<T>(a.map(x -> (T) x).flow(), b.map(x -> (T) x).flow()));
     }
     static <T> Builder<T> builder() { return new Builder<T>(); }
 
@@ -374,15 +594,21 @@
     Stream<T> filter(Predicate<? super T> test) { return new Stream<T>(new FilterSource<T>(take(), x -> test.test(x))); }
     Stream<T> peek(Consumer<? super T> action) { return new Stream<T>(new PeekSource<T>(take(), x -> action.accept(x))); }
     /// Leaves out values that have come through before.
-    Stream<T> distinct() { return new Stream<T>(Streams.distinct(take())); }
+    Stream<T> distinct() { return new Stream<T>(new DistinctSource<T>(flow())); }
     Stream<T> sorted() { return new Stream<T>(new SortedSource<T>(take(), null)); }
-    Stream<T> limit(long count) { return new Stream<T>(new PartSource<T>(take(), 0, Streams.positive(count))); }
-    Stream<T> skip(long count) { return new Stream<T>(new PartSource<T>(take(), Streams.positive(count), Long.MAX_VALUE)); }
-    Stream<T> takeWhile(Predicate<? super T> test) { return new Stream<T>(new TakeWhileSource<T>(take(), x -> test.test(x))); }
-    Stream<T> dropWhile(Predicate<? super T> test) { return new Stream<T>(new DropWhileSource<T>(take(), x -> test.test(x))); }
-    /// For now, streams always use one thread.
-    Stream<T> parallel() { return this; }
-    Stream<T> sequential() { return this; }
+    Stream<T> limit(long count) { return new Stream<T>(new PartSource<T>(flow(), 0, Streams.positive(count))); }
+    Stream<T> skip(long count) { return new Stream<T>(new PartSource<T>(flow(), Streams.positive(count), Long.MAX_VALUE)); }
+    Stream<T> takeWhile(Predicate<? super T> test) { return new Stream<T>(new TakeWhileSource<T>(flow(), x -> test.test(x))); }
+    Stream<T> dropWhile(Predicate<? super T> test) { return new Stream<T>(new DropWhileSource<T>(flow(), x -> test.test(x))); }
+    /// Runs the functions of the chain on all processors, in any order. The results keep theirs.
+    Stream<T> parallel() {
+        use(true);
+        return this;
+    }
+    Stream<T> sequential() {
+        use(false);
+        return this;
+    }
     Stream<T> unordered() { return this; }
     Stream<T> onClose(Runnable action) {
         addCloser(action);
@@ -393,36 +619,51 @@
 
     void forEach(Consumer<? super T> action) {
         Source<T> all = take();
-        while (all.next()) action.accept(all.value);
+        if (Streams.inParts(all, part -> each(part, action)) == null) each(all, action);
     }
-    void forEachOrdered(Consumer<? super T> action) { forEach(action); }
-    Iterator<T> iterator() { return new SourceIterator<T>(take()); }
+    private boolean each(Source<T> all, Consumer<? super T> action) {
+        while (all.next()) action.accept(all.value);
+        return true;
+    }
+    /// In the usual order, and never two at the same time.
+    void forEachOrdered(Consumer<? super T> action) { each(flow(), action); }
+    Iterator<T> iterator() { return new SourceIterator<T>(flow()); }
     long count() { return Streams.count(take()); }
     boolean anyMatch(Predicate<? super T> test) {
         Source<T> all = take();
+        if (all.isParallel) return Streams.any(all, x -> test.test(x));
         while (all.next()) if (test.test(all.value)) return true;
         return false;
     }
     boolean allMatch(Predicate<? super T> test) {
         Source<T> all = take();
+        if (all.isParallel) return !Streams.any(all, x -> !test.test(x));
         while (all.next()) if (!test.test(all.value)) return false;
         return true;
     }
     boolean noneMatch(Predicate<? super T> test) { return !anyMatch(test); }
     Optional<T> findFirst() {
-        Source<T> all = take();
+        Source<T> all = flow();
         return all.next() ? Optional.of(all.value) : Optional.empty();
     }
     Optional<T> findAny() { return findFirst(); }
     /// Combines all values, starting with `start`: `reduce(0, (a, b) -> a + b)`.
     T reduce(T start, BinaryOperator<T> combine) {
         Source<T> all = take();
+        if (all.isParallel) {
+            var rest = Streams.reduce(all, (a, b) -> combine.apply(a, b));
+            return rest == null ? start : combine.apply(start, rest.value);
+        }
         T result = start;
         while (all.next()) result = combine.apply(result, all.value);
         return result;
     }
     Optional<T> reduce(BinaryOperator<T> combine) {
         Source<T> all = take();
+        if (all.isParallel) {
+            var found = Streams.reduce(all, (a, b) -> combine.apply(a, b));
+            return found == null ? Optional.empty() : Optional.of(found.value);
+        }
         if (!all.next()) return Optional.empty();
         T result = all.value;
         while (all.next()) result = combine.apply(result, all.value);
@@ -468,13 +709,23 @@
 
     <R> R reduce(R start, BiFunction<R, ? super T, R> add, BinaryOperator<R> combine) {
         Source<T> all = take();
+        R[] parts = Streams.inParts(all, part -> {
+            R some = start;
+            while (part.next()) some = add.apply(some, part.value);
+            return some;
+        });
+        if (parts != null) {
+            R sum = parts[0];
+            for (int i = 1; i < parts.length; i++) sum = combine.apply(sum, parts[i]);
+            return sum;
+        }
         R result = start;
         while (all.next()) result = add.apply(result, all.value);
         return result;
     }
     /// Collects all values in the way that a function of the class `Collectors` describes.
     <A, R> R collect(Collector<? super T, A, R> collector) {
-        Source<T> all = take();
+        Source<T> all = flow();
         A state = collector.supplier().get();
         var add = collector.accumulator();
         while (all.next()) add.accept(state, all.value);
@@ -482,6 +733,15 @@
     }
     <R> R collect(Supplier<R> make, BiConsumer<R, ? super T> add, BiConsumer<R, R> combine) {
         Source<T> all = take();
+        R[] parts = Streams.inParts(all, part -> {
+            R some = make.get();
+            while (part.next()) add.accept(some, part.value);
+            return some;
+        });
+        if (parts != null) {
+            for (int i = 1; i < parts.length; i++) combine.accept(parts[0], parts[i]);
+            return parts[0];
+        }
         R result = make.get();
         while (all.next()) add.accept(result, all.value);
         return result;
@@ -518,22 +778,28 @@
         return new IntStream(new RepeatSource<int>(start, x -> test.test(x), x -> change.applyAsInt(x)));
     }
     static IntStream generate(IntSupplier make) { return new IntStream(new MadeSource<int>(() -> make.getAsInt())); }
-    static IntStream concat(IntStream a, IntStream b) { return new IntStream(new JoinSource<int>(a.take(), b.take())); }
+    static IntStream concat(IntStream a, IntStream b) { return new IntStream(new JoinSource<int>(a.flow(), b.flow())); }
 
     // ----- changing what comes through -----
 
     IntStream filter(IntPredicate test) { return new IntStream(new FilterSource<int>(take(), x -> test.test(x))); }
     IntStream peek(IntConsumer action) { return new IntStream(new PeekSource<int>(take(), x -> action.accept(x))); }
     /// Leaves out values that have come through before.
-    IntStream distinct() { return new IntStream(Streams.distinct(take())); }
+    IntStream distinct() { return new IntStream(new DistinctSource<int>(flow())); }
     IntStream sorted() { return new IntStream(new SortedSource<int>(take(), null)); }
-    IntStream limit(long count) { return new IntStream(new PartSource<int>(take(), 0, Streams.positive(count))); }
-    IntStream skip(long count) { return new IntStream(new PartSource<int>(take(), Streams.positive(count), Long.MAX_VALUE)); }
-    IntStream takeWhile(IntPredicate test) { return new IntStream(new TakeWhileSource<int>(take(), x -> test.test(x))); }
-    IntStream dropWhile(IntPredicate test) { return new IntStream(new DropWhileSource<int>(take(), x -> test.test(x))); }
-    /// For now, streams always use one thread.
-    IntStream parallel() { return this; }
-    IntStream sequential() { return this; }
+    IntStream limit(long count) { return new IntStream(new PartSource<int>(flow(), 0, Streams.positive(count))); }
+    IntStream skip(long count) { return new IntStream(new PartSource<int>(flow(), Streams.positive(count), Long.MAX_VALUE)); }
+    IntStream takeWhile(IntPredicate test) { return new IntStream(new TakeWhileSource<int>(flow(), x -> test.test(x))); }
+    IntStream dropWhile(IntPredicate test) { return new IntStream(new DropWhileSource<int>(flow(), x -> test.test(x))); }
+    /// Runs the functions of the chain on all processors, in any order. The results keep theirs.
+    IntStream parallel() {
+        use(true);
+        return this;
+    }
+    IntStream sequential() {
+        use(false);
+        return this;
+    }
     IntStream unordered() { return this; }
     IntStream onClose(Runnable action) {
         addCloser(action);
@@ -544,36 +810,51 @@
 
     void forEach(IntConsumer action) {
         Source<int> all = take();
-        while (all.next()) action.accept(all.value);
+        if (Streams.inParts(all, part -> each(part, action)) == null) each(all, action);
     }
-    void forEachOrdered(IntConsumer action) { forEach(action); }
-    Iterator<int> iterator() { return new SourceIterator<int>(take()); }
+    private boolean each(Source<int> all, IntConsumer action) {
+        while (all.next()) action.accept(all.value);
+        return true;
+    }
+    /// In the usual order, and never two at the same time.
+    void forEachOrdered(IntConsumer action) { each(flow(), action); }
+    Iterator<int> iterator() { return new SourceIterator<int>(flow()); }
     long count() { return Streams.count(take()); }
     boolean anyMatch(IntPredicate test) {
         Source<int> all = take();
+        if (all.isParallel) return Streams.any(all, x -> test.test(x));
         while (all.next()) if (test.test(all.value)) return true;
         return false;
     }
     boolean allMatch(IntPredicate test) {
         Source<int> all = take();
+        if (all.isParallel) return !Streams.any(all, x -> !test.test(x));
         while (all.next()) if (!test.test(all.value)) return false;
         return true;
     }
     boolean noneMatch(IntPredicate test) { return !anyMatch(test); }
     OptionalInt findFirst() {
-        Source<int> all = take();
+        Source<int> all = flow();
         return all.next() ? OptionalInt.of(all.value) : OptionalInt.empty();
     }
     OptionalInt findAny() { return findFirst(); }
     /// Combines all values, starting with `start`: `reduce(0, (a, b) -> a + b)`.
     int reduce(int start, IntBinaryOperator combine) {
         Source<int> all = take();
+        if (all.isParallel) {
+            var rest = Streams.reduce(all, (a, b) -> combine.applyAsInt(a, b));
+            return rest == null ? start : combine.applyAsInt(start, rest.value);
+        }
         int result = start;
         while (all.next()) result = combine.applyAsInt(result, all.value);
         return result;
     }
     OptionalInt reduce(IntBinaryOperator combine) {
         Source<int> all = take();
+        if (all.isParallel) {
+            var found = Streams.reduce(all, (a, b) -> combine.applyAsInt(a, b));
+            return found == null ? OptionalInt.empty() : OptionalInt.of(found.value);
+        }
         if (!all.next()) return OptionalInt.empty();
         int result = all.value;
         while (all.next()) result = combine.applyAsInt(result, all.value);
@@ -599,6 +880,15 @@
 
     <R> R collect(Supplier<R> make, ObjIntConsumer<R> add, BiConsumer<R, R> combine) {
         Source<int> all = take();
+        R[] parts = Streams.inParts(all, part -> {
+            R some = make.get();
+            while (part.next()) add.accept(some, part.value);
+            return some;
+        });
+        if (parts != null) {
+            for (int i = 1; i < parts.length; i++) combine.accept(parts[0], parts[i]);
+            return parts[0];
+        }
         R result = make.get();
         while (all.next()) add.accept(result, all.value);
         return result;
@@ -607,12 +897,14 @@
     OptionalInt min() { return reduce((a, b) -> Math.min(a, b)); }
     OptionalInt max() { return reduce((a, b) -> Math.max(a, b)); }
     IntSummaryStatistics summaryStatistics() {
-        IntSummaryStatistics all = new IntSummaryStatistics();
-        forEach(x -> all.accept(x));
-        return all;
+        return collect(() -> new IntSummaryStatistics(), (a, x) -> a.accept(x), (a, b) -> a.combine(b));
     }
     int sum() {
         Source<int> all = take();
+        if (all.isParallel) {
+            var found = Streams.reduce(all, (a, b) -> a + b);
+            return found == null ? 0 : found.value;
+        }
         int sum = 0;
         while (all.next()) sum += all.value;
         return sum;
@@ -637,22 +929,28 @@
         return new LongStream(new RepeatSource<long>(start, x -> test.test(x), x -> change.applyAsLong(x)));
     }
     static LongStream generate(LongSupplier make) { return new LongStream(new MadeSource<long>(() -> make.getAsLong())); }
-    static LongStream concat(LongStream a, LongStream b) { return new LongStream(new JoinSource<long>(a.take(), b.take())); }
+    static LongStream concat(LongStream a, LongStream b) { return new LongStream(new JoinSource<long>(a.flow(), b.flow())); }
 
     // ----- changing what comes through -----
 
     LongStream filter(LongPredicate test) { return new LongStream(new FilterSource<long>(take(), x -> test.test(x))); }
     LongStream peek(LongConsumer action) { return new LongStream(new PeekSource<long>(take(), x -> action.accept(x))); }
     /// Leaves out values that have come through before.
-    LongStream distinct() { return new LongStream(Streams.distinct(take())); }
+    LongStream distinct() { return new LongStream(new DistinctSource<long>(flow())); }
     LongStream sorted() { return new LongStream(new SortedSource<long>(take(), null)); }
-    LongStream limit(long count) { return new LongStream(new PartSource<long>(take(), 0, Streams.positive(count))); }
-    LongStream skip(long count) { return new LongStream(new PartSource<long>(take(), Streams.positive(count), Long.MAX_VALUE)); }
-    LongStream takeWhile(LongPredicate test) { return new LongStream(new TakeWhileSource<long>(take(), x -> test.test(x))); }
-    LongStream dropWhile(LongPredicate test) { return new LongStream(new DropWhileSource<long>(take(), x -> test.test(x))); }
-    /// For now, streams always use one thread.
-    LongStream parallel() { return this; }
-    LongStream sequential() { return this; }
+    LongStream limit(long count) { return new LongStream(new PartSource<long>(flow(), 0, Streams.positive(count))); }
+    LongStream skip(long count) { return new LongStream(new PartSource<long>(flow(), Streams.positive(count), Long.MAX_VALUE)); }
+    LongStream takeWhile(LongPredicate test) { return new LongStream(new TakeWhileSource<long>(flow(), x -> test.test(x))); }
+    LongStream dropWhile(LongPredicate test) { return new LongStream(new DropWhileSource<long>(flow(), x -> test.test(x))); }
+    /// Runs the functions of the chain on all processors, in any order. The results keep theirs.
+    LongStream parallel() {
+        use(true);
+        return this;
+    }
+    LongStream sequential() {
+        use(false);
+        return this;
+    }
     LongStream unordered() { return this; }
     LongStream onClose(Runnable action) {
         addCloser(action);
@@ -663,36 +961,51 @@
 
     void forEach(LongConsumer action) {
         Source<long> all = take();
-        while (all.next()) action.accept(all.value);
+        if (Streams.inParts(all, part -> each(part, action)) == null) each(all, action);
     }
-    void forEachOrdered(LongConsumer action) { forEach(action); }
-    Iterator<long> iterator() { return new SourceIterator<long>(take()); }
+    private boolean each(Source<long> all, LongConsumer action) {
+        while (all.next()) action.accept(all.value);
+        return true;
+    }
+    /// In the usual order, and never two at the same time.
+    void forEachOrdered(LongConsumer action) { each(flow(), action); }
+    Iterator<long> iterator() { return new SourceIterator<long>(flow()); }
     long count() { return Streams.count(take()); }
     boolean anyMatch(LongPredicate test) {
         Source<long> all = take();
+        if (all.isParallel) return Streams.any(all, x -> test.test(x));
         while (all.next()) if (test.test(all.value)) return true;
         return false;
     }
     boolean allMatch(LongPredicate test) {
         Source<long> all = take();
+        if (all.isParallel) return !Streams.any(all, x -> !test.test(x));
         while (all.next()) if (!test.test(all.value)) return false;
         return true;
     }
     boolean noneMatch(LongPredicate test) { return !anyMatch(test); }
     OptionalLong findFirst() {
-        Source<long> all = take();
+        Source<long> all = flow();
         return all.next() ? OptionalLong.of(all.value) : OptionalLong.empty();
     }
     OptionalLong findAny() { return findFirst(); }
     /// Combines all values, starting with `start`: `reduce(0, (a, b) -> a + b)`.
     long reduce(long start, LongBinaryOperator combine) {
         Source<long> all = take();
+        if (all.isParallel) {
+            var rest = Streams.reduce(all, (a, b) -> combine.applyAsLong(a, b));
+            return rest == null ? start : combine.applyAsLong(start, rest.value);
+        }
         long result = start;
         while (all.next()) result = combine.applyAsLong(result, all.value);
         return result;
     }
     OptionalLong reduce(LongBinaryOperator combine) {
         Source<long> all = take();
+        if (all.isParallel) {
+            var found = Streams.reduce(all, (a, b) -> combine.applyAsLong(a, b));
+            return found == null ? OptionalLong.empty() : OptionalLong.of(found.value);
+        }
         if (!all.next()) return OptionalLong.empty();
         long result = all.value;
         while (all.next()) result = combine.applyAsLong(result, all.value);
@@ -717,6 +1030,15 @@
 
     <R> R collect(Supplier<R> make, ObjLongConsumer<R> add, BiConsumer<R, R> combine) {
         Source<long> all = take();
+        R[] parts = Streams.inParts(all, part -> {
+            R some = make.get();
+            while (part.next()) add.accept(some, part.value);
+            return some;
+        });
+        if (parts != null) {
+            for (int i = 1; i < parts.length; i++) combine.accept(parts[0], parts[i]);
+            return parts[0];
+        }
         R result = make.get();
         while (all.next()) add.accept(result, all.value);
         return result;
@@ -725,12 +1047,14 @@
     OptionalLong min() { return reduce((a, b) -> Math.min(a, b)); }
     OptionalLong max() { return reduce((a, b) -> Math.max(a, b)); }
     LongSummaryStatistics summaryStatistics() {
-        LongSummaryStatistics all = new LongSummaryStatistics();
-        forEach(x -> all.accept(x));
-        return all;
+        return collect(() -> new LongSummaryStatistics(), (a, x) -> a.accept(x), (a, b) -> a.combine(b));
     }
     long sum() {
         Source<long> all = take();
+        if (all.isParallel) {
+            var found = Streams.reduce(all, (a, b) -> a + b);
+            return found == null ? 0 : found.value;
+        }
         long sum = 0;
         while (all.next()) sum += all.value;
         return sum;
@@ -752,22 +1076,28 @@
         return new DoubleStream(new RepeatSource<double>(start, x -> test.test(x), x -> change.applyAsDouble(x)));
     }
     static DoubleStream generate(DoubleSupplier make) { return new DoubleStream(new MadeSource<double>(() -> make.getAsDouble())); }
-    static DoubleStream concat(DoubleStream a, DoubleStream b) { return new DoubleStream(new JoinSource<double>(a.take(), b.take())); }
+    static DoubleStream concat(DoubleStream a, DoubleStream b) { return new DoubleStream(new JoinSource<double>(a.flow(), b.flow())); }
 
     // ----- changing what comes through -----
 
     DoubleStream filter(DoublePredicate test) { return new DoubleStream(new FilterSource<double>(take(), x -> test.test(x))); }
     DoubleStream peek(DoubleConsumer action) { return new DoubleStream(new PeekSource<double>(take(), x -> action.accept(x))); }
     /// Leaves out values that have come through before.
-    DoubleStream distinct() { return new DoubleStream(Streams.distinct(take())); }
+    DoubleStream distinct() { return new DoubleStream(new DistinctSource<double>(flow())); }
     DoubleStream sorted() { return new DoubleStream(new SortedSource<double>(take(), null)); }
-    DoubleStream limit(long count) { return new DoubleStream(new PartSource<double>(take(), 0, Streams.positive(count))); }
-    DoubleStream skip(long count) { return new DoubleStream(new PartSource<double>(take(), Streams.positive(count), Long.MAX_VALUE)); }
-    DoubleStream takeWhile(DoublePredicate test) { return new DoubleStream(new TakeWhileSource<double>(take(), x -> test.test(x))); }
-    DoubleStream dropWhile(DoublePredicate test) { return new DoubleStream(new DropWhileSource<double>(take(), x -> test.test(x))); }
-    /// For now, streams always use one thread.
-    DoubleStream parallel() { return this; }
-    DoubleStream sequential() { return this; }
+    DoubleStream limit(long count) { return new DoubleStream(new PartSource<double>(flow(), 0, Streams.positive(count))); }
+    DoubleStream skip(long count) { return new DoubleStream(new PartSource<double>(flow(), Streams.positive(count), Long.MAX_VALUE)); }
+    DoubleStream takeWhile(DoublePredicate test) { return new DoubleStream(new TakeWhileSource<double>(flow(), x -> test.test(x))); }
+    DoubleStream dropWhile(DoublePredicate test) { return new DoubleStream(new DropWhileSource<double>(flow(), x -> test.test(x))); }
+    /// Runs the functions of the chain on all processors, in any order. The results keep theirs.
+    DoubleStream parallel() {
+        use(true);
+        return this;
+    }
+    DoubleStream sequential() {
+        use(false);
+        return this;
+    }
     DoubleStream unordered() { return this; }
     DoubleStream onClose(Runnable action) {
         addCloser(action);
@@ -778,36 +1108,51 @@
 
     void forEach(DoubleConsumer action) {
         Source<double> all = take();
-        while (all.next()) action.accept(all.value);
+        if (Streams.inParts(all, part -> each(part, action)) == null) each(all, action);
     }
-    void forEachOrdered(DoubleConsumer action) { forEach(action); }
-    Iterator<double> iterator() { return new SourceIterator<double>(take()); }
+    private boolean each(Source<double> all, DoubleConsumer action) {
+        while (all.next()) action.accept(all.value);
+        return true;
+    }
+    /// In the usual order, and never two at the same time.
+    void forEachOrdered(DoubleConsumer action) { each(flow(), action); }
+    Iterator<double> iterator() { return new SourceIterator<double>(flow()); }
     long count() { return Streams.count(take()); }
     boolean anyMatch(DoublePredicate test) {
         Source<double> all = take();
+        if (all.isParallel) return Streams.any(all, x -> test.test(x));
         while (all.next()) if (test.test(all.value)) return true;
         return false;
     }
     boolean allMatch(DoublePredicate test) {
         Source<double> all = take();
+        if (all.isParallel) return !Streams.any(all, x -> !test.test(x));
         while (all.next()) if (!test.test(all.value)) return false;
         return true;
     }
     boolean noneMatch(DoublePredicate test) { return !anyMatch(test); }
     OptionalDouble findFirst() {
-        Source<double> all = take();
+        Source<double> all = flow();
         return all.next() ? OptionalDouble.of(all.value) : OptionalDouble.empty();
     }
     OptionalDouble findAny() { return findFirst(); }
     /// Combines all values, starting with `start`: `reduce(0, (a, b) -> a + b)`.
     double reduce(double start, DoubleBinaryOperator combine) {
         Source<double> all = take();
+        if (all.isParallel) {
+            var rest = Streams.reduce(all, (a, b) -> combine.applyAsDouble(a, b));
+            return rest == null ? start : combine.applyAsDouble(start, rest.value);
+        }
         double result = start;
         while (all.next()) result = combine.applyAsDouble(result, all.value);
         return result;
     }
     OptionalDouble reduce(DoubleBinaryOperator combine) {
         Source<double> all = take();
+        if (all.isParallel) {
+            var found = Streams.reduce(all, (a, b) -> combine.applyAsDouble(a, b));
+            return found == null ? OptionalDouble.empty() : OptionalDouble.of(found.value);
+        }
         if (!all.next()) return OptionalDouble.empty();
         double result = all.value;
         while (all.next()) result = combine.applyAsDouble(result, all.value);
@@ -831,6 +1176,15 @@
 
     <R> R collect(Supplier<R> make, ObjDoubleConsumer<R> add, BiConsumer<R, R> combine) {
         Source<double> all = take();
+        R[] parts = Streams.inParts(all, part -> {
+            R some = make.get();
+            while (part.next()) add.accept(some, part.value);
+            return some;
+        });
+        if (parts != null) {
+            for (int i = 1; i < parts.length; i++) combine.accept(parts[0], parts[i]);
+            return parts[0];
+        }
         R result = make.get();
         while (all.next()) add.accept(result, all.value);
         return result;
@@ -839,9 +1193,7 @@
     OptionalDouble min() { return reduce((a, b) -> Math.min(a, b)); }
     OptionalDouble max() { return reduce((a, b) -> Math.max(a, b)); }
     DoubleSummaryStatistics summaryStatistics() {
-        DoubleSummaryStatistics all = new DoubleSummaryStatistics();
-        forEach(x -> all.accept(x));
-        return all;
+        return collect(() -> new DoubleSummaryStatistics(), (a, x) -> a.accept(x), (a, b) -> a.combine(b));
     }
     double sum() {
         // Keeps what gets lost by rounding and adds it at the end.

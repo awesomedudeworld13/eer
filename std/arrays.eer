@@ -218,10 +218,51 @@ final class Order {
         if (order == null) Order.sort(a, from, to);
         else Order.merge(a, from, to, order);
     }
-    static <T> void parallelSort(T[] a) { sort(a); }
-    static <T> void parallelSort(T[] a, int from, int to) { sort(a, from, to); }
-    static <T> void parallelSort(T[] a, Comparator<? super T> order) { sort(a, order); }
-    static <T> void parallelSort(T[] a, int from, int to, Comparator<? super T> order) { sort(a, from, to, order); }
+    /// Sorts on all processors: first many pieces, which are then merged, always two at a time.
+    static <T> void parallelSort(T[] a) { parallelSort(a, 0, a.length, null); }
+    static <T> void parallelSort(T[] a, int from, int to) { parallelSort(a, from, to, null); }
+    static <T> void parallelSort(T[] a, Comparator<? super T> order) { parallelSort(a, 0, a.length, order); }
+    static <T> void parallelSort(T[] a, int from, int to, Comparator<? super T> order) {
+        checkRange(a.length, from, to);
+        int count = to - from, pieces = 1;
+        while (pieces < 2 * Parallel.threadCount() && pieces < 256) pieces *= 2;
+        if (count < 8192 || Parallel.threadCount() == 1) {
+            sort(a, from, to, order);
+            return;
+        }
+        int size = (count + pieces - 1) / pieces;
+        Parallel.run(count, size, (first, last) -> sort(a, from + first, from + last, order));
+        T[] source = a, target = new T[count];
+        int sourceAt = from, targetAt = 0;
+        for (long width = size; width < count; width *= 2) {
+            T[] s = source, t = target;
+            int sAt = sourceAt, tAt = targetAt, w = (int) width;
+            Parallel.run((int) ((count + 2 * width - 1) / (2 * width)), 1, (i, end) -> {
+                long first = i * 2L * w;
+                mergeTwo(s, sAt, t, tAt, (int) first, (int) Math.min(first + w, (long) count), (int) Math.min(first + 2L * w, (long) count), order);
+            });
+            source = t;
+            target = s;
+            sourceAt = tAt;
+            targetAt = sAt;
+        }
+        if (source != a) System.arraycopy(source, sourceAt, a, from, count);
+    }
+    private static <T> void mergeTwo(T[] s, int sAt, T[] t, int tAt, int low, int middle, int high, Comparator<? super T> order) {
+        int i = low, j = middle, k = low;
+        while (i < middle && j < high) {
+            T x = s[sAt + i], y = s[sAt + j];
+            if ((order == null ? Order.natural(y, x) : order.compare(y, x)) < 0) {
+                t[tAt + k++] = y;
+                j++;
+            } else {
+                t[tAt + k++] = x;
+                i++;
+            }
+        }
+        System.arraycopy(s, sAt + i, t, tAt + k, middle - i);
+        System.arraycopy(s, sAt + j, t, tAt + k + middle - i, high - j);
+    }
 
     /// Finds a value in a sorted array. If it is not there, the result is below 0.
     static <T> int binarySearch(T[] a, T value) { return binarySearch(a, 0, a.length, value); }

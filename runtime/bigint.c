@@ -122,6 +122,19 @@ void eer_big_multiply(void *to, const void *a, const void *b, void *space) {
     }
 }
 
+/* `to` is as long as `a`, or one digit longer if the product may need it. */
+void eer_big_multiplyBy(void *to, const void *a, u64 by) {
+    const u64 *x = EER_DATA(a);
+    u64 *r = EER_DATA(to), carry = 0;
+    i32 n = EER_LENGTH(a);
+    for (i32 i = 0; i < n; i++) {
+        u128 product = (u128) x[i] * by + carry;
+        r[i] = (u64) product;
+        carry = (u64) (product >> 64);
+    }
+    if (EER_LENGTH(to) > n) r[n] = carry;
+}
+
 /* Divides two digits by one, where the quotient fits in one. */
 static inline u64 big_divide_two(u64 high, u64 low, u64 by, u64 *rest) {
 #ifdef __x86_64__
@@ -135,11 +148,13 @@ static inline u64 big_divide_two(u64 high, u64 low, u64 by, u64 *rest) {
 #endif
 }
 
-/* Returns the remainder. `to` may be `a`. */
+/* Returns the remainder. `to` may be `a`, or one digit shorter if that one would be 0. */
 u64 eer_big_divideBy(void *to, const void *a, u64 by) {
     const u64 *x = EER_DATA(a);
+    i32 n = EER_LENGTH(a);
     u64 *q = EER_DATA(to), rest = 0;
-    for (i32 i = EER_LENGTH(a) - 1; i >= 0; i--) q[i] = big_divide_two(rest, x[i], by, &rest);
+    if (EER_LENGTH(to) < n) rest = x[--n];
+    for (i32 i = n - 1; i >= 0; i--) q[i] = big_divide_two(rest, x[i], by, &rest);
     return rest;
 }
 
@@ -270,4 +285,93 @@ u64 eer_big_multiplyMod(u64 a, u64 b, u64 m) {
     u64 rest;
     big_divide_two((u64) (product >> 64), (u64) product, m, &rest);
     return rest;
+}
+
+/* Montgomery's way to multiply: r = a * b / 2^(64n) modulo m, for numbers of n digits below m.
+ * `inverse` is -1 / m modulo 2^64. `t` needs room for 2n digits. */
+static void big_multiply_montgomery(u64 *r, const u64 *a, const u64 *b, const u64 *m, i32 n, u64 inverse, u64 *t) {
+    memset(t, 0, (size_t) n * 8);
+    u64 top = 0;
+    for (i32 i = 0; i < n; i++) {
+        u64 carry = big_add_product(t + i, a, n, b[i]);
+        u64 more = big_add_product(t + i, m, n, t[i] * inverse);
+        u128 sum = (u128) carry + more + top;
+        t[i + n] = (u64) sum;
+        top = (u64) (sum >> 64);
+    }
+    t += n;
+    bool larger = top != 0;
+    if (!larger) {
+        i32 i = n - 1;
+        while (i > 0 && t[i] == m[i]) i--;
+        larger = t[i] >= m[i];
+    }
+    if (larger) big_subtract(r, t, n, m, n);
+    else memcpy(r, t, (size_t) n * 8);
+}
+
+/* to = base^exponent modulo an odd m of n digits. `base` is below m, and `square` is 2^(128n) modulo m;
+ * both and `to` have n digits. `space` has 19n. */
+void eer_big_powMod(void *to, const void *base, const void *exponent, const void *modulus, const void *square, void *space) {
+    const u64 *m = EER_DATA(modulus), *e = EER_DATA(exponent);
+    u64 *r = EER_DATA(to), *power = EER_DATA(space);
+    i32 n = EER_LENGTH(modulus);
+    u64 *t = power + 16 * n, *one = t + 2 * n, inverse = m[0];
+    for (int i = 0; i < 5; i++) inverse *= 2 - m[0] * inverse; /* twice as many right bits each time */
+    inverse = -inverse;
+    memset(one, 0, (size_t) n * 8);
+    one[0] = 1;
+    /* The powers 0 to 15 of the base. The exponent is read four bits at a time. */
+    big_multiply_montgomery(power, one, EER_DATA(square), m, n, inverse, t);
+    big_multiply_montgomery(power + n, EER_DATA(base), EER_DATA(square), m, n, inverse, t);
+    for (i32 i = 2; i < 16; i++) big_multiply_montgomery(power + i * n, power + (i - 1) * n, power + n, m, n, inverse, t);
+    memcpy(r, power, (size_t) n * 8);
+    bool started = false;
+    for (i32 i = EER_LENGTH(exponent) * 16 - 1; i >= 0; i--) {
+        u64 part = e[i / 16] >> (i % 16 * 4) & 15;
+        if (started) for (int k = 0; k < 4; k++) big_multiply_montgomery(r, r, r, m, n, inverse, t);
+        if (part) big_multiply_montgomery(r, r, power + part * (u64) n, m, n, inverse, t);
+        started |= part != 0;
+    }
+    big_multiply_montgomery(r, r, one, m, n, inverse, t);
+}
+
+/* Lehmer's part of Euclid's algorithm. Replaces a and b, where a >= b, by smaller numbers with the
+ * same greatest common divisor: the highest digits tell the result of many divisions at once. Stops
+ * when they no longer do. Both arrays have the same length. */
+void eer_big_reduce(void *first, void *second) {
+    u64 *a = EER_DATA(first), *b = EER_DATA(second);
+    i32 n = EER_LENGTH(first);
+    while (true) {
+        while (n > 0 && a[n - 1] == 0) n--;
+        if (n < 2) return;
+        i32 bits = __builtin_clzll(a[n - 1]);
+        i64 x = (i64) ((a[n - 1] << bits | (bits ? a[n - 2] >> (64 - bits) : 0)) >> 2);
+        i64 y = (i64) ((b[n - 1] << bits | (bits ? b[n - 2] >> (64 - bits) : 0)) >> 2);
+        i64 p = 1, q = 0, r = 0, s = 1;
+        while (y + r != 0 && y + s != 0) {
+            i64 times = (x + p) / (y + r);
+            if (times != (x + q) / (y + s)) break;
+            i64 next = p - times * r;
+            p = r;
+            r = next;
+            next = q - times * s;
+            q = s;
+            s = next;
+            next = x - times * y;
+            x = y;
+            y = next;
+        }
+        if (q == 0) return;
+        __int128 carry_a = 0, carry_b = 0;
+        for (i32 i = 0; i < n; i++) {
+            u64 v = a[i], w = b[i];
+            carry_a += (__int128) p * v + (__int128) q * w;
+            carry_b += (__int128) r * v + (__int128) s * w;
+            a[i] = (u64) carry_a;
+            b[i] = (u64) carry_b;
+            carry_a >>= 64;
+            carry_b >>= 64;
+        }
+    }
 }

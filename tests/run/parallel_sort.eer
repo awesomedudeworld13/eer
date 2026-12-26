@@ -1,0 +1,18 @@
+// `parallelSort` gives exactly what `sort` gives, also for items that are equal.
+void main() {
+    var random = new Random(4);
+    for (int threads : new int[] {1, 2, 3, 8}) {
+        Parallel.threads = threads;
+        for (int n : new int[] {0, 5, 8192, 50_001}) {
+            var x = new int[n][];
+            for (int i = 0; i < n; i++) x[i] = new int[] {random.nextInt(100), i};
+            var y = x.clone();
+            Arrays.sort(x, a -> a[0]);
+            Arrays.parallelSort(y, a -> a[0]);
+            boolean isSame = true;
+            for (int i = 0; i < n; i++) isSame &= x[i] == y[i];
+            print(threads, n, isSame);
+        }
+        print(DoubleStream.iterate(1, v -> v / 1.01).limit(5000).parallel().map(v -> sqrt(v)).sum());
+    }
+}

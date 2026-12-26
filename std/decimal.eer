@@ -119,6 +119,14 @@
     }
     int compareTo(decimal other) {
         if (scale == other.scale) return digits.compareTo(other.digits);
+        if (digits.isLong() && other.digits.isLong()) {
+            // Brings the one with fewer places to the same number of places, if that fits in a `long`.
+            long a = digits.low(), b = other.digits.low(), less = (long) scale - other.scale;
+            if (-19 < less && less < 19) {
+                long ten = TENS[(int) Math.abs(less)], short_ = less < 0 ? a : b, long_ = short_ * ten;
+                if (Math.multiplyHigh(short_, ten) == long_ >> 63) return less < 0 ? Long.compare(long_, b) : Long.compare(a, long_);
+            }
+        }
         int sign = signum(), otherSign = other.signum();
         if (sign != otherSign || sign == 0) return Integer.compare(sign, otherSign);
         // Numbers of different sizes need no exact comparison, which could take long.
@@ -242,9 +250,18 @@
 
     /// a / b as a whole number.
     private static bigint roundedDivision(bigint a, bigint b, RoundingMode how) {
-        bigint quotient = a / b, rest = a - quotient * b;
+        Division both = bigint.divideBoth(a, b);
+        bigint quotient = both.quotient, rest = both.rest;
         if (rest.isZero()) return quotient;
-        int sign = a.signum() * b.signum(), half = (rest.abs() * 2).compareTo(b.abs());
+        int sign = a.signum() * b.signum(), half;
+        if (rest.isLong() && b.isLong()) {
+            // Both without their signs. The rest is smaller, so nothing overflows here.
+            long r = rest.low(), d = b.low();
+            ulong left = (ulong) (r < 0 ? -r : r), more = (ulong) (d < 0 ? -d : d) - left;
+            half = left < more ? -1 : left == more ? 0 : 1;
+        } else {
+            half = (rest.abs() * 2).compareTo(b.abs());
+        }
         boolean away = switch (how) {
             case UP -> true;
             case DOWN -> false;
@@ -343,6 +360,8 @@
 
     /// Very small and very large numbers have an exponent, as in Java.
     String toString() {
+        // The usual case: no exponent, as there are not many zeros behind the point.
+        if (0 < scale && (scale < 7 || digits.isLong() && scale < 19 && Math.abs(digits.low()) >= TENS[scale - 6])) return toPlainString();
         String text = digits.abs().toString();
         long exponent = -(long) scale + text.length() - 1;
         if (scale >= 0 && exponent >= -6) return toPlainString();
@@ -352,6 +371,18 @@
     }
     String toPlainString() {
         if (scale == 0) return digits.toString();
+        if (digits.isLong() && 0 < scale && scale < 19 && digits.low() != Long.MIN_VALUE) {
+            long left = Math.abs(digits.low());
+            ubyte[] bytes = new ubyte[24];
+            int at = bytes.length;
+            for (int places = 0; left != 0 || places <= scale; places++) {
+                if (places == scale) bytes[--at] = (ubyte) '.';
+                bytes[--at] = (ubyte) ('0' + left % 10);
+                left /= 10;
+            }
+            if (digits.isNegative()) bytes[--at] = (ubyte) '-';
+            return String.fromBytes(bytes, at, bytes.length);
+        }
         String text = digits.abs().toString(), sign = isNegative() ? "-" : "";
         if (scale < 0) return isZero() ? "0" : sign + text + "0".repeat(-scale);
         if (text.length() <= scale) text = "0".repeat(scale - text.length() + 1) + text;
@@ -360,6 +391,23 @@
     }
 
     static decimal parse(String text) {
+        // Short numbers without an exponent. Everything else goes the long way.
+        int length = text.byteSize();
+        if (0 < length && length <= 18) {
+            long value = 0;
+            int point = -1, i = 0, first = text.byteAt(0);
+            if (first == '-' || first == '+') i++;
+            int from = i;
+            for (; i < length; i++) {
+                int c = text.byteAt(i);
+                if (c == '.' && point < 0) point = i;
+                else if (c < '0' || c > '9') break;
+                else value = value * 10 + c - '0';
+            }
+            if (i == length && length - from > (point < 0 ? 0 : 1)) {
+                return new decimal((bigint) (first == '-' ? -value : value), point < 0 ? 0 : length - point - 1);
+            }
+        }
         try {
             String number = text;
             long power = 0;

@@ -66,12 +66,15 @@
     @Pure @Symbol("eer_big_add") private static native ulong add(ulong[] to, ulong[] a, ulong[] b);
     @Pure @Symbol("eer_big_subtract") private static native void subtract(ulong[] to, ulong[] a, ulong[] b);
     @Pure @Symbol("eer_big_multiply") private static native void multiply(ulong[] to, ulong[] a, ulong[] b, ulong[] space);
+    @Pure @Symbol("eer_big_multiplyBy") private static native void multiplyBy(ulong[] to, ulong[] a, ulong by);
     @Pure @Symbol("eer_big_divideBy") private static native ulong divideBy(ulong[] to, ulong[] a, ulong by);
     @Pure @Symbol("eer_big_divide") private static native void divide(ulong[] to, ulong[] rest, ulong[] a, ulong[] b, ulong[] space);
     @Pure @Symbol("eer_big_shiftLeft") private static native void shiftLeft(ulong[] to, ulong[] a, int by);
     @Pure @Symbol("eer_big_shiftRight") private static native void shiftRight(ulong[] to, ulong[] a, int by);
     @Pure @Symbol("eer_big_encode") private static native void encode(ubyte[] to, int start, int end, ulong[] number, int base);
     @Pure @Symbol("eer_big_decode") private static native void decode(ulong[] to, String text, int from, int end, int base);
+    @Pure @Symbol("eer_big_powMod") private static native void powMod(ulong[] to, ulong[] base, ulong[] exponent, ulong[] m, ulong[] square, ulong[] space);
+    @Pure @Symbol("eer_big_reduce") private static native void reduce(ulong[] a, ulong[] b);
     @Pure @Symbol("eer_big_multiplyMod") private static native ulong multiplyMod(ulong a, ulong b, ulong m);
 
     // ----- operators -----
@@ -187,7 +190,24 @@
 
     private static bigint multiplyLarge(bigint a, bigint b) {
         if (a.isZero() || b.isZero()) return 0;
+        if (a.digits == null) {
+            if (b.digits == null) return multiplySmall(a.signum() * b.signum(), new ulong[] {a.size()}, b.size());
+            return multiplySmall(a.signum() * b.signum(), b.digits, a.size());
+        }
+        if (b.digits == null) return multiplySmall(a.signum() * b.signum(), a.digits, b.size());
         return of(a.signum() * b.signum(), product(a.magnitude(), b.magnitude()));
+    }
+    private static bigint multiplySmall(long sign, ulong[] x, ulong by) {
+        // Whether the result can have a digit more.
+        boolean isLonger = Long.numberOfLeadingZeros((long) x[x.length - 1]) + Long.numberOfLeadingZeros((long) by) < 64;
+        ulong[] result = new ulong[isLonger ? x.length + 1 : x.length];
+        multiplyBy(result, x, by);
+        return of(sign, result);
+    }
+    /// Without its sign, for a number that fits in a `long`.
+    @Inline private ulong size() { return (ulong) (value < 0 ? -value : value); }
+    @Inline private static bigint small(long sign, ulong size) {
+        return size <= 0x7FFF_FFFF_FFFF_FFFFUL ? new bigint(sign < 0 ? -(long) size : (long) size) : of(sign, new ulong[] {size});
     }
     private static ulong[] product(ulong[] x, ulong[] y) {
         if (x.length < y.length) return product(y, x);
@@ -196,8 +216,39 @@
         return result;
     }
 
-    private static bigint divideLarge(bigint a, bigint b, boolean wantsRest) {
+    // For `decimal`, which has short ways for numbers that fit in a `long`.
+    @Inline boolean isLong() { return digits == null; }
+    @Inline long low() { return value; }
+
+    /// `a / b` and `a % b` with a single division.
+    static Division divideBoth(bigint a, bigint b) {
+        if (a.digits == null && b.digits == null && b.value != 0 && b.value != -1) return new Division(a.value / b.value, a.value % b.value);
         if (b.isZero()) throw new ArithmeticException("BigInteger divide by zero");
+        int sign = a.signum() * b.signum();
+        if (b.digits == null && a.digits != null) {
+            ulong[] x = a.digits;
+            ulong y = b.size();
+            ulong[] quotient = new ulong[x.length > 1 && x[x.length - 1] < y ? x.length - 1 : x.length];
+            ulong rest = divideBy(quotient, x, y);
+            return new Division(of(sign, quotient), small(a.signum(), rest));
+        }
+        ulong[] x = a.magnitude(), y = b.magnitude();
+        if (compare(x, y) < 0) return new Division(0, a);
+        if (y.length == 1) {
+            ulong[] quotient = new ulong[x.length];
+            ulong rest = divideBy(quotient, x, y[0]);
+            return new Division(of(sign, quotient), small(a.signum(), rest));
+        }
+        ulong[] quotient = new ulong[x.length - y.length + 1], rest = new ulong[x.length + 1];
+        divide(quotient, rest, x, y, new ulong[y.length]);
+        return new Division(of(sign, quotient), of(a.signum(), rest));
+    }
+
+    private static bigint divideLarge(bigint a, bigint b, boolean wantsRest) {
+        if (b.digits == null) {
+            Division both = divideBoth(a, b);
+            return wantsRest ? both.rest : both.quotient;
+        }
         ulong[] x = a.magnitude(), y = b.magnitude();
         int sign = a.signum() * b.signum();
         if (compare(x, y) < 0) return wantsRest ? a : 0;
@@ -320,8 +371,8 @@
     bigint divide(bigint other) { return this / other; }
     bigint remainder(bigint other) { return this % other; }
     BigInt[] divideAndRemainder(bigint other) {
-        bigint quotient = this / other;
-        return new BigInt[] {quotient, this - quotient * other};
+        Division both = divideBoth(this, other);
+        return new BigInt[] {both.quotient, both.rest};
     }
     bigint negate() { return -this; }
     bigint abs() { return isNegative() ? -this : this; }
@@ -368,6 +419,12 @@
             }
             return (long) r;
         }
+        if (!m.isEven() && exponent.bitLength() > 8) {
+            int n = m.digits.length;
+            ulong[] to = new ulong[n];
+            powMod(to, cut(base.magnitude(), n), exponent.magnitude(), m.digits, cut(((ONE << 128 * n) % m).magnitude(), n), new ulong[19 * n]);
+            return of(1, to);
+        }
         for (int i = exponent.bitLength() - 1; i >= 0; i--) {
             result = result * result % m;
             if (exponent.testBit(i)) result = result * base % m;
@@ -404,6 +461,13 @@
                     y = rest;
                 }
                 return x;
+            }
+            if (a.digits != null && b.digits != null && a.digits.length == b.digits.length && b < a) {
+                ulong[] x = a.digits.clone(), y = b.digits.clone();
+                reduce(x, y);
+                a = of(1, x);
+                b = of(1, y);
+                if (b.isZero()) return a;
             }
             bigint rest = a % b;
             a = b;
@@ -471,12 +535,14 @@
     }
 
     /// A random number of at most so many bits.
-    static bigint random(int bits, Random random) {
+    private static bigint random(int bits, Random random) {
         if (bits < 0) throw new IllegalArgumentException("numBits must be non-negative");
-        ulong[] digits = new ulong[(bits + 63) / 64];
-        for (int i = 0; i < digits.length; i++) digits[i] = (ulong) random.nextLong();
-        if (bits % 64 != 0) digits[digits.length - 1] >>= 64 - bits % 64;
-        return of(1, digits);
+        byte[] bytes = new byte[(bits + 7) / 8 + 1];
+        byte[] made = new byte[bytes.length - 1];
+        random.nextBytes(made);
+        if (bits % 8 != 0) made[0] &= (byte) ((1 << bits % 8) - 1);
+        System.arraycopy(made, 0, bytes, 1, made.length);
+        return ofBytes(bytes);
     }
 
     // ----- to and from other numbers -----
@@ -634,4 +700,13 @@
     }
     /// A number in a program that is too large for a `long`.
     private static bigint literal(String text, int base) { return parse(text, base); }
+}
+
+/// The two results of a division.
+@Package("java.math") struct Division {
+    final bigint quotient, rest;
+    @Inline Division(bigint quotient, bigint rest) {
+        this.quotient = quotient;
+        this.rest = rest;
+    }
 }

@@ -206,3 +206,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 16. Shorter ways to [sort, count and calculate](docs/collections.md)
 - [x] 17. [Dates and times](docs/dates.md)
 - [x] 18. Timers, `round(x, 2)`, `Base64`, `UUID`, `Properties`, `DecimalFormat` and many rarer methods of Java
+- [x] 19. `parallelStream()` on all processors, faster `bigint` and `decimal`

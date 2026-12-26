@@ -71,7 +71,7 @@
 
     /// The items as the start of a chain of functions.
     default Stream<T> stream() { return new Stream<T>(new CollectionSource<T>(this)); }
-    default Stream<T> parallelStream() { return stream(); }
+    default Stream<T> parallelStream() { return stream().parallel(); }
 
     default Object[] toArray() {
         Object[] array = new Object[size()];

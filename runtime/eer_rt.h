@@ -438,6 +438,7 @@ i32 eer_big_compare(const void *a, const void *b);
 u64 eer_big_add(void *to, const void *a, const void *b);
 void eer_big_subtract(void *to, const void *a, const void *b);
 void eer_big_multiply(void *to, const void *a, const void *b, void *space);
+void eer_big_multiplyBy(void *to, const void *a, u64 by);
 u64 eer_big_divideBy(void *to, const void *a, u64 by);
 void eer_big_divide(void *quotient, void *rest, const void *a, const void *b, void *space);
 void eer_big_shiftLeft(void *to, const void *a, i32 by);
@@ -445,6 +446,8 @@ void eer_big_shiftRight(void *to, const void *a, i32 by);
 void eer_big_encode(void *bytes, i32 start, i32 end, void *number, i32 base);
 void eer_big_decode(void *to, const EerString *text, i32 from, i32 end, i32 base);
 u64 eer_big_multiplyMod(u64 a, u64 b, u64 m);
+void eer_big_powMod(void *to, const void *base, const void *exponent, const void *modulus, const void *square, void *space);
+void eer_big_reduce(void *first, void *second);
 
 EER_INLINE i32 eer_f32_bits(f32 v) { return ((union { f32 f; i32 i; }) {v}).i; }
 EER_INLINE f32 eer_f32_of_bits(i32 v) { return ((union { i32 i; f32 f; }) {v}).f; }
