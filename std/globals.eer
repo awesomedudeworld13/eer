@@ -162,4 +162,10 @@
         Files.list(Path.of(folder)).forEach(p -> { paths.add(p.toString()); });
         return paths;
     }
+
+    // ----- dates and times -----
+
+    static LocalDate today() { return LocalDate.now(); }
+    /// The date and the time.
+    static LocalDateTime now() { return LocalDateTime.now(); }
 }

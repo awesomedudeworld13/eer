@@ -1,0 +1,87 @@
+23.08.1952 13:48:00
+Saturday, 23 August 1952
+Sat Aug 23 52
+1:48 PM
+19520823134800
+1 13 13 48 0
+236/1952
+13:48:00.249
+it's 1952
+A S
+249547202 2
+1952-08
+3157-07-11T18:20:54.210 1952-08-23T13:48:00.249547202 PT-10561780H-32M-53.960452798S PT-9H-11M-57.267681723S P-1204Y-10M-19D 0119-08-25T12:43:51.285587229Z 4690296766759681937
+07.09.1977 09:46:19
+Wednesday, 7 September 1977
+Wed Sep 07 77
+9:46 AM
+19770907094619
+9 9 9 46 19
+250/1977
+09:46:19.000
+it's 1977
+S W
+0 0
+1977-09
+1324-07-22T16:37:58.258 2010-11-17T01:04:00.042682274 PT6016160H26M1.784682274S PT-21H-4M-21.697650376S P686Y3M26D 1969-12-29T21:51:52.419399812Z -3590810858715806635
+1569-11-22T00:42:53.576 1934-11-08T19:39:00.606544437 PT3199194H56M7.030544437S PT11H27M57.81757963S P364Y11M17D 1969-12-24T12:54:45.651925529Z 542135100067149406
+1427-09-11T04:39:48.007 2048-07-15T23:10:00.970353235 PT5442234H30M12.963353235S PT2H25M2.814678795S P620Y10M4D 1969-12-31T23:59:59.039507791Z -8200986771439719847
+1943-12-26T08:50:02.403 1918-11-09T19:00:00.516253083 PT-220261H-50M-1.886746917S PT-20H-48M-5.630623289S P-25Y-1M-17D 1970-01-18T04:01:31.081842057Z -2309413102519560402
+2948-09-04T03:01:34.632 1940-11-13T08:43:00.909086593 PT-8834274H-18M-33.722913407S PT21H50M49.150555705S P-1007Y-9M-21D 1970-01-07T08:40:36.405042117Z 1747256408094560088
+1271-01-11T10:44:38.873 1962-10-23T13:39:00.386720367 PT6064010H54M21.513720367S PT-1H-37M-27.729483436S P691Y9M12D 1970-01-14T05:29:43.943976997Z 1939292289122880351
+1381-09-10T12:46:47.363 1981-11-14T07:42:00.094610296 PT5261034H55M12.731610296S PT18H54M51.746624644S P600Y2M4D 1970-03-31T03:26:13.504366333Z -4906824426164733172
+3038-10-19T02:57:28.897 2004-10-03T01:11:00.824833472 PT-9064225H-46M-28.072166528S PT-25H-57.480388469S P-1034Y-16D 1970-01-01T21:48:45.232937989Z -2768943111910744814
+3121-03-30T10:55:32.706 2008-03-15T13:31:00.584605931 PT-9756693H-24M-32.121394069S PT1H41M3.52484434S P-1113Y-15D 2094-02-07T00:47:42.744544024Z -4442231094914674733
+-2432958383509402728
+DateTimeException: Invalid date 'February 29' as '2023' is not a leap year
+DateTimeException: Invalid date 'APRIL 31'
+DateTimeException: Invalid value for MonthOfYear (valid values 1 - 12): 13
+DateTimeException: Invalid value for DayOfMonth (valid values 1 - 28/31): 32
+DateTimeException: Invalid date 'DayOfYear 366' as '2023' is not a leap year
+2024-12-31
+DateTimeException: Invalid value for HourOfDay (valid values 0 - 23): 24
+DateTimeException: Invalid value for MinuteOfHour (valid values 0 - 59): 60
+DateTimeException: Invalid value for MonthOfYear: 0
+DateTimeException: Invalid value for DayOfWeek: 8
+parse: Text '2024-02-30' could not be parsed: Invalid date 'FEBRUARY 30' @0
+parse: Text '2024-13-01' could not be parsed: Invalid value for MonthOfYear (valid values 1 - 12): 13 @0
+parse: Text '2024-1-01' could not be parsed at index 5 @5
+parse: Text 'hello' could not be parsed at index 0 @0
+parse: Text '2024-01-01x' could not be parsed, unparsed text found at index 10 @10
+parse: Text '' could not be parsed at index 0 @0
+parse: Text '25:00' could not be parsed: Invalid value for HourOfDay (valid values 0 - 23): 25 @0
+parse: Text '12:3' could not be parsed at index 3 @3
+parse: Text '12:30:' could not be parsed, unparsed text found at index 5 @5
+parse: Text '2024-01-01 10:00' could not be parsed at index 10 @10
+2023-02-28
+parse: Text '32.02.2023' could not be parsed: Invalid value for DayOfMonth (valid values 1 - 28/31): 32 @0
+2023-02-01
+15:05
+00:05
+parse: Text '13:05 AM' could not be parsed: Invalid value for ClockHourOfAmPm (valid values 1 - 12): 13 @0
+2024-02-29
+UnsupportedTemporalTypeException: Unsupported field: HourOfDay
+UnsupportedTemporalTypeException: Unsupported field: YearOfEra
+argument: Pattern ends with an incomplete string literal: yyyy 'open
+argument: Too many pattern letters: H
+argument: Unknown pattern letter: b
+UnsupportedTemporalTypeException: Unsupported unit: Hours
+UnsupportedTemporalTypeException: Unsupported unit: Days
+UnsupportedTemporalTypeException: Unsupported unit: Hours
+UnsupportedTemporalTypeException: Unsupported unit: Months
+long overflow
+Cannot divide by zero
+parse: Text cannot be parsed to a Duration @0
+parse: Text cannot be parsed to a Duration @0
+PT26H3M4.5S
+PT0.5S
+P1Y2M25D
+parse: Text cannot be parsed to a Period @0
+DateTimeException: Invalid value for EpochDay (valid values -365243219162 - 365241780471): 365241780571
++12345-01-01 -0005-01-01 -999999999-01-01 +999999999-12-31T23:59:59.999999999
+[27, 28, 29, 1]
+[2023-05-01, 2024-04-30, 2024-05-01]
+FriMay
+PT-1.5S PT-1M PT-0.5S PT1H30M HalfDays PT168H
+32 61 91 121 152 182 213 244 274 305 335 366 
+weekend

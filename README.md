@@ -155,6 +155,7 @@ unsafe {
 | Sorting | `list.sort(Comparator.comparing(p -> p.age()))` | `sort(list, p -> p.age())` ([more](docs/collections.md)) |
 | Counting | `map.merge(word, 1, Integer::sum)` | `map[word]++` |
 | Everyday functions | `Math.max(a, b)`, `Arrays.stream(a).sum()` | `max(a, b)`, `sum(a)` |
+| Dates | `LocalDate.now()`, `a.isBefore(b)`, `LocalDate.parse(s, DateTimeFormatter.ofPattern("dd.MM.yyyy"))` | `today()`, `a < b`, `LocalDate.parse(s, "dd.MM.yyyy")` ([more](docs/dates.md)) |
 | Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
 | Captured variables | Must never change | Can change |
 | Exceptions | Many must be declared with `throws` | None have to be |
@@ -201,3 +202,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 14. `readFile`, `writeFile` and others: [files](docs/files.md) with one call each
 - [x] 15. `text.toInt()` and `random(1, 6)`
 - [x] 16. Shorter ways to [sort, count and calculate](docs/collections.md)
+- [x] 17. [Dates and times](docs/dates.md)
