@@ -78,7 +78,7 @@ impl<'a> Checker<'a> {
     }
 
     fn value_base(&mut self, e: &ast::Expr) -> Base {
-        let value = self.expr(e, None);
+        let value = self.expr_part(e, None);
         if value.ty.is_error() {
             return Base::Error;
         }
@@ -221,7 +221,7 @@ impl<'a> Checker<'a> {
 
     /// The field `name` of a value.
     pub(crate) fn member(&mut self, value: Expr, name: Sym, name_span: Span, span: Span) -> Expr {
-        if self.types.elem(value.ty).is_some() && name.as_str() == "length" {
+        if (self.types.elem(value.ty).is_some() || self.types.fixed(value.ty).is_some()) && name.as_str() == "length" {
             return Expr::new(ExprKind::ArrayLength(Box::new(value)), Ty::INT, span);
         }
         let value = self.through_pointer(value, name);
@@ -339,13 +339,15 @@ impl<'a> Checker<'a> {
     }
 
     fn index_place(&mut self, base: &ast::Expr, index: &[ast::Expr], span: Span) -> Place {
-        let object = self.expr(base, None);
+        let object = self.expr_part(base, None);
         if object.ty.is_error() {
             index.iter().for_each(|i| drop(self.expr(i, None)));
             return Place::Error;
         }
         if let [_, second, ..] = index {
-            if self.types.elem(object.ty).is_some() || self.types.is_ptr(object.ty) {
+            if [self.types.elem(object.ty), self.types.fixed(object.ty).map(|f| f.0)].iter().any(|e| e.is_some())
+                || self.types.is_ptr(object.ty)
+            {
                 let d = Diagnostic::error(second.span, "arrays take one index at a time");
                 self.report(d.help("write `a[i][j]`"));
                 return Place::Error;
@@ -353,6 +355,20 @@ impl<'a> Checker<'a> {
         }
         if let Some(elem) = self.types.elem(object.ty) {
             let index = self.expr_to(&index[0], Ty::INT);
+            let e = ExprKind::Index(Box::new(object), Box::new(index));
+            return Place::At(Expr::new(e, elem, span));
+        }
+        if let Some((elem, length)) = self.types.fixed(object.ty) {
+            let index = self.expr_to(&index[0], Ty::INT);
+            if let Some(&ir::Const::Int(i)) = index.as_const() {
+                if i < 0 || i >= i128::from(length) {
+                    self.report(
+                        Diagnostic::error(index.span, format!("there is no element {i}"))
+                            .help(format!("the array has {length} elements, and the first one is 0")),
+                    );
+                    return Place::Error;
+                }
+            }
             let e = ExprKind::Index(Box::new(object), Box::new(index));
             return Place::At(Expr::new(e, elem, span));
         }
@@ -364,7 +380,11 @@ impl<'a> Checker<'a> {
         let getters = self.operators_on(object.ty, "operator[]");
         if getters.is_empty() {
             index.iter().for_each(|i| drop(self.expr(i, None)));
-            self.error(span, format!("`{shown}` has no elements to take with `[ ]`"));
+            let mut d = Diagnostic::error(span, format!("`{shown}` has no elements to take with `[ ]`"));
+            if object.ty == Ty::STRING {
+                d = d.help("write `text.charAt(i)`, or make it a `string`, which can also be changed");
+            }
+            self.report(d);
             return Place::Error;
         }
         let mut sigs: Vec<_> = getters.into_iter().map(|m| self.signature(m)).collect();
@@ -400,6 +420,9 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn set_element(&mut self, object: Expr, mut index: Vec<Expr>, value: Expr, span: Span) -> Expr {
+        if self.is_string(object.ty) {
+            self.check_text_change(&object, span);
+        }
         index.push(value);
         self.call_operator("operator[]=", object, index, span)
     }
@@ -501,7 +524,13 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
-            Ast::Index(base, index) => self.index_place(base, index, span),
+            Ast::Index(base, index) => {
+                let place = self.index_place(base, index, span);
+                if let Place::At(e) = &place {
+                    self.check_change(e, span);
+                }
+                place
+            }
             Ast::Unary(ast::UnOp::Deref, pointer) => {
                 let pointer = self.expr(pointer, None);
                 self.place_or_error(pointer, |c, pointer| c.pointee_of(pointer, span))
@@ -567,6 +596,38 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Checks that a `string` may be changed where it is, by a method or with `[ ]`.
+    pub(crate) fn check_text_change(&mut self, text: &Expr, span: Span) {
+        self.check_change(text, span);
+        let mut place = text;
+        loop {
+            place = match &place.kind {
+                ExprKind::Field(object, owner, i) => {
+                    self.check_final_field(object, *owner, *i, span);
+                    if !self.types.is_struct(object.ty) {
+                        return;
+                    }
+                    object
+                }
+                ExprKind::Index(array, _) if self.types.fixed(array.ty).is_some() => array,
+                ExprKind::Unwrap(of) => of,
+                ExprKind::Global(id) => return drop(self.global_place(*id, span)),
+                ExprKind::Local(id) => {
+                    let (id, cx) = (*id, self.fns.last().unwrap());
+                    let (name, info) = (cx.locals[id.0 as usize].name, &cx.info[id.0 as usize]);
+                    let is_captured = cx.captures.iter().any(|(_, l)| *l == id);
+                    let own = info.is_final.then_some(info.span);
+                    let outside = if is_captured { self.final_outside(id) } else { None };
+                    if let (Some(decl), true) = (outside.or(own), name.as_str() != "this") {
+                        self.cannot_change(name.as_str(), span, decl);
+                    }
+                    return;
+                }
+                _ => return,
+            }
+        }
+    }
+
     pub(crate) fn cannot_change(&mut self, name: &str, span: Span, decl: Span) {
         self.report(
             Diagnostic::error(span, format!("`{name}` is `final`, so its value cannot change"))
@@ -596,17 +657,18 @@ impl<'a> Checker<'a> {
             self.cells[cell.0 as usize].mutated = true;
         }
         let name = local.name;
-        if is_final || (is_captured && self.is_final_outside(id)) {
-            self.cannot_change(name.as_str(), span, decl);
+        let outside = if is_captured { self.final_outside(id) } else { None };
+        if is_final || outside.is_some() {
+            self.cannot_change(name.as_str(), span, outside.unwrap_or(decl));
         }
     }
 
-    /// Whether a captured variable is `final` in the function that declares it.
-    fn is_final_outside(&self, id: LocalId) -> bool {
+    /// Where a captured variable is declared, if it is `final` there.
+    fn final_outside(&self, id: LocalId) -> Option<Span> {
         let cell = self.fns.last().unwrap().locals[id.0 as usize].cell;
-        self.fns.iter().rev().skip(1).any(|cx| {
-            let found = cx.locals.iter().position(|l| l.cell == cell);
-            found.is_some_and(|i| cx.info[i].is_final)
+        self.fns.iter().rev().skip(1).find_map(|cx| {
+            let i = cx.locals.iter().position(|l| l.cell == cell)?;
+            cx.info[i].is_final.then_some(cx.info[i].span)
         })
     }
 

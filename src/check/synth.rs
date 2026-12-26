@@ -156,16 +156,30 @@ fn structure(ast: &ClassDecl, has_constructor: bool) -> ClassDecl {
         }
     };
     let fields: Vec<&Rc<FieldDecl>> = ast.fields.iter().filter(|f| !f.mods.is_static).collect();
-    let each = |what: &dyn Fn(Sym) -> String| -> Vec<String> { fields.iter().map(|f| what(f.name)).collect() };
+    // Arrays in place go by their elements. Whether they have rows is the second argument.
+    let each_way = |plain: &dyn Fn(Sym) -> String, in_place: &dyn Fn(Sym, bool) -> String| -> Vec<String> {
+        let text = |f: &&Rc<FieldDecl>| match f.ty.as_ref().map(|t| &t.kind) {
+            Some(TypeExprKind::Fixed(elem, _)) => in_place(f.name, matches!(elem.kind, TypeExprKind::Fixed(..))),
+            _ => plain(f.name),
+        };
+        fields.iter().map(text).collect()
+    };
+    let equal = |f: Sym, deep: bool| {
+        let name = if deep { "deepEquals" } else { "equals" };
+        format!("Arrays.{name}(this.{f}.clone(), other.{f}.clone())")
+    };
     let mut source = String::new();
     if !has_constructor {
         let _ = writeln!(source, "@Inline {name}() {{}}");
         if !fields.is_empty() && fields.iter().all(|f| f.ty.is_some()) {
-            decl.methods.push(Rc::new(from_all_fields(ast, &fields)));
+            let made = from_all_fields(ast, &fields);
+            if !made.params.is_empty() {
+                decl.methods.push(Rc::new(made));
+            }
         }
     }
     if !has_method(ast, "operator==", 1) && !has_method(ast, "operator==", 2) {
-        let same = each(&|f| format!("this.{f} == other.{f}")).join(" && ");
+        let same = each_way(&|f| format!("this.{f} == other.{f}"), &|f, deep| equal(f, deep)).join(" && ");
         let same = if fields.is_empty() { "true" } else { &same };
         let _ = writeln!(source, "@Inline public boolean operator==({own} other) {{ return {same}; }}");
     }
@@ -182,17 +196,25 @@ fn structure(ast: &ClassDecl, has_constructor: bool) -> ClassDecl {
             "public boolean equals(Object o) {{ return o instanceof {own} other && this.equals(other); }}"
         );
         if !compares(name.as_str()) {
-            let same = each(&|f| format!("Objects.equals(this.{f}, other.{f})")).join(" && ");
+            let same = each_way(&|f| format!("Objects.equals(this.{f}, other.{f})"), &|f, deep| equal(f, deep)).join(" && ");
             let same = if fields.is_empty() { "true" } else { &same };
             let _ = writeln!(source, "public boolean equals({own} other) {{ return {same}; }}");
         }
     }
     if !has_method(ast, "hashCode", 0) {
-        let add = each(&|f| format!("hash = 31 * hash + Objects.hashCode(this.{f}); ")).concat();
+        let add = each_way(&|f| format!("Objects.hashCode(this.{f})"), &|f, deep| match deep {
+            true => format!("Arrays.deepHashCode(this.{f}.clone())"),
+            false => format!("Arrays.hashCode(this.{f}.clone())"),
+        });
+        let add: String = add.iter().map(|hash| format!("hash = 31 * hash + {hash}; ")).collect();
         let _ = writeln!(source, "public int hashCode() {{ int hash = 0; {add}return hash; }}");
     }
     if !has_method(ast, "toString", 0) {
-        let text = each(&|f| format!("{f}=\" + this.{f} + \"")).join(", ");
+        let text = each_way(&|f| format!("{f}=\" + this.{f} + \""), &|f, deep| match deep {
+            true => format!("{f}=\" + Arrays.deepToString(this.{f}.clone()) + \""),
+            false => format!("{f}=\" + Arrays.toString(this.{f}.clone()) + \""),
+        })
+        .join(", ");
         let _ = writeln!(source, "public String toString() {{ return \"{name}[{text}]\"; }}");
     }
     add(&mut decl, &source);
@@ -200,9 +222,12 @@ fn structure(ast: &ClassDecl, has_constructor: bool) -> ClassDecl {
 }
 
 /// `Point(double x, double y)`. A field with a constant as its first value makes the parameter
-/// optional. A `final` field that has a value gets no parameter.
+/// optional. A `final` field that has a value gets no parameter, and neither does an array in place.
 fn from_all_fields(ast: &ClassDecl, fields: &[&Rc<FieldDecl>]) -> FuncDecl {
-    let fixed = |f: &FieldDecl| f.init.clone().filter(|_| f.mods.is_final);
+    let is_in_place = |f: &FieldDecl| f.ty.as_ref().is_some_and(|t| matches!(t.kind, TypeExprKind::Fixed(..)));
+    let fields: Vec<&Rc<FieldDecl>> =
+        fields.iter().copied().filter(|f| !is_in_place(f) || f.init.is_some()).collect();
+    let fixed = |f: &FieldDecl| f.init.clone().filter(|_| f.mods.is_final || is_in_place(f));
     let set: String = fields.iter().map(|f| format!("this.{0} = {0}; ", f.name)).collect();
     let source = format!("@Inline @{EVERY_FIELD} {}() {{ {set}}}", ast.name);
     let made = parse_members(&source, ast.name, ast.kind, ast.name_span).methods.remove(0);
@@ -222,6 +247,7 @@ fn from_all_fields(ast: &ClassDecl, fields: &[&Rc<FieldDecl>]) -> FuncDecl {
         ty: f.ty.clone(),
         default: f.init.clone().filter(is_plain),
         variadic: false,
+        is_final: false,
     };
     made.params = fields.iter().filter(|f| fixed(f).is_none()).map(param).collect();
     made

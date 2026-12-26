@@ -1,6 +1,7 @@
 //! Turns the checked program into C, which clang or gcc then optimises and assembles.
 
 mod classes;
+mod fast_loops;
 mod func;
 mod inits;
 mod live;
@@ -44,6 +45,8 @@ pub(crate) struct Gen<'a> {
     values: RefCell<BTreeSet<Ty>>,
     /// Methods of structs that are called on objects.
     unboxing: RefCell<BTreeSet<FuncId>>,
+    /// Types with a `string` in them that the program copies.
+    copied: RefCell<BTreeSet<Ty>>,
     /// The types of what pointers point at, if memory is used as several types.
     aliases: RefCell<BTreeMap<String, Ty>>,
 }
@@ -68,6 +71,7 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
         cells: RefCell::default(),
         values: RefCell::default(),
         unboxing: RefCell::default(),
+        copied: RefCell::default(),
         aliases: RefCell::default(),
     };
 
@@ -109,6 +113,7 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
     let count = parts::count(functions.iter().map(|f| f.code.len()).sum());
     let parts = (count > 1).then(|| Parts::new(&functions, &[&data, &unboxing, &inits, &start], count));
     let mut rest = String::new();
+    g.copy_functions(&mut rest);
     for id in g.live.funcs.clone() {
         if !matches!(program.funcs[id.0 as usize].linkage, Linkage::Runtime(_)) {
             let declaration = g.header(id, None);
@@ -258,7 +263,7 @@ impl<'a> Gen<'a> {
                     return format!("{}{}*", self.cty(*to), if *volatile { " volatile" } else { "" });
                 }
                 TyKind::Boxed(p) if p.is_prim() => return format!("{}n", self.cty(*p)),
-                TyKind::Boxed(_) | TyKind::Struct(_) => return self.value_type(t),
+                TyKind::Boxed(_) | TyKind::Struct(_) | TyKind::Fixed(..) => return self.value_type(t),
                 _ => "void*",
             },
         };
@@ -298,7 +303,7 @@ impl<'a> Gen<'a> {
         match c {
             Const::Bool(b) => b.to_string(),
             Const::Null => match self.program.types.unboxed(ty) {
-                None if !self.program.types.is_struct(ty) => "NULL".into(),
+                None if !self.program.types.is_struct(ty) && self.program.types.fixed(ty).is_none() => "NULL".into(),
                 _ => format!("(({}) {{0}})", self.cty(ty)),
             },
             Const::Str(s) => self.literal(s),

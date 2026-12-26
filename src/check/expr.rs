@@ -25,6 +25,24 @@ impl<'a> Checker<'a> {
     /// Checks an expression. `want` is the type its surroundings would like it to have, which
     /// decides the type of literals and lambdas; the result may still have another type.
     pub(crate) fn expr(&mut self, e: &ast::Expr, want: Option<Ty>) -> Expr {
+        let value = self.expr_part(e, want);
+        if self.types.fixed(value.ty).is_none() || want == Some(value.ty) {
+            return value;
+        }
+        let shown = self.show(value.ty);
+        let d = Diagnostic::error(value.span, format!("this `{shown}` is stored in place, so nothing can refer to it"));
+        let d = match self.sources.text_of(value.span) {
+            text if text.contains('\n') => d,
+            text => d
+                .help(format!("`{text}.clone()` makes an ordinary array with the same elements"))
+                .help(format!("in `unsafe` code, `&{text}[0]` points at the first element")),
+        };
+        self.report(d);
+        Expr::error(value.span)
+    }
+
+    /// The same where only a part of the value is used, so that it can be an array in place.
+    pub(crate) fn expr_part(&mut self, e: &ast::Expr, want: Option<Ty>) -> Expr {
         let span = e.span;
         match &e.kind {
             Ast::Int { value, suffix, decimal } => {
@@ -38,6 +56,7 @@ impl<'a> Checker<'a> {
                 }
                 Expr::constant(Const::Float(*value), Ty::DOUBLE, span)
             }
+            Ast::Str(s) if self.is_bytes(want) => self.bytes_in_place(s, want.unwrap(), span),
             Ast::Str(s) => Expr::constant(Const::Str(s.clone()), Ty::STRING, span),
             Ast::Char(c) => Expr::constant(Const::Int(i128::from(*c)), Ty::CHAR, span),
             Ast::Bool(b) => Expr::constant(Const::Bool(*b), Ty::BOOL, span),
@@ -73,7 +92,7 @@ impl<'a> Checker<'a> {
                 Expr::error(span)
             }
             Ast::Paren(inner) => {
-                let mut value = self.expr(inner, want);
+                let mut value = self.expr_part(inner, want);
                 value.span = span;
                 value
             }
@@ -111,7 +130,7 @@ impl<'a> Checker<'a> {
                 self.array_literal(ty, items, span)
             }
             Ast::ArrayInit(items) => match want {
-                Some(ty) if self.types.elem(ty).is_some() || ty.is_error() => {
+                Some(ty) if self.types.elem(ty).or(self.types.fixed(ty).map(|f| f.0)).is_some() || ty.is_error() => {
                     self.array_literal(ty, items, span)
                 }
                 _ => {
@@ -318,8 +337,12 @@ impl<'a> Checker<'a> {
         if l.ty.is_error() || r.ty.is_error() {
             return Expr::error(span);
         }
-        if op == BinOp::Add && (l.ty == Ty::STRING || r.ty == Ty::STRING) {
+        let is_text = |c: &Self, ty: Ty| ty == Ty::STRING || c.may_be_string(ty);
+        if op == BinOp::Add && (is_text(self, l.ty) || is_text(self, r.ty)) {
             return self.concat(l, r, span);
+        }
+        if let Some(result) = self.text_equality(op, &l, &r, span) {
+            return result;
         }
         if let Some(result) = self.pointer_binary(op, &l, &r, span) {
             return result;
@@ -412,10 +435,11 @@ impl<'a> Checker<'a> {
         };
         let mut d = Diagnostic::error(span, msg);
         let unsigned = lt == Ty::ULONG || rt == Ty::ULONG;
-        let is_class = |c: &Self, t: Ty| c.types.class_of(t).is_some() && t != Ty::STRING;
+        let is_text = |c: &Self, t: Ty| t == Ty::STRING || c.may_be_string(t);
+        let is_class = |c: &Self, t: Ty| c.types.class_of(t).is_some() && !is_text(c, t);
         if lt.is_integral() && rt.is_integral() && unsigned {
             d = d.help("one side can be negative and the other cannot; cast one of them");
-        } else if lt == Ty::STRING && rt == Ty::STRING && op.is_comparison() {
+        } else if is_text(self, lt) && is_text(self, rt) && op.is_comparison() {
             d = d.help(format!("write `a.compareTo(b) {} 0`", op.text()));
         } else if let (true, Some(big)) = (lt.is_floating() || rt.is_floating(), self.big_kind(lt).or(self.big_kind(rt))) {
             let name = if big == Big::Int { "bigint" } else { "decimal" };
@@ -536,6 +560,9 @@ impl<'a> Checker<'a> {
         if x == Ty::BOOL && y == Ty::BOOL {
             return Some(Ty::BOOL);
         }
+        if x == y && self.types.fixed(x).is_some() {
+            return Some(x);
+        }
         if x == y && self.types.is_struct(x) {
             let nullable = want.filter(|w| self.types.unboxed(*w) == Some(x));
             return Some(nullable.unwrap_or(x));
@@ -624,7 +651,7 @@ impl<'a> Checker<'a> {
         } else if from == Ty::BOOL {
             d = d.help("write `value ? 1 : 0`");
         } else if from == Ty::STRING && target.is_numeric() {
-            d = d.help("to read a number from text, write `Integer.parseInt(text)`");
+            d = d.help("to read a number from text, write `text.toInt()`");
         }
         self.report(d);
         Expr::error(span)
@@ -667,13 +694,35 @@ impl<'a> Checker<'a> {
     }
 
     fn array_literal(&mut self, ty: Ty, items: &[ast::Expr], span: Span) -> Expr {
-        let Some(elem) = self.types.elem(ty) else {
+        let fixed = self.types.fixed(ty);
+        let Some(elem) = self.types.elem(ty).or(fixed.map(|(elem, _)| elem)) else {
             for i in items {
                 self.expr(i, None);
             }
             return Expr::error(span);
         };
+        if let Some(extra) = fixed.and_then(|(_, n)| items.get(n as usize)) {
+            let (shown, count) = (self.show(ty), items.len());
+            self.error(extra.span, format!("{count} values do not fit in `{shown}`"));
+        }
         let items = items.iter().map(|i| self.expr_to(i, elem)).collect();
+        Expr::new(ExprKind::ArrayLit(items), ty, span)
+    }
+
+    fn is_bytes(&self, want: Option<Ty>) -> bool {
+        matches!(want.and_then(|ty| self.types.fixed(ty)), Some((Ty::BYTE | Ty::UBYTE, _)))
+    }
+
+    /// `byte name[16] = "eer";`: the text as C stores it, with zeros behind it.
+    fn bytes_in_place(&mut self, text: &str, ty: Ty, span: Span) -> Expr {
+        let (elem, n) = self.types.fixed(ty).unwrap();
+        if text.len() > n as usize {
+            let shown = self.show(ty);
+            self.error(span, format!("this text has {} bytes, which do not fit in `{shown}`", text.len()));
+            return Expr::error(span);
+        }
+        let byte = |b: u8| if elem == Ty::BYTE { i128::from(b as i8) } else { i128::from(b) };
+        let items = text.bytes().map(|b| Expr::constant(Const::Int(byte(b)), elem, span)).collect();
         Expr::new(ExprKind::ArrayLit(items), ty, span)
     }
 
@@ -706,6 +755,7 @@ impl<'a> Checker<'a> {
             Place::At(place) => {
                 let ty = place.ty;
                 let value = self.coerce(value, ty);
+                let ty = if self.types.fixed(ty).is_some() { Ty::VOID } else { ty };
                 Expr::new(ExprKind::Assign(Box::new(place), Box::new(value)), ty, span)
             }
             Place::Operator { object, index, .. } => {
@@ -767,6 +817,9 @@ impl<'a> Checker<'a> {
         let is_short_char = ty == Ty::CHAR && self.files[self.env.file].is_java;
         if let (Place::At(at), false) = (&place, is_short_char) {
             // The common case: a number, text or a truth value in a variable.
+            if op == BinOp::Add && self.is_string(ty) {
+                return self.append_text(at.clone(), value, span);
+            }
             if ty == Ty::STRING && op == BinOp::Add {
                 let value = self.text_part(value);
                 return self.make_op_assign(op, at.clone(), value, Ty::STRING, false, span);
@@ -803,7 +856,11 @@ impl<'a> Checker<'a> {
         let before = match &place {
             Place::At(e) => e.clone(),
             Place::Operator { object, index, .. } => {
-                self.get_element(object.clone(), index.clone(), span)
+                let value = self.get_element(object.clone(), index.clone(), span);
+                match matches!(op, BinOp::Add | BinOp::Sub) && self.is_map(object.ty) {
+                    true => self.or_nothing(value, &mut stmts),
+                    false => value,
+                }
             }
             Place::Error => return Expr::error(span),
         };
@@ -826,8 +883,38 @@ impl<'a> Checker<'a> {
             Place::Error => return Expr::error(span),
         };
         stmts.push(Stmt { kind: StmtKind::Expr(set), span });
-        let value = if old { before } else { result };
+        let value = if old && before.ty != ty { self.coerce(before, ty) } else if old { before } else { result };
         Expr::new(ExprKind::Block(stmts, Box::new(value)), ty, span)
+    }
+
+    /// Whether something is a `Map` in code that is not Java's.
+    fn is_map(&mut self, ty: Ty) -> bool {
+        let map = self.special.map.expect("part of the standard library");
+        let class = self.types.class_of(ty).filter(|_| !self.files[self.env.file].is_java);
+        class.is_some_and(|c| self.super_instance(c, map).is_some())
+    }
+
+    /// What `counts[word]++` starts from: 0 or an empty text if there is nothing yet.
+    fn or_nothing(&mut self, value: Expr, stmts: &mut Vec<Stmt>) -> Expr {
+        let span = value.span;
+        let nothing = match self.types.unboxed(value.ty) {
+            Some(p) if p.is_numeric() => {
+                let zero = Expr::constant(Const::Int(0), Ty::INT, span);
+                self.cast_number(zero, p)
+            }
+            Some(p) if self.big_kind(p).is_some() => {
+                let zero = Expr::constant(Const::Int(0), Ty::INT, span);
+                self.coerce(zero, p)
+            }
+            _ if value.ty == Ty::STRING => Expr::constant(Const::Str("".into()), Ty::STRING, span),
+            _ => return value,
+        };
+        let value = self.once_into(value, stmts);
+        let null = Expr::constant(Const::Null, value.ty, span);
+        let is_null = self.make_binary(BinOp::Eq, value.clone(), null, Ty::BOOL, span);
+        let ty = nothing.ty;
+        let there = self.unbox(value);
+        Expr::new(ExprKind::Cond(Box::new(is_null), Box::new(nothing), Box::new(there)), ty, span)
     }
 
     fn make_op_assign(

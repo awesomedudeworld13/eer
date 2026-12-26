@@ -105,6 +105,7 @@ pub struct Param {
     pub default: Option<Expr>,
     /// `int... values`. For native functions this is C's `...` and the name is empty.
     pub variadic: bool,
+    pub is_final: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -390,13 +391,13 @@ pub struct MethodRef {
     pub name: Sym,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Lambda {
     pub params: Vec<Param>,
     pub body: LambdaBody,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum LambdaBody {
     Expr(Expr),
     Block(Block),
@@ -462,6 +463,7 @@ pub struct ForEach {
     pub ty: Option<TypeExpr>,
     pub name: Sym,
     pub name_span: Span,
+    pub is_final: bool,
     pub iter: Expr,
     pub body: Stmt,
 }
@@ -502,11 +504,11 @@ pub enum CaseBody {
 #[derive(Debug, Clone)]
 pub enum Pattern {
     /// `Circle c` or just `Circle`
-    Type { ty: TypeExpr, name: Option<(Sym, Span)> },
+    Type { ty: TypeExpr, name: Option<(Sym, Span)>, is_final: bool },
     /// `Point(int x, var y)`
     Record { ty: TypeExpr, parts: Vec<Pattern>, span: Span },
     /// `var x`, inside a record pattern.
-    Var(Sym, Span),
+    Var(Sym, Span, bool),
 }
 
 #[derive(Debug, Clone)]
@@ -523,6 +525,7 @@ pub struct Catch {
     pub types: Vec<TypeExpr>,
     pub name: Sym,
     pub name_span: Span,
+    pub is_final: bool,
     pub body: Block,
 }
 

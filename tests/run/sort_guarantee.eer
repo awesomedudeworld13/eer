@@ -1,0 +1,62 @@
+// Sorting never takes much more than n log n steps, whatever the input is.
+int[] value;
+int solid = 0, candidate = 0, gas = 0;
+long compared = 0;
+
+/// McIlroy's "killer adversary": it decides on the values while they are compared, always so that
+/// it hurts quicksort the most.
+struct Item {
+    int at;
+    boolean operator<(Item other) {
+        compared++;
+        int x = at, y = other.at;
+        if (value[x] == gas && value[y] == gas) value[x == candidate ? x : y] = solid++;
+        if (value[x] == gas) candidate = x;
+        else if (value[y] == gas) candidate = y;
+        return value[x] < value[y];
+    }
+}
+
+void check(String what, int[] numbers) {
+    var doubles = new double[numbers.length];
+    for (int i = 0; i < numbers.length; i++) doubles[i] = numbers[i];
+    long before = sum(numbers.clone());
+    sort(numbers);
+    sort(doubles);
+    boolean isRight = sum(numbers) == before;
+    for (int i = 1; i < numbers.length; i++) isRight &= numbers[i - 1] <= numbers[i] && doubles[i] == numbers[i];
+    print(what, isRight);
+}
+
+void main() {
+    for (int n : new int[] {1_000, 30_000}) {
+        double limit = n * log(n) / log(2);
+        gas = n - 1;
+        solid = candidate = 0;
+        compared = 0;
+        value = new int[n];
+        for (int i = 0; i < n; i++) value[i] = gas;
+        Item[] items = new Item[n];
+        for (int i = 0; i < n; i++) items[i].at = i;
+        Order.sortNumbers(items, 0, n);
+        print("numbers", compared < 5 * limit);
+        check("killer", value);
+
+        long count = 0;
+        var texts = new ArrayList<String>();
+        for (int i = 0; i < n; i++) texts.add("" + i * 7919L % n);
+        for (int round = 0; round < 3; round++) {
+            count = 0;
+            texts.sort((a, b) -> { count++; return a.compareTo(b); });
+            print("objects", count < 1.2 * limit);
+            if (round > 0) reverse(texts);
+        }
+        // What is equal keeps its order.
+        var pairs = new ArrayList<int[]>();
+        for (int i = 0; i < n; i++) pairs.add(new int[] {i % 5, i});
+        sort(pairs, p -> p[0]);
+        boolean isStable = true;
+        for (int i = 1; i < n; i++) if (pairs[i][0] == pairs[i - 1][0]) isStable &= pairs[i][1] > pairs[i - 1][1];
+        print("stable", isStable);
+    }
+}

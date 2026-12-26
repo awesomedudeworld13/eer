@@ -1,0 +1,33 @@
+// What does not work with arrays that are stored in place.
+int size = 4;
+
+struct Buffer {
+    byte data[16];
+    int wrong[size];
+    int none[0];
+    int small[2] = {1, 2, 3};
+    byte text[3] = "four";
+    Buffer inner[2];
+}
+
+@Packed struct Names { String all[2]; }
+
+int first(int values[4]) { return values[0]; }
+Buffer make() { return new Buffer(); }
+
+void main() {
+    var b = new Buffer();
+    byte[] a = b.data;
+    var c = b.data;
+    print(b.data);
+    print(b.data[16], b.data[-1]);
+    b.data.length = 3;
+    b.data.sort();
+    make().data[0] = 1;
+    int n = 3;
+    int local[n];
+    int huge[100_000][100_000];
+    b.data = new byte[16];
+    b.data[0] = "x";
+    if (b.data == b.data) print("same");
+}

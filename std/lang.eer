@@ -78,7 +78,9 @@ final class String implements Comparable<String>, CharSequence {
     @Pure native int compareTo(String other);
     @Pure native boolean endsWith(String end);
 
-    boolean equals(Object other) { return other instanceof String text && isEqual(text); }
+    boolean equals(Object other) {
+        return other instanceof String text ? isEqual(text) : other instanceof string text && text.equals(this);
+    }
     boolean equals(String other) { return other != null && isEqual(other); }
     String toString() { return this; }
     String intern() { return this; }
@@ -187,6 +189,11 @@ final class String implements Comparable<String>, CharSequence {
     }
     String replaceFirst(String regex, String with) { return Pattern.compile(regex).matcher(this).replaceFirst(with); }
 
+    /// What a function makes of this text.
+    <R> R transform(Function<? super String, ? extends R> change) { return change.apply(this); }
+    /// Like `split`, but what was between the parts stays between them.
+    String[] splitWithDelimiters(String regex, int limit) { return Pattern.compile(regex).splitWithDelimiters(this, limit); }
+
     /// The parts between everything that fits a pattern. Empty ones at the end are left out.
     String[] split(String regex) { return split(regex, 0); }
     /// The same with at most `limit` parts, unless that is 0 or less. Below 0, empty ones at the
@@ -206,6 +213,17 @@ final class String implements Comparable<String>, CharSequence {
         parts.add(substring(from));
         return Pattern.cut(parts, limit);
     }
+
+    /// The number that this text says: `"42".toInt()`. Spaces around it do not matter. If it is something
+    /// else, there is a `NumberFormatException`, or `otherwise` is the result: `text.toInt(0)`.
+    int toInt() { return Integer.parseInt(strip()); }
+    long toLong() { return Long.parseLong(strip()); }
+    double toDouble() { return Double.parseDouble(this); }
+    bigint toBigint() { return bigint.valueOf(strip()); }
+    decimal toDecimal() { return decimal.valueOf(strip()); }
+    int toInt(int otherwise) { try { return toInt(); } catch (NumberFormatException e) { return otherwise; } }
+    long toLong(long otherwise) { try { return toLong(); } catch (NumberFormatException e) { return otherwise; } }
+    double toDouble(double otherwise) { try { return toDouble(); } catch (NumberFormatException e) { return otherwise; } }
 
     String strip() { return strip(3, false); }
     String stripLeading() { return strip(1, false); }
@@ -396,6 +414,7 @@ final class String implements Comparable<String>, CharSequence {
 /// Something with characters: a `String` or a `StringBuilder`.
 interface CharSequence {
     default IntStream chars() { return toString().codePoints(); }
+    default IntStream codePoints() { return toString().codePoints(); }
     int length();
     char charAt(int index);
     CharSequence subSequence(int from, int to);
@@ -448,8 +467,18 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
     private int size;
     /// The number of characters, which is `size` unless some are not ASCII.
     private int count;
+    /// Whether several `string` values have this text, so that each needs its own before a change.
+    boolean isShared;
 
     StringBuilder() { this(16); }
+    private StringBuilder(StringBuilder other, int spare) {
+        this(other.size + spare);
+        System.arraycopy(other.bytes, 0, bytes, 0, other.size);
+        size = other.size;
+        count = other.count;
+    }
+    /// Another one with the same text, and with space for more.
+    StringBuilder copy() { return new StringBuilder(this, size / 2 + 16); }
     StringBuilder(int capacity) { bytes = new ubyte[capacity]; }
     StringBuilder(String text) {
         this(text.byteSize() + 16);
@@ -457,7 +486,7 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
     }
     StringBuilder(CharSequence text) { this(text.toString()); }
 
-    private void reserve(int more) {
+    @Inline private void reserve(int more) {
         if (size + more > bytes.length) enlarge(size + more);
     }
     private void enlarge(int capacity) {
@@ -594,6 +623,16 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
     }
     private int indexAt(int at) { return at <= 0 || count == size ? at : String.countChars(bytes, 0, at); }
 
+    @Pure @Symbol("eer_bytes_same") private static native boolean same(ubyte[] a, int size, ubyte[] b, int otherSize);
+    @Pure @Symbol("eer_bytes_are") private static native boolean same(ubyte[] a, int size, String text);
+    @Pure @Symbol("eer_bytes_hash") private static native int hash(ubyte[] bytes, int size);
+
+    /// Whether the text is the same.
+    boolean isLike(StringBuilder other) { return same(bytes, size, other.bytes, other.size); }
+    boolean isLike(String other) { return same(bytes, size, other); }
+    /// What `toString().hashCode()` gives.
+    int hash() { return count == size ? hash(bytes, size) : toString().hashCode(); }
+
     int compareTo(StringBuilder other) { return toString().compareTo(other.toString()); }
 
     void setLength(int length) {
@@ -662,6 +701,90 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
         reverse(bytes, size, count == size);
         return this;
     }
+}
+
+/// Text that can be changed: `s += "more"`, `s[0] = 'J'`. Like a number, it is a value: `b = a` gives
+/// `b` a text of its own, and there is no `null`. Until one of them changes, both use the same
+/// `StringBuilder`. The compiler marks that as shared whenever it copies a `string`.
+///
+/// All methods of `String` work on it as well. They give a new `String` and change nothing.
+struct string implements CharSequence, Comparable<string> {
+    /// `null` for the empty text, which a field or an element of an array starts with.
+    private StringBuilder text;
+
+    string() {}
+    @Implicit string(String value) {
+        if (value == null) throw new NullPointerException("a `string` is never null, but the text for it is");
+        text = new StringBuilder(value);
+    }
+    string(CharSequence value) { text = new StringBuilder(value); }
+    string(char[] chars) { text = new StringBuilder(String.valueOf(chars)); }
+    /// The same character several times.
+    string(char c, int count) { text = new StringBuilder(String.valueOf(c).repeat(count)); }
+
+    /// The text of this value alone, which may be changed.
+    @Inline private StringBuilder own() {
+        StringBuilder now = text;
+        return now != null && !now.isShared ? now : separate();
+    }
+    private StringBuilder separate() {
+        StringBuilder now = text;
+        now = now == null ? new StringBuilder() : now.copy();
+        text = now;
+        return now;
+    }
+
+    int length() { return text == null ? 0 : text.length(); }
+    boolean isEmpty() { return length() == 0; }
+    char charAt(int index) {
+        if (text == null) Text.checkIndex(index, 0);
+        return text.charAt(index);
+    }
+    char operator[](int index) { return charAt(index); }
+    void operator[]=(int index, char c) { own().setCharAt(index, c); }
+
+    String toString() { return text == null ? "" : text.toString(); }
+    String substring(int from) { return text == null ? "".substring(from) : text.substring(from); }
+    String substring(int from, int to) { return text == null ? "".substring(from, to) : text.substring(from, to); }
+    String subSequence(int from, int to) { return substring(from, to); }
+
+    boolean equals(Object other) {
+        return other instanceof String s ? equals(s) : other instanceof string s && equals(s);
+    }
+    boolean equals(String other) { return other != null && (text == null ? other.isEmpty() : text.isLike(other)); }
+    boolean equals(string other) {
+        if (text == null || other.text == null) return length() == other.length();
+        return text == other.text || text.isLike(other.text);
+    }
+    int hashCode() { return text == null ? 0 : text.hash(); }
+    int compareTo(string other) { return toString().compareTo(other.toString()); }
+    int compareTo(String other) { return toString().compareTo(other); }
+
+    // ----- changes -----
+
+    void append(String more) { own().append(more); }
+    void append(char c) { own().append(c); }
+    void append(int value) { own().append(value); }
+    void append(long value) { own().append(value); }
+    void append(ulong value) { own().append(value); }
+    void append(double value) { own().append(value); }
+    void append(boolean value) { own().append(value); }
+    void append(Object value) { own().append(value); }
+
+    void insert(int at, String more) { own().insert(at, more); }
+    void insert(int at, char c) { own().insert(at, c); }
+    void insert(int at, Object value) { own().insert(at, value); }
+
+    void setCharAt(int index, char c) { own().setCharAt(index, c); }
+    /// Takes out the characters from one position up to another.
+    void delete(int from, int to) { own().delete(from, to); }
+    void deleteCharAt(int index) { own().deleteCharAt(index); }
+    void clear() { text = null; }
+    void reverse() { own().reverse(); }
+    /// Cuts the text, or fills it up with the character 0.
+    void setLength(int length) { own().setLength(length); }
+    /// Gets space for this many bytes, so that the text does not have to move while it grows.
+    void ensureCapacity(int capacity) { own().ensureCapacity(capacity); }
 }
 
 /// What `getClass()` returns.
@@ -1536,6 +1659,12 @@ final class Objects {
     static <T> int hashCode(T value) { return value == null ? 0 : value.hashCode(); }
     static String toString(Object value) { return String.valueOf(value); }
     static String toString(Object value, String instead) { return value == null ? instead : value.toString(); }
+    /// Compares arrays by what is in them, also arrays in arrays.
+    static <T> boolean deepEquals(T[] a, T[] b) { return Arrays.deepEquals(a, b); }
+    static <T> boolean deepEquals(T a, T b) { return equals(a, b); }
+    static String toIdentityString(Object value) {
+        return requireNonNull(value).getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(value));
+    }
     static boolean isNull(Object value) { return value == null; }
     static boolean nonNull(Object value) { return value != null; }
     static <T> T requireNonNull(T value) {
@@ -1571,6 +1700,9 @@ final class StrictMath extends Math {
 
 class Math {
     static final double PI = 3.141592653589793, E = 2.718281828459045, TAU = 6.283185307179586;
+
+    /// From 0 up to, but not including, 1.
+    static double random() { return ThreadLocalRandom.current().nextDouble(); }
 
     static int abs(int x) { return x < 0 ? -x : x; }
     static long abs(long x) { return x < 0 ? -x : x; }
@@ -1951,10 +2083,24 @@ final class System {
     /// The value of an environment variable, or `null`.
     static native String getenv(String name);
 
+    /// All environment variables.
+    static Map<String, String> getenv() {
+        Map<String, String> all = new LinkedHashMap<String, String>();
+        for (int i = 0; ; i++) {
+            String line = environment(i);
+            if (line == null) return Collections.unmodifiableMap(all);
+            int end = line.indexOf('=');
+            if (end > 0) all.put(line.substring(0, end), line.substring(end + 1));
+        }
+    }
+    @Symbol("eer_environment") private static native String environment(int index);
+
     static int identityHashCode(Object o) { return o == null ? 0 : o.identity(); }
     static String lineSeparator() { return "\n"; }
     /// Facts about the system, for the names that Java programs ask for most.
     static String getProperty(String name) {
+        Nullable<String> set = settings.get(name);
+        if (set != null) return set;
         return switch (name) {
             case "line.separator" -> "\n";
             case "file.separator" -> "/";
@@ -1966,6 +2112,17 @@ final class System {
             case "os.name" -> "Linux";
             default -> null;
         };
+    }
+    @Separate private static final Hashtable<String, String> settings = new Hashtable<String, String>();
+    static String setProperty(String name, String value) {
+        String old = getProperty(name);
+        settings.put(name, value);
+        return old;
+    }
+    static String clearProperty(String name) {
+        String old = getProperty(name);
+        settings.remove(name);
+        return old;
     }
     static String getProperty(String name, String instead) {
         String value = getProperty(name);

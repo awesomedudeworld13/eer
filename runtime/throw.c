@@ -109,6 +109,8 @@ void eer_throw_index(const void *array, i32 index, const char *what) {
     eer_fail_index(index, EER_LENGTH(array));
 }
 
+void eer_throw_index_of(i32 index, i32 length) { eer_fail_index(index, length); }
+
 void eer_throw_cast(const void *object, const char *to) {
     eer_fail_cast(eer_string_from(EER_TYPE(object)->name), eer_string_from(to));
 }

@@ -1,0 +1,26 @@
+// Short ways to work with dates and times.
+void main() {
+    var start = LocalDate.of(2026, 1, 31);
+    var end = LocalDate.parse("24.12.2026", "dd.MM.yyyy");
+    print(end.format("EEEE, d MMMM yyyy"));
+    print(start < end, start > end, start <= start, start >= end, max(List.of(start, end)));
+    print(end - start, start + Period.ofMonths(1), start - Period.ofDays(31), start.plusDays(1));
+    print(ChronoUnit.DAYS.between(start, end));
+
+    var from = LocalDateTime.of(2026, 3, 1, 9, 30), to = from + Duration.ofMinutes(100);
+    Duration took = to - from;
+    print(to, took, took.toMinutes(), took * 3, took / 2, took + took - Duration.ofSeconds(1), took < took * 2);
+    print(to.format("HH:mm"), LocalTime.parse("7:05 PM", "h:mm a"), LocalTime.of(23, 0) - LocalTime.of(1, 0));
+    print(Instant.ofEpochSecond(10) - Instant.EPOCH);
+
+    var dates = new ArrayList<LocalDate>(List.of(end, start, start.plusYears(-1)));
+    sort(dates);
+    print(dates);
+    sort(dates, d -> d.getDayOfMonth());
+    print(dates);
+    var perMonth = new TreeMap<Month, int>();
+    for (var d : dates) perMonth[d.getMonth()]++;
+    print(perMonth);
+
+    print(today().equals(now().toLocalDate()) || now().getHour() == 0, now() > from, Duration.between(now(), now()).toMinutes());
+}

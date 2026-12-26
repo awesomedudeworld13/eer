@@ -1,0 +1,9 @@
+error: expected a variable name, found `[`
+ --> tests/errors/arrays_in_place_syntax.eer:2:8
+  |
+2 |     int[4] data;
+  |        ^
+  = help: the length of an array in place goes after the name: `int data[4]`
+  = help: a reference to an array has none: `int[] data = new int[4]`
+
+1 error

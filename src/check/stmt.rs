@@ -191,6 +191,8 @@ impl<'a> Checker<'a> {
 
     /// Checks an expression whose value nobody sees.
     pub(crate) fn effect(&mut self, e: &ast::Expr) -> Expr {
+        self.is_unused = matches!(&e.kind, ast::ExprKind::Call { callee, .. }
+            if matches!(&callee.kind, ast::ExprKind::Name(n) if n.as_str() == "multithread"));
         let mut value = self.expr(e, None);
         // Then `i++` can work like `++i`.
         if let ExprKind::OpAssign { old, .. } = &mut value.kind {
@@ -224,12 +226,16 @@ impl<'a> Checker<'a> {
             out.push(Stmt { kind: StmtKind::Let(id, Some(init)), span: v.span });
             return;
         };
-        let ty = self.resolve_value_type(ty);
+        let ty = self.resolve_stored_type(ty, true);
         // The variable is in scope in its own value, but has none yet: `int x = x + 1;`.
         let id = self.declare_local(v.name, ty, is_final, v.span);
         self.cx().flow.unset.insert(id);
         let outer = self.cx().initializing.replace(id);
-        let init = v.init.as_ref().map(|init| self.expr_to(init, ty));
+        let mut init = v.init.as_ref().map(|init| self.expr_to(init, ty));
+        if init.is_none() && (self.types.fixed(ty).is_some() || self.is_string(ty)) {
+            // Its elements begin as zero, like those of every array. A `string` begins empty.
+            init = Some(Expr::constant(Const::Null, ty, v.span));
+        }
         self.cx().initializing = outer;
         if init.is_some() {
             self.cx().flow.unset.remove(&id);
@@ -257,19 +263,27 @@ impl<'a> Checker<'a> {
 
     /// `for (int x : values)`
     fn for_each(&mut self, f: &ForEach, label: Option<Sym>, span: Span) -> Vec<Stmt> {
-        let values = self.expr(&f.iter, None);
+        let values = self.expr_part(&f.iter, None);
+        let values = self.as_string(values);
         let mut code = Vec::new();
         let at = values.span;
         let local = |id, ty| Expr::new(ExprKind::Local(id), ty, at);
         let store = |id, e| Stmt { kind: StmtKind::Let(id, Some(e)), span: at };
-        if let Some(elem) = self.types.elem(values.ty) {
+        let fixed = self.types.fixed(values.ty).map(|(elem, _)| elem);
+        if let Some(elem) = self.types.elem(values.ty).or(fixed) {
             let ty = values.ty;
-            let array = self.new_local(Sym::new("array"), ty, true, at);
+            let array = if fixed.is_some() && values.is_place(&self.types) {
+                // Without a copy.
+                self.once_place(values, &mut code)
+            } else {
+                let array = self.new_local(Sym::new("array"), ty, true, at);
+                code.push(store(array, values));
+                local(array, ty)
+            };
             let count = self.new_local(Sym::new("count"), Ty::INT, true, at);
             let i = self.new_local(Sym::new("i"), Ty::INT, false, at);
             self.cx().locals[i.0 as usize].mutated = true;
-            code.push(store(array, values));
-            let length = ExprKind::ArrayLength(Box::new(local(array, ty)));
+            let length = ExprKind::ArrayLength(Box::new(array.clone()));
             code.push(store(count, Expr::new(length, Ty::INT, at)));
             code.push(store(i, Expr::constant(Const::Int(0), Ty::INT, at)));
             let index = local(i, Ty::INT);
@@ -284,7 +298,7 @@ impl<'a> Checker<'a> {
                 old: false,
             };
             let step = vec![Expr::new(next, Ty::INT, at)];
-            let value = ExprKind::Index(Box::new(local(array, ty)), Box::new(index));
+            let value = ExprKind::Index(Box::new(array), Box::new(index));
             let value = Expr::new(value, elem, at);
             let (target, body) = self.for_each_body(f, value, label);
             let fresh = Vec::new();
@@ -334,7 +348,7 @@ impl<'a> Checker<'a> {
         let body = self.scoped(|c| {
             let ty = f.ty.as_ref().map_or(value.ty, |t| c.resolve_value_type(t));
             let value = c.coerce(value, ty);
-            let id = c.declare_local(f.name, ty, false, f.name_span);
+            let id = c.declare_local(f.name, ty, f.is_final, f.name_span);
             let mut body = vec![Stmt { kind: StmtKind::Let(id, Some(value)), span: f.name_span }];
             c.stmt(&f.body, None, &mut body);
             body
@@ -483,6 +497,7 @@ impl<'a> Checker<'a> {
                 );
                 StmtKind::Return(None)
             }
+            Some(e) if self.cx().gives_order => StmtKind::Return(Some(self.order_value(e))),
             Some(e) => StmtKind::Return(Some(self.expr_to(e, ret))),
         }
     }

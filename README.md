@@ -103,9 +103,9 @@ class CautiousBoost extends XGBoost {
 }
 ```
 
-There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost. The [guide](docs/machine-learning.md) shows how to use and change them. Training uses all processors, and the [threads guide](docs/threads.md) shows how your own code can.
+There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost. The [guide](docs/machine-learning.md) shows how to use and change them. Training uses all processors, and with [`multithread(images, image -> resize(image))`](docs/threads.md), so does your own code.
 
-Hardware access goes in an `unsafe` block:
+Hardware access goes in an `unsafe` block (see the [guide](docs/hardware.md)):
 
 ```java
 struct Uart {
@@ -145,8 +145,19 @@ unsafe {
 | Generics | `List<Integer>` stores objects | `List<int>` stores plain integers |
 | Arrays of a type parameter | Need a cast | `new T[10]`; and `default(T)` is what its elements start with |
 | `HashMap` and `HashSet` | Any order | The order in which things were added |
+| Text | `String`, and `StringBuilder` for changes | `String`, and `string` that can change: `s += "!"; s[0] = 'J';` ([more](docs/text.md)) |
 | Input | `new Scanner(System.in).nextInt()` | `int n = input();` ([more](docs/input.md)) |
+| Files | `Files.readString(Path.of("a.txt"))` | `readFile("a.txt")` ([more](docs/files.md)) |
+| Numbers from text | `Integer.parseInt(text)` | `text.toInt()`, or `text.toInt(0)` in case it is none ([more](docs/numbers.md#numbers-from-text)) |
+| Random numbers | `new Random().nextInt(6) + 1` | `random(1, 6)` ([more](docs/numbers.md#random-numbers)) |
+| All processors | `ExecutorService`, `parallelStream()` | `multithread(images, i -> resize(i));` ([more](docs/threads.md)) |
 | Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
+| Sorting | `list.sort(Comparator.comparing(p -> p.age()))` | `sort(list, p -> p.age())` ([more](docs/collections.md)) |
+| Counting | `map.merge(word, 1, Integer::sum)` | `map[word]++` |
+| Everyday functions | `Math.max(a, b)`, `Arrays.stream(a).sum()` | `max(a, b)`, `sum(a)` |
+| Dates | `LocalDate.now()`, `a.isBefore(b)`, `LocalDate.parse(s, DateTimeFormatter.ofPattern("dd.MM.yyyy"))` | `today()`, `a < b`, `LocalDate.parse(s, "dd.MM.yyyy")` ([more](docs/dates.md)) |
+| Timers | `new Timer().schedule(new TimerTask() { public void run() { ... } }, 500)` | `after(500, () -> ...)`, `every(1000, () -> ...)` ([more](docs/threads.md#later-or-again-and-again)) |
+| Rounding, Base64 | `Math.round(x * 100) / 100.0`, `Base64.getEncoder().encodeToString(bytes)` | `round(x, 2)`, `Base64.encode(bytes)` |
 | Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
 | Captured variables | Must never change | Can change |
 | Exceptions | Many must be declared with `throws` | None have to be |
@@ -155,7 +166,7 @@ unsafe {
 | Function parameters | By position | Also by name and with defaults, so models are easy to configure |
 | Fields of a new object | Set one by one after `new` | Also in one go: `new XGBoost(rounds = 200)` sets the field `rounds` |
 | Operators | Fixed | A class can define its own, so matrices support `a * b + c` |
-| Value types | Primitives only | Also `struct`, with a fixed memory layout |
+| Value types | Primitives only | Also `struct`, with a fixed memory layout, and arrays stored in place: `int data[16]` ([more](docs/hardware.md)) |
 
 ## Design
 
@@ -183,7 +194,15 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 4. Hardware access: structs, pointers, assembly, C calls
 - [x] 5. Lambdas and the standard library: collections, streams, strings, math, files
 - [x] 6. Machine learning: matrices, trees, `RandomForest`, `GradientBoost`, `XGBoost`
-- [x] 7. Speed: over 22 [benchmarks](bench/README.md#results), Eer takes 0.87 times as long as Java
+- [x] 7. Speed: over 22 [benchmarks](bench/README.md#results), Eer takes 0.76 times as long as Java
 - [x] 8. Threads: `synchronized`, pools, futures, concurrent collections, and training on all processors
 - [x] 9. Wildcard types: `List<?>`, `Map<String, ? extends Shape>`, `instanceof Map<?, ?>`
 - [x] 10. `input()`, fewer and better number types: `bigint` and `decimal`; `short` and `float` only for hardware
+- [x] 11. Arrays stored in place: `byte name[16]` in structs, objects and variables
+- [x] 12. `string`: text that can change, and that copies like a number
+- [x] 13. `multithread(...)`: any work on all processors with one call
+- [x] 14. `readFile`, `writeFile` and others: [files](docs/files.md) with one call each
+- [x] 15. `text.toInt()` and `random(1, 6)`
+- [x] 16. Shorter ways to [sort, count and calculate](docs/collections.md)
+- [x] 17. [Dates and times](docs/dates.md)
+- [x] 18. Timers, `round(x, 2)`, `Base64`, `UUID`, `Properties`, `DecimalFormat` and many rarer methods of Java

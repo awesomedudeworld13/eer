@@ -22,6 +22,7 @@ mod statics;
 mod stmt;
 mod structs;
 mod switch;
+mod text;
 mod synth;
 mod unsafe_code;
 pub(crate) use unsafe_code::is_volatile;
@@ -213,6 +214,8 @@ pub(crate) struct FnCtx {
     pub reported_unsafe: bool,
     /// A lambda also sees the variables of the function below it on the stack.
     pub is_lambda: bool,
+    /// Only the sign of what it returns matters: `(a, b) -> a.size - b.size`.
+    pub gives_order: bool,
     /// The class that is being constructed: its `final` fields get their values here.
     pub constructs: Option<ClassId>,
     /// In the arguments of `super(...)`, before the object is ready.
@@ -275,6 +278,12 @@ pub struct Checker<'a> {
     bound_checks: Vec<resolve::BoundCheck>,
     /// Whether the type of the last value was partly guessed, for lack of a type it should have.
     is_guess: bool,
+    /// Nothing uses the value of the call of `multithread` that is checked next.
+    is_unused: bool,
+    /// The next lambda compares two values, so it may return any number.
+    is_order: bool,
+    /// Whether `x -> x.age` can stand for a `Comparator`, because nothing else fits.
+    allows_keys: bool,
     /// The type that the body of the next lambda should have if possible.
     body_want: Option<Ty>,
     /// The class that the result of the last call that was wrong would have had.
@@ -295,6 +304,8 @@ pub struct Program {
     pub inits: Vec<ir::Init>,
     pub cells: Vec<ir::Cell>,
     pub main: FuncId,
+    /// The text that can be changed.
+    pub string: Option<ClassId>,
     /// For each virtual method that is called: the version each class has.
     pub versions: HashMap<(ClassId, FuncId), FuncId>,
     /// Arrays with these elements may in fact be arrays of something more specific.
@@ -351,6 +362,9 @@ pub fn check(
         special: resolve::Special::default(),
         bound_checks: Vec::new(),
         is_guess: false,
+        is_unused: false,
+        is_order: false,
+        allows_keys: false,
         body_want: None,
         failed: None,
         misused: resolve::Misused::default(),
@@ -386,6 +400,7 @@ pub fn check(
             cells: c.cells,
             main,
             versions: c.dispatch.versions,
+            string: c.special.string.map(|id| c.class_templates[id.0 as usize].raw),
             shared_elems: c.shared_elems,
             exported,
             libraries: c.libraries,
@@ -756,7 +771,6 @@ impl<'a> Checker<'a> {
                 span: ast.name_span,
                 is_std,
                 inline: ast.mods.attr("Inline").is_some(),
-                unchecked: is_std && ast.mods.attr("Unchecked").is_some(),
                 class: class.map(|c| c.0),
                 class_init,
                 has_effects: ast.mods.is_native && ast.mods.attr("Pure").is_none(),
@@ -840,7 +854,7 @@ impl<'a> Checker<'a> {
                 params.push(c.declare_this(types.next().unwrap()));
             }
             for (p, ty) in ast.params.iter().zip(types) {
-                params.push(c.declare_local(p.name, ty, false, p.span));
+                params.push(c.declare_local(p.name, ty, p.is_final, p.span));
             }
             // A function's body shares the scope of its parameters, as in Java.
             let code = if is_constructor {
@@ -884,6 +898,7 @@ impl<'a> Checker<'a> {
             unsafe_depth: 0,
             reported_unsafe: false,
             is_lambda: false,
+            gives_order: false,
             constructs: None,
             before_super: false,
             initializing: None,

@@ -115,6 +115,7 @@ impl<'a> Checker<'a> {
     fn switch(&mut self, s: &Switch, outcome: Option<Outcome>) -> (Vec<Stmt>, Option<Outcome>) {
         let gives_value = outcome.is_some();
         let value = self.expr(&s.subject, None);
+        let value = self.as_string(value);
         let at = value.span;
         let (value, store) = self.once(value);
         let ty = value.ty;
@@ -377,7 +378,7 @@ impl<'a> Checker<'a> {
             return;
         }
         let Some(cover) = self.coverage(p, all.value.ty) else { return };
-        let (Pattern::Type { ty: TypeExpr { span, .. }, .. } | Pattern::Record { span, .. } | Pattern::Var(_, span)) = p;
+        let (Pattern::Type { ty: TypeExpr { span, .. }, .. } | Pattern::Record { span, .. } | Pattern::Var(_, span, _)) = p;
         self.check_order(&cover, all, *span);
         covers.push(cover);
     }
@@ -416,7 +417,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         let kind = TypeExprKind::Named { path, args: Vec::new() };
-        Some(Pattern::Type { ty: TypeExpr { kind, span: e.span }, name: None })
+        Some(Pattern::Type { ty: TypeExpr { kind, span: e.span }, name: None, is_final: false })
     }
 
     fn constant_label(&mut self, e: &ast::Expr, all: &mut Labels, tests: &mut Vec<Test>, covers: &mut Vec<Cover>) {
@@ -506,7 +507,7 @@ impl<'a> Checker<'a> {
     fn coverage(&mut self, p: &Pattern, value: Ty) -> Option<Cover> {
         match p {
             Pattern::Var(..) => Some(Cover::Any),
-            Pattern::Type { ty, name } => {
+            Pattern::Type { ty, name, .. } => {
                 let (to, class) = self.pattern_type(ty, value, name.is_some());
                 if to.is_error() || self.converts(value, to) {
                     return Some(Cover::Any);

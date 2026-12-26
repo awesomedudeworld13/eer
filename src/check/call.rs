@@ -110,6 +110,7 @@ impl<'a> Checker<'a> {
         want: Option<Ty>,
         span: Span,
     ) -> Expr {
+        let is_unused = std::mem::take(&mut self.is_unused);
         if let Some(id) = self.find_local(name) {
             let ty = self.cx().locals[id.0 as usize].ty;
             // Java never calls a variable, so there, a method may share its name.
@@ -126,11 +127,15 @@ impl<'a> Checker<'a> {
             let call = Call { name, at, explicit, args, want, span };
             return self.call_method(&methods.found, methods.object, None, call);
         }
+        let mut found = self.global_functions(name);
         if self.find_name(name, at).is_some() {
             let f = self.name(name, at);
             if f.ty.is_error() || self.is_callable(f.ty) {
                 return self.call_value(f, args, want, span);
             }
+        }
+        // As in Java, a function and a variable that is none may share a name.
+        if found.is_empty() && self.find_name(name, at).is_some() {
             self.check_anyway(args);
             self.error(at, format!("`{name}` is a variable, not a function"));
             return Expr::error(span);
@@ -141,6 +146,19 @@ impl<'a> Checker<'a> {
         if name.as_str() == "input" {
             let call = Call { name, at, explicit, args, want, span };
             return self.input(call);
+        }
+        if !found.is_empty() {
+            // Without a list of results that nobody wants, `multithread(n, i -> a[i] = i)` is much
+            // faster.
+            let is_action = |a: &Arg| match &strip_parens(&a.value).kind {
+                Ast::Lambda(l) => matches!(&l.body, ast::LambdaBody::Expr(e) if is_statement(e)),
+                _ => false,
+            };
+            if is_unused && args.last().is_some_and(is_action) {
+                found.retain(|m| self.signature(*m).ret == Ty::VOID);
+            }
+            let call = Call { name, at, explicit, args, want, span };
+            return self.call_method(&found, None, None, call);
         }
         self.check_anyway(args);
         if matches!(self.find_type(&[name]), Some(TypeName::Class(..))) {
@@ -213,6 +231,22 @@ impl<'a> Checker<'a> {
     fn call_on(&mut self, object: Expr, call: Call) -> Expr {
         let Call { name, at, args, want, span, .. } = call;
         let object = self.through_pointer(object, name);
+        if let Some((mut elem, _)) = self.types.fixed(object.ty) {
+            if name.as_str() != "clone" || !args.is_empty() {
+                self.check_anyway(args);
+                self.report(
+                    Diagnostic::error(at, "an array stored in place has no methods other than `clone()`")
+                        .help(format!("`clone()` makes an ordinary array: `values.clone().{name}(...)`")),
+                );
+                return Expr::error(span);
+            }
+            let mut dims = 1;
+            while let Some((inner, _)) = self.types.fixed(elem) {
+                (elem, dims) = (inner, dims + 1);
+            }
+            let ty = (0..dims).fold(elem, |ty, _| self.types.array(ty));
+            return Expr::new(ExprKind::ToArray(Box::new(object)), ty, span);
+        }
         let shown = self.show(object.ty);
         let Some(c) = self.class_for(object.ty) else {
             self.check_anyway(args);
@@ -221,6 +255,11 @@ impl<'a> Checker<'a> {
         };
         let found = self.methods_named(c, name);
         if !found.is_empty() {
+            // The methods without a result are the ones that change the text.
+            if self.may_be_string(object.ty) && self.signature(found[0]).ret == Ty::VOID {
+                let text = self.unbox(object.clone());
+                self.check_text_change(&text, span);
+            }
             return self.call_method(&found, Some(object), None, call);
         }
         // A field that holds a function can be called like a method.
@@ -233,6 +272,12 @@ impl<'a> Checker<'a> {
             self.check_anyway(args);
             self.error(call.at, format!("`{name}` is a field, not a method"));
             return Expr::error(span);
+        }
+        if self.may_be_string(object.ty) && !self.methods_named(ClassId::STRING, name).is_empty() {
+            // The methods of `String`, which change nothing.
+            let text = self.unbox(object);
+            let text = self.as_string(text);
+            return self.call_on(text, call);
         }
         self.check_anyway(args);
         self.unknown_method(c, name, at, &shown);
@@ -275,9 +320,32 @@ impl<'a> Checker<'a> {
         self.call_method(&method, Some(f), None, call)
     }
 
+    /// The methods of `Globals` with this name, which can be called from anywhere.
+    fn global_functions(&mut self, name: Sym) -> Vec<TemplateId> {
+        let holder = self.special.globals.expect("part of the standard library");
+        let holder = self.class_templates[holder.0 as usize].raw;
+        let mut found = self.methods_named(holder, name);
+        found.retain(|m| {
+            let t = self.template(*m);
+            t.is_static && t.ast.mods.vis != ast::Visibility::Private
+        });
+        // The functions of `Math` need no `Math.` in front either.
+        if name.as_str() != "random" {
+            let math = self.special.math.expect("part of the standard library");
+            let math = self.class_templates[math.0 as usize].raw;
+            let mut more = self.methods_named(math, name);
+            more.retain(|m| {
+                let t = self.template(*m);
+                t.is_static && t.ast.mods.vis != ast::Visibility::Private
+            });
+            found.extend(more);
+        }
+        found
+    }
+
     /// Calls the one of these methods that fits best. `parent` is the class to start from in
     /// `super.method()`.
-    fn call_method(
+    pub(crate) fn call_method(
         &mut self,
         found: &[TemplateId],
         object: Option<Expr>,
@@ -517,6 +585,7 @@ impl<'a> Checker<'a> {
                 sig.fallbacks.is_empty() && sig.ret == ty
             })
         };
+        // Text of the kind that is needed comes from a `String`.
         let method = call.want.and_then(|ty| find(self, ty)).or_else(|| find(self, Ty::STRING));
         self.call_method(&[method.unwrap()], None, None, call)
     }
@@ -647,7 +716,22 @@ impl<'a> Checker<'a> {
                     .collect();
                 hints[a] = self.function_hint(&types, &arg.value);
             }
-            let best = self.pick(&list, args, &values, &hints);
+            let mut best = self.pick(&list, args, &values, &hints);
+            if best.is_empty() {
+                let before = std::mem::replace(&mut self.allows_keys, true);
+                best = self.pick(&list, args, &values, &hints);
+                self.allows_keys = before;
+            }
+            if let [one] = &best[..] {
+                if self.needs_missing_value(one, &list, args) {
+                    let id = one.id;
+                    let others: Vec<Candidate> = list.iter().filter(|c| c.id != id).cloned().collect();
+                    let instead = self.pick(&others, args, &values, &hints);
+                    if !instead.is_empty() {
+                        best = instead;
+                    }
+                }
+            }
             if best.len() != 1 {
                 let is_mistake = |h: &Hint| matches!(h, Hint::Waiting { is_mistake: true, .. });
                 if hints.iter().any(is_mistake) {
@@ -761,6 +845,25 @@ impl<'a> Checker<'a> {
             want = Some(ty);
         }
         want
+    }
+
+    /// Whether a function needs the value of a lambda such as `x -> save(x)` that turns out to
+    /// have none, while another function does without. In Java, such a call is ambiguous.
+    fn needs_missing_value(&mut self, one: &Candidate, list: &[Candidate], args: &[Arg]) -> bool {
+        args.iter().enumerate().any(|(i, arg)| {
+            let Ast::Lambda(l) = &strip_parens(&arg.value).kind else { return false };
+            let ast::LambdaBody::Expr(body) = &l.body else { return false };
+            if l.params.is_empty() || !is_statement(body) {
+                return false;
+            }
+            let function = |c: &mut Self, ty| c.types.class_of(ty).and_then(|class| c.function_of(class));
+            let Some(f) = function(self, one.types[i]).filter(|f| f.ret != Ty::VOID) else { return false };
+            let has_other = list.iter().any(|c| {
+                let ty = self.pairs(c).into_iter().find(|(a, _)| *a == i).map(|(_, ty)| ty);
+                ty.and_then(|ty| function(self, ty)).is_some_and(|f| f.ret == Ty::VOID)
+            });
+            has_other && f.params.len() == l.params.len() && self.lambda_result(l, &f.params, arg.value.span) == Some(Ty::VOID)
+        })
     }
 
     /// The candidates that fit best. More than one is left if the call is ambiguous.
@@ -1389,6 +1492,14 @@ impl<'a> Checker<'a> {
 
     fn unknown_method(&mut self, c: ClassId, name: Sym, at: Span, shown: &str) {
         let mut d = Diagnostic::error(at, format!("`{shown}` has no method `{name}`"));
+        let is_java = self.files[self.env.file].is_java;
+        let string = self.special.string.map(|id| self.class_templates[id.0 as usize].raw);
+        if let Some(string) = string.filter(|_| c == ClassId::STRING && !is_java) {
+            if !self.methods_named(string, name).is_empty() {
+                self.report(d.help("a `String` never changes; make it a `string`, which can"));
+                return;
+            }
+        }
         let mut names: Vec<&str> = Vec::new();
         for s in self.supertypes(c).iter().copied() {
             let methods = self.members(s).methods.clone();
@@ -1548,13 +1659,13 @@ impl<'a> Checker<'a> {
 }
 
 /// The parts of a call that do not depend on what is called.
-struct Call<'c> {
-    name: Sym,
-    at: Span,
-    explicit: &'c [Ty],
-    args: &'c [Arg],
-    want: Option<Ty>,
-    span: Span,
+pub(crate) struct Call<'c> {
+    pub name: Sym,
+    pub at: Span,
+    pub explicit: &'c [Ty],
+    pub args: &'c [Arg],
+    pub want: Option<Ty>,
+    pub span: Span,
 }
 
 fn count(n: usize, what: &str) -> String {

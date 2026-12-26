@@ -1,0 +1,61 @@
+error: no `multithread` takes these arguments: (int)
+ --> tests/errors/multithread.eer:5:5
+  |
+5 |     multithread(10);
+  |     ^^^^^^^^^^^^^^^
+  = help: there is `void multithread(int count, (int) -> void action)`
+  = help: there is `List<R> multithread(int count, (int) -> R make)`
+  = help: there is `void multithread(Collection<? extends T> items, (T) -> void action)`
+  = help: there is `List<R> multithread(Collection<? extends T> items, (T) -> R change)`
+  = help: there is `void multithread(T[] items, (T) -> void action)`
+  = help: and 3 more
+
+error: no `multithread` takes these arguments: (int, a function)
+ --> tests/errors/multithread.eer:6:5
+  |
+6 |     multithread(10, (a, b) -> a + b);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: there is `void multithread(int count, (int) -> void action)`
+  = help: there is `List<R> multithread(int count, (int) -> R make)`
+  = help: there is `void multithread(Collection<? extends T> items, (T) -> void action)`
+  = help: there is `List<R> multithread(Collection<? extends T> items, (T) -> R change)`
+  = help: there is `void multithread(T[] items, (T) -> void action)`
+  = help: and 3 more
+
+error: no `multithread` takes these arguments: (String, a function)
+ --> tests/errors/multithread.eer:7:5
+  |
+7 |     multithread("abc", c -> save("x"));
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: there is `void multithread(int count, (int) -> void action)`
+  = help: there is `void multithread(Collection<? extends T> items, (T) -> void action)`
+  = help: there is `void multithread(T[] items, (T) -> void action)`
+  = help: there is `void multithread(() -> void... jobs)`
+
+error: cannot use `List<int>` as `int`
+ --> tests/errors/multithread.eer:8:13
+  |
+8 |     int x = multithread(3, i -> i);
+  |             ^^^^^^^^^^^^^^^^^^^^^^ expected `int`, found `List<int>`
+
+error: this gives no value, but `List<int>` is expected
+ --> tests/errors/multithread.eer:9:19
+  |
+9 |     List<int> y = multithread(3, i -> save("x"));
+  |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: there is no function called `sav`
+  --> tests/errors/multithread.eer:10:25
+   |
+10 |     multithread(3, i -> sav("x"));
+   |                         ^^^
+   = help: did you mean `save`?
+
+error: there is no function called `multithreads`
+  --> tests/errors/multithread.eer:11:5
+   |
+11 |     multithreads(3, i -> save("x"));
+   |     ^^^^^^^^^^^^
+   = help: did you mean `multithread`?
+
+7 errors

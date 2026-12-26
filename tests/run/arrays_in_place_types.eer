@@ -1,0 +1,27 @@
+// Arrays in place with elements of all kinds: structs, type parameters, references, lambdas.
+struct Pair<T> { T items[2]; int used; void add(T t) { items[used++] = t; } }
+class Ring<T> { private T slots[8]; private int at; void push(T t) { slots[at++ % slots.length] = t; } T get(int i) { return slots[i]; } }
+struct Deep { Pair<Pair<String>> p[2]; int[] refs[3]; Integer boxes[2]; bigint big[2]; }
+struct Big { String s[200]; }
+class Node { Node next[2]; int id; Node(int id) { this.id = id; } }
+@Align(16) struct V4 { float v[4]; V4 operator+(V4 o) { V4 r = new V4(); for (int i = 0; i < 4; i++) r.v[i] = v[i] + o.v[i]; return r; } }
+struct Fn { (int) -> int f[2]; }
+void main() {
+    var p = new Pair<String>(); p.add("a"); p.add("b"); print(p);
+    var r = new Ring<Integer>(); for (int i = 0; i < 20; i++) r.push(i); print(r.get(0), r.get(7));
+    var d = new Deep(); d.p[1].items[0].add("deep"); d.refs[2] = new int[] {1, 2}; d.boxes[0] = 5; d.big[1] = 7; d.big[1] *= 3;
+    print(d); print(d.refs[2][1]++, d.refs[2]);
+    Deep[] all = new Deep[3]; all[1] = d; all[1].p[1].items[0].items[0] += "!"; print(all[1].p[1].items[0], d.p[1].items[0]);
+    var m = new HashMap<Pair<int>, String>(); var k = new Pair<int>(); k.add(3); m.put(k, "three"); print(m.get(k), m);
+    Big big = new Big(); for (int i = 0; i < 200; i++) big.s[i] = "s" + i;
+    Node root = new Node(0); Node at = root; for (int i = 1; i < 1000; i++) { at.next[i % 2] = new Node(i); at = at.next[i % 2]; }
+    int n = 0; for (at = root; at != null; at = at.next[0] != null ? at.next[0] : at.next[1]) n += at.id; print(n, big.s[199]);
+    V4 a = new V4(), b = new V4(); a.v[1] = 1.5; b.v[1] = 2; print(a + b, sizeof(V4));
+    Fn f = new Fn(); f.f[0] = x -> x + 1; print(f.f[0](4));
+    int q[3] = {3, 1, 2}; int s[3] = q; s[0] = 0; print(q[0], s[0]);
+    int i = 0; q[i++] += i; print(q[0], i);
+    int[] copy = q.clone(); for (int x : copy) i += x; print(i);
+    var t = new Thread(() -> print("in a thread", q[2])); t.start(); t.join();
+    for (int j = 5; j >= 0; j -= 5) try { q[j]++; } catch (ArrayIndexOutOfBoundsException e) { print(e); }
+    final int z[2]; z[0] = 1; print(z[0], z.length, sizeof(Big));
+}

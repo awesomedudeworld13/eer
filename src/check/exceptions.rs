@@ -192,7 +192,7 @@ impl<'a> Checker<'a> {
             self.cx().flow = start.clone();
             let body = self.scoped(|s| {
                 let ty = common.unwrap_or(Ty::ERROR);
-                let id = s.declare_local(c.name, ty, false, c.name_span);
+                let id = s.declare_local(c.name, ty, c.is_final, c.name_span);
                 let value = s.known_cast(value.clone(), ty);
                 let mut code = vec![Stmt { kind: StmtKind::Let(id, Some(value)), span: c.name_span }];
                 code.extend(s.stmts(&c.body.stmts));

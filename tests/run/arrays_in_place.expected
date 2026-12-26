@@ -1,0 +1,22 @@
+Header[magic=[127, 69, 76, 70], size=0, parts=[0, 0, 0]] 14 4 0
+Header[magic=[127, 69, 76, 70], size=0, parts=[65535, 65535, 7]] 3
+127 1 false false
+true true
+Shape[name=triangle, corners=[Point[x=10, y=0], Point[x=13, y=4], Point[x=15, y=0]], labels=[a3, null]] 42 9 3
+Point[x=13, y=4] null
+Grid[cells=[[0, 0, 6], [0, 0, 6]]] 2 3
+[[99, 0, 6], [0, 0, 6]] 0
+..☺/.X./... [1, 2, 0, 1] [0, 1099511627776]
+[1, 0] 2 x 0.0
+[0, 2] 3 y 0.0
+3 changed [104, 101, 121, 32, -61, -68, 0, 0]
+7 300
+text 99900 text 99999
+6 ü
+44
+71 0 [0, 0, 0, 1, 0, 71, 5, 0, 0]
+13 9
+7
+Index -1 out of bounds for length 3
+Index 3 out of bounds for length 3
+cannot change `totals` because `none` is null

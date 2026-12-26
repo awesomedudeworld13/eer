@@ -1083,6 +1083,7 @@ static void *new_big(const EerType *type, size_t size) {
     memory_taken(p, size);
     memset((void *) p, 0, clean - p);
     *(const EerType **) p = type;
+    EER_PUBLISH();
     atomic_thread_fence(memory_order_release);
     *state_of(p) = OBJECT | (eer_is_leaf(type) ? LEAF : 0);
     return (void *) p;
@@ -1105,6 +1106,7 @@ NOINLINE void *eer_new_slow(const EerType *type, size_t size) {
     bump->next = p + cell_size[class];
     atomic_signal_fence(memory_order_release);
     *(const EerType **) p = type;
+    EER_PUBLISH();
     return (void *) p;
 }
 
@@ -1126,6 +1128,13 @@ void eer_gc_add_thread_roots(void *start, void *end) {
 }
 
 /* Reads a number or a size such as `512m` from an environment variable. */
+/* For the class Runtime: the memory of the heap, what of it is free, and how large it may become. */
+i64 eer_gc_memory(i32 what) {
+    i64 total = (i64) heap.used * BLOCK, taken = (i64) (heap.live + heap.allocated);
+    if (what == 0) return total;
+    return what == 1 ? (total > taken ? total - taken : 0) : (i64) heap.max * BLOCK;
+}
+
 static size_t from_env(const char *name, size_t otherwise) {
     const char *text = getenv(name);
     if (!text || !*text) return otherwise;

@@ -1,0 +1,18 @@
+// Mistakes with `string` and `String`.
+string val() { return "x"; }
+void main() {
+    string s = null;
+    string t = 5;
+    if (t < "x") {}
+    t.foo();
+    t.apend("x");
+    String j = "abc";
+    j[0] = 'x';
+    char c = j[0];
+    j.insert(0, "x");
+    int n = t;
+    if (t == null) {}
+    t -= "x";
+    final string f = "a";
+    f += "b";
+}

@@ -1,0 +1,21 @@
+// Short forms for timers, rounding and Base64.
+void main() {
+    print(round(3.14159, 2), round(2.675, 2), round(-1.005, 2), round(1234.5, -2), round(1.0 / 0, 1), round(2.5));
+    print(format("%.1f%% of %s", 12.34, "all"), format("plain"));
+    print(Base64.encode("Hello, wörld"), new String(Base64.decode("SGVsbG8=")));
+
+    var seen = new ArrayList<String>();
+    var last = after(150, () -> { synchronized (seen) { seen.add("late"); } });
+    after(30, () -> { synchronized (seen) { seen.add("soon"); } });
+    after(20, () -> print("never")).cancel();
+    int ticks = 0;
+    Timer clock = null;
+    clock = every(10, () -> {
+        if (++ticks == 3) clock.cancel();
+    });
+    print("waiting");
+    sleep(400);
+    print(seen, ticks);
+    // The program ends by itself after the last timer.
+    after(20, () -> print("last"));
+}

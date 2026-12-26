@@ -92,6 +92,6 @@ error: cannot use `String` as `bigint`
    |
 16 |     large = "5";
    |             ^^^ expected `bigint`, found `String`
-   = help: to read a number from text, write `new bigint(text)`
+   = help: to read a number from text, write `text.toBigint()`
 
 14 errors

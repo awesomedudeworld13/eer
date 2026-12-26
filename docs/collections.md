@@ -1,0 +1,70 @@
+# Lists, sorting and counting
+
+`ArrayList`, `HashMap`, `PriorityQueue` and the others work as in Java. Common things take fewer words.
+
+## Sort by a value
+
+Where Java needs a `Comparator`, a lambda with one parameter says what to sort by:
+
+```java
+record Person(String name, int age, double height) {}
+
+void main() {
+    var people = new ArrayList<Person>(List.of(new Person("Ann", 30, 1.62), new Person("Bo", 25, 1.95)));
+
+    sort(people, p -> p.age());                             // youngest first
+    sort(people, p -> -p.height());                         // tallest first
+    print(max(people, p -> p.age()).name());                // Ann
+
+    var queue = new PriorityQueue<Person>(p -> p.age());    // anything that takes a Comparator
+    queue.addAll(people);
+    print(queue.poll().name());                             // Bo
+}
+```
+
+With two parameters it compares two items, and may return any kind of number. Java only allows `int`, and `(int) (a - b)` sorts wrongly if the difference is below 1:
+
+```java
+void main() {
+    var pq = new PriorityQueue<double[]>((a, b) -> a[1] - b[1]);
+    pq.add(new double[] {1, 0.5});
+    pq.add(new double[] {2, 0.2});
+    print(pq.poll()[0]);                                    // 2.0
+}
+```
+
+`sort` works on lists and arrays, and never takes more than about n log n steps, whatever the input is. Numbers are sorted like in C++'s `std::sort`: quicksort, which changes to heapsort if it goes badly. Everything else is sorted by merging, so items that are equal keep their order.
+
+## Count
+
+In a map, `++`, `--`, `+=` and `-=` start at 0, or at an empty text:
+
+```java
+void main() {
+    var counts = new HashMap<String, int>();
+    for (String word : "to be or not to be".split(" ")) counts[word]++;
+    print(counts);                                          // {to=2, be=2, or=1, not=1}
+}
+```
+
+## Everyday calls
+
+```java
+void main() {
+    int[] numbers = {3, 1, 2};
+    print(sum(numbers), max(numbers), min(numbers));        // 6 3 1
+    sort(numbers);
+    reverse(numbers);
+    print(numbers);                                         // [3, 2, 1]
+    shuffle(numbers);
+
+    var words = List.of("sun", "moon", "star");
+    print(words.map(w -> w.length()));                      // [3, 4, 4]
+    print(words.filter(w -> w.length() > 3));               // [moon, star]
+    print(max(2, 5), sqrt(16), abs(-3), round(2.6));        // 5 4.0 3 3
+}
+```
+
+`map` and `filter` give a new list. For longer chains, `stream()` is there as in Java. Everything in `Math` can be called without `Math.` in front.
+
+A function of your own with the same name always comes first. In `.java` files, sorting and counting follow Java's rules.

@@ -121,7 +121,15 @@ impl Uses {
                     ty = program.types.elem(ty).unwrap_or(ty);
                 }
             }
+            ExprKind::ArrayLit(_) if program.types.fixed(e.ty).is_some() => {}
             ExprKind::ArrayLit(_) => self.arrays.push(e.ty),
+            ExprKind::ToArray(from) => {
+                let (mut from, mut ty) = (from.ty, e.ty);
+                while let Some((elem, _)) = program.types.fixed(from) {
+                    self.arrays.push(ty);
+                    (from, ty) = (elem, program.types.elem(ty).unwrap());
+                }
+            }
             ExprKind::InstanceOf(_, class) => self.tests.push(*class),
             ExprKind::Downcast(_) => {
                 self.tests.extend(program.class_for(e.ty));

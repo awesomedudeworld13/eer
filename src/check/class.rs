@@ -600,7 +600,7 @@ impl<'a> Checker<'a> {
         if !is_static_part && ast.kind != ClassKind::Interface {
             for f in ast.fields.iter().filter(|f| !f.mods.is_static) {
                 let ty = match &f.ty {
-                    Some(t) => self.in_env(env.clone(), |s| s.resolve_value_type(t)),
+                    Some(t) => self.in_env(env.clone(), |s| s.resolve_stored_type(t, false)),
                     None => {
                         self.report(
                             Diagnostic::error(f.name_span, format!("the field `{}` needs a type", f.name))
@@ -1500,7 +1500,6 @@ impl<'a> Checker<'a> {
                 span,
                 is_std,
                 inline: false,
-                unchecked: false,
                 class: Some(self.class(c).template.0),
                 class_init: None,
                 has_effects: false,
@@ -1602,7 +1601,6 @@ fn hidden_func(name: String, params: Vec<Ty>, ret: Ty, span: Span) -> ir::Func {
         span,
         is_std: true,
         inline: false,
-        unchecked: false,
         class: None,
         class_init: None,
         has_effects: false,

@@ -1,0 +1,1087 @@
+// Dates, times and how long things take, as in Java's `java.time`.
+
+@Package("java.time") class DateTimeException extends RuntimeException {}
+@Package("java.time.format") class DateTimeParseException extends DateTimeException {
+    private final String text;
+    private final int at;
+    DateTimeParseException(String message, CharSequence text, int at) {
+        super(message);
+        this.text = text.toString();
+        this.at = at;
+    }
+    String getParsedString() { return text; }
+    int getErrorIndex() { return at; }
+}
+@Package("java.time.temporal") class UnsupportedTemporalTypeException extends DateTimeException {}
+
+/// What the clock and the calendar of the computer say.
+final class Clocks {
+    /// Billionths of a second since the beginning of 1970.
+    @Symbol("eer_wall_nanos") static native long now();
+    /// How many seconds local time is ahead of UTC at a moment.
+    @Symbol("eer_zone_offset") static native int offset(long second);
+
+    static LocalDateTime local() {
+        long now = now(), second = Math.floorDiv(now, 1_000_000_000L);
+        return LocalDateTime.ofSecond(second + offset(second), (int) Math.floorMod(now, 1_000_000_000L));
+    }
+    static int check(String what, long value, long low, long high) {
+        if (value < low || value > high) {
+            throw new DateTimeException("Invalid value for " + what + " (valid values " + low + " - " + high + "): " + value);
+        }
+        return (int) value;
+    }
+    static String two(int n) { return n < 10 ? "0" + n : "" + n; }
+    /// A part of a second with as many groups of three digits as it needs.
+    static String fraction(int nano) {
+        if (nano % 1_000_000 == 0) return "" + (nano / 1_000_000 + 1000);
+        if (nano % 1000 == 0) return "" + (nano / 1000 + 1_000_000);
+        return "" + (nano + 1_000_000_000L);
+    }
+}
+
+/// Something that is a point in time: a date, a time, or both.
+@Package("java.time.temporal") interface Temporal {
+    /// How many whole units there are until another point in time.
+    long until(Temporal end, ChronoUnit unit);
+    Temporal plus(long amount, ChronoUnit unit);
+    default Temporal minus(long amount, ChronoUnit unit) { return plus(-amount, unit); }
+    boolean isSupported(ChronoUnit unit);
+}
+
+@Package("java.time.temporal") enum ChronoUnit {
+    NANOS("Nanos", 0, 1), MICROS("Micros", 0, 1000), MILLIS("Millis", 0, 1_000_000), SECONDS("Seconds", 1, 0),
+    MINUTES("Minutes", 60, 0), HOURS("Hours", 3600, 0), HALF_DAYS("HalfDays", 43200, 0), DAYS("Days", 86400, 0),
+    WEEKS("Weeks", 7 * 86400, 0), MONTHS("Months", 2629746, 0), YEARS("Years", 31556952, 0),
+    DECADES("Decades", 315569520L, 0), CENTURIES("Centuries", 3155695200L, 0), MILLENNIA("Millennia", 31556952000L, 0);
+
+    private final String name;
+    final long seconds;
+    final int nanos;
+    ChronoUnit(String name, long seconds, int nanos) {
+        this.name = name;
+        this.seconds = seconds;
+        this.nanos = nanos;
+    }
+
+    long between(Temporal from, Temporal to) { return from.until(to, this); }
+    Duration getDuration() { return Duration.ofSeconds(seconds, nanos); }
+    boolean isDateBased() { return ordinal() >= DAYS.ordinal(); }
+    boolean isTimeBased() { return ordinal() < DAYS.ordinal(); }
+    String toString() { return name; }
+
+    /// For units from nanoseconds to half days.
+    long inNanos() { return seconds * 1_000_000_000L + nanos; }
+    /// For units from months on.
+    long inMonths() {
+        return switch (this) {
+            case MONTHS -> 1;
+            case YEARS -> 12;
+            case DECADES -> 120;
+            case CENTURIES -> 1200;
+            default -> 12000;
+        };
+    }
+    RuntimeException unsupported() { return new UnsupportedTemporalTypeException("Unsupported unit: " + name); }
+}
+
+@Package("java.time") enum DayOfWeek {
+    MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY;
+
+    static DayOfWeek of(int number) {
+        if (number < 1 || number > 7) throw new DateTimeException("Invalid value for DayOfWeek: " + number);
+        return values()[number - 1];
+    }
+    /// 1 for Monday to 7 for Sunday.
+    int getValue() { return ordinal() + 1; }
+    DayOfWeek plus(long days) { return values()[(int) Math.floorMod(ordinal() + days % 7, 7L)]; }
+    DayOfWeek minus(long days) { return plus(-(days % 7)); }
+    String getDisplayName(TextStyle style, Locale locale) { return style.of(name()); }
+}
+
+@Package("java.time") enum Month {
+    JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER, OCTOBER, NOVEMBER, DECEMBER;
+
+    static Month of(int number) {
+        if (number < 1 || number > 12) throw new DateTimeException("Invalid value for MonthOfYear: " + number);
+        return values()[number - 1];
+    }
+    int getValue() { return ordinal() + 1; }
+    Month plus(long months) { return values()[(int) Math.floorMod(ordinal() + months % 12, 12L)]; }
+    Month minus(long months) { return plus(-(months % 12)); }
+    int length(boolean isLeapYear) {
+        return switch (this) {
+            case FEBRUARY -> isLeapYear ? 29 : 28;
+            case APRIL, JUNE, SEPTEMBER, NOVEMBER -> 30;
+            default -> 31;
+        };
+    }
+    int minLength() { return length(false); }
+    int maxLength() { return length(true); }
+    int firstDayOfYear(boolean isLeapYear) {
+        int day = 1;
+        for (int i = 0; i < ordinal(); i++) day += values()[i].length(isLeapYear);
+        return day;
+    }
+    Month firstMonthOfQuarter() { return values()[ordinal() / 3 * 3]; }
+    String getDisplayName(TextStyle style, Locale locale) { return style.of(name()); }
+}
+
+@Package("java.time.format") enum TextStyle {
+    FULL, FULL_STANDALONE, SHORT, SHORT_STANDALONE, NARROW, NARROW_STANDALONE;
+    /// `MONDAY` as Monday, Mon or M.
+    String of(String name) {
+        String full = name.charAt(0) + name.substring(1).toLowerCase();
+        return ordinal() < 2 ? full : full.substring(0, ordinal() < 4 ? 3 : 1);
+    }
+}
+
+/// Only for `isLeap`.
+final class Year {
+    static boolean isLeap(long year) { return (year & 3) == 0 && (year % 100 != 0 || year % 400 == 0); }
+}
+
+/// A day without a time, such as 2026-12-31.
+@Package("java.time") final class LocalDate implements Temporal, Comparable<LocalDate> {
+    static final LocalDate MIN = new LocalDate(-999999999, 1, 1), MAX = new LocalDate(999999999, 12, 31);
+    static final LocalDate EPOCH = new LocalDate(1970, 1, 1);
+
+    private final int year;
+    private final byte month, day;
+
+    private LocalDate(int year, int month, int day) {
+        this.year = year;
+        this.month = (byte) month;
+        this.day = (byte) day;
+    }
+
+    static LocalDate now() { return Clocks.local().toLocalDate(); }
+    static LocalDate of(int year, Month month, int day) { return of(year, month.getValue(), day); }
+    static LocalDate of(int year, int month, int day) {
+        Clocks.check("Year", year, -999999999, 999999999);
+        Clocks.check("MonthOfYear", month, 1, 12);
+        if (day < 1 || day > 31) throw new DateTimeException("Invalid value for DayOfMonth (valid values 1 - 28/31): " + day);
+        if (day > 28 && day > Month.of(month).length(Year.isLeap(year))) {
+            if (day == 29) throw new DateTimeException("Invalid date 'February 29' as '" + year + "' is not a leap year");
+            throw new DateTimeException("Invalid date '" + Month.of(month).name() + " " + day + "'");
+        }
+        return new LocalDate(year, month, day);
+    }
+    static LocalDate ofYearDay(int year, int dayOfYear) {
+        Clocks.check("Year", year, -999999999, 999999999);
+        if (dayOfYear < 1 || dayOfYear > 366) {
+            throw new DateTimeException("Invalid value for DayOfYear (valid values 1 - 365/366): " + dayOfYear);
+        }
+        if (dayOfYear == 366 && !Year.isLeap(year)) {
+            throw new DateTimeException("Invalid date 'DayOfYear 366' as '" + year + "' is not a leap year");
+        }
+        return of(year, 1, 1).plusDays(dayOfYear - 1);
+    }
+    /// The day that is so many days after 1970-01-01.
+    static LocalDate ofEpochDay(long days) {
+        if (days < -365243219162L || days > 365241780471L) {
+            throw new DateTimeException("Invalid value for EpochDay (valid values -365243219162 - 365241780471): " + days);
+        }
+        // Years start in March here, so that the odd day comes last. 400 years have 146097 days.
+        long shifted = days + 719468, era = Math.floorDiv(shifted, 146097L), day = shifted - era * 146097;
+        long year = (day - day / 1460 + day / 36524 - day / 146096) / 365;
+        int inYear = (int) (day - (365 * year + year / 4 - year / 100)), month = (5 * inYear + 2) / 153;
+        int first = (153 * month + 2) / 5;
+        month = month < 10 ? month + 3 : month - 9;
+        return new LocalDate((int) (year + era * 400 + (month <= 2 ? 1 : 0)), month, inYear - first + 1);
+    }
+    static LocalDate parse(CharSequence text) { return parse(text, DateTimeFormatter.ISO_LOCAL_DATE); }
+    static LocalDate parse(CharSequence text, String pattern) { return parse(text, DateTimeFormatter.ofPattern(pattern)); }
+    static LocalDate parse(CharSequence text, DateTimeFormatter format) { return format.read(text).date(); }
+
+    int getYear() { return year; }
+    int getMonthValue() { return month; }
+    Month getMonth() { return Month.of(month); }
+    int getDayOfMonth() { return day; }
+    int getDayOfYear() { return getMonth().firstDayOfYear(isLeapYear()) + day - 1; }
+    DayOfWeek getDayOfWeek() { return DayOfWeek.of((int) Math.floorMod(toEpochDay() + 3, 7L) + 1); }
+    boolean isLeapYear() { return Year.isLeap(year); }
+    int lengthOfMonth() { return getMonth().length(isLeapYear()); }
+    int lengthOfYear() { return isLeapYear() ? 366 : 365; }
+    long toEpochDay() {
+        long y = month <= 2 ? year - 1L : year, era = Math.floorDiv(y, 400L), inEra = y - era * 400;
+        int inYear = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1;
+        return era * 146097 + inEra * 365 + inEra / 4 - inEra / 100 + inYear - 719468;
+    }
+
+    /// The same month and day in another one; the 31st becomes the 30th where that is the last day.
+    private static LocalDate fitted(long year, int month, int day) {
+        Clocks.check("Year", year, -999999999, 999999999);
+        return new LocalDate((int) year, month, Math.min(day, Month.of(month).length(Year.isLeap(year))));
+    }
+    LocalDate withYear(int year) { return fitted(year, month, day); }
+    LocalDate withMonth(int month) { return fitted(year, Clocks.check("MonthOfYear", month, 1, 12), day); }
+    LocalDate withDayOfMonth(int day) { return of(year, month, day); }
+    LocalDate withDayOfYear(int day) { return ofYearDay(year, day); }
+
+    LocalDate plusDays(long days) { return days == 0 ? this : ofEpochDay(Math.addExact(toEpochDay(), days)); }
+    LocalDate plusWeeks(long weeks) { return plusDays(Math.multiplyExact(weeks, 7L)); }
+    LocalDate plusMonths(long months) {
+        if (months == 0) return this;
+        long all = year * 12L + month - 1 + months;
+        return fitted(Math.floorDiv(all, 12L), (int) Math.floorMod(all, 12L) + 1, day);
+    }
+    LocalDate plusYears(long years) { return years == 0 ? this : fitted(year + years, month, day); }
+    LocalDate minusDays(long days) { return plusDays(-days); }
+    LocalDate minusWeeks(long weeks) { return plusWeeks(-weeks); }
+    LocalDate minusMonths(long months) { return plusMonths(-months); }
+    LocalDate minusYears(long years) { return plusYears(-years); }
+    LocalDate plus(long amount, ChronoUnit unit) {
+        if (unit.isTimeBased()) throw unit.unsupported();
+        if (unit == ChronoUnit.DAYS) return plusDays(amount);
+        if (unit == ChronoUnit.WEEKS) return plusWeeks(amount);
+        return plusMonths(Math.multiplyExact(amount, unit.inMonths()));
+    }
+    LocalDate minus(long amount, ChronoUnit unit) { return plus(-amount, unit); }
+    LocalDate plus(Period period) { return plusMonths(period.toTotalMonths()).plusDays(period.getDays()); }
+    LocalDate minus(Period period) { return plusMonths(-period.toTotalMonths()).plusDays(-(long) period.getDays()); }
+
+    boolean isSupported(ChronoUnit unit) { return unit.isDateBased(); }
+    private long monthsUntil(LocalDate end) {
+        long from = (year * 12L + month - 1) * 32 + day, to = (end.year * 12L + end.month - 1) * 32 + end.day;
+        return (to - from) / 32;
+    }
+    long until(Temporal end, ChronoUnit unit) {
+        LocalDate last = end instanceof LocalDateTime both ? both.toLocalDate() : end instanceof LocalDate date ? date : null;
+        if (last == null) throw new DateTimeException("Unable to obtain LocalDate from TemporalAccessor: " + end);
+        if (unit.isTimeBased()) throw unit.unsupported();
+        if (unit == ChronoUnit.DAYS) return last.toEpochDay() - toEpochDay();
+        if (unit == ChronoUnit.WEEKS) return (last.toEpochDay() - toEpochDay()) / 7;
+        return monthsUntil(last) / unit.inMonths();
+    }
+    /// The years, months and days until another date.
+    Period until(LocalDate end) {
+        long months = (end.year - year) * 12L + end.month - month;
+        int days = end.day - day;
+        if (months > 0 && days < 0) {
+            months--;
+            days = (int) (end.toEpochDay() - plusMonths(months).toEpochDay());
+        } else if (months < 0 && days > 0) {
+            months++;
+            days -= end.lengthOfMonth();
+        }
+        return Period.of((int) (months / 12), (int) (months % 12), days);
+    }
+    /// Every day from this one up to, but not including, the last one.
+    Stream<LocalDate> datesUntil(LocalDate end) {
+        long from = toEpochDay(), to = end.toEpochDay();
+        if (to < from) throw new IllegalArgumentException(end + " < " + this);
+        return LongStream.range(from, to).mapToObj(day -> LocalDate.ofEpochDay(day));
+    }
+
+    LocalDateTime atStartOfDay() { return LocalDateTime.of(this, LocalTime.MIDNIGHT); }
+    LocalDateTime atTime(LocalTime time) { return LocalDateTime.of(this, time); }
+    LocalDateTime atTime(int hour, int minute) { return atTime(LocalTime.of(hour, minute)); }
+    LocalDateTime atTime(int hour, int minute, int second) { return atTime(LocalTime.of(hour, minute, second)); }
+    LocalDateTime atTime(int hour, int minute, int second, int nano) { return atTime(LocalTime.of(hour, minute, second, nano)); }
+    /// For example `format("dd.MM.yyyy")`.
+    String format(String pattern) { return format(DateTimeFormatter.ofPattern(pattern)); }
+    String format(DateTimeFormatter format) { return format.write(this, null); }
+
+    LocalDate operator+(Period span) { return plus(span); }
+    LocalDate operator-(Period span) { return minus(span); }
+    Period operator-(LocalDate start) { return start.until(this); }
+    boolean operator<(LocalDate other) { return compareTo(other) < 0; }
+    int compareTo(LocalDate other) {
+        int order = year - other.year;
+        if (order == 0) order = month - other.month;
+        return order == 0 ? day - other.day : order;
+    }
+    boolean isBefore(LocalDate other) { return compareTo(other) < 0; }
+    boolean isAfter(LocalDate other) { return compareTo(other) > 0; }
+    boolean isEqual(LocalDate other) { return compareTo(other) == 0; }
+    boolean equals(Object other) { return other instanceof LocalDate date && compareTo(date) == 0; }
+    int hashCode() { return (year & 0xFFFFF800) ^ ((year << 11) + (month << 6) + day); }
+    String toString() {
+        int size = Math.abs(year);
+        String text = size < 1000 ? (year < 0 ? "-" : "") + ("" + (size + 10000)).substring(1) : (year > 9999 ? "+" : "") + year;
+        return text + "-" + Clocks.two(month) + "-" + Clocks.two(day);
+    }
+}
+
+/// A time of day without a date, such as 14:30.
+@Package("java.time") final class LocalTime implements Temporal, Comparable<LocalTime> {
+    static final LocalTime MIDNIGHT = new LocalTime(0), MIN = MIDNIGHT, NOON = new LocalTime(43_200_000_000_000L);
+    static final LocalTime MAX = new LocalTime(86_399_999_999_999L);
+    static final long DAY = 86_400_000_000_000L;
+
+    private final long nanos;
+    private LocalTime(long nanos) { this.nanos = nanos; }
+
+    static LocalTime now() { return Clocks.local().toLocalTime(); }
+    static LocalTime of(int hour, int minute) { return of(hour, minute, 0, 0); }
+    static LocalTime of(int hour, int minute, int second) { return of(hour, minute, second, 0); }
+    static LocalTime of(int hour, int minute, int second, int nano) {
+        Clocks.check("HourOfDay", hour, 0, 23);
+        Clocks.check("MinuteOfHour", minute, 0, 59);
+        Clocks.check("SecondOfMinute", second, 0, 59);
+        Clocks.check("NanoOfSecond", nano, 0, 999_999_999);
+        return new LocalTime((hour * 3600 + minute * 60 + second) * 1_000_000_000L + nano);
+    }
+    static LocalTime ofSecondOfDay(long second) { return new LocalTime(Clocks.check("SecondOfDay", second, 0, 86399) * 1_000_000_000L); }
+    static LocalTime ofNanoOfDay(long nano) {
+        Clocks.check("NanoOfDay", nano, 0, DAY - 1);
+        return new LocalTime(nano);
+    }
+    static LocalTime parse(CharSequence text) { return parse(text, DateTimeFormatter.ISO_LOCAL_TIME); }
+    static LocalTime parse(CharSequence text, String pattern) { return parse(text, DateTimeFormatter.ofPattern(pattern)); }
+    static LocalTime parse(CharSequence text, DateTimeFormatter format) { return format.read(text).time(); }
+
+    int getHour() { return (int) (nanos / 3_600_000_000_000L); }
+    int getMinute() { return (int) (nanos / 60_000_000_000L % 60); }
+    int getSecond() { return (int) (nanos / 1_000_000_000L % 60); }
+    int getNano() { return (int) (nanos % 1_000_000_000L); }
+    int toSecondOfDay() { return (int) (nanos / 1_000_000_000L); }
+    long toNanoOfDay() { return nanos; }
+    LocalTime withHour(int hour) { return of(hour, getMinute(), getSecond(), getNano()); }
+    LocalTime withMinute(int minute) { return of(getHour(), minute, getSecond(), getNano()); }
+    LocalTime withSecond(int second) { return of(getHour(), getMinute(), second, getNano()); }
+    LocalTime withNano(int nano) { return of(getHour(), getMinute(), getSecond(), nano); }
+
+    /// Past midnight, it starts again at 00:00.
+    LocalTime plus(long amount, ChronoUnit unit) {
+        if (unit.isDateBased()) throw unit.unsupported();
+        long size = unit.inNanos();
+        return new LocalTime(Math.floorMod(nanos + amount % (DAY / size) * size, DAY));
+    }
+    LocalTime minus(long amount, ChronoUnit unit) { return plus(-amount, unit); }
+    LocalTime plusHours(long n) { return plus(n, ChronoUnit.HOURS); }
+    LocalTime plusMinutes(long n) { return plus(n, ChronoUnit.MINUTES); }
+    LocalTime plusSeconds(long n) { return plus(n, ChronoUnit.SECONDS); }
+    LocalTime plusNanos(long n) { return plus(n, ChronoUnit.NANOS); }
+    LocalTime minusHours(long n) { return plusHours(-n); }
+    LocalTime minusMinutes(long n) { return plusMinutes(-n); }
+    LocalTime minusSeconds(long n) { return plusSeconds(-n); }
+    LocalTime minusNanos(long n) { return plusNanos(-n); }
+    LocalTime plus(Duration time) { return plusSeconds(time.getSeconds()).plusNanos(time.getNano()); }
+    LocalTime minus(Duration time) { return minusSeconds(time.getSeconds()).minusNanos(time.getNano()); }
+    LocalTime truncatedTo(ChronoUnit unit) {
+        if (unit == ChronoUnit.DAYS) return MIDNIGHT;
+        if (unit.isDateBased()) throw new UnsupportedTemporalTypeException("Unit is too large to be used for truncation");
+        return new LocalTime(nanos / unit.inNanos() * unit.inNanos());
+    }
+
+    boolean isSupported(ChronoUnit unit) { return unit.isTimeBased(); }
+    long until(Temporal end, ChronoUnit unit) {
+        LocalTime last = end instanceof LocalDateTime both ? both.toLocalTime() : end instanceof LocalTime time ? time : null;
+        if (last == null) throw new DateTimeException("Unable to obtain LocalTime from TemporalAccessor: " + end);
+        if (unit.isDateBased()) throw unit.unsupported();
+        return (last.nanos - nanos) / unit.inNanos();
+    }
+    LocalDateTime atDate(LocalDate date) { return LocalDateTime.of(date, this); }
+    /// For example `format("HH:mm")`.
+    String format(String pattern) { return format(DateTimeFormatter.ofPattern(pattern)); }
+    String format(DateTimeFormatter format) { return format.write(null, this); }
+
+    LocalTime operator+(Duration span) { return plus(span); }
+    LocalTime operator-(Duration span) { return minus(span); }
+    Duration operator-(LocalTime start) { return Duration.between(start, this); }
+    boolean operator<(LocalTime other) { return compareTo(other) < 0; }
+    int compareTo(LocalTime other) { return Long.compare(nanos, other.nanos); }
+    boolean isBefore(LocalTime other) { return nanos < other.nanos; }
+    boolean isAfter(LocalTime other) { return nanos > other.nanos; }
+    boolean equals(Object other) { return other instanceof LocalTime time && time.nanos == nanos; }
+    int hashCode() { return Long.hashCode(nanos); }
+    String toString() {
+        String text = Clocks.two(getHour()) + ":" + Clocks.two(getMinute());
+        if (nanos % 60_000_000_000L == 0) return text;
+        text += ":" + Clocks.two(getSecond());
+        return getNano() == 0 ? text : text + "." + Clocks.fraction(getNano()).substring(1);
+    }
+}
+
+/// A day and a time, such as 2026-12-31T23:59.
+@Package("java.time") final class LocalDateTime implements Temporal, Comparable<LocalDateTime> {
+    static final LocalDateTime MIN = new LocalDateTime(LocalDate.MIN, LocalTime.MIN);
+    static final LocalDateTime MAX = new LocalDateTime(LocalDate.MAX, LocalTime.MAX);
+
+    private final LocalDate date;
+    private final LocalTime time;
+    private LocalDateTime(LocalDate date, LocalTime time) {
+        this.date = date;
+        this.time = time;
+    }
+
+    static LocalDateTime now() { return Clocks.local(); }
+    static LocalDateTime of(LocalDate date, LocalTime time) {
+        Objects.requireNonNull(date, "date");
+        Objects.requireNonNull(time, "time");
+        return new LocalDateTime(date, time);
+    }
+    static LocalDateTime of(int year, int month, int day, int hour, int minute, int second = 0, int nano = 0) {
+        return new LocalDateTime(LocalDate.of(year, month, day), LocalTime.of(hour, minute, second, nano));
+    }
+    static LocalDateTime of(int year, Month month, int day, int hour, int minute, int second = 0, int nano = 0) {
+        return of(year, month.getValue(), day, hour, minute, second, nano);
+    }
+    /// So many seconds after the beginning of 1970.
+    static LocalDateTime ofSecond(long second, int nano) {
+        return new LocalDateTime(LocalDate.ofEpochDay(Math.floorDiv(second, 86400L)),
+            LocalTime.ofNanoOfDay(Math.floorMod(second, 86400L) * 1_000_000_000L + nano));
+    }
+    static LocalDateTime parse(CharSequence text) { return parse(text, DateTimeFormatter.ISO_LOCAL_DATE_TIME); }
+    static LocalDateTime parse(CharSequence text, String pattern) { return parse(text, DateTimeFormatter.ofPattern(pattern)); }
+    static LocalDateTime parse(CharSequence text, DateTimeFormatter format) {
+        var parts = format.read(text);
+        return of(parts.date(), parts.time());
+    }
+
+    LocalDate toLocalDate() { return date; }
+    LocalTime toLocalTime() { return time; }
+    int getYear() { return date.getYear(); }
+    int getMonthValue() { return date.getMonthValue(); }
+    Month getMonth() { return date.getMonth(); }
+    int getDayOfMonth() { return date.getDayOfMonth(); }
+    int getDayOfYear() { return date.getDayOfYear(); }
+    DayOfWeek getDayOfWeek() { return date.getDayOfWeek(); }
+    int getHour() { return time.getHour(); }
+    int getMinute() { return time.getMinute(); }
+    int getSecond() { return time.getSecond(); }
+    int getNano() { return time.getNano(); }
+    long second() { return date.toEpochDay() * 86400 + time.toSecondOfDay(); }
+
+    LocalDateTime withYear(int n) { return new LocalDateTime(date.withYear(n), time); }
+    LocalDateTime withMonth(int n) { return new LocalDateTime(date.withMonth(n), time); }
+    LocalDateTime withDayOfMonth(int n) { return new LocalDateTime(date.withDayOfMonth(n), time); }
+    LocalDateTime withDayOfYear(int n) { return new LocalDateTime(date.withDayOfYear(n), time); }
+    LocalDateTime withHour(int n) { return new LocalDateTime(date, time.withHour(n)); }
+    LocalDateTime withMinute(int n) { return new LocalDateTime(date, time.withMinute(n)); }
+    LocalDateTime withSecond(int n) { return new LocalDateTime(date, time.withSecond(n)); }
+    LocalDateTime withNano(int n) { return new LocalDateTime(date, time.withNano(n)); }
+    LocalDateTime truncatedTo(ChronoUnit unit) { return new LocalDateTime(date, time.truncatedTo(unit)); }
+
+    LocalDateTime plus(long amount, ChronoUnit unit) {
+        if (unit.isDateBased()) return new LocalDateTime(date.plus(amount, unit), time);
+        long size = unit.inNanos(), inDay = LocalTime.DAY / size;
+        long nanos = time.toNanoOfDay() + amount % inDay * size;
+        return new LocalDateTime(date.plusDays(amount / inDay + Math.floorDiv(nanos, LocalTime.DAY)),
+            LocalTime.ofNanoOfDay(Math.floorMod(nanos, LocalTime.DAY)));
+    }
+    LocalDateTime minus(long amount, ChronoUnit unit) { return plus(-amount, unit); }
+    LocalDateTime plusYears(long n) { return plus(n, ChronoUnit.YEARS); }
+    LocalDateTime plusMonths(long n) { return plus(n, ChronoUnit.MONTHS); }
+    LocalDateTime plusWeeks(long n) { return plus(n, ChronoUnit.WEEKS); }
+    LocalDateTime plusDays(long n) { return plus(n, ChronoUnit.DAYS); }
+    LocalDateTime plusHours(long n) { return plus(n, ChronoUnit.HOURS); }
+    LocalDateTime plusMinutes(long n) { return plus(n, ChronoUnit.MINUTES); }
+    LocalDateTime plusSeconds(long n) { return plus(n, ChronoUnit.SECONDS); }
+    LocalDateTime plusNanos(long n) { return plus(n, ChronoUnit.NANOS); }
+    LocalDateTime minusYears(long n) { return plusYears(-n); }
+    LocalDateTime minusMonths(long n) { return plusMonths(-n); }
+    LocalDateTime minusWeeks(long n) { return plusWeeks(-n); }
+    LocalDateTime minusDays(long n) { return plusDays(-n); }
+    LocalDateTime minusHours(long n) { return plusHours(-n); }
+    LocalDateTime minusMinutes(long n) { return plusMinutes(-n); }
+    LocalDateTime minusSeconds(long n) { return plusSeconds(-n); }
+    LocalDateTime minusNanos(long n) { return plusNanos(-n); }
+    LocalDateTime plus(Duration span) { return plusSeconds(span.getSeconds()).plusNanos(span.getNano()); }
+    LocalDateTime minus(Duration span) { return minusSeconds(span.getSeconds()).minusNanos(span.getNano()); }
+    LocalDateTime plus(Period span) { return new LocalDateTime(date.plus(span), time); }
+    LocalDateTime minus(Period span) { return new LocalDateTime(date.minus(span), time); }
+
+    boolean isSupported(ChronoUnit unit) { return true; }
+    long until(Temporal end, ChronoUnit unit) {
+        if (!(end instanceof LocalDateTime last)) {
+            throw new DateTimeException("Unable to obtain LocalDateTime from TemporalAccessor: " + end);
+        }
+        if (unit.isTimeBased()) {
+            long days = last.date.toEpochDay() - date.toEpochDay(), nanos = last.time.toNanoOfDay() - time.toNanoOfDay();
+            // Both parts count in the same direction, as the rest is cut off.
+            if (days > 0 && nanos < 0) {
+                days--;
+                nanos += LocalTime.DAY;
+            } else if (days < 0 && nanos > 0) {
+                days++;
+                nanos -= LocalTime.DAY;
+            }
+            return Math.addExact(Math.multiplyExact(days, LocalTime.DAY / unit.inNanos()), nanos / unit.inNanos());
+        }
+        LocalDate day = last.date;
+        if (day.isAfter(date) && last.time.isBefore(time)) day = day.minusDays(1);
+        else if (day.isBefore(date) && last.time.isAfter(time)) day = day.plusDays(1);
+        return date.until(day, unit);
+    }
+    /// For example `format("dd.MM.yyyy")`.
+    String format(String pattern) { return format(DateTimeFormatter.ofPattern(pattern)); }
+    String format(DateTimeFormatter format) { return format.write(date, time); }
+
+    LocalDateTime operator+(Duration span) { return plus(span); }
+    LocalDateTime operator-(Duration span) { return minus(span); }
+    LocalDateTime operator+(Period span) { return plus(span); }
+    LocalDateTime operator-(Period span) { return minus(span); }
+    Duration operator-(LocalDateTime start) { return Duration.between(start, this); }
+    boolean operator<(LocalDateTime other) { return compareTo(other) < 0; }
+    int compareTo(LocalDateTime other) {
+        int order = date.compareTo(other.date);
+        return order == 0 ? time.compareTo(other.time) : order;
+    }
+    boolean isBefore(LocalDateTime other) { return compareTo(other) < 0; }
+    boolean isAfter(LocalDateTime other) { return compareTo(other) > 0; }
+    boolean isEqual(LocalDateTime other) { return compareTo(other) == 0; }
+    boolean equals(Object other) { return other instanceof LocalDateTime both && compareTo(both) == 0; }
+    int hashCode() { return date.hashCode() ^ time.hashCode(); }
+    String toString() { return date + "T" + time; }
+}
+
+/// A moment, the same everywhere in the world. It is shown in UTC.
+@Package("java.time") final class Instant implements Temporal, Comparable<Instant> {
+    static final Instant EPOCH = new Instant(0, 0);
+    private final long second;
+    private final int nano;
+    private Instant(long second, int nano) {
+        this.second = second;
+        this.nano = nano;
+    }
+
+    static Instant now() { return ofEpochSecond(0, Clocks.now()); }
+    static Instant ofEpochSecond(long second) { return new Instant(second, 0); }
+    static Instant ofEpochSecond(long second, long nano) {
+        return new Instant(Math.addExact(second, Math.floorDiv(nano, 1_000_000_000L)), (int) Math.floorMod(nano, 1_000_000_000L));
+    }
+    static Instant ofEpochMilli(long milli) { return new Instant(Math.floorDiv(milli, 1000L), (int) Math.floorMod(milli, 1000L) * 1_000_000); }
+    static Instant parse(CharSequence text) {
+        String all = text.toString();
+        if (!all.endsWith("Z")) {
+            throw new DateTimeParseException("Text '" + all + "' could not be parsed at index " + all.length(), all, all.length());
+        }
+        LocalDateTime both = LocalDateTime.parse(all.substring(0, all.length() - 1));
+        return new Instant(both.second(), both.getNano());
+    }
+
+    long getEpochSecond() { return second; }
+    int getNano() { return nano; }
+    long toEpochMilli() { return Math.addExact(Math.multiplyExact(second, 1000L), (long) (nano / 1_000_000)); }
+
+    Instant plus(long amount, ChronoUnit unit) {
+        if (unit.ordinal() > ChronoUnit.DAYS.ordinal()) throw unit.unsupported();
+        if (unit.seconds > 0) return new Instant(Math.addExact(second, Math.multiplyExact(amount, unit.seconds)), nano);
+        long inSecond = 1_000_000_000L / unit.nanos;
+        return ofEpochSecond(Math.addExact(second, amount / inSecond), nano + amount % inSecond * unit.nanos);
+    }
+    Instant minus(long amount, ChronoUnit unit) { return plus(-amount, unit); }
+    Instant plus(Duration span) { return ofEpochSecond(Math.addExact(second, span.getSeconds()), (long) nano + span.getNano()); }
+    Instant minus(Duration span) { return ofEpochSecond(Math.subtractExact(second, span.getSeconds()), (long) nano - span.getNano()); }
+    Instant plusSeconds(long n) { return plus(n, ChronoUnit.SECONDS); }
+    Instant plusMillis(long n) { return plus(n, ChronoUnit.MILLIS); }
+    Instant plusNanos(long n) { return plus(n, ChronoUnit.NANOS); }
+    Instant minusSeconds(long n) { return plusSeconds(-n); }
+    Instant minusMillis(long n) { return plusMillis(-n); }
+    Instant minusNanos(long n) { return plusNanos(-n); }
+
+    boolean isSupported(ChronoUnit unit) { return unit.ordinal() <= ChronoUnit.DAYS.ordinal(); }
+    long until(Temporal end, ChronoUnit unit) {
+        if (!(end instanceof Instant last)) throw new DateTimeException("Unable to obtain Instant from TemporalAccessor: " + end);
+        if (!isSupported(unit)) throw unit.unsupported();
+        long seconds = last.second - second;
+        int nanos = last.nano - nano;
+        if (seconds > 0 && nanos < 0) {
+            seconds--;
+            nanos += 1_000_000_000;
+        } else if (seconds < 0 && nanos > 0) {
+            seconds++;
+            nanos -= 1_000_000_000;
+        }
+        if (unit.seconds > 0) return seconds / unit.seconds;
+        return Math.addExact(Math.multiplyExact(seconds, 1_000_000_000L / unit.nanos), (long) (nanos / unit.nanos));
+    }
+
+    Instant operator+(Duration span) { return plus(span); }
+    Instant operator-(Duration span) { return minus(span); }
+    Duration operator-(Instant start) { return Duration.between(start, this); }
+    boolean operator<(Instant other) { return compareTo(other) < 0; }
+    int compareTo(Instant other) { return second != other.second ? Long.compare(second, other.second) : nano - other.nano; }
+    boolean isBefore(Instant other) { return compareTo(other) < 0; }
+    boolean isAfter(Instant other) { return compareTo(other) > 0; }
+    boolean equals(Object other) { return other instanceof Instant moment && compareTo(moment) == 0; }
+    int hashCode() { return Long.hashCode(second) + 51 * nano; }
+    String toString() {
+        LocalDateTime both = LocalDateTime.ofSecond(second, nano);
+        String text = both.toLocalDate() + "T" + Clocks.two(both.getHour()) + ":" + Clocks.two(both.getMinute()) + ":" + Clocks.two(both.getSecond());
+        return (nano == 0 ? text : text + "." + Clocks.fraction(nano).substring(1)) + "Z";
+    }
+}
+
+/// How long something takes, in seconds and parts of them.
+@Package("java.time") final class Duration implements Comparable<Duration> {
+    static final Duration ZERO = new Duration(0, 0);
+    private final long seconds;
+    private final int nanos;
+    private Duration(long seconds, int nanos) {
+        this.seconds = seconds;
+        this.nanos = nanos;
+    }
+
+    static Duration ofSeconds(long seconds) { return new Duration(seconds, 0); }
+    static Duration ofSeconds(long seconds, long nanos) {
+        return new Duration(Math.addExact(seconds, Math.floorDiv(nanos, 1_000_000_000L)), (int) Math.floorMod(nanos, 1_000_000_000L));
+    }
+    static Duration ofDays(long days) { return ofSeconds(Math.multiplyExact(days, 86400L)); }
+    static Duration ofHours(long hours) { return ofSeconds(Math.multiplyExact(hours, 3600L)); }
+    static Duration ofMinutes(long minutes) { return ofSeconds(Math.multiplyExact(minutes, 60L)); }
+    static Duration ofMillis(long millis) { return ofSeconds(Math.floorDiv(millis, 1000L), Math.floorMod(millis, 1000L) * 1_000_000); }
+    static Duration ofNanos(long nanos) { return ofSeconds(0, nanos); }
+    static Duration of(long amount, ChronoUnit unit) { return ZERO.plus(amount, unit); }
+    static Duration between(Temporal from, Temporal to) {
+        if (from instanceof LocalDate) throw ChronoUnit.SECONDS.unsupported();
+        if (from instanceof Instant a && to instanceof Instant b) return ofSeconds(b.getEpochSecond() - a.getEpochSecond(), (long) b.getNano() - a.getNano());
+        if (from instanceof LocalDateTime a && to instanceof LocalDateTime b) return ofSeconds(b.second() - a.second(), (long) b.getNano() - a.getNano());
+        return ofNanos(from.until(to, ChronoUnit.NANOS));
+    }
+    /// Reads what `toString` writes, such as `PT1H30M`.
+    static Duration parse(CharSequence text) {
+        Matcher m = Pattern.compile("([-+]?)P(?:([-+]?[0-9]+)D)?(T(?:([-+]?[0-9]+)H)?(?:([-+]?[0-9]+)M)?(?:([-+]?[0-9]+)(?:[.,]([0-9]{0,9}))?S)?)?",
+            Pattern.CASE_INSENSITIVE).matcher(text);
+        if (m.matches() && !"T".equalsIgnoreCase(m.group(3)) && (m.group(2) != null || m.group(3) != null)) {
+            long seconds = whole(m.group(2)) * 86400 + whole(m.group(4)) * 3600 + whole(m.group(5)) * 60 + whole(m.group(6));
+            String part = m.group(7);
+            long nanos = part == null || part.isEmpty() ? 0 : Long.parseLong((part + "000000000").substring(0, 9));
+            if (m.group(6) != null && m.group(6).startsWith("-")) nanos = -nanos;
+            Duration all = ofSeconds(seconds, nanos);
+            return m.group(1).equals("-") ? all.negated() : all;
+        }
+        throw new DateTimeParseException("Text cannot be parsed to a Duration", text, 0);
+    }
+    private static long whole(String text) { return text == null ? 0 : Long.parseLong(text); }
+
+    long getSeconds() { return seconds; }
+    int getNano() { return nanos; }
+    boolean isZero() { return seconds == 0 && nanos == 0; }
+    boolean isNegative() { return seconds < 0; }
+    boolean isPositive() { return seconds > 0 || seconds == 0 && nanos > 0; }
+
+    Duration plus(Duration other) { return ofSeconds(Math.addExact(seconds, other.seconds), (long) nanos + other.nanos); }
+    Duration minus(Duration other) { return ofSeconds(Math.subtractExact(seconds, other.seconds), (long) nanos - other.nanos); }
+    Duration plus(long amount, ChronoUnit unit) {
+        if (unit.ordinal() > ChronoUnit.DAYS.ordinal()) throw new UnsupportedTemporalTypeException("Unit must not have an estimated duration");
+        if (unit.seconds > 0) return ofSeconds(Math.addExact(seconds, Math.multiplyExact(amount, unit.seconds)), nanos);
+        long inSecond = 1_000_000_000L / unit.nanos;
+        return ofSeconds(Math.addExact(seconds, amount / inSecond), nanos + amount % inSecond * unit.nanos);
+    }
+    Duration minus(long amount, ChronoUnit unit) { return plus(-amount, unit); }
+    Duration plusDays(long n) { return plus(n, ChronoUnit.DAYS); }
+    Duration plusHours(long n) { return plus(n, ChronoUnit.HOURS); }
+    Duration plusMinutes(long n) { return plus(n, ChronoUnit.MINUTES); }
+    Duration plusSeconds(long n) { return plus(n, ChronoUnit.SECONDS); }
+    Duration plusMillis(long n) { return plus(n, ChronoUnit.MILLIS); }
+    Duration plusNanos(long n) { return plus(n, ChronoUnit.NANOS); }
+    Duration minusDays(long n) { return plusDays(-n); }
+    Duration minusHours(long n) { return plusHours(-n); }
+    Duration minusMinutes(long n) { return plusMinutes(-n); }
+    Duration minusSeconds(long n) { return plusSeconds(-n); }
+    Duration minusMillis(long n) { return plusMillis(-n); }
+    Duration minusNanos(long n) { return plusNanos(-n); }
+    private bigint all() { return (bigint) seconds * 1_000_000_000L + nanos; }
+    private static Duration of(bigint nanos) {
+        bigint second = 1_000_000_000L;
+        return ofSeconds((nanos / second).longValueExact(), (nanos % second).longValueExact());
+    }
+    Duration multipliedBy(long by) { return of(all() * by); }
+    Duration dividedBy(long by) {
+        if (by == 0) throw new ArithmeticException("Cannot divide by zero");
+        return of(all() / by);
+    }
+    long dividedBy(Duration by) {
+        if (by.isZero()) throw new ArithmeticException("Cannot divide by zero");
+        return (all() / by.all()).longValueExact();
+    }
+    Duration negated() { return multipliedBy(-1); }
+    Duration abs() { return isNegative() ? negated() : this; }
+
+    long toDays() { return seconds / 86400; }
+    long toHours() { return seconds / 3600; }
+    long toMinutes() { return seconds / 60; }
+    long toSeconds() { return seconds; }
+    long toMillis() {
+        // What is cut off is cut off towards zero.
+        long s = seconds, n = nanos;
+        if (s < 0) {
+            s++;
+            n -= 1_000_000_000L;
+        }
+        return Math.addExact(Math.multiplyExact(s, 1000L), n / 1_000_000);
+    }
+    long toNanos() {
+        long s = seconds, n = nanos;
+        if (s < 0) {
+            s++;
+            n -= 1_000_000_000L;
+        }
+        return Math.addExact(Math.multiplyExact(s, 1_000_000_000L), n);
+    }
+    long toDaysPart() { return seconds / 86400; }
+    int toHoursPart() { return (int) (toHours() % 24); }
+    int toMinutesPart() { return (int) (toMinutes() % 60); }
+    int toSecondsPart() { return (int) (seconds % 60); }
+    int toMillisPart() { return nanos / 1_000_000; }
+    int toNanosPart() { return nanos; }
+
+    Duration operator+(Duration span) { return plus(span); }
+    Duration operator-(Duration span) { return minus(span); }
+    Duration operator*(long by) { return multipliedBy(by); }
+    Duration operator/(long by) { return dividedBy(by); }
+    boolean operator<(Duration other) { return compareTo(other) < 0; }
+    int compareTo(Duration other) { return seconds != other.seconds ? Long.compare(seconds, other.seconds) : nanos - other.nanos; }
+    boolean equals(Object other) { return other instanceof Duration span && compareTo(span) == 0; }
+    int hashCode() { return Long.hashCode(seconds) + 51 * nanos; }
+    String toString() {
+        if (isZero()) return "PT0S";
+        boolean isBorrowed = seconds < 0 && nanos > 0;
+        long whole = isBorrowed ? seconds + 1 : seconds, rest = whole % 60;
+        String text = "PT";
+        if (whole / 3600 != 0) text += whole / 3600 + "H";
+        if (whole % 3600 / 60 != 0) text += whole % 3600 / 60 + "M";
+        if (rest == 0 && nanos == 0) return text;
+        text += isBorrowed && rest == 0 ? "-0" : "" + rest;
+        if (nanos > 0) {
+            String part = "" + (seconds < 0 ? 2_000_000_000L - nanos : 1_000_000_000L + nanos);
+            int end = part.length();
+            while (part.charAt(end - 1) == '0') end--;
+            text += "." + part.substring(1, end);
+        }
+        return text + "S";
+    }
+}
+
+/// Years, months and days.
+@Package("java.time") final class Period {
+    static final Period ZERO = new Period(0, 0, 0);
+    private final int years, months, days;
+    private Period(int years, int months, int days) {
+        this.years = years;
+        this.months = months;
+        this.days = days;
+    }
+
+    static Period of(int years, int months, int days) { return new Period(years, months, days); }
+    static Period ofYears(int years) { return new Period(years, 0, 0); }
+    static Period ofMonths(int months) { return new Period(0, months, 0); }
+    static Period ofWeeks(int weeks) { return new Period(0, 0, Math.multiplyExact(weeks, 7)); }
+    static Period ofDays(int days) { return new Period(0, 0, days); }
+    static Period between(LocalDate from, LocalDate to) { return from.until(to); }
+    static Period parse(CharSequence text) {
+        Matcher m = Pattern.compile("([-+]?)P(?:([-+]?[0-9]+)Y)?(?:([-+]?[0-9]+)M)?(?:([-+]?[0-9]+)W)?(?:([-+]?[0-9]+)D)?",
+            Pattern.CASE_INSENSITIVE).matcher(text);
+        if (m.matches() && text.length() > 1 + m.group(1).length()) {
+            int sign = m.group(1).equals("-") ? -1 : 1;
+            return of(sign * whole(m.group(2)), sign * whole(m.group(3)), sign * (whole(m.group(4)) * 7 + whole(m.group(5))));
+        }
+        throw new DateTimeParseException("Text cannot be parsed to a Period", text, 0);
+    }
+    private static int whole(String text) { return text == null ? 0 : Integer.parseInt(text); }
+
+    int getYears() { return years; }
+    int getMonths() { return months; }
+    int getDays() { return days; }
+    long toTotalMonths() { return years * 12L + months; }
+    boolean isZero() { return years == 0 && months == 0 && days == 0; }
+    boolean isNegative() { return years < 0 || months < 0 || days < 0; }
+    Period plusYears(long n) { return of(Math.toIntExact(years + n), months, days); }
+    Period plusMonths(long n) { return of(years, Math.toIntExact(months + n), days); }
+    Period plusDays(long n) { return of(years, months, Math.toIntExact(days + n)); }
+    Period minusYears(long n) { return plusYears(-n); }
+    Period minusMonths(long n) { return plusMonths(-n); }
+    Period minusDays(long n) { return plusDays(-n); }
+    Period withYears(int n) { return of(n, months, days); }
+    Period withMonths(int n) { return of(years, n, days); }
+    Period withDays(int n) { return of(years, months, n); }
+    Period plus(Period other) { return plusYears(other.years).plusMonths(other.months).plusDays(other.days); }
+    Period minus(Period other) { return minusYears(other.years).minusMonths(other.months).minusDays(other.days); }
+    Period multipliedBy(int by) { return of(Math.multiplyExact(years, by), Math.multiplyExact(months, by), Math.multiplyExact(days, by)); }
+    Period negated() { return multipliedBy(-1); }
+    /// 1 year and 15 months become 2 years and 3 months.
+    Period normalized() { return of(Math.toIntExact(toTotalMonths() / 12), (int) (toTotalMonths() % 12), days); }
+
+    boolean equals(Object other) { return other instanceof Period p && p.years == years && p.months == months && p.days == days; }
+    int hashCode() { return years + Integer.rotateLeft(months, 8) + Integer.rotateLeft(days, 16); }
+    String toString() {
+        if (isZero()) return "P0D";
+        return "P" + (years == 0 ? "" : years + "Y") + (months == 0 ? "" : months + "M") + (days == 0 ? "" : days + "D");
+    }
+}
+
+/// What a formatter found in a text.
+final class TimeParts {
+    final String text;
+    private final boolean isStrict;
+    /// The numbers by the letters of the pattern; -1 where there is none.
+    private final HashMap<char, int> found = new HashMap<>();
+    TimeParts(String text, boolean isStrict) {
+        this.text = text;
+        this.isStrict = isStrict;
+    }
+
+    void put(char letter, int value) { found.put(letter, value); }
+    private int get(char letter, int instead) { return found.getOrDefault(letter, instead); }
+    private RuntimeException wrong(String why) {
+        return new DateTimeParseException("Text '" + text + "' could not be parsed: " + why, text, 0);
+    }
+
+    LocalDate date() {
+        if (!found.containsKey('y') || !(found.containsKey('M') && found.containsKey('d') || found.containsKey('D'))) {
+            throw wrong("Unable to obtain LocalDate from TemporalAccessor");
+        }
+        try {
+            LocalDate date;
+            if (found.containsKey('D')) {
+                date = LocalDate.ofYearDay(found['y'], found['D']);
+            } else {
+                int day = found['d'];
+                Clocks.check("MonthOfYear", found['M'], 1, 12);
+                if (day < 1 || day > 31) throw new DateTimeException("Invalid value for DayOfMonth (valid values 1 - 28/31): " + day);
+                LocalDate first = LocalDate.of(found['y'], found['M'], 1);
+                // As in Java, only the ISO formats refuse February 30th.
+                date = isStrict ? LocalDate.of(first.getYear(), first.getMonthValue(), day) : first.withDayOfMonth(Math.min(day, first.lengthOfMonth()));
+            }
+            int weekday = get('E', 0);
+            if (weekday > 0 && date.getDayOfWeek().getValue() != weekday) {
+                throw new DateTimeException("Conflict found: Field DayOfWeek " + date.getDayOfWeek().getValue()
+                    + " differs from DayOfWeek " + weekday + " derived from " + date);
+            }
+            return date;
+        } catch (DateTimeParseException e) {
+            throw e;
+        } catch (DateTimeException e) {
+            throw wrong(e.getMessage());
+        }
+    }
+    LocalTime time() {
+        int hour = get('H', -1);
+        if (hour < 0 && found.containsKey('k')) hour = found['k'] % 24;
+        int half = get('a', -1);
+        if (hour < 0 && half >= 0) {
+            if (found.containsKey('h')) {
+                try {
+                    Clocks.check("ClockHourOfAmPm", found['h'], 1, 12);
+                } catch (DateTimeException e) {
+                    throw wrong(e.getMessage());
+                }
+                hour = found['h'] % 12 + 12 * half;
+            } else if (found.containsKey('K')) {
+                hour = found['K'] + 12 * half;
+            }
+        }
+        if (hour < 0) throw wrong("Unable to obtain LocalTime from TemporalAccessor");
+        try {
+            return LocalTime.of(hour, get('m', 0), get('s', 0), get('n', 0));
+        } catch (DateTimeException e) {
+            throw wrong(e.getMessage());
+        }
+    }
+}
+
+/// Turns dates and times into text and back: `DateTimeFormatter.ofPattern("dd.MM.yyyy")`.
+@Package("java.time.format") final class DateTimeFormatter {
+    static final DateTimeFormatter ISO_LOCAL_DATE = new DateTimeFormatter("yyyy-MM-dd", true);
+    static final DateTimeFormatter ISO_DATE = ISO_LOCAL_DATE;
+    static final DateTimeFormatter ISO_LOCAL_TIME = new DateTimeFormatter("HH:mm[:ss[~]]", true);
+    static final DateTimeFormatter ISO_TIME = ISO_LOCAL_TIME;
+    static final DateTimeFormatter ISO_LOCAL_DATE_TIME = new DateTimeFormatter("yyyy-MM-dd'T'HH:mm[:ss[~]]", true);
+    static final DateTimeFormatter ISO_DATE_TIME = ISO_LOCAL_DATE_TIME;
+    static final DateTimeFormatter BASIC_ISO_DATE = new DateTimeFormatter("yyyyMMdd", true);
+
+    /// A letter that stands for a part of the time, or 0 for `text`, `[` or `]`.
+    private static final class Part {
+        char letter;
+        int count;
+        String text;
+    }
+    private final List<Part> parts = new ArrayList<>();
+    private final boolean isStrict;
+
+    static DateTimeFormatter ofPattern(String pattern) { return new DateTimeFormatter(pattern, false); }
+    static DateTimeFormatter ofPattern(String pattern, Locale locale) { return ofPattern(pattern); }
+    DateTimeFormatter withLocale(Locale locale) { return this; }
+
+    private DateTimeFormatter(String pattern, boolean isStrict) {
+        this.isStrict = isStrict;
+        int depth = 0;
+        for (int i = 0; i < pattern.length(); ) {
+            char c = pattern.charAt(i);
+            Part part = new Part();
+            parts.add(part);
+            if (Character.isLetter(c) && c < 128 || c == '~') {
+                int start = i;
+                while (i < pattern.length() && pattern.charAt(i) == c) i++;
+                part.count = i - start;
+                part.letter = c == 'u' ? 'y' : c == 'L' ? 'M' : c;
+                if ("yMdDEaHhKkmsSn~".indexOf(part.letter) < 0) {
+                    boolean isKnown = "GgqQYwWceVvzOXxAPNpB".indexOf(c) >= 0;
+                    throw new IllegalArgumentException((isKnown ? "Eer does not have this pattern letter: " : "Unknown pattern letter: ") + c);
+                }
+                int most = switch (part.letter) { case 'y' -> 19; case 'M', 'E' -> 5; case 'D' -> 3; case 'S' -> 9; case 'n' -> 19; case 'a' -> 1; default -> 2; };
+                if (part.count > most) throw new IllegalArgumentException("Too many pattern letters: " + c);
+            } else if (c == '\'') {
+                int end = i + 1;
+                var quoted = new StringBuilder();
+                while (true) {
+                    if (end >= pattern.length()) throw new IllegalArgumentException("Pattern ends with an incomplete string literal: " + pattern);
+                    if (pattern.charAt(end) == '\'') {
+                        if (end + 1 < pattern.length() && pattern.charAt(end + 1) == '\'') end++;
+                        else break;
+                    }
+                    quoted.append(pattern.charAt(end++));
+                }
+                part.text = quoted.length() == 0 ? "'" : quoted.toString();
+                i = end + 1;
+            } else {
+                if (c == '{' || c == '}' || c == '#') throw new IllegalArgumentException("Pattern includes reserved character: '" + c + "'");
+                if (c == '[') depth++;
+                if (c == ']' && --depth < 0) throw new IllegalArgumentException("Pattern invalid as it contains ] without previous [");
+                part.text = "" + c;
+                if (c == '[' || c == ']') part.count = -1;
+                i++;
+            }
+        }
+    }
+
+    String format(Temporal moment) {
+        if (moment instanceof LocalDate date) return write(date, null);
+        if (moment instanceof LocalTime time) return write(null, time);
+        if (moment instanceof LocalDateTime both) return write(both.toLocalDate(), both.toLocalTime());
+        throw new UnsupportedTemporalTypeException("Unsupported field: YearOfEra");
+    }
+
+    private static String padded(long value, int size) {
+        String digits = "" + Math.abs(value);
+        return (value < 0 ? "-" : "") + "0".repeat(Math.max(0, size - digits.length())) + digits;
+    }
+    String write(LocalDate date, LocalTime time) {
+        var out = new StringBuilder();
+        for (Part part : parts) {
+            if (part.letter == (char) 0) {
+                if (part.count == 0) out.append(part.text);
+                continue;
+            }
+            boolean isDate = "yMdDE".indexOf(part.letter) >= 0;
+            if (isDate ? date == null : time == null) {
+                String field = switch (part.letter) {
+                    case 'y' -> "YearOfEra";
+                    case 'M' -> "MonthOfYear";
+                    case 'd' -> "DayOfMonth";
+                    case 'D' -> "DayOfYear";
+                    case 'E' -> "DayOfWeek";
+                    case 'a' -> "AmPmOfDay";
+                    case 'H' -> "HourOfDay";
+                    case 'h' -> "ClockHourOfAmPm";
+                    case 'K' -> "HourOfAmPm";
+                    case 'k' -> "ClockHourOfDay";
+                    case 'm' -> "MinuteOfHour";
+                    case 's' -> "SecondOfMinute";
+                    default -> "NanoOfSecond";
+                };
+                throw new UnsupportedTemporalTypeException("Unsupported field: " + field);
+            }
+            int n = part.count;
+            switch (part.letter) {
+                case 'y' -> out.append(n == 2 ? Clocks.two(Math.floorMod(date.getYear(), 100)) : (n >= 4 && date.getYear() >= Math.pow(10, n) ? "+" : "") + padded(date.getYear(), n));
+                case 'M' -> out.append(n < 3 ? padded(date.getMonthValue(), n) : style(n).of(date.getMonth().name()));
+                case 'd' -> out.append(padded(date.getDayOfMonth(), n));
+                case 'D' -> out.append(padded(date.getDayOfYear(), n));
+                case 'E' -> out.append(style(Math.max(n, 3)).of(date.getDayOfWeek().name()));
+                case 'a' -> out.append(time.getHour() < 12 ? "AM" : "PM");
+                case 'H' -> out.append(padded(time.getHour(), n));
+                case 'h' -> out.append(padded((time.getHour() + 11) % 12 + 1, n));
+                case 'K' -> out.append(padded(time.getHour() % 12, n));
+                case 'k' -> out.append(padded((time.getHour() + 23) % 24 + 1, n));
+                case 'm' -> out.append(padded(time.getMinute(), n));
+                case 's' -> out.append(padded(time.getSecond(), n));
+                case 'S' -> out.append(padded(time.getNano(), 9).substring(0, n));
+                case 'n' -> out.append(padded(time.getNano(), n));
+                default -> {
+                    if (time.getNano() > 0) {
+                        String digits = padded(time.getNano(), 9);
+                        int end = 9;
+                        while (digits.charAt(end - 1) == '0') end--;
+                        out.append('.').append(digits, 0, end);
+                    }
+                }
+            }
+        }
+        return out.toString();
+    }
+    private static TextStyle style(int count) { return count == 3 ? TextStyle.SHORT : count == 4 ? TextStyle.FULL : TextStyle.NARROW; }
+
+    TimeParts read(CharSequence text) {
+        String all = text.toString();
+        var found = new TimeParts(all, isStrict);
+        int at = read(all, 0, 0, parts.size(), found);
+        if (at < 0) throw new DateTimeParseException("Text '" + all + "' could not be parsed at index " + ~at, all, ~at);
+        if (at < all.length()) {
+            throw new DateTimeParseException("Text '" + all + "' could not be parsed, unparsed text found at index " + at, all, at);
+        }
+        return found;
+    }
+    private static boolean isNumber(Part part) { return part.letter != (char) 0 && part.letter != 'a' && part.letter != 'E' && part.letter != '~' && !(part.letter == 'M' && part.count > 2); }
+
+    /// Where the text goes on after some parts, or `~at` if it does not fit at `at`.
+    private int read(String all, int at, int from, int to, TimeParts found) {
+        for (int i = from; i < to; i++) {
+            Part part = parts[i];
+            if (part.count < 0) {
+                if (part.text.equals("]")) continue;
+                int end = i, depth = 0;
+                do {
+                    if (parts[end].count < 0) depth += parts[end].text.equals("[") ? 1 : -1;
+                    end++;
+                } while (end < to && depth > 0);
+                int next = read(all, at, i + 1, end, found);
+                if (next >= 0) at = next;
+                i = end - 1;
+                continue;
+            }
+            if (part.letter == (char) 0) {
+                if (!all.startsWith(part.text, at)) return ~at;
+                at += part.text.length();
+                continue;
+            }
+            char letter = part.letter;
+            if (letter == '~') {
+                if (at >= all.length() || all.charAt(at) != '.') continue;
+                int start = ++at, nano = 0;
+                while (at < all.length() && at < start + 9 && Character.isDigit(all.charAt(at))) nano = nano * 10 + all.charAt(at++) - '0';
+                if (at == start) return ~start;
+                for (int k = at - start; k < 9; k++) nano *= 10;
+                found.put('n', nano);
+                continue;
+            }
+            if (!isNumber(part)) {
+                int next = at, count = letter == 'M' ? 12 : letter == 'E' ? 7 : 2;
+                for (int k = 0; k < count && next == at; k++) {
+                    String name = letter == 'a' ? (k == 0 ? "AM" : "PM") : style(Math.max(part.count, 3)).of(letter == 'M' ? Month.of(k + 1).name() : DayOfWeek.of(k + 1).name());
+                    if (!all.startsWith(name, at)) continue;
+                    next = at + name.length();
+                    found.put(letter, letter == 'a' ? k : k + 1);
+                }
+                if (next == at) return ~at;
+                at = next;
+                continue;
+            }
+            // One letter takes all digits there are, and more take as many as they are.
+            int least = part.count, most = part.count;
+            boolean isLast = i + 1 >= to || !isNumber(parts[i + 1]);
+            if (letter == 'y' && part.count != 2 && isLast) most = 10;
+            if (part.count == 1 && letter != 'S' && isLast) most = letter == 'y' ? 10 : 9;
+            int start = at;
+            boolean isMinus = letter == 'y' && at < all.length() && all.charAt(at) == '-' && part.count != 2;
+            boolean isPlus = letter == 'y' && at < all.length() && all.charAt(at) == '+' && part.count >= 4;
+            if (isMinus || isPlus) at++;
+            int first = at;
+            long value = 0;
+            while (at < all.length() && at - first < most && all.charAt(at) >= '0' && all.charAt(at) <= '9') value = value * 10 + all.charAt(at++) - '0';
+            if (at - first < least || value > 999_999_999) return ~start;
+            if (letter == 'y' && part.count >= 4 && !isMinus && isPlus != (at - first > part.count)) return ~start;
+            if (letter == 'y' && part.count == 2) value += 2000;
+            if (letter == 'S') {
+                for (int k = at - first; k < 9; k++) value *= 10;
+                letter = 'n';
+            }
+            found.put(letter, (int) (isMinus ? -value : value));
+        }
+        return at;
+    }
+}

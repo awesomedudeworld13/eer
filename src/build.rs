@@ -149,6 +149,8 @@ fn flags(options: &Options) -> Vec<String> {
         // Whole numbers wrap around, and floating point follows the source exactly.
         "-fwrapv",
         "-ffp-contract=off",
+        // Otherwise the speed of a small function depends on where the code before it happens to end.
+        "-falign-functions=64",
         // A loop that never ends is allowed. C may assume that there are none, and then runs on into
         // whatever code comes next.
         "-fno-finite-loops",

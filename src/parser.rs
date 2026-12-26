@@ -219,6 +219,10 @@ impl Parser {
         if let Tok::Kw(k) = self.tok() {
             d = d.help(format!("`{}` is a keyword and cannot be used as a name", k.text()));
         }
+        if self.at(P::LBracket) {
+            d = d.help("the length of an array in place goes after the name: `int data[4]`")
+                .help("a reference to an array has none: `int[] data = new int[4]`");
+        }
         self.fail(d)
     }
 
@@ -699,10 +703,11 @@ impl Parser {
         while !self.at(P::RParen) {
             if native && self.at(P::Ellipsis) {
                 let span = self.bump().span;
-                params.push(Param { name: Sym::new(""), span, ty: None, default: None, variadic: true });
+                params.push(Param { name: Sym::new(""), span, ty: None, default: None, variadic: true, is_final: false });
                 break;
             }
-            let is_volatile = self.modifiers()?.is_volatile;
+            let mods = self.modifiers()?;
+            let (is_volatile, is_final) = (mods.is_volatile, mods.is_final);
             let mut ty = self.ty()?;
             if is_volatile && !make_pointee_volatile(&mut ty) {
                 let d = Diagnostic::error(ty.span, "a parameter cannot be `volatile`")
@@ -719,7 +724,7 @@ impl Parser {
             let (name, span) = self.expect_name("a parameter name")?;
             let ty = self.dims_after_name(Some(ty))?;
             let default = if self.eat(P::Eq) { Some(self.expr()?) } else { None };
-            params.push(Param { name, span, ty, default, variadic });
+            params.push(Param { name, span, ty, default, variadic, is_final });
             if !self.eat(P::Comma) {
                 break;
             }
@@ -1360,7 +1365,7 @@ impl Parser {
             Ok(p.at(P::Colon))
         });
         if is_each {
-            self.modifiers()?;
+            let is_final = self.modifiers()?.is_final;
             let ty = if self.at_name("var") && matches!(self.tok_at(1), Tok::Ident(_)) {
                 self.bump();
                 None
@@ -1372,7 +1377,7 @@ impl Parser {
             let iter = self.expr()?;
             self.expect(P::RParen)?;
             let body = self.stmt()?;
-            return Ok(StmtKind::ForEach(Box::new(ForEach { ty, name, name_span, iter, body })));
+            return Ok(StmtKind::ForEach(Box::new(ForEach { ty, name, name_span, is_final, iter, body })));
         }
         let mut init = Vec::new();
         if !self.at(P::Semi) {
@@ -1434,14 +1439,14 @@ impl Parser {
         let mut catches = Vec::new();
         while self.eat_kw(Kw::Catch) {
             self.expect(P::LParen)?;
-            self.modifiers()?;
+            let is_final = self.modifiers()?.is_final;
             let mut types = vec![self.ty()?];
             while self.eat(P::Pipe) {
                 types.push(self.ty()?);
             }
             let (name, name_span) = self.expect_name("a name for the exception")?;
             self.expect(P::RParen)?;
-            catches.push(Catch { types, name, name_span, body: self.block()? });
+            catches.push(Catch { types, name, name_span, is_final, body: self.block()? });
         }
         let finally = if self.eat_kw(Kw::Finally) { Some(self.block()?) } else { None };
         if catches.is_empty() && finally.is_none() && resources.is_empty() {
@@ -1533,11 +1538,11 @@ impl Parser {
 
     fn pattern(&mut self) -> PResult<Pattern> {
         let start = self.span();
-        self.eat_kw(Kw::Final);
+        let is_final = self.eat_kw(Kw::Final);
         if self.at_name("var") && matches!(self.tok_at(1), Tok::Ident(_)) {
             self.bump();
             let (name, span) = self.expect_name("a name")?;
-            return Ok(Pattern::Var(name, span));
+            return Ok(Pattern::Var(name, span, is_final));
         }
         let ty = self.ty()?;
         if self.eat(P::LParen) {
@@ -1555,7 +1560,7 @@ impl Parser {
             Tok::Ident(s) if s.as_str() != "when" => Some((s, self.bump().span)),
             _ => None,
         };
-        Ok(Pattern::Type { ty, name })
+        Ok(Pattern::Type { ty, name, is_final })
     }
 
     /// `asm("code" : "=r"(output) : "r"(input) : "memory");`
@@ -2200,7 +2205,7 @@ impl Parser {
         let mut params = Vec::new();
         if self.eat(P::LParen) {
             while !self.at(P::RParen) {
-                self.modifiers()?;
+                let is_final = self.modifiers()?.is_final;
                 let untyped = matches!(self.tok(), Tok::Ident(_))
                     && matches!(self.tok_at(1), Tok::P(P::Comma | P::RParen));
                 let is_var = self.at_name("var") && matches!(self.tok_at(1), Tok::Ident(_));
@@ -2214,7 +2219,7 @@ impl Parser {
                 };
                 let (name, span) = self.expect_name("a parameter name")?;
                 let ty = self.dims_after_name(ty)?;
-                params.push(Param { name, span, ty, default: None, variadic: false });
+                params.push(Param { name, span, ty, default: None, variadic: false, is_final });
                 if !self.eat(P::Comma) {
                     break;
                 }
@@ -2222,7 +2227,7 @@ impl Parser {
             self.expect(P::RParen)?;
         } else {
             let (name, span) = self.expect_name("a parameter name")?;
-            params.push(Param { name, span, ty: None, default: None, variadic: false });
+            params.push(Param { name, span, ty: None, default: None, variadic: false, is_final: false });
         }
         self.expect(P::Arrow)?;
         let body = if self.at(P::LBrace) {

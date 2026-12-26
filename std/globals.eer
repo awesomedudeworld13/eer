@@ -1,0 +1,187 @@
+// The functions that can be called from anywhere, without a class: every method here is one.
+// `print` and `input` depend on the types around them, so the compiler takes care of those.
+
+@Package("eer") final class Globals {
+    // ----- threads -----
+
+    /// `multithread(1000, i -> ...)` calls the function with 0 to 999, on all processors at the same time,
+    /// and returns when everything is done.
+    static void multithread(int count, (int) -> void action) { Parallel.run(count, action); }
+
+    /// If the function gives a value, all of them come back as a list, in the usual order.
+    static <R> List<R> multithread(int count, (int) -> R make) { return Parallel.map(count, make); }
+
+    /// `multithread(names, name -> ...)` does the same with everything in a list or another collection.
+    static <T> void multithread(Collection<? extends T> items, (T) -> void action) {
+        List<T> all = new ArrayList<T>(items);
+        Parallel.run(all.size(), i -> action(all.get(i)));
+    }
+    static <T, R> List<R> multithread(Collection<? extends T> items, (T) -> R change) {
+        List<T> all = new ArrayList<T>(items);
+        return Parallel.map(all.size(), i -> change(all.get(i)));
+    }
+    static <T> void multithread(T[] items, (T) -> void action) { Parallel.run(items.length, i -> action(items[i])); }
+    static <T, R> List<R> multithread(T[] items, (T) -> R change) { return Parallel.map(items.length, i -> change(items[i])); }
+
+    /// `multithread(() -> load(), () -> draw())` does different things at the same time.
+    static void multithread(() -> void... jobs) { Parallel.run(jobs.length, 1, (from, to) -> jobs[from]()); }
+    static <R> List<R> multithread(() -> R... jobs) {
+        R[] results = new R[jobs.length];
+        Parallel.run(jobs.length, 1, (from, to) -> { results[from] = jobs[from](); });
+        return new ArrayList<R>(Arrays.asList(results));
+    }
+
+    /// Waits for a number of milliseconds.
+    static void sleep(long milliseconds) { Thread.sleep(milliseconds); }
+
+    /// Does something once, after a number of milliseconds. The program goes on meanwhile. The result
+    /// has a method `cancel()`.
+    static Timer after(long milliseconds, () -> void action) { return Timer.later(milliseconds, 0, action); }
+
+    /// Does something again and again, with so many milliseconds in between, until `cancel()`.
+    static Timer every(long milliseconds, () -> void action) { return Timer.later(milliseconds, milliseconds, action); }
+
+    // ----- lists and arrays -----
+    // `max(a, b)`, `sqrt(x)` and everything else in `Math` can be called without `Math.`, too.
+
+    /// Sorts a list or an array. The time is never worse than n log n, and what is equal keeps its order.
+    static <T extends Comparable<? super T>> void sort(T[] items) { Arrays.sort(items); }
+    static <T extends Comparable<? super T>> void sort(List<T> items) { items.sort(null); }
+    /// Sorts by a value: `sort(people, p -> p.age)`, or by comparing two: `sort(people, (a, b) -> b.age - a.age)`.
+    static <T> void sort(T[] items, Comparator<? super T> order) { Arrays.sort(items, order); }
+    static <T> void sort(List<T> items, Comparator<? super T> order) { items.sort(order); }
+
+    static <T> void reverse(T[] items) {
+        for (int i = 0, j = items.length - 1; i < j; i++, j--) {
+            T item = items[i];
+            items[i] = items[j];
+            items[j] = item;
+        }
+    }
+    static <T> void reverse(List<T> items) { Collections.reverse(items); }
+    static <T> void shuffle(T[] items) {
+        var source = ThreadLocalRandom.current();
+        for (int i = items.length - 1; i > 0; i--) {
+            int j = source.nextInt(i + 1);
+            T item = items[i];
+            items[i] = items[j];
+            items[j] = item;
+        }
+    }
+    static <T> void shuffle(List<T> items) { Collections.shuffle(items, ThreadLocalRandom.current()); }
+
+    static int sum(int[] numbers) { int sum = 0; for (int x : numbers) sum += x; return sum; }
+    static long sum(long[] numbers) { long sum = 0; for (long x : numbers) sum += x; return sum; }
+    static double sum(double[] numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
+    static int sum(Collection<int> numbers) { int sum = 0; for (int x : numbers) sum += x; return sum; }
+    static long sum(Collection<long> numbers) { long sum = 0; for (long x : numbers) sum += x; return sum; }
+    static double sum(Collection<double> numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
+    static int sum(Collection<Integer> numbers) { int sum = 0; for (int x : numbers) sum += x; return sum; }
+    static long sum(Collection<Long> numbers) { long sum = 0; for (long x : numbers) sum += x; return sum; }
+    static double sum(Collection<Double> numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
+
+    /// The largest or smallest item. An empty list or array is an error.
+    static <T extends Comparable<? super T>> T max(T[] items) { return best(items, (a, b) -> a.compareTo(b) > 0); }
+    static <T extends Comparable<? super T>> T min(T[] items) { return best(items, (a, b) -> a.compareTo(b) < 0); }
+    static <T extends Comparable<? super T>> T max(Collection<T> items) { return Collections.max(items); }
+    static <T extends Comparable<? super T>> T min(Collection<T> items) { return Collections.min(items); }
+    /// `max(people, p -> p.age)` is the oldest one.
+    static <T> T max(T[] items, Comparator<? super T> order) { return best(items, (a, b) -> order.compare(a, b) > 0); }
+    static <T> T min(T[] items, Comparator<? super T> order) { return best(items, (a, b) -> order.compare(a, b) < 0); }
+    static <T> T max(Collection<T> items, Comparator<? super T> order) { return Collections.max(items, order); }
+    static <T> T min(Collection<T> items, Comparator<? super T> order) { return Collections.min(items, order); }
+    private static <T> T best(T[] items, (T, T) -> boolean isBetter) {
+        if (items.length == 0) throw new NoSuchElementException("the array is empty");
+        T best = items[0];
+        for (int i = 1; i < items.length; i++) if (isBetter(items[i], best)) best = items[i];
+        return best;
+    }
+
+    /// Ends the program. A number other than 0 tells who started it that something went wrong.
+    static void exit(int code = 0) { System.exit(code); }
+
+    // ----- random numbers -----
+
+    /// From 0 up to, but not including, 1.
+    static double random() { return ThreadLocalRandom.current().nextDouble(); }
+    /// A whole number from the first to the last one; both are possible: `random(1, 6)` rolls a die.
+    static int random(int first, int last) {
+        if (first > last) throw wrongOrder(first, last);
+        var source = ThreadLocalRandom.current();
+        return last < Integer.MAX_VALUE ? source.nextInt(first, last + 1) : (int) source.nextLong(first, last + 1L);
+    }
+    static long random(long first, long last) {
+        if (first > last) throw wrongOrder(first, last);
+        var source = ThreadLocalRandom.current();
+        if (last < Long.MAX_VALUE) return source.nextLong(first, last + 1);
+        return first > Long.MIN_VALUE ? source.nextLong(first - 1, last) + 1 : source.nextLong();
+    }
+    /// Any number between the two.
+    static double random(double from, double to) {
+        if (from > to) throw wrongOrder(from, to);
+        return from == to ? from : ThreadLocalRandom.current().nextDouble(from, to);
+    }
+    /// One of these items.
+    static <T> T random(List<T> items) {
+        if (items.isEmpty()) throw new IllegalArgumentException("there is nothing to choose from: the list is empty");
+        return items.get(ThreadLocalRandom.current().nextInt(items.size()));
+    }
+    static <T> T random(T[] items) {
+        if (items.length == 0) throw new IllegalArgumentException("there is nothing to choose from: the array is empty");
+        return items[ThreadLocalRandom.current().nextInt(items.length)];
+    }
+    private static RuntimeException wrongOrder(Object from, Object to) {
+        return new IllegalArgumentException("the smaller number comes first, but this is random(" + from + ", " + to + ")");
+    }
+
+    // ----- files -----
+
+    /// The text in a file.
+    static String readFile(String path) { return Files.readString(path); }
+    /// The lines of a file, without the line ends.
+    static List<String> readLines(String path) { return Files.readAllLines(path); }
+    static byte[] readBytes(String path) { return Files.readAllBytes(path); }
+
+    /// Makes a file with this text, or replaces what is in it.
+    static void writeFile(String path, CharSequence text) { Files.writeString(path, text); }
+    /// Writes everything in a list on a line of its own.
+    static void writeFile(String path, Iterable<?> lines) { Files.writeString(path, together(lines)); }
+    static void writeFile(String path, byte[] bytes) { Files.write(Path.of(path), bytes); }
+
+    /// Adds to the end of a file, and makes it if there is none.
+    static void appendFile(String path, CharSequence text) { Files.writeString(path, text, StandardOpenOption.APPEND); }
+    static void appendFile(String path, Iterable<?> lines) { Files.writeString(path, together(lines), StandardOpenOption.APPEND); }
+    static void appendFile(String path, byte[] bytes) { Files.write(Path.of(path), bytes, StandardOpenOption.APPEND); }
+
+    private static String together(Iterable<?> lines) {
+        var all = new StringBuilder();
+        for (var line : lines) all.append(String.valueOf(line)).append('\n');
+        return all.toString();
+    }
+
+    /// Whether there is a file or a folder with this path.
+    static boolean fileExists(String path) { return Files.exists(path); }
+    /// Deletes a file or an empty folder. Tells whether there was one.
+    static boolean deleteFile(String path) { return Files.deleteIfExists(Path.of(path)); }
+    /// The paths of everything in a folder, in the order of the names.
+    static List<String> listFiles(String folder = "") {
+        var paths = new ArrayList<String>();
+        Files.list(Path.of(folder)).forEach(p -> { paths.add(p.toString()); });
+        return paths;
+    }
+
+    // ----- numbers and text -----
+
+    /// Rounds to a number of decimals: `round(3.14159, 2)` is 3.14. A 5 is rounded up.
+    static double round(double x, int places) {
+        return Double.isNaN(x) || Double.isInfinite(x) ? x : decimal.valueOf(x).round(places).doubleValue();
+    }
+    /// Text with values in it: `format("%.2f%%", 12.345)`.
+    static String format(String format, Object... values) { return String.format(format, values); }
+
+    // ----- dates and times -----
+
+    static LocalDate today() { return LocalDate.now(); }
+    /// The date and the time.
+    static LocalDateTime now() { return LocalDateTime.now(); }
+}

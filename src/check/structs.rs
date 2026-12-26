@@ -57,7 +57,7 @@ impl<'a> Checker<'a> {
                 self.members(c);
                 (0..self.class(c).fields.len()).any(|i| self.has_references(self.class(c).fields[i].ty))
             }
-            TyKind::Boxed(of) => self.has_references(of),
+            TyKind::Boxed(of) | TyKind::Fixed(of, _) => self.has_references(of),
             _ => self.types.is_ref(ty),
         }
     }

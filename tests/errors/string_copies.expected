@@ -1,0 +1,105 @@
+error: this would only change a copy
+ --> tests/errors/string_copies.eer:4:5
+  |
+4 |     val().append("x");
+  |     ^^^^^ this gives a copy of the `string`
+  = help: put the copy into a variable, change it there, and store it again
+
+error: this would only change a copy
+ --> tests/errors/string_copies.eer:5:5
+  |
+5 |     val()[0] = 'c';
+  |     ^^^^^ this gives a copy of the `string`
+  = help: put the copy into a variable, change it there, and store it again
+
+error: this would only change a copy
+ --> tests/errors/string_copies.eer:7:5
+  |
+7 |     list.get(0).append("x");
+  |     ^^^^^^^^^^^ this gives a copy of the `string`
+  = help: put the copy into a variable, change it there, and store it again
+
+error: this would only change a copy
+ --> tests/errors/string_copies.eer:8:5
+  |
+8 |     list.get(0)[0] = 'b';
+  |     ^^^^^^^^^^^ this gives a copy of the `string`
+  = help: put the copy into a variable, change it there, and store it again
+
+error: `f` is `final`, so its value cannot change
+  --> tests/errors/string_copies.eer:10:5
+   |
+10 |     f[0] = 'c';
+   |     ^^^^^^^^^^
+note: it is declared here
+ --> tests/errors/string_copies.eer:9:18
+  |
+9 |     final string f = "a";
+  |                  ^
+
+error: `f` is `final`, so its value cannot change
+  --> tests/errors/string_copies.eer:11:5
+   |
+11 |     f.append("x");
+   |     ^^^^^^^^^^^^^
+note: it is declared here
+ --> tests/errors/string_copies.eer:9:18
+  |
+9 |     final string f = "a";
+  |                  ^
+
+error: `String` has no method `append`
+  --> tests/errors/string_copies.eer:12:11
+   |
+12 |     "abc".append("x");
+   |           ^^^^^^
+   = help: a `String` never changes; make it a `string`, which can
+
+error: `name` is `final`, so its value cannot change
+  --> tests/errors/string_copies.eer:18:5
+   |
+18 |     h.name.append("x");
+   |     ^^^^^^^^^^^^^^^^^^
+note: it is declared here
+  --> tests/errors/string_copies.eer:14:29
+   |
+14 | class Holder { final string name = "n"; static final string ALL = "all"; string open = ""; Holder() { name.append("fine"); } }
+   |                             ^^^^
+
+error: `name` is `final`, so its value cannot change
+  --> tests/errors/string_copies.eer:19:5
+   |
+19 |     h.name[0] = 'x';
+   |     ^^^^^^^^^^^^^^^
+note: it is declared here
+  --> tests/errors/string_copies.eer:14:29
+   |
+14 | class Holder { final string name = "n"; static final string ALL = "all"; string open = ""; Holder() { name.append("fine"); } }
+   |                             ^^^^
+
+error: `Holder.ALL` is `final`, so its value cannot change
+  --> tests/errors/string_copies.eer:20:5
+   |
+20 |     Holder.ALL.clear();
+   |     ^^^^^^^^^^^^^^^^^^
+note: it is declared here
+  --> tests/errors/string_copies.eer:14:61
+   |
+14 | class Holder { final string name = "n"; static final string ALL = "all"; string open = ""; Holder() { name.append("fine"); } }
+   |                                                             ^^^
+
+error: this would only change a copy
+  --> tests/errors/string_copies.eer:22:5
+   |
+22 |     part().s.append("x");
+   |     ^^^^^^ this gives a copy of the `Part`
+   = help: put the copy into a variable, change it there, and store it again
+
+error: this would only change a copy
+  --> tests/errors/string_copies.eer:23:5
+   |
+23 |     new HashMap<int, string>().get(1).append("x");
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this gives a copy of the `Nullable<string>`
+   = help: put the copy into a variable, change it there, and store it again
+
+12 errors

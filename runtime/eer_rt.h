@@ -54,6 +54,7 @@ typedef struct EerType {
     u32 size;        /* bytes of the fixed part, with the pointer to the type */
     u32 elem_size;   /* arrays: bytes per element */
     u8 kind;
+    void (*share)(void *elements, i64 n); /* arrays: called for copies of elements that have a `string` */
     u32 elem_test;   /* arrays: elements must have this bit of `is`, counted from 1; 0 if all fit */
     u32 ref_count;   /* length of `refs` */
     const u32 *refs; /* offsets in the object or, for arrays, in one element */
@@ -80,6 +81,9 @@ EER_INLINE i32 eer_len(const void *array) { return EER_LIKELY(array != NULL) ? E
 /* An element sits in a struct of its own, which tells the C compiler that it is no field. */
 #define EER_ELEM(T, name) struct E_##name { T v; };
 #define EER_AT(name, array, i) (((struct E_##name *) EER_DATA(array))[(size_t) (u32) (i)].v)
+
+/* The same for a 64-bit index that is known to be right. */
+#define EER_AT_KNOWN(name, array, i) (((struct E_##name *) EER_DATA(array))[i].v)
 
 /* Numbers that can be `null`. */
 #define EER_NULLABLE(T)            \
@@ -210,6 +214,8 @@ EER_NORETURN void eer_throw(void *exception);
 EER_NORETURN void eer_throw_null(const char *message);
 /* An array that is `null` ends up here too; `what` is how the program calls it. */
 EER_NORETURN void eer_throw_index(const void *array, i32 index, const char *what);
+/* The same for one that is stored in place. */
+EER_NORETURN void eer_throw_index_of(i32 index, i32 length);
 EER_NORETURN void eer_throw_cast(const void *object, const char *to);
 EER_NORETURN void eer_throw_store(const void *object);
 /* A `Shape[]` may in fact be a `Circle[]`, which only takes circles. */
@@ -305,6 +311,7 @@ EER_INLINE i32 eer_String_length(const EerString *s) { return eer_string_length(
 EER_INLINE i32 eer_String_byteSize(const EerString *s) { return eer_string_size(s); }
 EER_INLINE i32 eer_String_byteAt(const EerString *s, i32 i) { return s->data[i]; }
 u32 eer_string_char_at(const EerString *s, i32 i);
+#define EER_IS_ASCII(s) (eer_string_length(s) == eer_string_size(s))
 EER_INLINE u32 eer_String_charAt(const EerString *s, i32 i) {
     if (EER_LIKELY((u32) i < (u32) eer_string_length(s) && eer_string_length(s) == eer_string_size(s))) {
         return s->data[i];
@@ -335,12 +342,45 @@ u32 eer_bytes_decode(const void *bytes, i32 at);
 void eer_bytes_reverse(void *bytes, i32 size, bool ascii);
 i32 eer_bytes_find(const void *bytes, i32 size, i32 from, const EerString *part);
 i32 eer_bytes_findLast(const void *bytes, i32 size, i32 from, const EerString *part);
+bool eer_bytes_same(const void *a, i32 size, const void *b, i32 other_size);
+bool eer_bytes_are(const void *bytes, i32 size, const EerString *text);
+i32 eer_bytes_hash(const void *bytes, i32 size);
 i32 eer_String_findLineEnd(const EerString *s, i32 from);
 i32 eer_String_compareParts(const EerString *a, i32 a_at, const EerString *b, i32 b_at, i32 count, bool fold);
 i32 eer_String_byteOf(const EerString *s, i32 index);
 EerString *eer_String_replaceAllText(const EerString *s, const EerString *from, const EerString *to);
 EerString *eer_String_fromBytes(const void *bytes, i32 from, i32 to);
-void eer_String_copyBytes(const EerString *s, void *to, i32 at);
+/* Copies up to 16 bytes, without the call that `memcpy` needs for a size that is not constant. */
+EER_INLINE void eer_copy_short(u8 *to, const u8 *from, size_t size) {
+    if (size >= 8) {
+        u64 a, b;
+        __builtin_memcpy(&a, from, 8);
+        __builtin_memcpy(&b, from + size - 8, 8);
+        __builtin_memcpy(to, &a, 8);
+        __builtin_memcpy(to + size - 8, &b, 8);
+    } else if (size >= 4) {
+        u32 a, b;
+        __builtin_memcpy(&a, from, 4);
+        __builtin_memcpy(&b, from + size - 4, 4);
+        __builtin_memcpy(to, &a, 4);
+        __builtin_memcpy(to + size - 4, &b, 4);
+    } else if (size) {
+        u8 a = from[0], b = from[size / 2], c = from[size - 1];
+        to[0] = a;
+        to[size / 2] = b;
+        to[size - 1] = c;
+    }
+}
+
+void eer_string_copy_bytes(const EerString *s, void *to, i32 at);
+EER_INLINE void eer_String_copyBytes(const EerString *s, void *to, i32 at) {
+    i32 size = eer_string_size(s);
+    if (EER_LIKELY(size <= 16 && at >= 0 && at <= EER_LENGTH(to) - size)) {
+        eer_copy_short((u8 *) EER_DATA(to) + at, s->data, (size_t) size);
+    } else {
+        eer_string_copy_bytes(s, to, at);
+    }
+}
 void eer_String_copyPart(const EerString *s, i32 from, i32 to, void *bytes, i32 at);
 /* These write into an array of bytes that is large enough, and return how many bytes they wrote. */
 i32 eer_char_encode(void *to, i32 at, u32 c);
@@ -429,6 +469,10 @@ EER_INLINE i64 eer_Math_multiplyHigh(i64 a, i64 b) { return (i64) (((__int128) a
 
 i64 eer_System_currentTimeMillis(void);
 i64 eer_System_nanoTime(void);
+i64 eer_wall_nanos(void);
+EerString *eer_environment(i32 index);
+i64 eer_gc_memory(i32 what);
+i32 eer_zone_offset(i64 second);
 EerString *eer_System_getenv(EerString *name);
 void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count);
 

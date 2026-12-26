@@ -310,7 +310,7 @@
     static Executor delayedExecutor(long delay, TimeUnit unit) { return task -> after(delay, unit, () -> pool().execute(task)); }
 }
 
-/// Loops that use all processors: `Parallel.run(images.size(), i -> resize(images[i]))`.
+/// What is behind `multithread(...)`, which uses all processors, and more for special cases.
 ///
 /// The calls happen in any order and at the same time, so they should not change the same things.
 @Package("eer") final class Parallel {
@@ -321,7 +321,11 @@
 
     /// Calls `action` with every number from 0 up to `count`, and returns when all calls are done. If one
     /// throws something, the rest does not begin, and this throws it, too.
-    static void run(int count, (int) -> void action) { run(count, 1, (from, to) -> { for (int i = from; i < to; i++) action(i); }); }
+    static void run(int count, (int) -> void action) {
+        // Every thread comes back for more often enough to even out calls that take longer than others,
+        // but not after each one, which would take longer than a short call itself.
+        run(count, Math.max(1, count / (threadCount() * 32)), (from, to) -> { for (int i = from; i < to; i++) action(i); });
+    }
 
     /// Calls `action` with ranges of up to `size` numbers. That is better if a single one is little work.
     static void run(int count, int size, (int, int) -> void action) {
@@ -339,7 +343,7 @@
 
     /// The results of `make` for every number from 0 up to `count`, in this order.
     static <T> List<T> map(int count, (int) -> T make) {
-        T[] results = new T[count];
+        T[] results = new T[Math.max(count, 0)];
         run(count, i -> { results[i] = make(i); });
         return new ArrayList<T>(Arrays.asList(results));
     }

@@ -184,13 +184,12 @@ many.add("maxDepth", 2, 4, 6);
 print(many.fit(data).score(data));
 ```
 
-`Parallel` does the same for your own code:
+[`multithread`](threads.md#multithread) does the same for your own code:
 
 ```java
 double[] squares = new double[1000];
-Parallel.run(squares.length, i -> { squares[i] = i * i; });
-print(Parallel.sum(1000, i -> squares[i]));
-print(Parallel.map(4, i -> "part " + i));
+multithread(squares.length, i -> { squares[i] = i * i; });
+print(multithread(4, i -> "part " + i));
 
 Parallel.threads = 2;                              // for all of the above; 0 means all processors
 ```

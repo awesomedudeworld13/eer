@@ -197,6 +197,9 @@ impl<'a> Gen<'a> {
             };
             let class = self.program.array_classes.get(&ty);
             let mut parts = class.map_or(String::new(), |c| self.class_parts(*c));
+            if self.has_text(elem) {
+                let _ = write!(parts, ", .share = {}", self.share_elements(elem));
+            }
             // What may be stored in it, for code that only knows it as an array of something else.
             let test = self.program.class_for(elem).and_then(|c| self.live.tests.get(&c));
             if let (Some(n), true) = (test, self.live.checks_elems && elem != Ty::OBJECT && self.program.types.is_ref(elem)) {

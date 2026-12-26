@@ -21,13 +21,14 @@ impl<'a> Gen<'a> {
             TyKind::Struct(c) => self.struct_name(*c),
             TyKind::Boxed(s) => format!("{}n", self.value_type(*s)),
             TyKind::Ptr(..) => format!("p{}", ty.0),
+            TyKind::Fixed(..) => format!("fixed{}", ty.0),
             kind => unreachable!("not a value with a type of its own: {kind:?}"),
         }
     }
 
     pub(super) fn has_own_type(&self, ty: Ty) -> bool {
         match self.program.types.kind(ty) {
-            TyKind::Struct(_) => true,
+            TyKind::Struct(_) | TyKind::Fixed(..) => true,
             TyKind::Boxed(s) => self.has_own_type(*s),
             _ => false,
         }
@@ -79,6 +80,10 @@ impl<'a> Gen<'a> {
                 if parts.is_empty() {
                     parts.push_str("    char nothing;\n");
                 }
+            }
+            TyKind::Fixed(elem, n) => {
+                self.define(elem, done, out);
+                let _ = writeln!(parts, "    {} v[{n}];", self.cty(elem));
             }
             TyKind::Boxed(s) => {
                 self.define(s, done, out);
@@ -148,6 +153,10 @@ impl<'a> Gen<'a> {
                     }
                     return (align_up(size.max(1), align), align);
                 }
+                TyKind::Fixed(elem, n) => {
+                    let (size, align) = self.layout(*elem);
+                    return (size * n, align);
+                }
                 TyKind::Boxed(value) => {
                     let (size, align) = self.layout(*value);
                     return (align_up(size + 1, align), align);
@@ -179,6 +188,12 @@ impl<'a> Gen<'a> {
                 parts.collect::<Option<Vec<_>>>().map(|parts| parts.concat())
             }
             TyKind::Boxed(value) => inside(".value".into(), *value),
+            TyKind::Fixed(elem, n) => {
+                let each = self.ref_paths(*elem)?;
+                // Beyond the limit, how many there are makes no difference.
+                let count = if each.is_empty() { 0 } else { (*n as usize).min(MAX_REFS + 1) };
+                Some((0..count).flat_map(|i| each.iter().map(move |rest| format!(".v[{i}]{rest}"))).collect())
+            }
             TyKind::Ptr(..) => None,
             _ => Some(Vec::new()),
         }
@@ -196,6 +211,70 @@ impl<'a> Gen<'a> {
             0 => format!(".kind = EER_KIND_{kind}"),
             n if n > MAX_REFS => ".kind = EER_KIND_CONSERVATIVE".into(),
             n => format!(".kind = EER_KIND_{kind}, .ref_count = {n}, .refs = (const u32[]) {{{}}}", all.join(", ")),
+        }
+    }
+
+    // ----- copies of text -----
+
+    /// Whether a value has a `string` in it. Two copies of that use the same text until one of them
+    /// changes it, so every copy has to mark the text as shared.
+    pub(super) fn has_text(&self, ty: Ty) -> bool {
+        match self.program.types.kind(ty) {
+            TyKind::Struct(c) if Some(*c) == self.program.string => true,
+            TyKind::Struct(c) => self.members(*c).into_iter().any(|m| self.has_text(self.member_type(m).1)),
+            TyKind::Boxed(of) | TyKind::Fixed(of, _) => self.has_text(*of),
+            _ => false,
+        }
+    }
+
+    /// The function that copies such a value from a place.
+    pub(super) fn copy_function(&self, ty: Ty) -> String {
+        self.copied.borrow_mut().insert(ty);
+        format!("copy_{}", self.elem_name(ty))
+    }
+
+    /// The one that marks the text in elements of an array, after they were copied.
+    pub(super) fn share_elements(&self, ty: Ty) -> String {
+        self.copied.borrow_mut().insert(ty);
+        format!("share_{}", self.elem_name(ty))
+    }
+
+    pub(super) fn copy_functions(&self, out: &mut String) {
+        for &ty in self.copied.borrow().iter() {
+            let (name, cty) = (self.elem_name(ty), self.cty(ty));
+            let mut marks = String::new();
+            self.mark_text(ty, "v", 0, &mut marks);
+            let _ = writeln!(out, "EER_INLINE {cty} copy_{name}(const {cty} *from) {{\n    {cty} v = *from;\n{marks}    return v;\n}}");
+            let _ = writeln!(
+                out,
+                "static void share_{name}(void *elements, i64 n) {{\n    for (i64 i = 0; i < n; i++) copy_{name}(({cty}*) elements + i);\n}}"
+            );
+        }
+    }
+
+    fn mark_text(&self, ty: Ty, place: &str, depth: usize, out: &mut String) {
+        match *self.program.types.kind(ty) {
+            _ if !self.has_text(ty) => {}
+            TyKind::Struct(c) if Some(c) == self.program.string => {
+                let field = Member::Field(c, 0);
+                let text = format!("{place}.{}", self.member_name(field));
+                let class = self.program.types.class_of(self.member_type(field).1).expect("the class of the text");
+                let i = self.class(class).fields.iter().position(|f| f.name.as_str() == "isShared").unwrap();
+                let flag = self.member(&text, Member::Field(class, i as u32));
+                let _ = writeln!(out, "    if ({text}) {flag} = true;");
+            }
+            TyKind::Struct(c) => {
+                for m in self.members(c) {
+                    self.mark_text(self.member_type(m).1, &format!("{place}.{}", self.member_name(m)), depth, out);
+                }
+            }
+            TyKind::Boxed(of) => self.mark_text(of, &format!("{place}.value"), depth, out),
+            TyKind::Fixed(of, n) => {
+                let _ = writeln!(out, "    for (i32 i{depth} = 0; i{depth} < {n}; i{depth}++) {{");
+                self.mark_text(of, &format!("{place}.v[i{depth}]"), depth + 1, out);
+                out.push_str("    }\n");
+            }
+            _ => {}
         }
     }
 
