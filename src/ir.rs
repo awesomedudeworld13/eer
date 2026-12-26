@@ -235,6 +235,8 @@ pub enum ExprKind {
     Block(Vec<Stmt>, Box<Expr>),
     /// The number of bytes that a value of the type takes up.
     Size(Ty),
+    /// Whether a method may change the struct it is called on. That is only known at the end.
+    ChangesThis(FuncId),
 }
 
 #[derive(Debug, Clone)]
@@ -346,6 +348,17 @@ impl Expr {
         is_in_place.then_some(of)
     }
 
+    /// The same as `root`, to put something else there.
+    pub fn root_mut(&mut self, types: &Types) -> &mut Expr {
+        if self.whole(types).is_none() {
+            return self;
+        }
+        match &mut self.kind {
+            ExprKind::Field(of, ..) | ExprKind::Index(of, _) | ExprKind::Unwrap(of) => of.root_mut(types),
+            _ => unreachable!("it is a part of something"),
+        }
+    }
+
     /// The variable, element or memory that this is a part of. A change of the part changes
     /// that as well: `line` for `line.from.x`.
     pub fn root(&self, types: &Types) -> &Expr {
@@ -417,7 +430,7 @@ pub fn walk<'a>(stmts: &'a [Stmt], f: &mut dyn FnMut(Node<'a>)) {
 fn walk_expr<'a>(e: &'a Expr, f: &mut dyn FnMut(Node<'a>)) {
     f(Node::Expr(e));
     match &e.kind {
-        ExprKind::Const(_) | ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Size(_) => {}
+        ExprKind::Const(_) | ExprKind::Local(_) | ExprKind::Global(_) | ExprKind::Size(_) | ExprKind::ChangesThis(_) => {}
         ExprKind::Unary(_, a)
         | ExprKind::Cast(a)
         | ExprKind::Upcast(a)

@@ -490,13 +490,22 @@ impl Parser {
             }
         }
 
-        let is_var = self.at_name("var") && matches!(self.tok_at(1), Tok::Ident(_));
+        let is_var = self.at_auto();
         let mut ty = if is_var {
             self.bump();
             None
         } else {
             Some(self.ty()?)
         };
+        if self.at(P::Amp) && matches!(self.tok_at(1), Tok::Ident(_)) {
+            let d = match self.tok_at(2) {
+                Tok::P(P::LParen) => Diagnostic::error(self.span(), "a function cannot return a reference")
+                    .help("objects are never copied; return numbers and structs as values"),
+                _ => Diagnostic::error(self.span(), "only local variables and parameters can be references")
+                    .help("a field can hold an object, which is never copied"),
+            };
+            return self.fail(d);
+        }
         // `volatile int* p` points at a volatile int, as in C.
         if let (true, Some(t)) = (mods.is_volatile, &mut ty) {
             if make_pointee_volatile(t) {
@@ -703,7 +712,7 @@ impl Parser {
         while !self.at(P::RParen) {
             if native && self.at(P::Ellipsis) {
                 let span = self.bump().span;
-                params.push(Param { name: Sym::new(""), span, ty: None, default: None, variadic: true, is_final: false });
+                params.push(Param { name: Sym::new(""), span, ty: None, default: None, variadic: true, is_final: false, by_ref: false });
                 break;
             }
             let mods = self.modifiers()?;
@@ -714,7 +723,16 @@ impl Parser {
                     .help("a pointer can point at something `volatile`: `volatile int* p`");
                 return self.fail(d);
             }
+            let by_ref = self.eat(P::Amp);
             let variadic = self.eat(P::Ellipsis);
+            if let (true, Tok::P(P::Eq)) = (by_ref, self.tok_at(1)) {
+                let d = Diagnostic::error(self.span(), "a reference has no default value")
+                    .help("the caller has to say which variable it means");
+                return self.fail(d);
+            }
+            if by_ref && variadic {
+                return self.fail(Diagnostic::error(ty.span, "`...` takes values, not references"));
+            }
             if !matches!(self.tok(), Tok::Ident(_)) && matches!(self.tok(), Tok::P(P::Comma | P::RParen)) {
                 // `f(x)` where a type was expected: most likely the type is missing.
                 let d = Diagnostic::error(ty.span, "a parameter needs a type and a name")
@@ -724,7 +742,7 @@ impl Parser {
             let (name, span) = self.expect_name("a parameter name")?;
             let ty = self.dims_after_name(Some(ty))?;
             let default = if self.eat(P::Eq) { Some(self.expr()?) } else { None };
-            params.push(Param { name, span, ty, default, variadic, is_final });
+            params.push(Param { name, span, ty, default, variadic, is_final, by_ref });
             if !self.eat(P::Comma) {
                 break;
             }
@@ -1282,15 +1300,38 @@ impl Parser {
             let is_type = p != Prim::Void || *next == Tok::P(P::Star);
             return is_type && !matches!(next, Tok::P(P::ColonColon | P::Dot | P::LParen));
         }
+        if self.at_auto() {
+            return true;
+        }
         self.looks_like(|p| {
             p.ty()?;
-            Ok(matches!(p.tok(), Tok::Ident(_)))
+            Ok(matches!(p.tok(), Tok::Ident(_)) || p.at_reference())
         })
+    }
+
+    /// `var x`, or the same as `auto x` and `auto& x`.
+    fn at_auto(&self) -> bool {
+        let is_word = self.at_name("var") || self.at_name("auto");
+        is_word
+            && match self.tok_at(1) {
+                Tok::Ident(_) => true,
+                Tok::P(P::Amp) => {
+                    matches!(self.tok_at(2), Tok::Ident(_)) && matches!(self.tok_at(3), Tok::P(P::Eq | P::Colon | P::Semi))
+                }
+                _ => false,
+            }
+    }
+
+    /// The `& x =` of `int& x = values[i];`. Nobody writes `a & b = c;` or `a & b;`.
+    fn at_reference(&self) -> bool {
+        self.at(P::Amp)
+            && matches!(self.tok_at(1), Tok::Ident(_))
+            && matches!(self.tok_at(2), Tok::P(P::Eq | P::Semi))
     }
 
     fn local_var(&mut self) -> PResult<VarDecl> {
         let mods = self.modifiers()?;
-        let ty = if self.at_name("var") && matches!(self.tok_at(1), Tok::Ident(_)) {
+        let ty = if self.at_auto() {
             self.bump();
             None
         } else {
@@ -1305,10 +1346,12 @@ impl Parser {
         };
         let mut vars = Vec::new();
         loop {
+            // As in C++, the `&` belongs to one name: `int& a = x, b = 1;`.
+            let by_ref = self.eat(P::Amp);
             let (name, span) = self.expect_name("a variable name")?;
             let ty = self.dims_after_name(ty.clone())?;
             let init = if self.eat(P::Eq) { Some(self.initializer()?) } else { None };
-            vars.push(Declarator { name, span, ty, init });
+            vars.push(Declarator { name, span, ty, init, by_ref });
             if !self.eat(P::Comma) {
                 break;
             }
@@ -1356,28 +1399,30 @@ impl Parser {
         self.bump();
         let is_each = self.looks_like(|p| {
             p.modifiers()?;
-            if !(p.at_name("var") && matches!(p.tok_at(1), Tok::Ident(_))) {
+            if !p.at_auto() {
                 p.ty()?;
             } else {
                 p.bump();
             }
+            p.eat(P::Amp);
             p.expect_name("")?;
             Ok(p.at(P::Colon))
         });
         if is_each {
             let is_final = self.modifiers()?.is_final;
-            let ty = if self.at_name("var") && matches!(self.tok_at(1), Tok::Ident(_)) {
+            let ty = if self.at_auto() {
                 self.bump();
                 None
             } else {
                 Some(self.ty()?)
             };
+            let by_ref = self.eat(P::Amp);
             let (name, name_span) = self.expect_name("a variable name")?;
             self.expect(P::Colon)?;
             let iter = self.expr()?;
             self.expect(P::RParen)?;
             let body = self.stmt()?;
-            return Ok(StmtKind::ForEach(Box::new(ForEach { ty, name, name_span, is_final, iter, body })));
+            return Ok(StmtKind::ForEach(Box::new(ForEach { ty, by_ref, name, name_span, is_final, iter, body })));
         }
         let mut init = Vec::new();
         if !self.at(P::Semi) {
@@ -1427,7 +1472,7 @@ impl Parser {
                     // `try (reader)` closes something that exists already.
                     let value = self.expr()?;
                     let (name, span) = (Sym::new(&format!("resource {}", resources.len())), value.span);
-                    resources.push(Declarator { name, ty: None, init: Some(value), span });
+                    resources.push(Declarator { name, ty: None, init: Some(value), span, by_ref: false });
                 }
                 if !self.eat(P::Semi) {
                     break;
@@ -1539,7 +1584,7 @@ impl Parser {
     fn pattern(&mut self) -> PResult<Pattern> {
         let start = self.span();
         let is_final = self.eat_kw(Kw::Final);
-        if self.at_name("var") && matches!(self.tok_at(1), Tok::Ident(_)) {
+        if self.at_auto() {
             self.bump();
             let (name, span) = self.expect_name("a name")?;
             return Ok(Pattern::Var(name, span, is_final));
@@ -2208,7 +2253,7 @@ impl Parser {
                 let is_final = self.modifiers()?.is_final;
                 let untyped = matches!(self.tok(), Tok::Ident(_))
                     && matches!(self.tok_at(1), Tok::P(P::Comma | P::RParen));
-                let is_var = self.at_name("var") && matches!(self.tok_at(1), Tok::Ident(_));
+                let is_var = self.at_auto();
                 let ty = if untyped {
                     None
                 } else if is_var {
@@ -2217,9 +2262,10 @@ impl Parser {
                 } else {
                     Some(self.ty()?)
                 };
+                let by_ref = self.eat(P::Amp);
                 let (name, span) = self.expect_name("a parameter name")?;
                 let ty = self.dims_after_name(ty)?;
-                params.push(Param { name, span, ty, default: None, variadic: false, is_final });
+                params.push(Param { name, span, ty, default: None, variadic: false, is_final, by_ref });
                 if !self.eat(P::Comma) {
                     break;
                 }
@@ -2227,7 +2273,7 @@ impl Parser {
             self.expect(P::RParen)?;
         } else {
             let (name, span) = self.expect_name("a parameter name")?;
-            params.push(Param { name, span, ty: None, default: None, variadic: false, is_final: false });
+            params.push(Param { name, span, ty: None, default: None, variadic: false, is_final: false, by_ref: false });
         }
         self.expect(P::Arrow)?;
         let body = if self.at(P::LBrace) {

@@ -111,7 +111,7 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> Expr {
         let is_unused = std::mem::take(&mut self.is_unused);
-        if let Some(id) = self.find_local(name) {
+        if let Some(id) = self.find_local(name).filter(|id| self.cx().info[id.0 as usize].alias.is_none()) {
             let ty = self.cx().locals[id.0 as usize].ty;
             // Java never calls a variable, so there, a method may share its name.
             let is_function = self.types.class_of(ty).is_some_and(|c| {
@@ -257,10 +257,11 @@ impl<'a> Checker<'a> {
         if !found.is_empty() {
             // The methods without a result are the ones that change the text.
             if self.may_be_string(object.ty) && self.signature(found[0]).ret == Ty::VOID {
-                let text = self.unbox(object.clone());
-                self.check_text_change(&text, span);
+                let mut text = self.unbox(object);
+                self.check_text_change(&mut text, span);
+                return self.call_method(&found, Some(text), None, call);
             }
-            return self.call_method(&found, Some(object), None, call);
+            return self.call_changing(object, |c, object| c.call_method(&found, Some(object), None, call));
         }
         // A field that holds a function can be called like a method.
         if let Some((owner, i)) = self.find_field(c, name) {
@@ -1194,7 +1195,13 @@ impl<'a> Checker<'a> {
                 Source::Default => out.push(None),
                 Source::Arg(a) => {
                     order.push((*a, out.len()));
-                    out.push(Some(self.coerce(values[*a].take().unwrap(), ty)));
+                    let value = values[*a].take().unwrap();
+                    let param = &ast.params[out.len()];
+                    let value = match param.by_ref {
+                        true => self.reference_to(value, ty, param),
+                        false => self.coerce(value, ty),
+                    };
+                    out.push(Some(value));
                 }
                 Source::Rest(rest) if !c.expand => {
                     let a = rest[0];
@@ -1560,7 +1567,8 @@ impl<'a> Checker<'a> {
                 Some(d) => format!(" = {}", self.sources.text_of(d.span)),
                 None => String::new(),
             };
-            params.push(format!("{ty}{dots} {}{default}", p.name));
+            let and = if p.by_ref { "&" } else { "" };
+            params.push(format!("{ty}{and}{dots} {}{default}", p.name));
         }
         let params = params.join(", ");
         if ast.kind == FuncKind::Constructor {

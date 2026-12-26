@@ -270,10 +270,11 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         }
         let name = format!("{}$", self.class_template(base).name);
-        let captures = self.used_variables(body);
+        let (captures, aliases) = self.used_variables(body);
         let is_inner = self.this(span).is_some();
         let ty = self.class(base).ty;
         let id = self.add_class(body, name, self.env.clone(), is_inner, Some(ty), captures);
+        self.class_aliases.insert(id, aliases);
         self.check_class_template(id);
         let class = self.class_templates[id.0 as usize].raw;
         match self.construct(class, args, outer, span) {
@@ -290,21 +291,32 @@ impl<'a> Checker<'a> {
         let env = self.env.clone();
         // Records, enums and interfaces do not belong to the code around them, as in Java.
         let is_class = decl.kind == ClassKind::Class;
-        let captures = if is_class { self.used_variables(decl) } else { Vec::new() };
+        let (captures, aliases) = if is_class { self.used_variables(decl) } else { Default::default() };
         let is_inner = is_class && self.this(decl.name_span).is_some();
         let made = self.add_class(decl, decl.name.to_string(), env, is_inner, None, captures);
         debug_assert_eq!(id, made);
+        self.class_aliases.insert(id, aliases);
         self.check_class_template(id);
     }
 
     /// The variables of the surrounding functions that the code of a class mentions.
-    fn used_variables(&mut self, decl: &ClassDecl) -> Vec<CapturedVar> {
+    fn used_variables(&mut self, decl: &ClassDecl) -> (Vec<CapturedVar>, Vec<(Sym, Rc<refs::Alias>)>) {
         let mut found: Vec<CapturedVar> = Vec::new();
-        for name in &decl.names {
+        let mut aliases = Vec::new();
+        let mut names = decl.names.clone();
+        let mut next = 0;
+        while let Some(name) = names.get(next).copied() {
+            next += 1;
+            let name = &name;
             let mut ids = Vec::new();
             // Fields come before captured variables only if they are declared further in.
-            if let Some(names::Named::Local(id)) = self.find_name(*name, decl.name_span) {
-                ids.push(id);
+            match self.find_name(*name, decl.name_span) {
+                Some(names::Named::Local(id)) => ids.push(id),
+                Some(names::Named::Alias(alias)) => {
+                    names.extend(&alias.parts);
+                    aliases.push((*name, alias));
+                }
+                _ => {}
             }
             // Creating an object of another local class needs the variables that it uses.
             if let Some(TypeName::Class(id, _)) = self.find_type(&[*name]) {
@@ -322,13 +334,23 @@ impl<'a> Checker<'a> {
                 let cell = self.cell_of(depth, id);
                 let cx = &self.fns[depth];
                 let (local, constant) = (&cx.locals[id.0 as usize], &cx.info[id.0 as usize].constant);
-                if !found.iter().any(|v| v.cell == cell) {
+                // The parts of a reference are found by names of their own.
+                let name = if refs::is_part(*name) { *name } else { local.name };
+                if !found.iter().any(|v| v.cell == cell && v.name == name) {
                     let constant = constant.clone();
-                    found.push(CapturedVar { name: local.name, ty: local.ty, cell, constant });
+                    let (mut ty, info) = (local.ty, &cx.info[id.0 as usize]);
+                    if info.by_ref {
+                        let span = info.span;
+                        self.keeps_reference(name, span);
+                        if let TyKind::Ptr(to, _) = *self.types.kind(ty) {
+                            ty = to;
+                        }
+                    }
+                    found.push(CapturedVar { name, ty, cell, constant });
                 }
             }
         }
-        found
+        (found, aliases)
     }
 
     /// Creates an object of a class whose type arguments are known.

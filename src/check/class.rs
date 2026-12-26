@@ -1373,6 +1373,8 @@ impl<'a> Checker<'a> {
             Some(format!("`{}` is `final` in the parent, so it cannot be overridden", ast.name))
         } else if first.mods.is_static != ast.mods.is_static {
             Some(format!("one `{}` is `static` and the other is not", ast.name))
+        } else if first.params.iter().map(|p| p.by_ref).ne(ast.params.iter().map(|p| p.by_ref)) {
+            Some(format!("`{}` has a `&` at other parameters than the method it overrides", ast.name))
         } else if ast.mods.is_unsafe && !first.mods.is_unsafe {
             Some(format!("`{}` is not `unsafe` in the parent, so it cannot be here", ast.name))
         } else if ret != sig.ret && !self.is_narrower(sig.ret, ret) {

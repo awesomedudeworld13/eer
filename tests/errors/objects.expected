@@ -104,7 +104,7 @@ error: `null` alone does not say which type the variable has
    |
 36 |     var nothing = null;
    |                   ^^^^
-   = help: write the type instead of `var`
+   = help: write the type instead of `var` or `auto`
 
 error: cannot use `double` as `int`
   --> tests/errors/objects.eer:37:20

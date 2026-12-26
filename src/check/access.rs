@@ -419,9 +419,9 @@ impl<'a> Checker<'a> {
         self.call_operator("operator[]", object, index, span)
     }
 
-    pub(crate) fn set_element(&mut self, object: Expr, mut index: Vec<Expr>, value: Expr, span: Span) -> Expr {
+    pub(crate) fn set_element(&mut self, mut object: Expr, mut index: Vec<Expr>, value: Expr, span: Span) -> Expr {
         if self.is_string(object.ty) {
-            self.check_text_change(&object, span);
+            self.check_text_change(&mut object, span);
         }
         index.push(value);
         self.call_operator("operator[]=", object, index, span)
@@ -468,13 +468,19 @@ impl<'a> Checker<'a> {
                         self.name(*name, span);
                     }
                     self.assign_local(id, span);
-                    let ty = self.cx().locals[id.0 as usize].ty;
-                    Place::At(Expr::new(ExprKind::Local(id), ty, span))
+                    Place::At(self.variable_value(id, span))
+                }
+                Some(Named::Alias(alias)) => {
+                    if alias.is_final {
+                        self.cannot_change(name.as_str(), span, alias.span);
+                    }
+                    let place = alias.at(span);
+                    self.place(&place, reads)
                 }
                 Some(Named::Field(object, owner, i)) => {
                     self.check_final_field(&object, owner, i, span);
-                    let place = self.field_of(object, owner, i, span, span);
-                    self.check_change(&place, span);
+                    let mut place = self.field_of(object, owner, i, span, span);
+                    self.check_change(&mut place, span);
                     Place::At(place)
                 }
                 Some(Named::Global(id)) => self.global_place(id, span),
@@ -493,12 +499,12 @@ impl<'a> Checker<'a> {
                         return self.global_place(id, span);
                     }
                 }
-                let e = self.field(base, *name, *name_span, span);
+                let mut e = self.field(base, *name, *name_span, span);
                 match &e.kind {
                     ExprKind::Field(object, owner, i) => {
                         let (object, owner, i) = (object.clone(), *owner, *i);
                         self.check_final_field(&object, owner, i, span);
-                        self.check_change(&e, span);
+                        self.check_change(&mut e, span);
                         Place::At(e)
                     }
                     ExprKind::Global(id) => self.global_place(*id, span),
@@ -525,8 +531,8 @@ impl<'a> Checker<'a> {
                 }
             }
             Ast::Index(base, index) => {
-                let place = self.index_place(base, index, span);
-                if let Place::At(e) = &place {
+                let mut place = self.index_place(base, index, span);
+                if let Place::At(e) = &mut place {
                     self.check_change(e, span);
                 }
                 place
@@ -552,6 +558,14 @@ impl<'a> Checker<'a> {
         }
         let place = f(self, value);
         if place.ty.is_error() { Place::Error } else { Place::At(place) }
+    }
+
+    /// The static field that `base.name` stands for, if it does.
+    pub(crate) fn static_field(&mut self, base: &ast::Expr, name: Sym) -> Option<GlobalId> {
+        match self.quiet_base(base) {
+            Base::Class(c) => self.find_static(c, name),
+            _ => None,
+        }
     }
 
     /// Finds out whether something is a class, without reporting mistakes.
@@ -597,9 +611,9 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks that a `string` may be changed where it is, by a method or with `[ ]`.
-    pub(crate) fn check_text_change(&mut self, text: &Expr, span: Span) {
+    pub(crate) fn check_text_change(&mut self, text: &mut Expr, span: Span) {
         self.check_change(text, span);
-        let mut place = text;
+        let mut place = &*text;
         loop {
             place = match &place.kind {
                 ExprKind::Field(object, owner, i) => {
@@ -612,6 +626,7 @@ impl<'a> Checker<'a> {
                 ExprKind::Index(array, _) if self.types.fixed(array.ty).is_some() => array,
                 ExprKind::Unwrap(of) => of,
                 ExprKind::Global(id) => return drop(self.global_place(*id, span)),
+                ExprKind::Deref(p) if self.is_reference(p) => p,
                 ExprKind::Local(id) => {
                     let (id, cx) = (*id, self.fns.last().unwrap());
                     let (name, info) = (cx.locals[id.0 as usize].name, &cx.info[id.0 as usize]);

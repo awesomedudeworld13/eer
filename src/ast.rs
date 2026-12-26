@@ -106,6 +106,8 @@ pub struct Param {
     /// `int... values`. For native functions this is C's `...` and the name is empty.
     pub variadic: bool,
     pub is_final: bool,
+    /// `int& count`: the function works on the variable of its caller.
+    pub by_ref: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -456,11 +458,15 @@ pub struct Declarator {
     /// The type including any `[]` after the name, as in `int a[]`.
     pub ty: Option<TypeExpr>,
     pub init: Option<Expr>,
+    /// `auto& x = list[i];`: another name for a place that exists already.
+    pub by_ref: bool,
 }
 
 #[derive(Debug, Clone)]
 pub struct ForEach {
     pub ty: Option<TypeExpr>,
+    /// `for (auto& x : list)`: changing `x` changes the list.
+    pub by_ref: bool,
     pub name: Sym,
     pub name_span: Span,
     pub is_final: bool,

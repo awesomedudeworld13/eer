@@ -209,6 +209,39 @@
 
     T operator[](int index) { return get(index); }
     void operator[]=(int index, T item) { set(index, item); }
+
+    /// What `for (auto& item : list)` goes through.
+    ListPlaces<T> places() { return new ListPlaces<T>(this); }
+}
+
+/// Goes through a list. `places[0]` is the item it is at, which can be changed.
+@Package("java.util") final class ListPlaces<T> {
+    private final List<T> list;
+    /// For lists where it takes long to find a position.
+    private final ListIterator<T> walk;
+    private int at = -1;
+    private T item;
+
+    ListPlaces(List<T> list) {
+        this.list = list;
+        if (!(list instanceof RandomAccess)) walk = list.listIterator();
+    }
+
+    @Inline boolean next() {
+        if (walk == null) return ++at < list.size();
+        if (!walk.hasNext()) return false;
+        item = walk.next();
+        return true;
+    }
+    @Inline T operator[](int index) { return walk == null ? list.get(at) : item; }
+    @Inline void operator[]=(int index, T value) {
+        if (walk == null) {
+            list.set(at, value);
+        } else {
+            walk.set(value);
+            item = value;
+        }
+    }
 }
 
 @Package("java.util") interface ListIterator<T> extends Iterator<T> {

@@ -58,12 +58,19 @@ impl<'a> Checker<'a> {
         if types.iter().any(|t| t.is_error()) {
             return Expr::error(span);
         }
+        if let Some(p) = lambda.params.iter().find(|p| p.by_ref) {
+            self.report(
+                Diagnostic::error(p.span, format!("nothing here says that `{}` is a reference", p.name))
+                    .help("an interface can: `interface Change { void run(int& value); }`"),
+            );
+            return Expr::error(span);
+        }
         let mut code = self.lambda_code(lambda, &types, None, span);
         if code.ret == Ty::NULL {
             code.ret = Ty::OBJECT;
         }
         let ty = self.function_type(types.clone(), code.ret);
-        self.finish_lambda(ty, types, code, span)
+        self.finish_lambda(ty, code, span)
     }
 
     /// The constructor marked with `@Implicit` that takes a function with `count` parameters.
@@ -164,6 +171,22 @@ impl<'a> Checker<'a> {
         let want = self.subst(f.ret, &known(bounds));
         let ret = Some(want).filter(|t| !self.types.is_open(*t));
         self.is_order = ret == Some(Ty::INT) && self.is_comparator(target);
+        // The method of the interface decides which parameters are references.
+        let mut lambda = lambda.clone();
+        let method = self.template(f.method).ast.clone();
+        for (p, first) in lambda.params.iter_mut().zip(&method.params) {
+            if p.ty.is_some() && p.by_ref != first.by_ref {
+                let is = if first.by_ref { "a reference" } else { "no reference" };
+                self.report(
+                    Diagnostic::error(p.span, format!("`{}` is {is} in the method that this lambda is for", p.name))
+                        .note(first.span, "it is declared here"),
+                );
+                return Expr::error(span);
+            }
+            p.by_ref = first.by_ref;
+            p.is_final |= first.by_ref && first.is_final;
+        }
+        let lambda = &lambda;
         let code = self.lambda_code(lambda, &types, ret, span);
         self.is_guess |= is_guess;
         if ret.is_none() {
@@ -191,7 +214,7 @@ impl<'a> Checker<'a> {
                 return Expr::error(span);
             }
         }
-        self.finish_lambda(ty, types, code, span)
+        self.finish_lambda(ty, code, span)
     }
 
     /// Whether a type is a `Comparator` in code that is not Java's.
@@ -273,7 +296,10 @@ impl<'a> Checker<'a> {
         let object = self.new_local(Sym::new("lambda"), Ty::OBJECT, true, span);
         let mut params = vec![object];
         for (p, ty) in lambda.params.iter().zip(types) {
-            params.push(self.declare_local(p.name, *ty, p.is_final, p.span));
+            let ty = if p.by_ref { self.types.ptr(*ty, false) } else { *ty };
+            let id = self.declare_local(p.name, ty, p.is_final, p.span);
+            self.cx().info[id.0 as usize].by_ref = p.by_ref;
+            params.push(id);
         }
         let names = self.env.names.clone();
         let (stmts, found) = match &lambda.body {
@@ -327,7 +353,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Creates the object for a lambda whose type is now known.
-    fn finish_lambda(&mut self, ty: Ty, types: Vec<Ty>, code: Code, span: Span) -> Expr {
+    fn finish_lambda(&mut self, ty: Ty, code: Code, span: Span) -> Expr {
         let interface = self.types.class_of(ty).expect("an interface");
         let interface = self.without_wildcards(interface);
         let f = self.function_of(interface).expect("a functional interface");
@@ -344,9 +370,8 @@ impl<'a> Checker<'a> {
                 CapturedVar { name: local.name, ty: local.ty, cell, constant: None }
             })
             .collect();
+        let params = code.params.iter().map(|p| cx.locals[p.0 as usize].ty).collect();
         let body = self.leave(code.params, stmts);
-        let mut params = vec![Ty::OBJECT];
-        params.extend(types);
         let func = self.add_func(
             ir::Func {
                 name: "lambda".into(),
@@ -436,7 +461,7 @@ impl<'a> Checker<'a> {
             let type_args = r.type_args.clone();
             node(Ast::Call { callee: Box::new(node(callee, span)), type_args, args }, span)
         };
-        let params = names.iter().map(|&name| Param { name, span, ty: None, default: None, variadic: false, is_final: false });
+        let params = names.iter().map(|&name| Param { name, span, ty: None, default: None, variadic: false, is_final: false, by_ref: false });
         let mut lambda = |c: &mut Self, body: ast::Expr, hint: Option<Ty>| {
             let lambda = Lambda { params: params.clone().collect(), body: LambdaBody::Expr(body) };
             c.lambda_for(&lambda, target, bounds, fallbacks, hint, span)

@@ -1,0 +1,79 @@
+# auto and references
+
+`auto` takes the type from the value, as in C++. It is the same as Java's `var`.
+
+```java
+void main() {
+    auto name = "Ann";
+    auto numbers = new int[] {1, 2, 3};
+    for (auto n : numbers) print(n);
+    print(name, numbers.length);      // Ann 3
+}
+```
+
+## Another name for the same thing
+
+With `&`, the new name is no copy. It stands for the variable, field or element itself, and changing one changes the other:
+
+```java
+struct Point { double x; double y; void move(double by) { x += by; y += by; } }
+
+void main() {
+    auto numbers = new int[] {1, 2, 3};
+    for (auto& n : numbers) n *= 10;
+    print(numbers[2]);                // 30
+
+    List<Point> points = new ArrayList<>(List.of(new Point(1, 2), new Point(3, 4)));
+    for (auto& p : points) p.move(1);
+    points[0].x = 7;                  // works without a reference, too
+    print(points);                    // [Point[x=7.0, y=3.0], Point[x=4.0, y=5.0]]
+
+    Map<String, int> counts = new HashMap<>();
+    auto& count = counts["word"];     // looks up the place, not the value
+    count++;
+    count += 5;
+    print(counts);                    // {word=6}
+}
+```
+
+- The type can be written as well: `int& n = numbers[0];`. It has to be exactly that of the variable.
+- The list and the index are worked out once. If `numbers` gets another array later, `n` stays in the old one.
+- A reference never points at memory that is gone, even if the list grows, so it needs no `unsafe`. If the element is removed, using the reference throws the usual exception.
+- `final auto& n` can only be read.
+- In a `for` loop, `auto&` can change arrays, lists and the characters of a `string`. Sets and other collections can only be read that way.
+
+Objects of a class are never copied anyway, so `auto p = people.get(0); p.age++;` needs no `&`.
+
+## Functions that change the variables of their caller
+
+```java
+void swap(int& a, int& b) {
+    int old = a;
+    a = b;
+    b = old;
+}
+
+boolean parse(String text, int& result) {
+    if (!text.matches("[0-9]+")) return false;
+    result = text.toInt();
+    return true;
+}
+
+void main() {
+    int a = 1, b = 2;
+    swap(a, b);
+    print(a, b);                      // 2 1
+
+    int[] numbers = {5, 6};
+    swap(numbers[0], numbers[1]);
+    print(numbers[0]);                // 6
+
+    int value = 0;
+    if (parse("42", value)) print(value);      // 42
+}
+```
+
+- The caller has to give a variable, field or element of exactly that type. `swap(1, 2)` is an error.
+- `final Point& p` takes any value and only reads it, which saves copying a large struct.
+- Lambdas and classes inside the function cannot use such a parameter, because they may run after the variable is gone.
+- Constructors, generic functions, methods, operators and interfaces can have such parameters. In a function from C, `double& x` is what C calls `double* x`.

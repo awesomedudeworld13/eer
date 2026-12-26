@@ -1,0 +1,25 @@
+struct Point { double x; double y; void move() { x++; } }
+
+void main() {
+    int i = 1;
+    final int fixed = 2;
+    auto& a = 5;
+    auto& b = Math.abs(i);
+    auto& c;
+    double& d = i;
+    final auto& e = i;
+    e = 2;
+    e++;
+    auto& unknown = nothing;
+    auto x;
+    auto& i = fixed;
+    auto& f = fixed;
+    f = 3;
+    List<int> list = List.of(1);
+    auto& size = list.size();
+    for (final auto& item : list) item = 2;
+    for (auto& item : new HashSet<int>(list)) item = 2;
+    for (double& item : list) item = 2;
+    int unset;
+    auto& u = unset;
+}

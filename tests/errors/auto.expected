@@ -1,0 +1,128 @@
+error: this is only a value, so nothing can refer to it
+ --> tests/errors/auto.eer:6:15
+  |
+6 |     auto& a = 5;
+  |               ^
+  = help: write `auto a = ...` to keep the value
+
+error: this is only a value, so nothing can refer to it
+ --> tests/errors/auto.eer:7:15
+  |
+7 |     auto& b = Math.abs(i);
+  |               ^^^^^^^^^^^
+  = help: write `auto b = ...` to keep the value
+
+error: the reference `c` needs a variable to stand for
+ --> tests/errors/auto.eer:8:11
+  |
+8 |     auto& c;
+  |           ^
+  = help: for example `auto& c = values[0];`
+
+error: `d` refers to a `double`, but this is of type `int`
+ --> tests/errors/auto.eer:9:17
+  |
+9 |     double& d = i;
+  |                 ^
+  = help: the types have to be the same: `int& d`, or `auto& d`
+
+error: `e` is `final`, so its value cannot change
+  --> tests/errors/auto.eer:11:5
+   |
+11 |     e = 2;
+   |     ^
+note: it is declared here
+  --> tests/errors/auto.eer:10:17
+   |
+10 |     final auto& e = i;
+   |                 ^
+
+error: `e` is `final`, so its value cannot change
+  --> tests/errors/auto.eer:12:5
+   |
+12 |     e++;
+   |     ^
+note: it is declared here
+  --> tests/errors/auto.eer:10:17
+   |
+10 |     final auto& e = i;
+   |                 ^
+
+error: there is no variable called `nothing`
+  --> tests/errors/auto.eer:13:21
+   |
+13 |     auto& unknown = nothing;
+   |                     ^^^^^^^
+
+error: `x` needs a value
+  --> tests/errors/auto.eer:14:10
+   |
+14 |     auto x;
+   |          ^
+   = help: without one, write the type of the variable
+
+error: `i` is already declared
+  --> tests/errors/auto.eer:15:11
+   |
+15 |     auto& i = fixed;
+   |           ^
+note: the first declaration is here
+ --> tests/errors/auto.eer:4:9
+  |
+4 |     int i = 1;
+  |         ^
+
+error: `fixed` is `final`, so its value cannot change
+  --> tests/errors/auto.eer:17:5
+   |
+17 |     f = 3;
+   |     ^
+note: it is declared here
+ --> tests/errors/auto.eer:5:15
+  |
+5 |     final int fixed = 2;
+  |               ^^^^^
+
+error: this is only a value, so nothing can refer to it
+  --> tests/errors/auto.eer:19:18
+   |
+19 |     auto& size = list.size();
+   |                  ^^^^^^^^^^^
+   = help: write `auto size = ...` to keep the value
+
+error: `item` is `final`, so its value cannot change
+  --> tests/errors/auto.eer:20:35
+   |
+20 |     for (final auto& item : list) item = 2;
+   |                                   ^^^^
+note: it is declared here
+  --> tests/errors/auto.eer:20:22
+   |
+20 |     for (final auto& item : list) item = 2;
+   |                      ^^^^
+
+error: `item` is `final`, so its value cannot change
+  --> tests/errors/auto.eer:21:47
+   |
+21 |     for (auto& item : new HashSet<int>(list)) item = 2;
+   |                                               ^^^^
+note: it is declared here
+  --> tests/errors/auto.eer:21:16
+   |
+21 |     for (auto& item : new HashSet<int>(list)) item = 2;
+   |                ^^^^
+
+error: `item` refers to a `double`, but this is of type `int`
+  --> tests/errors/auto.eer:22:25
+   |
+22 |     for (double& item : list) item = 2;
+   |                         ^^^^
+   = help: the types have to be the same: `int& item`, or `auto& item`
+
+error: `unset` might not have a value yet
+  --> tests/errors/auto.eer:24:15
+   |
+24 |     auto& u = unset;
+   |               ^^^^^
+
+15 errors

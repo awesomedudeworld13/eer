@@ -1,0 +1,105 @@
+error: `set` has a `&` at other parameters than the method it overrides
+ --> tests/errors/references.eer:2:35
+  |
+2 | class Child extends Parent { void set(int a) {} }
+  |                                   ^^^
+note: it overrides this one
+ --> tests/errors/references.eer:1:21
+  |
+1 | class Parent { void set(int& a) {} }
+  |                     ^^^
+
+error: `a` is `final`, so its value cannot change
+ --> tests/errors/references.eer:4:27
+  |
+4 | void look(final int& a) { a = 1; swap(a, a); }
+  |                           ^
+note: it is declared here
+ --> tests/errors/references.eer:4:22
+  |
+4 | void look(final int& a) { a = 1; swap(a, a); }
+  |                      ^
+
+error: `a` is `final`, so its value cannot change
+ --> tests/errors/references.eer:4:39
+  |
+4 | void look(final int& a) { a = 1; swap(a, a); }
+  |                                       ^
+note: it is declared here
+ --> tests/errors/references.eer:4:22
+  |
+4 | void look(final int& a) { a = 1; swap(a, a); }
+  |                      ^
+
+error: `a` is `final`, so its value cannot change
+ --> tests/errors/references.eer:4:42
+  |
+4 | void look(final int& a) { a = 1; swap(a, a); }
+  |                                          ^
+note: it is declared here
+ --> tests/errors/references.eer:4:22
+  |
+4 | void look(final int& a) { a = 1; swap(a, a); }
+  |                      ^
+
+error: a lambda or class inside the function uses the reference `a`
+ --> tests/errors/references.eer:5:16
+  |
+5 | void keep(int& a) {
+  |                ^
+  = help: it could run when the variable is gone; give it a copy: `auto copy = a;`
+
+error: `b` is a reference, so it needs a variable that the function can change
+  --> tests/errors/references.eer:15:13
+   |
+15 |     swap(i, 5);
+   |             ^
+   = help: put the value into a variable that is not `final` first
+
+error: `b` is a reference, so it needs a variable that the function can change
+  --> tests/errors/references.eer:16:13
+   |
+16 |     swap(i, fixed);
+   |             ^^^^^
+   = help: put the value into a variable that is not `final` first
+
+error: `b` is a reference, so it needs a variable that the function can change
+  --> tests/errors/references.eer:17:13
+   |
+17 |     swap(i, i + 1);
+   |             ^^^^^
+   = help: put the value into a variable that is not `final` first
+
+error: `d` refers to a `double`, but this is of type `int`
+  --> tests/errors/references.eer:18:10
+   |
+18 |     half(i);
+   |          ^
+   = help: give it a variable of type `double`
+
+error: nothing here says that `p` is a reference
+  --> tests/errors/references.eer:19:20
+   |
+19 |     auto k = (int& p) -> p;
+   |                    ^
+   = help: an interface can: `interface Change { void run(int& value); }`
+
+error: `q` is a reference in the method that this lambda is for
+  --> tests/errors/references.eer:20:26
+   |
+20 |     Change change = (int q) -> q++;
+   |                          ^
+note: it is declared here
+ --> tests/errors/references.eer:9:34
+  |
+9 | interface Change { void run(int& value); }
+  |                                  ^^^^^
+
+error: `value` is a reference, so it needs a variable that the function can change
+  --> tests/errors/references.eer:21:16
+   |
+21 |     change.run(3);
+   |                ^
+   = help: put the value into a variable that is not `final` first
+
+12 errors

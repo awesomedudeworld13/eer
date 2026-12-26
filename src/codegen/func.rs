@@ -425,6 +425,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.checked.insert(self.local(*id));
                 }
             }
+            StmtKind::If(Expr { kind: ExprKind::ChangesThis(f), .. }, then, _) => {
+                if self.g.program.funcs[f.0 as usize].changes_this {
+                    self.stmts(then);
+                }
+            }
             StmtKind::If(cond, then, els) => {
                 let c = self.expr(cond);
                 self.emit(format!("if ({}) {{", c.c));
@@ -1065,6 +1070,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.stmts(stmts);
                 self.expr(value)
             }
+            ExprKind::ChangesThis(_) => unreachable!("it is only the condition of an `if`"),
         }
     }
 

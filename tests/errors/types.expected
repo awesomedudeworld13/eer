@@ -101,14 +101,14 @@ error: `null` alone does not say which type the variable has
    |
 17 |     var v = null;
    |             ^^^^
-   = help: write the type instead of `var`
+   = help: write the type instead of `var` or `auto`
 
 error: this gives no value, so it cannot be stored
   --> tests/errors/types.eer:18:19
    |
 18 |     var nothing = print("x");
    |                   ^^^^^^^^^^
-   = help: write the type instead of `var`
+   = help: write the type instead of `var` or `auto`
 
 error: `-` does not work on `boolean`
   --> tests/errors/types.eer:19:11

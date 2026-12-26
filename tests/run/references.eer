@@ -1,0 +1,232 @@
+// `auto`, `auto&` and parameters with `&`.
+
+struct Point {
+    double x;
+    double y;
+
+    void move(double by) { x += by; y += by; }
+    double sum() { return x + y; }
+    int twice() { x *= 2; return 7; }
+}
+
+struct Line { Point from; Point to; string name; }
+
+class Counter {
+    int count;
+    static int total = 100;
+    Point at = new Point(1, 1);
+    int[] values = {1, 2, 3};
+    final int fixed = 4;
+
+    void run() {
+        auto& c = count;
+        c += 5;
+        auto& t = total;
+        t++;
+        auto& p = at;
+        p.move(1);
+        auto& v = values[1];
+        v *= 10;
+        int count = 1000;        // the reference still means the field
+        c++;
+        print(this.count, count, total, at.x, values[1]);
+        Runnable r = new Runnable() {
+            int total = -1;
+            public void run() { c += 100; t += 100; v++; total--; }
+        };
+        r.run();
+        r.run();
+        print(this.count, Counter.total, values[1]);
+    }
+}
+
+int calls = 0;
+int next() { return calls++; }
+
+void swap(int& a, int& b) { int old = a; a = b; b = old; }
+<T> void exchange(T& a, T& b) { T old = a; a = b; b = old; }
+void grow(Point& p) { p.move(10); p.x += 0.5; }
+void both(int& a) { swap(a, calls); a++; }
+void write(string& s, String more) { s += more; s.append("!"); }
+void replace(int[]& a) { a = new int[] {9, 9}; }
+double length(final Point& p) { return Math.sqrt(p.x * p.x + p.y * p.y); }
+void parse(String text, int& value, boolean& isFine) {
+    try {
+        value = Integer.parseInt(text);
+        isFine = true;
+    } catch (NumberFormatException e) {
+        isFine = false;
+    }
+}
+int fill(int& n, int depth) { n += depth; return depth == 0 ? n : fill(n, depth - 1); }
+
+class Cell {
+    int value;
+    Cell(int& source) { value = source; source = 0; }
+    void give(int& to) { to = value; }
+    static void clear(int& it) { it = 0; }
+}
+class LoudCell extends Cell {
+    LoudCell(int& source) { super(source); }
+    @Override void give(int& to) { to = -value; }
+}
+
+void main() {
+    auto name = "eer";
+    auto numbers = new int[] {1, 2, 3};
+    final auto limit = 3;
+    for (auto n : numbers) print(n, end=" ");
+    print(name, limit);
+
+    // Arrays: the element is looked up once.
+    auto& first = numbers[next()];
+    first = 10;
+    first += 5;
+    first++;
+    print(numbers[0], calls, first);
+    for (auto& n : numbers) n *= 2;
+    for (int& n : numbers) if (n == 4) continue; else n++;
+    print(Arrays.toString(numbers));
+    auto& same = first;
+    auto old = numbers;
+    numbers = new int[] {0};
+    same = 77;
+    print(old[0], numbers[0]);
+
+    int[][] grid = new int[2][3];
+    auto& row = grid[1];
+    row[2] = 5;
+    row = new int[] {4};
+    print(Arrays.toString(grid[1]));
+
+    // Lists, also with structs and texts in them.
+    List<int> list = new ArrayList<>(List.of(1, 2, 3));
+    auto& last = list[list.size() - 1];
+    last = 30;
+    list.add(4);
+    last++;
+    for (auto& i : list) i = i * i;
+    print(list);
+    List<int> linked = new LinkedList<>(list);
+    for (auto& i : linked) { i--; i--; }
+    print(linked);
+
+    List<Point> points = new ArrayList<>(List.of(new Point(1, 2), new Point(3, 4)));
+    for (auto& p : points) { p.x += 100; p.move(1); print(p.sum(), end=" "); }
+    print(points);
+    auto& p0 = points[0];
+    p0.move(-1);
+    p0.y = 0;
+    print(points[0], p0.twice(), p0.x);
+    points[1].x = 5;
+    points[1].move(1);
+    points[1].y++;
+    print(points[1]);
+    print(List.of(new Point(1, 2))[0].sum());
+    p0 = new Point(9, 9);
+    print(points);
+
+    List<string> texts = new ArrayList<>();
+    texts.add("a");
+    texts.add("b");
+    for (auto& t : texts) { t += "x"; t.append("y"); t[0] = 'z'; }
+    texts[1].append("!");
+    print(texts);
+
+    List<Line> lines = new ArrayList<>(List.of(new Line()));
+    lines[0].to.x = 3;
+    lines[0].from.move(2);
+    lines[0].name += "line";
+    auto& end = lines[0].to;
+    end.y = 4;
+    end.move(1);
+    print(lines[0].to, lines[0].from.x, lines[0].name);
+
+    // Maps
+    Map<String, int> counts = new HashMap<>();
+    auto& n = counts["word"];
+    n++;
+    n += 2;
+    print(counts);
+    Map<String, Point> places = new HashMap<>();
+    places["home"] = new Point(1, 1);
+    places["home"].move(1);
+    places["home"].x = 8;
+    print(places);
+
+    string s = "hello";
+    for (auto& c : s) if (c == 'l') c = 'L';
+    auto& h = s[0];
+    h = 'J';
+    print(s);
+
+    for (auto& i : new TreeSet<int>(List.of(3, 1, 2))) print(i, end=" ");
+    print();
+
+    // Lambdas and classes
+    int sum = 0;
+    auto& total = sum;
+    list.forEach(i -> total += i);
+    auto& start = list[0];
+    Supplier<int> up = () -> ++start;
+    up.get();
+    up.get();
+    print(sum, total, list[0]);
+    new Counter().run();
+
+    // Parameters
+    int a = 1, b = 2;
+    swap(a, b);
+    print(a, b);
+    swap(list[0], list[1]);
+    swap(old[0], a);
+    print(list, a, old[0]);
+    both(a);
+    print(a, calls);
+    String x = "x", y = "y";
+    exchange(x, y);
+    exchange(points[0], points[1]);
+    print(x, y, points);
+    grow(points[0]);
+    Point alone = new Point(3, 4);
+    print(length(alone), length(new Point(6, 8)), points[0]);
+    grow(alone);
+    print(alone);
+    write(s, " there");
+    write(texts[0], "?");
+    print(s, texts[0]);
+    replace(old);
+    print(old.length);
+    int value = 0;
+    boolean isFine = false;
+    parse("42", value, isFine);
+    print(value, isFine);
+    parse("4x", value, isFine);
+    print(value, isFine);
+    print(fill(value, 4), value);
+    Cell cell = new Cell(value);
+    print(value);
+    cell.give(value);
+    print(value);
+    cell = new LoudCell(value);
+    cell.give(value);
+    Cell.clear(b);
+    print(value, b);
+    int& r1 = a, plain = a;
+    r1 = 500;
+    print(a, plain);
+    final auto& view = a;
+    a = 501;
+    print(view);
+    int calledFromLambda = 0;
+    Runnable twice = () -> { swap(calledFromLambda, a); };
+    twice.run();
+    print(calledFromLambda, a);
+
+    try {
+        auto& bad = list[50];
+        bad = 1;
+    } catch (IndexOutOfBoundsException e) {
+        print(e.getMessage());
+    }
+}

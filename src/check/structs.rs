@@ -99,7 +99,12 @@ impl<'a> Checker<'a> {
     // ----- places -----
 
     /// Checks that changing a place changes more than a copy.
-    pub(crate) fn check_change(&mut self, place: &Expr, span: Span) {
+    pub(crate) fn check_change(&mut self, place: &mut Expr, span: Span) {
+        self.borrow_element(place, None);
+        self.check_place(place, span);
+    }
+
+    pub(crate) fn check_place(&mut self, place: &Expr, span: Span) {
         let root = place.root(&self.types);
         if !place.is_place(&self.types) {
             let (ty, at) = (self.show(root.ty), root.span);

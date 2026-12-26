@@ -1,0 +1,22 @@
+class Parent { void set(int& a) {} }
+class Child extends Parent { void set(int a) {} }
+void swap(int& a, int& b) { int old = a; a = b; b = old; }
+void look(final int& a) { a = 1; swap(a, a); }
+void keep(int& a) {
+    Runnable r = () -> a++;
+    Runnable s = new Runnable() { public void run() { a++; } };
+}
+interface Change { void run(int& value); }
+void half(double& d) { d /= 2; }
+
+void main() {
+    int i = 1;
+    final int fixed = 2;
+    swap(i, 5);
+    swap(i, fixed);
+    swap(i, i + 1);
+    half(i);
+    auto k = (int& p) -> p;
+    Change change = (int q) -> q++;
+    change.run(3);
+}

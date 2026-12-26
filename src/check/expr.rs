@@ -43,6 +43,12 @@ impl<'a> Checker<'a> {
 
     /// The same where only a part of the value is used, so that it can be an array in place.
     pub(crate) fn expr_part(&mut self, e: &ast::Expr, want: Option<Ty>) -> Expr {
+        let first = self.borrowed.len();
+        let value = self.expr_alone(e, want);
+        self.give_back(first, value)
+    }
+
+    fn expr_alone(&mut self, e: &ast::Expr, want: Option<Ty>) -> Expr {
         let span = e.span;
         match &e.kind {
             Ast::Int { value, suffix, decimal } => {
@@ -224,7 +230,11 @@ impl<'a> Checker<'a> {
                     cx.flow.unset.remove(&id);
                     self.error(span, format!("`{name}` might not have a value yet"));
                 }
-                Expr::new(ExprKind::Local(id), ty, span)
+                self.variable_value(id, span)
+            }
+            Some(Named::Alias(alias)) => {
+                let place = alias.at(span);
+                self.expr_part(&place, None)
             }
             Some(Named::Field(object, owner, i)) => match self.field_constant(owner, i) {
                 Some(value) => {
@@ -731,9 +741,10 @@ impl<'a> Checker<'a> {
     pub(crate) fn assign(&mut self, target: &ast::Expr, value: &ast::Expr, span: Span) -> Expr {
         // The value is worked out before a variable counts as assigned: `x = x + 1`.
         let want = match &strip_parens(target).kind {
-            Ast::Name(name) => self.find_local(*name).map(|id| self.cx().locals[id.0 as usize].ty),
+            Ast::Name(name) => self.find_local(*name).filter(|id| self.is_plain(*id)).map(|id| self.cx().locals[id.0 as usize].ty),
             _ => None,
         };
+        let first = self.borrowed.len();
         let (place, value) = match want {
             Some(want) => {
                 let value = self.expr(value, Some(want));
@@ -755,6 +766,7 @@ impl<'a> Checker<'a> {
             Place::At(place) => {
                 let ty = place.ty;
                 let value = self.coerce(value, ty);
+                let value = self.before_borrowed(first, value);
                 let ty = if self.types.fixed(ty).is_some() { Ty::VOID } else { ty };
                 Expr::new(ExprKind::Assign(Box::new(place), Box::new(value)), ty, span)
             }
@@ -768,6 +780,7 @@ impl<'a> Checker<'a> {
     }
 
     fn op_assign(&mut self, op: BinOp, target: &ast::Expr, value: &ast::Expr, span: Span) -> Expr {
+        let first = self.borrowed.len();
         let place = self.place(target, true);
         let ty = match &place {
             Place::At(p) => p.ty,
@@ -778,6 +791,7 @@ impl<'a> Checker<'a> {
         let is_long = prim == Ty::LONG || prim == Ty::UINT || prim == Ty::ULONG;
         let adapts = (is_long || self.big_kind(prim).is_some()) && !op.is_shift();
         let value = self.expr(value, adapts.then_some(prim));
+        let value = self.before_borrowed(first, value);
         self.update(op, place, ty, value, false, span)
     }
 

@@ -161,6 +161,7 @@ unsafe {
 | Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
 | Captured variables | Must never change | Can change |
 | Exceptions | Many must be declared with `throws` | None have to be |
+| Changing a variable of the caller | Not possible | `void swap(int& a, int& b)`, and `for (auto& x : list) x *= 2;` ([more](docs/references.md)) |
 | Constructors | Never inherited | Inherited by a class that writes none |
 | `==` on strings | Compares references | Compares the text |
 | Function parameters | By position | Also by name and with defaults, so models are easy to configure |
@@ -207,3 +208,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 17. [Dates and times](docs/dates.md)
 - [x] 18. Timers, `round(x, 2)`, `Base64`, `UUID`, `Properties`, `DecimalFormat` and many rarer methods of Java
 - [x] 19. `parallelStream()` on all processors, faster `bigint` and `decimal`
+- [x] 20. `auto`, `auto&` and [references](docs/references.md) as in C++

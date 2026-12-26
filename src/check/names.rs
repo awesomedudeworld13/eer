@@ -9,6 +9,8 @@ use crate::ir::{Expr, ExprKind};
 /// What a plain name stands for.
 pub(crate) enum Named {
     Local(LocalId),
+    /// `auto& x`: another name for a place.
+    Alias(Rc<super::refs::Alias>),
     /// A field of `this`, or of the object around it.
     Field(Expr, ClassId, u32),
     Global(GlobalId),
@@ -59,7 +61,7 @@ impl<'a> Checker<'a> {
         let loop_depth = cx.targets.iter().filter(|t| t.is_loop).count();
         let (cell, mutated, in_try, hoisted) = (None, false, false, false);
         cx.locals.push(ir::Local { name, ty, cell, mutated, in_try, hoisted });
-        cx.info.push(LocalInfo { is_final, loop_depth, span, is_early: false, constant: None });
+        cx.info.push(LocalInfo { is_final, loop_depth, span, is_early: false, constant: None, alias: None, by_ref: false });
         LocalId(cx.locals.len() as u32 - 1)
     }
 
@@ -87,6 +89,10 @@ impl<'a> Checker<'a> {
             return None;
         }
         let outer = self.find_local_at(depth - 1, name)?;
+        if let Some(alias) = self.fns[depth - 1].info[outer.0 as usize].alias.clone() {
+            // The lambda captures what the place consists of.
+            return Some(self.alias_at(depth, name, alias));
+        }
         Some(self.capture(depth, outer))
     }
 
@@ -96,6 +102,14 @@ impl<'a> Checker<'a> {
         let cx = &self.fns[depth - 1];
         let local = &cx.locals[outer.0 as usize];
         let (name, mut ty) = (local.name, local.ty);
+        if cx.info[outer.0 as usize].by_ref {
+            let span = cx.info[outer.0 as usize].span;
+            self.keeps_reference(name, span);
+            if let TyKind::Ptr(to, _) = *self.types.kind(ty) {
+                ty = to;
+            }
+        }
+        let cx = &self.fns[depth - 1];
         let is_unset = cx.flow.live && cx.flow.unset.contains(&outer);
         let is_early = (is_unset && cx.initializing != Some(outer)) || cx.info[outer.0 as usize].is_early;
         if is_unset {
@@ -121,7 +135,7 @@ impl<'a> Checker<'a> {
         cx.locals.push(ir::Local { name, ty, cell: Some(cell), mutated, in_try, hoisted });
         let is_final = name.as_str() == "this";
         let span = Span::default();
-        cx.info.push(LocalInfo { is_final, loop_depth: 0, span, is_early: false, constant: None });
+        cx.info.push(LocalInfo { is_final, loop_depth: 0, span, is_early: false, constant: None, alias: None, by_ref: false });
         cx.captures.push((cell, id));
         id
     }
@@ -226,7 +240,13 @@ impl<'a> Checker<'a> {
 
     pub(crate) fn find_name(&mut self, name: Sym, span: Span) -> Option<Named> {
         if let Some(id) = self.find_local(name) {
-            return Some(Named::Local(id));
+            return Some(match &self.cx().info[id.0 as usize].alias {
+                Some(alias) => Named::Alias(alias.clone()),
+                None => Named::Local(id),
+            });
+        }
+        if let Some(id) = self.anchored.get(&name) {
+            return Some(Named::Global(*id));
         }
         let mut level = self.env.class;
         while let Some(c) = level {
@@ -244,6 +264,10 @@ impl<'a> Checker<'a> {
             }
             if let Some(id) = self.class_variable(c, name) {
                 return Some(Named::Local(id));
+            }
+            let aliases = self.class_aliases.get(&self.class(c).template);
+            if let Some((_, alias)) = aliases.and_then(|a| a.iter().find(|(n, _)| *n == name)) {
+                return Some(Named::Alias(alias.clone()));
             }
             level = self.class(c).outer;
         }

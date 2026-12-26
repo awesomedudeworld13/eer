@@ -45,7 +45,7 @@ impl<'a> Checker<'a> {
         })
     }
 
-    fn stmt(&mut self, s: &ast::Stmt, label: Option<Sym>, out: &mut Vec<Stmt>) {
+    pub(crate) fn stmt(&mut self, s: &ast::Stmt, label: Option<Sym>, out: &mut Vec<Stmt>) {
         let span = s.span;
         self.cx().reported_unsafe = false;
         let kind = match &s.kind {
@@ -210,13 +210,16 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn declarator(&mut self, v: &Declarator, is_final: bool, out: &mut Vec<Stmt>) {
+        if v.by_ref {
+            return self.reference(v, is_final, out);
+        }
         let Some(ty) = &v.ty else {
             // `var x = value;`
             let init = match &v.init {
                 Some(init) => self.initial_value(init),
                 None => {
                     self.report(
-                        Diagnostic::error(v.span, format!("`var {}` needs a value", v.name))
+                        Diagnostic::error(v.span, format!("`{}` needs a value", v.name))
                             .help("without one, write the type of the variable"),
                     );
                     Expr::error(v.span)
@@ -256,16 +259,21 @@ impl<'a> Checker<'a> {
             _ => return value,
         };
         self.report(
-            Diagnostic::error(value.span, problem).help("write the type instead of `var`"),
+            Diagnostic::error(value.span, problem).help("write the type instead of `var` or `auto`"),
         );
         Expr::error(value.span)
     }
 
     /// `for (int x : values)`
     fn for_each(&mut self, f: &ForEach, label: Option<Sym>, span: Span) -> Vec<Stmt> {
+        let mut code = Vec::new();
+        if f.by_ref {
+            if let Some(result) = self.for_each_place(f, label, span) {
+                return result;
+            }
+        }
         let values = self.expr_part(&f.iter, None);
         let values = self.as_string(values);
-        let mut code = Vec::new();
         let at = values.span;
         let local = |id, ty| Expr::new(ExprKind::Local(id), ty, at);
         let store = |id, e| Stmt { kind: StmtKind::Let(id, Some(e)), span: at };
@@ -341,19 +349,28 @@ impl<'a> Checker<'a> {
     }
 
     /// The body of a `for` loop over values, which starts by naming the current one.
-    fn for_each_body(&mut self, f: &ForEach, value: Expr, label: Option<Sym>) -> (TargetId, Vec<Stmt>) {
-        let target = self.push_target(label, true);
-        // The values may have run out at once.
-        let before = self.cx().flow.clone();
-        let body = self.scoped(|c| {
+    pub(crate) fn for_each_body(&mut self, f: &ForEach, value: Expr, label: Option<Sym>) -> (TargetId, Vec<Stmt>) {
+        self.for_each_body_of(label, f.name_span, |c| {
             let ty = f.ty.as_ref().map_or(value.ty, |t| c.resolve_value_type(t));
             let value = c.coerce(value, ty);
-            let id = c.declare_local(f.name, ty, f.is_final, f.name_span);
+            let id = c.declare_local(f.name, ty, f.is_final || f.by_ref, f.name_span);
             let mut body = vec![Stmt { kind: StmtKind::Let(id, Some(value)), span: f.name_span }];
             c.stmt(&f.body, None, &mut body);
             body
-        });
-        let unknown = Expr::constant(Const::Bool(false), Ty::BOOL, f.name_span);
+        })
+    }
+
+    pub(crate) fn for_each_body_of(
+        &mut self,
+        label: Option<Sym>,
+        span: Span,
+        make: impl FnOnce(&mut Self) -> Vec<Stmt>,
+    ) -> (TargetId, Vec<Stmt>) {
+        let target = self.push_target(label, true);
+        // The values may have run out at once.
+        let before = self.cx().flow.clone();
+        let body = self.scoped(make);
+        let unknown = Expr::constant(Const::Bool(false), Ty::BOOL, span);
         self.end_loop(&unknown, before);
         (target, body)
     }

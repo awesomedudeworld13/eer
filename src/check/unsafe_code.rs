@@ -60,7 +60,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let local = match &strip_parens(target).kind {
-                AstKind::Name(name) => self.find_local(*name),
+                AstKind::Name(name) => self.find_local(*name).filter(|id| self.is_plain(*id)),
                 _ => None,
             };
             let (ty, start) = match local {
@@ -90,7 +90,9 @@ impl<'a> Checker<'a> {
         let asm = ir::Asm { template, outputs, inputs, clobbers };
         code.push(Stmt { kind: StmtKind::Asm(Box::new(asm)), span });
         for (target, value) in after {
+            let first = self.borrowed.len();
             let set = self.assign(target, &value, target.span);
+            let set = self.give_back(first, set);
             code.push(Stmt { kind: StmtKind::Expr(set), span });
         }
         code
@@ -120,7 +122,7 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         }
         self.need_unsafe("taking an address", span);
-        self.check_change(&place, span);
+        self.check_place(&place, span);
         let ty = self.types.ptr(place.ty, is_volatile(&place, &self.classes, &self.globals, &self.types));
         Expr::new(ExprKind::AddrOf(Box::new(place)), ty, span)
     }

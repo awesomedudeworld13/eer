@@ -1,0 +1,28 @@
+error: only local variables and parameters can be references
+ --> tests/errors/references_grammar.eer:2:8
+  |
+2 |     int& field;
+  |        ^
+  = help: a field can hold an object, which is never copied
+
+error: a function cannot return a reference
+ --> tests/errors/references_grammar.eer:4:4
+  |
+4 | int& get(int[] a) { return a[0]; }
+  |    ^
+  = help: objects are never copied; return numbers and structs as values
+
+error: a reference has no default value
+ --> tests/errors/references_grammar.eer:5:18
+  |
+5 | void preset(int& a = 5) {}
+  |                  ^
+  = help: the caller has to say which variable it means
+
+error: `...` takes values, not references
+ --> tests/errors/references_grammar.eer:6:11
+  |
+6 | void many(int&... a) {}
+  |           ^^^
+
+4 errors

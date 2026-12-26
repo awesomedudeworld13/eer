@@ -1,0 +1,9 @@
+class Box {
+    int& field;
+}
+int& get(int[] a) { return a[0]; }
+void preset(int& a = 5) {}
+void many(int&... a) {}
+void main() {
+    for (auto& i = 0; i < 3; i++) {}
+}

@@ -35,6 +35,7 @@ pub(crate) struct Special {
     pub order: Option<ClassTemplateId>,
     pub map: Option<ClassTemplateId>,
     pub closeable: Option<ClassTemplateId>,
+    pub list: Option<ClassTemplateId>,
     /// `(A, B) -> R` is short for the interface `Fn2<A, B, R>`. This lists them by the number
     /// of their parameters.
     pub functions: HashMap<usize, ClassTemplateId>,
@@ -94,6 +95,7 @@ impl<'a> Checker<'a> {
         self.special.bigint = find(self, "bigint");
         self.special.decimal = find(self, "decimal");
         self.special.enumeration = find(self, "Enum");
+        self.special.list = find(self, "List");
         self.special.iterable = find(self, "Iterable");
         self.special.iterator = find(self, "Iterator");
         self.special.locks = find(self, "Locks");

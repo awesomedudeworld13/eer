@@ -17,6 +17,7 @@ mod names;
 mod numbers;
 mod overload;
 mod pattern;
+mod refs;
 mod resolve;
 mod statics;
 mod stmt;
@@ -194,6 +195,10 @@ pub(crate) struct LocalInfo {
     pub is_early: bool,
     /// What a `final` variable holds, if that is known before the program runs.
     pub constant: Option<ir::Const>,
+    /// The variable is only another name for this place, and holds nothing itself.
+    pub alias: Option<Rc<refs::Alias>>,
+    /// A parameter that is the address of a variable of the caller.
+    pub by_ref: bool,
 }
 
 /// The state of the function being checked.
@@ -242,6 +247,12 @@ enum Origin {
 }
 
 pub struct Checker<'a> {
+    /// Elements like `list[i]` that the expression being checked changes in part.
+    borrowed: Vec<refs::Borrowed>,
+    /// The references that the code of a local class can use.
+    class_aliases: HashMap<ClassTemplateId, Vec<(Sym, Rc<refs::Alias>)>>,
+    /// Static fields and global variables that references stand for.
+    anchored: HashMap<Sym, GlobalId>,
     pub sources: &'a SourceMap,
     pub diags: Vec<Diagnostic>,
     seen: HashSet<(Span, String)>,
@@ -368,6 +379,9 @@ pub fn check(
         body_want: None,
         failed: None,
         misused: resolve::Misused::default(),
+        borrowed: Vec::new(),
+        class_aliases: HashMap::new(),
+        anchored: HashMap::new(),
         used_any: false,
         shared_elems: HashSet::new(),
         libraries: BTreeSet::new(),
@@ -721,6 +735,11 @@ impl<'a> Checker<'a> {
         let (ast, owner, is_static) = (t.ast.clone(), t.owner, t.is_static);
         let is_std = t.env.file == STD;
         let name = self.full_name(id);
+        for (ty, p) in params.iter_mut().zip(&ast.params) {
+            if p.by_ref {
+                *ty = self.types.ptr(*ty, false);
+            }
+        }
         if let (Some(owner), false) = (owner, is_static) {
             params.insert(0, self.this_type(owner));
         }
@@ -854,7 +873,9 @@ impl<'a> Checker<'a> {
                 params.push(c.declare_this(types.next().unwrap()));
             }
             for (p, ty) in ast.params.iter().zip(types) {
-                params.push(c.declare_local(p.name, ty, p.is_final, p.span));
+                let id = c.declare_local(p.name, ty, p.is_final, p.span);
+                c.cx().info[id.0 as usize].by_ref = p.by_ref;
+                params.push(id);
             }
             // A function's body shares the scope of its parameters, as in Java.
             let code = if is_constructor {
