@@ -1,6 +1,7 @@
 //! Turns the checked program into C, which clang or gcc then optimises and assembles.
 
 mod classes;
+mod fast_loops;
 mod func;
 mod inits;
 mod live;

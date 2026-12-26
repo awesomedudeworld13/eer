@@ -41,36 +41,36 @@ Keep this in mind when you compare:
 
 ## Results
 
-Seconds; smaller is better. Over all 22 programs, Eer needs 0.87 times as long as Java (geometric mean).
+Seconds; smaller is better. Over all 22 programs, Eer needs 0.79 times as long as Java (geometric mean).
 
 | Benchmark | Eer | Java | C++ | Python | Eer/Java |
 |---|---:|---:|---:|---:|---:|
-| `binary_trees` | 1.19 | 1.02 | 2.56 | 76.73 | 1.17 |
-| `collatz` | 0.44 | 0.78 | 0.44 | 24.64 | 0.56 |
-| `fannkuch` | 2.33 | 2.27 | 1.97 | 39.99 | 1.02 |
-| `fib` | 1.04 | 0.88 | 0.64 | 22.23 | 1.18 |
-| `game_of_life` | 0.57 | 0.82 | 0.47 | 33.71 | 0.69 |
-| `int_map` | 0.26 | 0.62 | 0.47 | 2.21 | 0.42 |
-| `kmeans` | 0.62 | 0.66 | 0.43 | 38.91 | 0.94 |
-| `lambdas` | 0.96 | 1.23 | 0.29 | 28.77 | 0.78 |
-| `lcs` | 1.24 | 0.81 | 0.55 | 33.92 | 1.53 |
-| `linked_list` | 1.27 | 1.30 | 1.44 | 10.84 | 0.98 |
-| `list_sort` | 0.67 | 0.83 | 0.16 | 2.96 | 0.81 |
-| `mandelbrot` | 0.76 | 0.84 | 0.76 | 26.54 | 0.90 |
-| `matmul` | 0.89 | 0.73 | 0.85 | (n=100) 18.67 | 1.22 |
-| `nbody` | 0.84 | 1.05 | 0.81 | 57.33 | 0.80 |
-| `nqueens` | 1.68 | 2.12 | 1.62 | 19.61 | 0.79 |
-| `prefix_dp` | 1.06 | 0.86 | 0.75 | 41.90 | 1.24 |
-| `quicksort` | 0.93 | 1.11 | 0.87 | 32.81 | 0.83 |
-| `shapes` | 0.72 | 0.98 | 0.69 | 6.01 | 0.73 |
-| `sieve` | 0.79 | 0.93 | 0.66 | 19.85 | 0.85 |
-| `spectral_norm` | 0.46 | 0.80 | 0.38 | 52.42 | 0.57 |
-| `string_build` | 0.85 | 0.85 | 0.43 | 14.63 | 1.00 |
-| `word_count` | 0.90 | 1.06 | 0.74 | 4.29 | 0.85 |
+| `binary_trees` | 1.04 | 0.98 | 2.25 | 76.73 | 1.06 |
+| `collatz` | 0.43 | 0.76 | 0.44 | 24.64 | 0.57 |
+| `fannkuch` | 2.32 | 2.27 | 1.98 | 39.99 | 1.02 |
+| `fib` | 0.93 | 0.88 | 0.63 | 22.23 | 1.06 |
+| `game_of_life` | 0.56 | 0.80 | 0.46 | 33.71 | 0.69 |
+| `int_map` | 0.22 | 0.56 | 0.36 | 2.21 | 0.40 |
+| `kmeans` | 0.52 | 0.65 | 0.42 | 38.91 | 0.79 |
+| `lambdas` | 0.95 | 1.21 | 0.29 | 28.77 | 0.78 |
+| `lcs` | 0.55 | 0.75 | 0.53 | 33.92 | 0.74 |
+| `linked_list` | 1.26 | 1.28 | 1.43 | 10.84 | 0.98 |
+| `list_sort` | 0.33 | 0.68 | 0.15 | 2.96 | 0.48 |
+| `mandelbrot` | 0.75 | 0.83 | 0.76 | 26.54 | 0.90 |
+| `matmul` | 0.79 | 0.71 | 0.82 | (n=100) 18.67 | 1.12 |
+| `nbody` | 0.82 | 1.03 | 0.80 | 57.33 | 0.80 |
+| `nqueens` | 1.67 | 2.05 | 1.58 | 19.61 | 0.81 |
+| `prefix_dp` | 0.76 | 0.83 | 0.73 | 41.90 | 0.92 |
+| `quicksort` | 0.91 | 1.11 | 0.85 | 32.81 | 0.82 |
+| `shapes` | 0.71 | 0.96 | 0.66 | 6.01 | 0.74 |
+| `sieve` | 0.63 | 0.84 | 0.63 | 19.85 | 0.75 |
+| `spectral_norm` | 0.38 | 0.77 | 0.38 | 52.42 | 0.49 |
+| `string_build` | 0.84 | 0.70 | 0.42 | 14.63 | 1.20 |
+| `word_count` | 0.65 | 0.78 | 0.47 | 4.29 | 0.84 |
 
-Best of 5 runs, for Python one run, including start-up. OpenJDK 21.0.13, clang 18.1.3 and Python 3.13.18 on 4 cores of an Intel Xeon at 2.30 GHz, December 2026.
+Best of 4 runs, for Python one run, including start-up. OpenJDK 21.0.13, clang 18.1.3 and Python 3.13.18 on 4 cores of an Intel Xeon at 2.30 GHz, December 2026.
 
-Eer is slowest compared with Java in `lcs`: its loop has a branch that processors guess wrong every fourth time, and the checks of array indexes keep clang from replacing it.
+Eer is slowest compared with Java in `string_build`, and in `matmul` for the reason given above. A `for` loop that only calculates and counts to a fixed limit checks its array indexes once, before it starts, so that the processor can work on several elements at a time. If an index may be wrong, a second version of the loop checks each one and reports it at the right moment.
 
 ## The programs
 

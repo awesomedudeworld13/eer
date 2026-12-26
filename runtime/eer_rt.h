@@ -81,6 +81,9 @@ EER_INLINE i32 eer_len(const void *array) { return EER_LIKELY(array != NULL) ? E
 #define EER_ELEM(T, name) struct E_##name { T v; };
 #define EER_AT(name, array, i) (((struct E_##name *) EER_DATA(array))[(size_t) (u32) (i)].v)
 
+/* The same for a 64-bit index that is known to be right. */
+#define EER_AT_KNOWN(name, array, i) (((struct E_##name *) EER_DATA(array))[i].v)
+
 /* Numbers that can be `null`. */
 #define EER_NULLABLE(T)            \
     typedef struct T##n {          \
@@ -307,6 +310,7 @@ EER_INLINE i32 eer_String_length(const EerString *s) { return eer_string_length(
 EER_INLINE i32 eer_String_byteSize(const EerString *s) { return eer_string_size(s); }
 EER_INLINE i32 eer_String_byteAt(const EerString *s, i32 i) { return s->data[i]; }
 u32 eer_string_char_at(const EerString *s, i32 i);
+#define EER_IS_ASCII(s) (eer_string_length(s) == eer_string_size(s))
 EER_INLINE u32 eer_String_charAt(const EerString *s, i32 i) {
     if (EER_LIKELY((u32) i < (u32) eer_string_length(s) && eer_string_length(s) == eer_string_size(s))) {
         return s->data[i];
