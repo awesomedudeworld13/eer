@@ -1,0 +1,59 @@
+// Files with one call each.
+void main() {
+    String dir = "/tmp/eer-files-short-" + System.nanoTime();
+    Files.createDirectories(Path.of(dir));
+    String notes = dir + "/notes.txt";
+    print(fileExists(notes));
+
+    writeFile(notes, "first\n");
+    appendFile(notes, "zweite é 漢\n");
+    print(readFile(notes));
+    print(readLines(notes), readLines(notes).size());
+
+    writeFile(notes, List.of("a", "b"));            // replaces what was there
+    appendFile(notes, List.of(1, 2));
+    print(readFile(notes).replace("\n", "|"));
+
+    string text = "changed";
+    text += "!";
+    writeFile(notes, text);
+    print(readFile(notes));
+    writeFile(notes, new StringBuilder("built"));
+    print(readFile(notes));
+
+    writeFile(dir + "/data.bin", new byte[] {1, 2, 3});
+    appendFile(dir + "/data.bin", new byte[] {4});
+    print(readBytes(dir + "/data.bin"));
+
+    for (String path : listFiles(dir)) print(path.substring(dir.length()));
+    print(listFiles().size() > 0);
+    writeFile(dir + "/empty.txt", "");
+    print(readFile(dir + "/empty.txt").length(), readLines(dir + "/empty.txt"));
+
+    try {
+        readFile("no/such/file.txt");
+    } catch (IOException e) {
+        print(e);
+    }
+    try {
+        writeFile("no/such/file.txt", "x");
+    } catch (IOException e) {
+        print(e);
+    }
+    try {
+        listFiles(notes);
+    } catch (IOException e) {
+        print(e.toString().replace(dir, ""));
+    }
+
+    // All files at once
+    multithread(20, i -> writeFile(dir + "/part" + i, "x".repeat(i)));
+    List<int> sizes = multithread(20, i -> readFile(dir + "/part" + i).length());
+    print(sizes);
+
+    for (String path : listFiles(dir)) deleteFile(path);
+    print(deleteFile(notes), deleteFile(dir), fileExists(dir));
+    long start = System.nanoTime();
+    sleep(20);
+    print(System.nanoTime() - start >= 20_000_000);
+}

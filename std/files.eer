@@ -116,7 +116,7 @@ final class Disk {
     static boolean exists(Path path) { return exists(path.toString()); }
     static boolean exists(String path) { return Disk.kind(path) != 0; }
     static boolean notExists(Path path) { return !exists(path); }
-    static boolean isDirectory(Path path) { return Disk.kind(path.toString()) == 2; }
+    static boolean isDirectory(Path path) { return path.toString().isEmpty() || Disk.kind(path.toString()) == 2; }
     static boolean isRegularFile(Path path) { return Disk.kind(path.toString()) == 1; }
     static long size(Path path) {
         long size = Disk.size(path.toString());
@@ -220,7 +220,7 @@ final class Disk {
     static Path copy(Path from, Path to) { return write(to, readAllBytes(from), StandardOpenOption.CREATE_NEW); }
     /// What is in a directory, in the order of the names.
     static Stream<Path> list(Path path) {
-        String[] names = Disk.list(path.toString());
+        String[] names = Disk.list(path.toString().isEmpty() ? "." : path.toString());
         if (names == null) throw new NotDirectoryException(path.toString());
         Arrays.sort(names);
         return Arrays.stream(names).map(name -> path.resolve(name));

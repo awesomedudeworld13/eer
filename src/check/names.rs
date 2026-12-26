@@ -346,7 +346,15 @@ impl<'a> Checker<'a> {
         let is_function = what == "function";
         let mut candidates: Vec<&str> = Vec::new();
         if is_function {
-            candidates.extend(["print", "input", "multithread"]);
+            candidates.extend(["print", "input"]);
+            let globals = self.special.globals.expect("part of the standard library");
+            let globals = self.class_templates[globals.0 as usize].raw;
+            for m in self.members(globals).methods.clone() {
+                let t = self.template(m);
+                if t.is_static && t.ast.mods.vis != ast::Visibility::Private {
+                    candidates.push(t.ast.name.as_str());
+                }
+            }
         } else {
             for cx in &self.fns {
                 candidates.extend(cx.scopes.iter().flatten().map(|(s, _)| s.as_str()));

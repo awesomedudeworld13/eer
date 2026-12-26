@@ -1,0 +1,72 @@
+// The functions that can be called from anywhere, without a class: every method here is one.
+// `print` and `input` depend on the types around them, so the compiler takes care of those.
+
+@Package("eer") final class Globals {
+    // ----- threads -----
+
+    /// `multithread(1000, i -> ...)` calls the function with 0 to 999, on all processors at the same time,
+    /// and returns when everything is done.
+    static void multithread(int count, (int) -> void action) { Parallel.run(count, action); }
+
+    /// If the function gives a value, all of them come back as a list, in the usual order.
+    static <R> List<R> multithread(int count, (int) -> R make) { return Parallel.map(count, make); }
+
+    /// `multithread(names, name -> ...)` does the same with everything in a list or another collection.
+    static <T> void multithread(Collection<? extends T> items, (T) -> void action) {
+        List<T> all = new ArrayList<T>(items);
+        Parallel.run(all.size(), i -> action(all.get(i)));
+    }
+    static <T, R> List<R> multithread(Collection<? extends T> items, (T) -> R change) {
+        List<T> all = new ArrayList<T>(items);
+        return Parallel.map(all.size(), i -> change(all.get(i)));
+    }
+    static <T> void multithread(T[] items, (T) -> void action) { Parallel.run(items.length, i -> action(items[i])); }
+    static <T, R> List<R> multithread(T[] items, (T) -> R change) { return Parallel.map(items.length, i -> change(items[i])); }
+
+    /// `multithread(() -> load(), () -> draw())` does different things at the same time.
+    static void multithread(() -> void... jobs) { Parallel.run(jobs.length, 1, (from, to) -> jobs[from]()); }
+    static <R> List<R> multithread(() -> R... jobs) {
+        R[] results = new R[jobs.length];
+        Parallel.run(jobs.length, 1, (from, to) -> { results[from] = jobs[from](); });
+        return new ArrayList<R>(Arrays.asList(results));
+    }
+
+    /// Waits for a number of milliseconds.
+    static void sleep(long milliseconds) { Thread.sleep(milliseconds); }
+
+    // ----- files -----
+
+    /// The text in a file.
+    static String readFile(String path) { return Files.readString(path); }
+    /// The lines of a file, without the line ends.
+    static List<String> readLines(String path) { return Files.readAllLines(path); }
+    static byte[] readBytes(String path) { return Files.readAllBytes(path); }
+
+    /// Makes a file with this text, or replaces what is in it.
+    static void writeFile(String path, CharSequence text) { Files.writeString(path, text); }
+    /// Writes everything in a list on a line of its own.
+    static void writeFile(String path, Iterable<?> lines) { Files.writeString(path, together(lines)); }
+    static void writeFile(String path, byte[] bytes) { Files.write(Path.of(path), bytes); }
+
+    /// Adds to the end of a file, and makes it if there is none.
+    static void appendFile(String path, CharSequence text) { Files.writeString(path, text, StandardOpenOption.APPEND); }
+    static void appendFile(String path, Iterable<?> lines) { Files.writeString(path, together(lines), StandardOpenOption.APPEND); }
+    static void appendFile(String path, byte[] bytes) { Files.write(Path.of(path), bytes, StandardOpenOption.APPEND); }
+
+    private static String together(Iterable<?> lines) {
+        var all = new StringBuilder();
+        for (var line : lines) all.append(String.valueOf(line)).append('\n');
+        return all.toString();
+    }
+
+    /// Whether there is a file or a folder with this path.
+    static boolean fileExists(String path) { return Files.exists(path); }
+    /// Deletes a file or an empty folder. Tells whether there was one.
+    static boolean deleteFile(String path) { return Files.deleteIfExists(Path.of(path)); }
+    /// The paths of everything in a folder, in the order of the names.
+    static List<String> listFiles(String folder = "") {
+        var paths = new ArrayList<String>();
+        Files.list(Path.of(folder)).forEach(p -> { paths.add(p.toString()); });
+        return paths;
+    }
+}

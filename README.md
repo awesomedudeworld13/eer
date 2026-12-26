@@ -147,6 +147,8 @@ unsafe {
 | `HashMap` and `HashSet` | Any order | The order in which things were added |
 | Text | `String`, and `StringBuilder` for changes | `String`, and `string` that can change: `s += "!"; s[0] = 'J';` ([more](docs/text.md)) |
 | Input | `new Scanner(System.in).nextInt()` | `int n = input();` ([more](docs/input.md)) |
+| Files | `Files.readString(Path.of("a.txt"))` | `readFile("a.txt")` ([more](docs/files.md)) |
+| All processors | `ExecutorService`, `parallelStream()` | `multithread(images, i -> resize(i));` ([more](docs/threads.md)) |
 | Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
 | Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
 | Captured variables | Must never change | Can change |
@@ -191,3 +193,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 11. Arrays stored in place: `byte name[16]` in structs, objects and variables
 - [x] 12. `string`: text that can change, and that copies like a number
 - [x] 13. `multithread(...)`: any work on all processors with one call
+- [x] 14. `readFile`, `writeFile` and others: [files](docs/files.md) with one call each
