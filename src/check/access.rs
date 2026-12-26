@@ -613,11 +613,12 @@ impl<'a> Checker<'a> {
                 ExprKind::Unwrap(of) => of,
                 ExprKind::Global(id) => return drop(self.global_place(*id, span)),
                 ExprKind::Local(id) => {
-                    let id = *id;
-                    let (is_final, decl) = (self.cx().info[id.0 as usize].is_final, self.cx().info[id.0 as usize].span);
-                    let is_written = self.cx().locals[id.0 as usize].name.as_str() != "this" && decl != Span::default();
-                    if is_written && (is_final || self.is_final_outside(id)) {
-                        let name = self.cx().locals[id.0 as usize].name;
+                    let (id, cx) = (*id, self.fns.last().unwrap());
+                    let (name, info) = (cx.locals[id.0 as usize].name, &cx.info[id.0 as usize]);
+                    let is_captured = cx.captures.iter().any(|(_, l)| *l == id);
+                    let own = info.is_final.then_some(info.span);
+                    let outside = if is_captured { self.final_outside(id) } else { None };
+                    if let (Some(decl), true) = (outside.or(own), name.as_str() != "this") {
                         self.cannot_change(name.as_str(), span, decl);
                     }
                     return;
@@ -656,17 +657,18 @@ impl<'a> Checker<'a> {
             self.cells[cell.0 as usize].mutated = true;
         }
         let name = local.name;
-        if is_final || (is_captured && self.is_final_outside(id)) {
-            self.cannot_change(name.as_str(), span, decl);
+        let outside = if is_captured { self.final_outside(id) } else { None };
+        if is_final || outside.is_some() {
+            self.cannot_change(name.as_str(), span, outside.unwrap_or(decl));
         }
     }
 
-    /// Whether a captured variable is `final` in the function that declares it.
-    fn is_final_outside(&self, id: LocalId) -> bool {
+    /// Where a captured variable is declared, if it is `final` there.
+    fn final_outside(&self, id: LocalId) -> Option<Span> {
         let cell = self.fns.last().unwrap().locals[id.0 as usize].cell;
-        self.fns.iter().rev().skip(1).any(|cx| {
-            let found = cx.locals.iter().position(|l| l.cell == cell);
-            found.is_some_and(|i| cx.info[i].is_final)
+        self.fns.iter().rev().skip(1).find_map(|cx| {
+            let i = cx.locals.iter().position(|l| l.cell == cell)?;
+            cx.info[i].is_final.then_some(cx.info[i].span)
         })
     }
 

@@ -225,7 +225,7 @@ impl<'a> Checker<'a> {
         let object = self.new_local(Sym::new("lambda"), Ty::OBJECT, true, span);
         let mut params = vec![object];
         for (p, ty) in lambda.params.iter().zip(types) {
-            params.push(self.declare_local(p.name, *ty, false, p.span));
+            params.push(self.declare_local(p.name, *ty, p.is_final, p.span));
         }
         let names = self.env.names.clone();
         let (stmts, found) = match &lambda.body {
@@ -387,7 +387,7 @@ impl<'a> Checker<'a> {
             let type_args = r.type_args.clone();
             node(Ast::Call { callee: Box::new(node(callee, span)), type_args, args }, span)
         };
-        let params = names.iter().map(|&name| Param { name, span, ty: None, default: None, variadic: false });
+        let params = names.iter().map(|&name| Param { name, span, ty: None, default: None, variadic: false, is_final: false });
         let mut lambda = |c: &mut Self, body: ast::Expr, hint: Option<Ty>| {
             let lambda = Lambda { params: params.clone().collect(), body: LambdaBody::Expr(body) };
             c.lambda_for(&lambda, target, bounds, fallbacks, hint, span)

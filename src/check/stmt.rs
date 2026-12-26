@@ -346,7 +346,7 @@ impl<'a> Checker<'a> {
         let body = self.scoped(|c| {
             let ty = f.ty.as_ref().map_or(value.ty, |t| c.resolve_value_type(t));
             let value = c.coerce(value, ty);
-            let id = c.declare_local(f.name, ty, false, f.name_span);
+            let id = c.declare_local(f.name, ty, f.is_final, f.name_span);
             let mut body = vec![Stmt { kind: StmtKind::Let(id, Some(value)), span: f.name_span }];
             c.stmt(&f.body, None, &mut body);
             body

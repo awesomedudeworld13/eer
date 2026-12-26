@@ -469,7 +469,7 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
     }
     StringBuilder(CharSequence text) { this(text.toString()); }
 
-    private void reserve(int more) {
+    @Inline private void reserve(int more) {
         if (size + more > bytes.length) enlarge(size + more);
     }
     private void enlarge(int capacity) {

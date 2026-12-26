@@ -1,0 +1,21 @@
+// `final` works on everything that can have it.
+record Point(int x, int y) {}
+class Shape {
+    Shape(final int size) { size++; }
+}
+void change(final int p, final String... rest) { p = 3; rest = null; }
+void text(final string s) { s += "x"; s.clear(); }
+void main() {
+    for (final int x : new int[] {1}) x++;
+    for (final var x : new int[] {1}) x = 2;
+    try { change(1); } catch (final RuntimeException e) { e = null; }
+    (int, int) -> int add = (final int a, int b) -> { b = 1; a = 2; return a + b; };
+    Object o = new Point(1, 2);
+    if (o instanceof final Point p) p = null;
+    if (o instanceof Point(final int x, var y)) { y = 1; x = 1; }
+    int free = 0;
+    for (int x : new int[] {1}) { x++; free = x; }
+}
+void inside(final int n, final string s) {
+    Runnable r = () -> { n = 2; s[0] = 'c'; s.clear(); };
+}

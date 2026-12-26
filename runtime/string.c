@@ -253,7 +253,11 @@ EerString *eer_String_slice(const EerString *s, i32 from, i32 to) {
     if (from == 0 && to == length) return (EerString *) s;
     i32 start = byte_at(s, from), end = byte_at(s, to);
     EerString *part = eer_string_alloc(end - start, to - from);
-    memcpy(part->data, s->data + start, (size_t) (end - start));
+    if (end - start <= 16) {
+        eer_copy_short(part->data, s->data + start, (size_t) (end - start));
+    } else {
+        memcpy(part->data, s->data + start, (size_t) (end - start));
+    }
     return part;
 }
 
@@ -288,13 +292,26 @@ i32 eer_String_compareTo(const EerString *a, const EerString *b) {
     return (i32) decode(a->data + i) - (i32) decode(b->data + i);
 }
 
+/* Like `memmem`, for a `part` that is not empty. That one first looks at the whole part to be ready
+ * for the worst case, which takes longer than finding a short word that is not far away. */
+static const u8 *find_bytes(const u8 *start, const u8 *end, const u8 *part, i32 size) {
+    for (int tries = 0; tries < 16; tries++) {
+        if (end - start < size) return NULL;
+        const u8 *at = memchr(start, part[0], (size_t) (end - start - size + 1));
+        if (!at) return NULL;
+        if (at[size - 1] == part[size - 1] && !memcmp(at, part, (size_t) size)) return at;
+        start = at + 1;
+    }
+    return memmem(start, (size_t) (end - start), part, (size_t) size);
+}
+
 i32 eer_String_find(const EerString *s, const EerString *part, i32 from) {
     i32 length = eer_string_length(s);
     if (from < 0) from = 0;
     if (from > length) from = length;
     i32 start = byte_at(s, from), size = eer_string_size(part);
     if (size == 0) return from;
-    const u8 *at = memmem(s->data + start, (size_t) (eer_string_size(s) - start), part->data, (size_t) size);
+    const u8 *at = find_bytes(s->data + start, s->data + eer_string_size(s), part->data, size);
     return at ? char_index(s, (i32) (at - s->data)) : -1;
 }
 
@@ -589,7 +606,8 @@ void eer_bytes_reverse(void *bytes, i32 size, bool ascii) {
 i32 eer_bytes_find(const void *bytes, i32 size, i32 from, const EerString *part) {
     const u8 *start = part_of(bytes, 0, size);
     if (from < 0 || from > size) return -1;
-    const u8 *at = memmem(start + from, (size_t) (size - from), part->data, (size_t) eer_string_size(part));
+    if (!eer_string_size(part)) return from;
+    const u8 *at = find_bytes(start + from, start + size, part->data, eer_string_size(part));
     return at ? (i32) (at - start) : -1;
 }
 
@@ -618,7 +636,7 @@ i32 eer_bytes_findLast(const void *bytes, i32 size, i32 from, const EerString *p
     return from < 0 ? -1 : from;
 }
 
-void eer_String_copyBytes(const EerString *s, void *to, i32 at) {
+void eer_string_copy_bytes(const EerString *s, void *to, i32 at) {
     i32 size = eer_string_size(s);
     memcpy(part_of(to, at, size), s->data, (size_t) size);
 }
