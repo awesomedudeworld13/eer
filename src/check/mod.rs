@@ -228,6 +228,8 @@ enum Origin {
     /// Static fields and `static { }` blocks of a class.
     Statics(ClassTemplateId),
     Global(GlobalId),
+    /// Called like the function, but for an object whose class has other types.
+    Bridge(FuncId, class::Member),
     /// Nothing left to do.
     Finished,
 }
@@ -274,6 +276,8 @@ pub struct Checker<'a> {
     /// The class that the result of the last call that was wrong would have had.
     failed: Option<ClassId>,
     misused: resolve::Misused,
+    /// The type that was just resolved mentions a type parameter that stands for a wildcard.
+    used_any: bool,
     shared_elems: HashSet<Ty>,
     libraries: BTreeSet<String>,
 }
@@ -297,6 +301,8 @@ pub struct Program {
     pub libraries: BTreeSet<String>,
     /// The class with the methods of each type of array.
     pub array_classes: HashMap<Ty, ClassId>,
+    /// The classes that each class with wildcards stands for.
+    pub instances: HashMap<ClassId, HashSet<ClassId>>,
 }
 
 impl Program {
@@ -344,6 +350,7 @@ pub fn check(
         body_want: None,
         failed: None,
         misused: resolve::Misused::default(),
+        used_any: false,
         shared_elems: HashSet::new(),
         libraries: BTreeSet::new(),
     };
@@ -358,6 +365,7 @@ pub fn check(
     for d in std::mem::take(&mut c.late_diags) {
         c.report(d);
     }
+    let instances = c.find_instances();
     let failed = c.diags.iter().any(|d| d.severity == crate::diag::Severity::Error);
     let classes = c.classes.iter().enumerate();
     let array_classes = classes
@@ -378,6 +386,7 @@ pub fn check(
             exported,
             libraries: c.libraries,
             array_classes,
+            instances,
         }),
         _ => None,
     };
@@ -419,6 +428,25 @@ impl<'a> Checker<'a> {
         let new = std::mem::replace(&mut self.diags, diags);
         self.late_diags.extend(new);
         result
+    }
+
+    fn find_instances(&mut self) -> HashMap<ClassId, HashSet<ClassId>> {
+        let mut found = HashMap::new();
+        let count = self.classes.len();
+        for of in (0..count).map(|i| ClassId(i as u32)) {
+            if !self.class(of).has_any || self.types.is_open(self.class(of).ty) {
+                continue;
+            }
+            let mut all = HashSet::new();
+            for c in (0..count).map(|i| ClassId(i as u32)) {
+                let class = self.class(c);
+                if !class.supertypes().is_empty() && !self.types.is_open(class.ty) && self.is_subclass(c, of) {
+                    all.insert(c);
+                }
+            }
+            found.insert(of, all);
+        }
+        found
     }
 
     // ----- declarations -----
@@ -680,7 +708,7 @@ impl<'a> Checker<'a> {
         let symbol = |attr: &str| ast.mods.text(attr).map(String::from);
         let linkage = if let Some(name) = symbol("Export") {
             ir::Linkage::Exported(name)
-        } else if !ast.mods.is_native {
+        } else if !ast.mods.is_native || (!is_static && owner.is_some_and(|c| self.class(c).has_any)) {
             ir::Linkage::Eer
         } else if is_std {
             let default = || format!("eer_{}", name.replace('.', "_"));
@@ -762,7 +790,12 @@ impl<'a> Checker<'a> {
     fn check_body(&mut self, func: FuncId) {
         match std::mem::replace(&mut self.origins[func.0 as usize], Origin::Finished) {
             Origin::Function(id, args) => {
-                let owner = self.template(id).owner;
+                let t = self.template(id);
+                let owner = t.owner;
+                // Objects have a class without wildcards, and that is where the code is.
+                if !t.is_static && owner.is_some_and(|c| self.class(c).has_any) {
+                    return;
+                }
                 if owner.is_none_or(|c| !self.misused.classes.contains(&c)) {
                     let call = (id, args);
                     if !self.misused.funcs.contains(&call) {
@@ -773,6 +806,7 @@ impl<'a> Checker<'a> {
             Origin::Fields(class) => self.check_field_inits(func, class),
             Origin::Statics(class) => self.check_statics(func, class),
             Origin::Global(global) => self.check_global_init(func, global),
+            Origin::Bridge(f, member) => self.check_bridge(func, f, member),
             Origin::Finished => {}
         }
     }
@@ -891,6 +925,11 @@ impl<'a> Checker<'a> {
                 format!("{}{}*", if *volatile { "volatile " } else { "" }, self.show(*e))
             }
             TyKind::Fixed(e, n) => format!("{}[{n}]", self.show(*e)),
+            TyKind::Any { bound: Ty::OBJECT, is_super: false } => "?".into(),
+            TyKind::Any { bound, is_super } => {
+                let word = if *is_super { "super" } else { "extends" };
+                format!("? {word} {}", self.show(*bound))
+            }
             _ => "?".into(),
         }
     }

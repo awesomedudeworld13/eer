@@ -253,6 +253,11 @@ impl<'a> Checker<'a> {
             ClassKind::Struct => self.unbox(object),
             _ => object,
         };
+        if self.class(owner).has_any {
+            let callee = self.reader(owner, index);
+            let object = self.receiver(object, owner);
+            return Expr::new(ExprKind::Call(callee, vec![object]), ty, span);
+        }
         Expr::new(ExprKind::Field(Box::new(object), owner, index), ty, span)
     }
 
@@ -403,6 +408,10 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         };
         let sig = self.signature(m);
+        if self.template(m).owner.is_some_and(|c| self.class(c).has_any) && name.ends_with("]=") {
+            let values: Vec<Option<Expr>> = args.iter().cloned().map(Some).collect();
+            self.check_known(m, &values);
+        }
         let (callee, object) = self.callee_on(object, m, Vec::new());
         let mut values = vec![object];
         for (arg, ty) in args.into_iter().zip(&sig.params) {
@@ -467,6 +476,14 @@ impl<'a> Checker<'a> {
                         Place::Error
                     }
                     _ if e.ty.is_error() => Place::Error,
+                    ExprKind::Call(..) => {
+                        let msg = format!("`{name}` can only be read, because the type of the object has a `?`");
+                        self.report(
+                            Diagnostic::error(span, msg)
+                                .help("write the type instead of `?`, or let a method of the class change it"),
+                        );
+                        Place::Error
+                    }
                     _ => {
                         self.error(span, "this cannot be assigned to");
                         Place::Error

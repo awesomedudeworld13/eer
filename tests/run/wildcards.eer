@@ -1,0 +1,54 @@
+// Types such as `List<?>`: what only shows inside the language, such as numbers that are stored
+// without objects, and code that is made for each type.
+class Node<T> { T value; Node<T> next; Node(T v) { value = v; } }
+class Shape<T extends Number> { T size; Shape(T s) { size = s; } T[] twice() { return new T[] {size, size}; } 
+  int sum(T[] xs) { int t = 0; for (T x : xs) t += x.intValue(); return t; } List<T[]> rows() { return List.of(twice()); } }
+struct P { int a; }
+interface Visitor<R> { R visit(int x); default R twice(int x) { visit(x); return visit(x); } }
+<T> int depth(Node<T> n) { int d = 0; while (n != null) { d++; n = n.next; } return d; }
+<T> void reverse(List<T> l) { for (int i = 0, j = l.size() - 1; i < j; i++, j--) { T t = l[i]; l[i] = l[j]; l[j] = t; } }
+<T> void addTwice(List<T> l) { l.addAll(l.subList(0, 1)); l.addAll(new ArrayList<T>(l)); }
+<T> Map<T, List<T>> group(Collection<T> c) { Map<T, List<T>> m = new LinkedHashMap<>(); for (T t : c) m.computeIfAbsent(t, k -> new ArrayList<>()).add(t); return m; }
+void main() {
+    Node<?> node = new Node<>(5);
+    print(depth(node), node.next, node.value);
+    Shape<?> sh = new Shape<int>(4);
+    print(sh.size.doubleValue(), sh.twice(), sh.twice().length);
+    print(sh.rows()[0]);
+    List<?> l = new ArrayList<int>(List.of(1, 2, 3));
+    reverse(l); print(l);
+    print(group(l));
+    addTwice(l);
+    print(l);
+    Collections.reverse(l); Collections.shuffle(l, new Random(5)); Collections.swap(l, 0, 1);
+    print(l.size());
+    for (var x : l) print(x, end=" ");
+    print();
+    List<P> ps = new ArrayList<P>(); ps.add(new P(3));
+    List<?> pl = ps; print(pl, pl.contains(new P(3)), pl.contains("a"), pl.get(0));
+    Visitor<?> v = x -> x * 2; print(v.twice(4));
+    Visitor<String> vs = x -> "s" + x; v = vs; print(v.twice(4));
+    Comparator<?> c = Comparator.<Integer>naturalOrder();
+    Object o = new HashMap<String, int>(Map.of("a", 1));
+    if (o instanceof Map m) print(m.size(), m.get("a"), m.get(5), m.remove("a", "b"));
+    if (o instanceof Map<?, ?> m && m.get("a") instanceof Integer i) print(i + 1);
+    switch (o) { case List<?> q -> print("list"); case Map<?, ?> q -> print("map", q.keySet(), q.entrySet()); default -> print("?"); }
+    Map<?, ?> m = (Map<?, ?>) o;
+    m.forEach((a, b) -> print(a, b));
+    for (var e : m.entrySet()) print(e.getKey(), e.getValue());
+    print(m.values().stream().map(x -> x.toString() + "!").collect(Collectors.toList()));
+    print(m.equals(o), m.hashCode() == o.hashCode(), Collections.unmodifiableMap(m), Collections.max(List.of(3, 9)));
+    Optional<?> op = Optional.of(4); print(op.isPresent(), op.get(), op.map(x -> x + "?").orElse("no"));
+    Optional<? extends Number> on = Optional.of(4); print(on.get().doubleValue());
+    List<? extends List<?>> ll = List.of(List.of(1), List.of("b")); print(ll.get(1).get(0), ll);
+    var pick = ll.isEmpty() ? l : ps; print(pick);
+    Object bad = List.of("x");
+    try { List<int> li = (List<int>) bad; print(li); } catch (ClassCastException e) { print("cce"); }
+    try { List<Object> x = new ArrayList<>(l); ((List<?>) x).toArray(); List<?> w = List.of("s"); swapIn(w, l); } catch (Exception e) { print(e.getClass().getSimpleName()); }
+    Queue<?> q = new PriorityQueue<>(List.of(3, 1, 2)); while (!q.isEmpty()) print(q.poll(), end=" "); print();
+    Function<?, ?> f = (Integer x) -> x + 1;
+    BiFunction<Integer, ? super Integer, ? extends Number> g = (a, b) -> a; print(g.apply(3, 4));
+    ExecutorService pool = Executors.newSingleThreadExecutor(); Future<?> fu = pool.submit(() -> 5); pool.shutdown();
+    print(fu.get());
+}
+<T> void swapIn(List<T> a, List<T> b) { b.set(0, a.get(0)); }

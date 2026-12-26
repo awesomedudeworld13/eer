@@ -233,7 +233,7 @@ impl<'a> Checker<'a> {
         }
         // `o instanceof Pair p`, without type arguments. In the class `Pair` itself, that
         // means one with the same ones.
-        let mut level = self.env.class;
+        let mut level = self.env.class.filter(|_| written.is_empty());
         while let Some(c) = level {
             if self.class(c).template == id {
                 return (self.class(c).ty, Some(c));
@@ -246,13 +246,9 @@ impl<'a> Checker<'a> {
         }
         let raw = self.class_templates[id.0 as usize].raw;
         if has_name {
-            let name = self.class_templates[id.0 as usize].name.clone();
-            let args = vec!["..."; count].join(", ");
-            self.report(
-                Diagnostic::error(t.span, format!("the type arguments of `{name}` are not known here"))
-                    .help(format!("write `{name}<{args}>`; unlike in Java, that is checked as well")),
-            );
-            return error;
+            let args = self.default_args(id, outer).into_iter().map(|a| self.types.any(a, false)).collect();
+            let ty = self.class_type(id, outer, args, t.span);
+            return if ty.is_error() { error } else { (ty, self.class_for(ty)) };
         }
         (self.class(raw).ty, Some(raw))
     }
@@ -268,8 +264,10 @@ impl<'a> Checker<'a> {
         let open: Vec<Ty> = (0..count).map(|i| self.types.infer(i)).collect();
         let open = self.instantiate(id, outer, open);
         let mut bounds = vec![infer::Bound::Unknown; count];
-        let ty = self.class(open).ty;
-        self.unify_result(ty, want, &mut bounds, false);
+        let above = self.types.class_of(want).and_then(|w| Some((self.super_instance(open, self.class(w).template)?, w)));
+        if let Some((open, want)) = above {
+            self.unify_args(open, want, &mut bounds);
+        }
         let args: Option<Vec<Ty>> = bounds.iter().map(|b| b.ty()).collect();
         args.map(|args| self.instantiate(id, outer, args))
     }
@@ -308,6 +306,12 @@ impl<'a> Checker<'a> {
     pub(crate) fn may_be(&mut self, a: ClassId, b: ClassId) -> bool {
         if self.is_subclass(a, b) || self.is_subclass(b, a) {
             return true;
+        }
+        if self.class(a).has_any || self.class(b).has_any {
+            let (ta, tb) = (self.class(a).template, self.class(b).template);
+            if self.super_instance(a, tb).is_some() || self.super_instance(b, ta).is_some() {
+                return true;
+            }
         }
         // Classes without type arguments stand for all versions of a generic class.
         let raw = |c: &Self, x: ClassId| c.class_template(x).raw == x && !c.class_template(x).ast.type_params.is_empty();
