@@ -109,6 +109,8 @@ impl<'a> Checker<'a> {
 
     fn name_place(&mut self, name: Sym, place: ast::Expr, parts: Vec<Sym>, ty: Ty, is_final: bool, span: Span) {
         let id = self.declare_local(name, ty, is_final, span);
+        // It holds nothing itself.
+        self.cx().locals[id.0 as usize].shown = false;
         self.cx().info[id.0 as usize].alias = Some(Rc::new(Alias { place, parts, is_final, span }));
     }
 
@@ -117,7 +119,7 @@ impl<'a> Checker<'a> {
         let cx = &mut self.fns[depth];
         let id = LocalId(cx.locals.len() as u32);
         let (cell, mutated, hoisted) = (None, false, false);
-        cx.locals.push(ir::Local { name, ty: Ty::ERROR, cell, mutated, hoisted });
+        cx.locals.push(ir::Local { name, ty: Ty::ERROR, cell, mutated, hoisted, shown: false });
         cx.info.push(LocalInfo {
             is_final: alias.is_final,
             loop_depth: 0,

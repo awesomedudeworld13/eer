@@ -1,0 +1,45 @@
+/// What the debugger shows of an object. See `runtime/debug.c`, which calls this.
+final class Inspector {
+    private static final int SHORT = 20;
+
+    /// 0: an object with fields, 1: a number and the like, 2: a collection, 3: a map
+    @Export("eer_debug_kind") static int kind(Object o) {
+        if (o instanceof Number || o instanceof Character || o instanceof Boolean || o instanceof Enum<?>) return 1;
+        if (o instanceof Collection<?>) return 2;
+        return o instanceof Map<?, ?> ? 3 : 0;
+    }
+
+    @Export("eer_debug_size") static int size(Object o) {
+        if (o instanceof Collection<?> c) return c.size();
+        return o instanceof Map<?, ?> m ? m.size() : 0;
+    }
+
+    /// The text of an object, or `null` if its class is all that it says.
+    @Export("eer_debug_text") static String text(Object o) {
+        int size = size(o);
+        if (size > SHORT) return o.className() + " with " + size + (o instanceof Map<?, ?> ? " entries" : " elements");
+        String text = o.toString();
+        return text == null || text.startsWith(o.packageName() + o.className() + "@") ? null : text;
+    }
+
+    /// Elements of a collection, or keys and values of a map in turn.
+    @Export("eer_debug_parts") static Object[] parts(Object o, int from, int count) {
+        var parts = new ArrayList<Object>();
+        int i = 0;
+        if (o instanceof Collection<?> c) {
+            for (Object element : c) {
+                if (i >= from) parts.add(element);
+                if (++i - from >= count) break;
+            }
+        } else if (o instanceof Map<?, ?> m) {
+            for (var entry : m.entrySet()) {
+                if (i >= from) {
+                    parts.add(entry.getKey());
+                    parts.add(entry.getValue());
+                }
+                if (++i - from >= count) break;
+            }
+        }
+        return parts.toArray();
+    }
+}

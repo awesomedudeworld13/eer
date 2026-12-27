@@ -120,7 +120,28 @@ const steps = {
         assert.strictEqual(await ended, 0);
         assert.strictEqual(fs.readFileSync(at('ran.txt').fsPath, 'utf8'), 'Rex!');
     },
+    async 'debugging'(at) {
+        const d = await vscode.workspace.openTextDocument(at('main.eer'));
+        await vscode.window.showTextDocument(d);
+        // In a class of another file.
+        vscode.debug.addBreakpoints([new vscode.SourceBreakpoint(new vscode.Location(at('Dog.eer'), new vscode.Position(3, 0)))]);
+        const stopped = new Promise(done => vscode.debug.registerDebugAdapterTrackerFactory('eer', {
+            createDebugAdapterTracker: session => ({
+                onDidSendMessage: m => { if (m.event === 'stopped') done([session, m.body.threadId]); },
+            }),
+        }));
+        const ended = new Promise(done => vscode.debug.onDidTerminateDebugSession(done));
+        await vscode.commands.executeCommand('eer.debug');
+        const [session, threadId] = await stopped;
+        const { stackFrames } = await session.customRequest('stackTrace', { threadId });
+        assert.deepStrictEqual(stackFrames.map(f => `${f.name}:${f.line}`), ['Dog.speak:4', 'main:3']);
+        assert.strictEqual((await session.customRequest('evaluate', { expression: 'name', frameId: stackFrames[0].id })).result, '"Rex"');
+        vscode.debug.removeBreakpoints(vscode.debug.breakpoints);
+        await session.customRequest('continue', { threadId });
+        await ended;
+    },
     async 'building'(at) {
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(at('main.eer')));
         const ended = new Promise(done => vscode.tasks.onDidEndTaskProcess(e => done(e.exitCode)));
         await vscode.commands.executeCommand('eer.build');
         assert.strictEqual(await ended, 0);

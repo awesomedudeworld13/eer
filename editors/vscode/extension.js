@@ -6,6 +6,7 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { Adapter } = require('./debugger');
 
 const PAUSE = 250; // milliseconds without typing before a check
 
@@ -39,6 +40,13 @@ function activate(context) {
         }),
         vscode.commands.registerCommand('eer.run', () => start('run')),
         vscode.commands.registerCommand('eer.build', () => start('build')),
+        vscode.commands.registerCommand('eer.debug', debug),
+        vscode.debug.registerDebugConfigurationProvider('eer', {
+            provideDebugConfigurations: () => [{ type: 'eer', request: 'launch', name: 'Debug this program', program: '${file}' }],
+            resolveDebugConfiguration: configure,
+            resolveDebugConfigurationWithSubstitutedVariables: checkConfiguration,
+        }),
+        vscode.debug.registerDebugAdapterDescriptorFactory('eer', { createDebugAdapterDescriptor: connect }),
         vscode.languages.registerCodeActionsProvider('eer', { provideCodeActions: fixes }, {
             providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
         }),
@@ -319,20 +327,26 @@ async function showCall(document, position, token) {
 
 // ----- running -----
 
-async function start(action) {
+/// The program in the editor, after everything is saved.
+async function savedProgram() {
     const editor = vscode.window.activeTextEditor;
-    if (!editor || editor.document.languageId !== 'eer') return;
+    if (!editor || editor.document.languageId !== 'eer') return undefined;
     let { document } = editor;
     if (document.isUntitled) {
         const uri = await vscode.workspace.save(document.uri); // asks for a name
-        if (!uri) return;
+        if (!uri) return undefined;
         document = await vscode.workspace.openTextDocument(uri);
     }
     // The program can have other files, which may not be saved either.
     for (const d of vscode.workspace.textDocuments) {
-        if (d.isDirty && !d.isUntitled && /\.(eer|java)$/.test(d.fileName) && !await d.save()) return;
+        if (d.isDirty && !d.isUntitled && /\.(eer|java)$/.test(d.fileName) && !await d.save()) return undefined;
     }
-    const file = document.uri.fsPath;
+    return document.uri.fsPath;
+}
+
+async function start(action) {
+    const file = await savedProgram();
+    if (!file) return;
     const folder = path.dirname(file), name = path.basename(file);
     // No shell, so that spaces and quotes in names do no harm.
     const task = new vscode.Task(
@@ -344,6 +358,43 @@ async function start(action) {
     } catch (e) {
         vscode.window.showErrorMessage(`Cannot ${action} ${name}: ${e.message}`);
     }
+}
+
+// ----- debugging -----
+
+async function debug() {
+    // Not `${file}`: after a stop in another file, a restart has to start the same program.
+    const file = await savedProgram();
+    const folder = file && vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file));
+    if (file) await vscode.debug.startDebugging(folder, { type: 'eer', request: 'launch', name: path.basename(file), program: file });
+}
+
+/// F5 works without a file that says how. Otherwise this adds what is missing.
+async function configure(folder, wanted) {
+    const own = wanted.type ? wanted : { type: 'eer', request: 'launch', name: 'Debug' };
+    if (own.program && own.program !== '${file}') return own;
+    const file = await savedProgram();
+    if (!file) {
+        vscode.window.showErrorMessage('Open the .eer file with `main` to debug it.');
+        return undefined;
+    }
+    return { ...own, program: file };
+}
+
+function checkConfiguration(folder, own) {
+    const program = path.resolve(folder ? folder.uri.fsPath : os.homedir(), own.program);
+    const args = typeof own.args === 'string' ? own.args.split(/\s+/).filter(Boolean) : own.args;
+    return { ...own, program, args, internalConsoleOptions: own.internalConsoleOptions || 'neverOpen' };
+}
+
+function connect() {
+    const messages = new vscode.EventEmitter();
+    const adapter = new Adapter(program(), m => messages.fire(m));
+    return new vscode.DebugAdapterInlineImplementation({
+        onDidSendMessage: messages.event,
+        handleMessage: m => adapter.handle(m),
+        dispose: () => adapter.kill(),
+    });
 }
 
 module.exports = { activate, deactivate };

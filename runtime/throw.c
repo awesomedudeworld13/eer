@@ -75,6 +75,9 @@ __asm__(
 
 void eer_throw(void *exception) {
     EerTry *t = eer_tries;
+#ifdef EER_DEBUG
+    debug_throw(exception, t != NULL);
+#endif
     if (!t) {
         fflush(stdout);
         /* The text of an exception can fail to appear, too. */
@@ -88,11 +91,19 @@ void eer_throw(void *exception) {
     }
     eer_tries = t->next;
     t->exception = exception;
+#ifdef EER_DEBUG
+    /* Code of the library may hold a lock here, so it only waits if functions of the program end. */
+    if (eer_debug_mode && eer_frames != t->frames) eer_debug_wait();
+    eer_frames = t->frames;
+#endif
     eer_restore_registers(t->registers);
 }
 
 void eer_System_exit(i32 code) {
     fflush(stdout);
+#ifdef EER_DEBUG
+    debug_exit(code);
+#endif
     _exit(code); /* other threads may still run, and use what `exit` would clean up */
 }
 

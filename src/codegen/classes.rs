@@ -183,7 +183,8 @@ impl<'a> Gen<'a> {
             let _ = writeln!(
                 out,
                 "static const EerType {name} = {{.name = {shown}, .package = {package}, .size = sizeof({s}), \
-                 {refs}{parts}}};"
+                 {refs}{}{parts}}};",
+                self.object_shape(&name)
             );
         }
         for &ty in &self.live.arrays {
@@ -206,6 +207,7 @@ impl<'a> Gen<'a> {
                 let _ = write!(parts, ", .elem_test = {}", n + 1);
             }
             let shown = names::c_string(self.type_name(ty).as_bytes());
+            let parts = self.object_shape(&format!("A{}", ty.0)) + &parts;
             let _ = writeln!(
                 out,
                 "static const EerType A{} = {{.name = {shown}, .package = \"\", .size = sizeof(EerArray), \

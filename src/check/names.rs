@@ -31,6 +31,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn declare_this(&mut self, ty: Ty) -> LocalId {
         let name = Sym::new("this");
         let id = self.new_local(name, ty, true, Span::default());
+        self.cx().locals[id.0 as usize].shown = true;
         self.cx().scopes[0].push((name, id));
         id
     }
@@ -51,6 +52,7 @@ impl<'a> Checker<'a> {
             depth -= 1;
         }
         let id = self.new_local(name, ty, is_final, span);
+        self.cx().locals[id.0 as usize].shown = true;
         self.cx().scopes.last_mut().unwrap().push((name, id));
         self.explain_local(id, span);
         if super::ask::is_mark(name) {
@@ -64,7 +66,7 @@ impl<'a> Checker<'a> {
         let cx = self.cx();
         let loop_depth = cx.targets.iter().filter(|t| t.is_loop).count();
         let (cell, mutated, hoisted) = (None, false, false);
-        cx.locals.push(ir::Local { name, ty, cell, mutated, hoisted });
+        cx.locals.push(ir::Local { name, ty, cell, mutated, hoisted, shown: false });
         cx.info.push(LocalInfo { is_final, loop_depth, span, is_early: false, constant: None, alias: None, by_ref: false });
         LocalId(cx.locals.len() as u32 - 1)
     }
@@ -136,7 +138,7 @@ impl<'a> Checker<'a> {
         }
         let id = LocalId(cx.locals.len() as u32);
         let (mutated, hoisted) = (false, false);
-        cx.locals.push(ir::Local { name, ty, cell: Some(cell), mutated, hoisted });
+        cx.locals.push(ir::Local { name, ty, cell: Some(cell), mutated, hoisted, shown: true });
         let is_final = name.as_str() == "this";
         let span = Span::default();
         cx.info.push(LocalInfo { is_final, loop_depth: 0, span, is_early: false, constant: None, alias: None, by_ref: false });

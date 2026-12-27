@@ -3,6 +3,11 @@
 #define _GNU_SOURCE
 #include "internal.h"
 #include <unistd.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <signal.h>
+#include <sys/socket.h>
 #include "memory.c"
 #include "number.c"
 #include "bigint.c"
@@ -12,6 +17,7 @@
 #include "unicode.c"
 #include "format.c"
 #include "fdlibm.c"
+#include "debug.c"
 #include "throw.c"
 #include "files.c"
 #include "hardware.c"
@@ -94,8 +100,14 @@ int main(int count, char **args) {
     /* On a terminal every line shows at once; otherwise text is written in larger pieces. */
     setvbuf(stdout, buffer, isatty(1) ? _IOLBF : _IOFBF, sizeof buffer);
     eer_gc_init();
+#ifdef EER_DEBUG
+    start_debugger();
+#endif
     Program program = {count, args};
     if (!eer_run_on_stack(run_program, &program, MAIN_STACK)) run_program(&program);
     fflush(stdout);
+#ifdef EER_DEBUG
+    debug_exit(program.code);
+#endif
     _exit(program.code); /* threads may still run, and use what `exit` would clean up */
 }

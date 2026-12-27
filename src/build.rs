@@ -12,17 +12,21 @@ pub struct Options {
     pub level: u8,
     /// Use every instruction this computer has. The program may not run on others.
     pub native: bool,
+    /// The program lets a debugger look inside.
+    pub debug: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { level: 2, native: false }
+        Options { level: 2, native: false, debug: false }
     }
 }
 
 /// The runtime, which is part of the compiler. The first file includes the others.
 const RUNTIME: &[(&str, &str)] = &[
     ("bigint.c", include_str!("../runtime/bigint.c")),
+    ("debug.c", include_str!("../runtime/debug.c")),
+    ("debug.h", include_str!("../runtime/debug.h")),
     ("eer_rt.c", include_str!("../runtime/eer_rt.c")),
     ("eer_rt.h", include_str!("../runtime/eer_rt.h")),
     ("fdlibm.c", include_str!("../runtime/fdlibm.c")),
@@ -163,6 +167,9 @@ fn flags(options: &Options) -> Vec<String> {
     .map(String::from)
     .to_vec();
     flags.push(format!("-O{}", options.level));
+    if options.debug {
+        flags.push("-DEER_DEBUG".into());
+    }
     if options.native {
         flags.push("-march=native".into());
     }
@@ -257,6 +264,17 @@ fn compile(command: &mut Command) -> Result<(), String> {
         "the C compiler rejected the generated code. This is a bug in Eer.\n{}",
         text.join("\n")
     ))
+}
+
+/// Lets the program that runs next talk to the debugger.
+pub fn pass_on(connection: std::os::unix::net::UnixStream) {
+    use std::os::fd::IntoRawFd;
+    extern "C" {
+        fn dup(fd: i32) -> i32;
+    }
+    // Unlike the first number, a copy stays open.
+    let copy = unsafe { dup(connection.into_raw_fd()) };
+    std::env::set_var("EER_DEBUGGER", copy.to_string());
 }
 
 /// Runs a program and passes on its exit code.

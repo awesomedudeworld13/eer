@@ -59,6 +59,9 @@ typedef struct EerType {
     u32 ref_count;   /* length of `refs` */
     const u32 *refs; /* offsets in the object or, for arrays, in one element */
     const u32 *is;   /* one bit for each class that the program tests objects for */
+#ifdef EER_DEBUG
+    const struct EerShape *shape;
+#endif
     void (*methods[])(void); /* the version of each virtual method */
 } EerType;
 
@@ -193,11 +196,21 @@ typedef struct EerTry {
     EerRegisters registers;
     struct EerTry *next; /* the one around it */
     void *exception;
+#ifdef EER_DEBUG
+    struct EerFrame *frames;
+#endif
 } EerTry;
 
 extern _Thread_local EerTry *eer_tries;
 
+#ifdef EER_DEBUG
+#include "debug.h"
+#endif
+
 EER_INLINE void eer_begin_try(EerTry *t) {
+#ifdef EER_DEBUG
+    t->frames = eer_frames;
+#endif
     t->next = eer_tries;
     eer_tries = t;
 }

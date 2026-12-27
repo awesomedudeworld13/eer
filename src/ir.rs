@@ -41,6 +41,8 @@ pub struct Local {
     pub mutated: bool,
     /// Declared inside an expression, as in `x instanceof Point p`.
     pub hoisted: bool,
+    /// The program gave it its name, so the debugger shows it.
+    pub shown: bool,
 }
 
 /// A variable of an enclosing function, seen from inside a lambda or local class.

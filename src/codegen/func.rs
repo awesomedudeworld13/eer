@@ -5,6 +5,7 @@
 //! expression is a C expression that only reads values, and can stand anywhere.
 
 use super::classes::Member;
+use super::debug::Steps;
 use super::fast_loops::Known;
 use super::live::Dispatch;
 use super::tries::{Leave, OpenTry};
@@ -48,7 +49,7 @@ pub(crate) struct FnGen<'g, 'a> {
     /// Variables that have a copy for `try`.
     pub(super) copies: BTreeSet<LocalId>,
     /// The Eer code that the next C lines stand for.
-    at: Span,
+    pub(super) at: Span,
     /// Variables that have to stay in memory for `try`.
     pub(super) pinned: BTreeSet<LocalId>,
     /// Variables that may be changed through a pointer.
@@ -58,6 +59,8 @@ pub(crate) struct FnGen<'g, 'a> {
     pub(super) checked: HashSet<String>,
     /// What holds in the loop around this point, if that has checked its indexes before.
     known: Known,
+    /// For the debugger.
+    pub(super) steps: Steps,
 }
 
 impl<'g, 'a> FnGen<'g, 'a> {
@@ -69,6 +72,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 addressed.insert(*id);
             }
         });
+        if g.debug && !func.is_std {
+            // The debugger knows where they are.
+            addressed.extend((0..body.locals.len()).map(|i| LocalId(i as u32)));
+        }
         FnGen {
             g,
             func,
@@ -87,6 +94,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             addressed,
             checked: HashSet::new(),
             known: Known::default(),
+            steps: Steps::default(),
         }
     }
 
@@ -114,14 +122,23 @@ impl<'g, 'a> FnGen<'g, 'a> {
             if l.hoisted {
                 let id = LocalId(i as u32);
                 let (ty, name) = (self.stored_type(id), self.local(id));
-                self.emit(format!("{ty} {name};"));
+                let zero = if self.has_steps() { " = {0}" } else { "" };
+                self.emit(format!("{ty} {name}{zero};"));
                 if self.has_length(id) {
                     self.emit(format!("i32 {};", self.length(id)));
                 }
             }
         }
         self.find_saved();
-        self.stmts(&self.body.code);
+        if self.has_steps() {
+            let own = self.body.params.iter().chain(self.body.captures.iter().map(|c| &c.local));
+            own.for_each(|id| self.show(*id));
+            let (code, ()) = self.capture(|g| g.stmts(&g.body.code));
+            self.frame();
+            self.out.push_str(&code);
+        } else {
+            self.stmts(&self.body.code);
+        }
         self.with_lines() + "}\n"
     }
 
@@ -397,9 +414,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
     // ----- statements -----
 
     pub(super) fn stmts(&mut self, list: &[Stmt]) {
-        for s in list {
-            self.stmt(s);
-        }
+        self.in_block(|g| list.iter().for_each(|s| g.stmt(s)));
     }
 
     pub(super) fn block(&mut self, list: &[Stmt]) {
@@ -409,6 +424,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
     fn stmt(&mut self, s: &Stmt) {
         self.at = s.span;
         match &s.kind {
+            // Something in them comes first.
+            StmtKind::Loop { .. } | StmtKind::Block(..) | StmtKind::Try(_) | StmtKind::Let(_, None) => {}
+            StmtKind::If(Expr { kind: ExprKind::ChangesThis(_), .. }, ..) => {}
+            _ => self.step(s.span),
+        }
+        match &s.kind {
             StmtKind::Expr(e) => self.effect(e),
             StmtKind::Let(id, init) => {
                 if init.is_some() && self.g.is_shared(self.body.local(*id)) {
@@ -416,10 +437,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     self.declare(*id, None);
                     let v = self.expr(init.as_ref().unwrap()).c;
                     self.emit(format!("{}->v = {v};", self.local(*id)));
+                    self.show(*id);
                     return;
                 }
                 let v = init.as_ref().map(|e| self.expr(e).c);
                 self.declare(*id, v.as_deref());
+                self.show(*id);
                 let is_stable = !self.body.local(*id).mutated && !self.g.is_shared(self.body.local(*id));
                 if is_stable && init.as_ref().is_some_and(|e| self.never_null(e)) {
                     self.checked.insert(self.local(*id));
@@ -443,7 +466,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             StmtKind::Loop { target, cond, test_first, step, body, fresh } => {
                 self.depths.insert(*target, self.tries.len());
                 let checked = self.checked.clone();
-                let plan = if *test_first { self.plan_loop(cond.as_ref(), step, body) } else { None };
+                let plan = if *test_first && !self.has_steps() { self.plan_loop(cond.as_ref(), step, body) } else { None };
                 if let Some(plan) = plan {
                     self.emit("{");
                     plan.before.iter().for_each(|line| self.emit(line));
@@ -569,7 +592,12 @@ impl<'g, 'a> FnGen<'g, 'a> {
     ) {
         let checked = self.checked.clone();
         self.indent += 1;
-        let (before_cond, value) = self.capture(|g| cond.map_or(Val::stable("true"), |c| g.expr(c)));
+        let (before_cond, value) = self.capture(|g| {
+            cond.map_or(Val::stable("true"), |c| {
+                g.step(c.span);
+                g.expr(c)
+            })
+        });
         self.indent -= 1;
         if test_first && before_cond.is_empty() {
             self.emit(format!("while ({}) {{", value.c));
@@ -930,6 +958,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             ExprKind::Bind(id, value) => {
                 let v = self.expr(value);
                 self.declare(*id, Some(&v.c));
+                self.show(*id);
                 Val::stable("true")
             }
             ExprKind::Wrap(a) => {

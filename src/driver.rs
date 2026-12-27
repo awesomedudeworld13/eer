@@ -9,6 +9,7 @@ use crate::lexer::{self, Kw, Tok, Token};
 use crate::{ast, codegen, parser};
 use std::collections::{HashMap, HashSet};
 use std::io::{IsTerminal, Read, Write};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -18,6 +19,8 @@ enum Action {
     Build,
     Check,
     EmitC,
+    /// Runs a program that an editor watches.
+    Debug,
 }
 
 #[derive(Debug)]
@@ -34,6 +37,8 @@ pub struct Command {
     stdin: bool,
     /// Answers this question of an editor instead of looking for mistakes.
     ask: Option<Request>,
+    /// Where the editor waits for the program to debug.
+    socket: Option<PathBuf>,
 }
 
 impl Command {
@@ -51,6 +56,7 @@ impl Command {
             Some("build") => Some(Action::Build),
             Some("check") => Some(Action::Check),
             Some("emit-c") => Some(Action::EmitC),
+            Some("debug") => Some(Action::Debug),
             _ => None,
         };
         if action.is_some() {
@@ -59,7 +65,10 @@ impl Command {
         let action = action.unwrap_or(Action::Run);
         let mut options = Options { native: action == Action::Run, ..Options::default() };
         let mut file: Option<PathBuf> = None;
-        let mut output = None;
+        let (mut output, mut socket) = (None, None);
+        if action == Action::Debug {
+            (options.debug, options.level) = (true, 1);
+        }
         let (mut json, mut stdin, mut ask) = (false, false, None);
         while let Some(arg) = args.next() {
             match arg.as_str() {
@@ -70,6 +79,9 @@ impl Command {
                 "--native" => options.native = true,
                 "--json" if action == Action::Check => json = true,
                 "--stdin" if action == Action::Check => stdin = true,
+                "--socket" if action == Action::Debug => {
+                    socket = Some(PathBuf::from(args.next().ok_or("`--socket` needs a path")?));
+                }
                 "--ask" if action == Action::Check => {
                     let question = args.next().and_then(|a| Request::parse(a));
                     ask = Some(question.ok_or("`--ask` needs a question like `suggest:3:10`")?);
@@ -82,17 +94,20 @@ impl Command {
                     }
                     file = Some(PathBuf::from(arg));
                     // Everything after the file belongs to the program.
-                    if action == Action::Run {
+                    if matches!(action, Action::Run | Action::Debug) {
                         break;
                     }
                 }
             }
         }
+        if action == Action::Debug && socket.is_none() {
+            return Err("`eer debug` needs an editor that waits at `--socket <path>`".into());
+        }
         let Some(file) = file else { return Err("which file?".into()) };
         if !file.exists() && file.extension().is_none() {
             return Err(format!("there is no command or file `{}`", file.display()));
         }
-        Ok(Command { action, file, args: args.cloned().collect(), output, options, json, stdin, ask })
+        Ok(Command { action, file, args: args.cloned().collect(), output, options, json, stdin, ask, socket })
     }
 
     pub fn run(self) -> ExitCode {
@@ -113,6 +128,14 @@ impl Command {
                 Err(message) => fail(&message),
             };
         }
+        // If the program cannot be compiled, the editor learns that from the end of the connection.
+        let mut connection = None;
+        if let Some(path) = &self.socket {
+            match UnixStream::connect(path) {
+                Ok(stream) => connection = Some(stream),
+                Err(e) => return fail(&format!("cannot connect to `{}`: {e}", path.display())),
+            }
+        }
         let (sources, program, mut diags) = match compile(&self.file, text) {
             Ok(result) => result,
             Err(message) => return fail(&message),
@@ -124,11 +147,15 @@ impl Command {
             return if diags.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
         }
         let ok = report(&sources, &diags);
-        let Some(program) = program.filter(|_| ok) else { return ExitCode::FAILURE };
+        let Some(mut program) = program.filter(|_| ok) else { return ExitCode::FAILURE };
         if self.action == Action::Check {
             return ExitCode::SUCCESS;
         }
-        let code = codegen::generate(&program, &sources);
+        match self.options.debug {
+            true => codegen::debug::prepare(&mut program),
+            false => codegen::debug::leave_out(&mut program),
+        }
+        let code = codegen::generate(&program, &sources, self.options.debug);
         if self.action == Action::EmitC {
             let _ = std::io::stdout().write_all(code.as_bytes());
             return ExitCode::SUCCESS;
@@ -137,7 +164,10 @@ impl Command {
             Ok(path) => path,
             Err(message) => return fail(&message),
         };
-        if self.action == Action::Run {
+        if matches!(self.action, Action::Run | Action::Debug) {
+            if let Some(connection) = connection {
+                build::pass_on(connection);
+            }
             return build::execute(&binary, &self.args);
         }
         let output = self.output.unwrap_or_else(|| {
@@ -177,6 +207,7 @@ fn report(sources: &SourceMap, diags: &[Diagnostic]) -> bool {
 /// The standard library, which is part of the compiler.
 const STD: &[(&str, &str)] = &[
     ("std/lang.eer", include_str!("../std/lang.eer")),
+    ("std/inspector.eer", include_str!("../std/inspector.eer")),
     ("std/input.eer", include_str!("../std/input.eer")),
     ("std/bigint.eer", include_str!("../std/bigint.eer")),
     ("std/decimal.eer", include_str!("../std/decimal.eer")),

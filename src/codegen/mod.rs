@@ -1,6 +1,7 @@
 //! Turns the checked program into C, which clang or gcc then optimises and assembles.
 
 mod classes;
+pub mod debug;
 mod fast_loops;
 mod func;
 mod inits;
@@ -49,10 +50,14 @@ pub(crate) struct Gen<'a> {
     copied: RefCell<BTreeSet<Ty>>,
     /// The types of what pointers point at, if memory is used as several types.
     aliases: RefCell<BTreeMap<String, Ty>>,
+    /// For the debugger.
+    debug: bool,
+    /// The types that it has to know.
+    shapes: RefCell<BTreeSet<Ty>>,
 }
 
 /// Generates one C file for the whole program.
-pub fn generate(program: &Program, sources: &SourceMap) -> String {
+pub fn generate(program: &Program, sources: &SourceMap, debug: bool) -> String {
     let classes = program.classes.iter().enumerate();
     let lambda_classes =
         classes.filter_map(|(i, c)| Some((c.lambda?, ClassId(i as u32)))).collect();
@@ -73,6 +78,8 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
         unboxing: RefCell::default(),
         copied: RefCell::default(),
         aliases: RefCell::default(),
+        debug,
+        shapes: RefCell::default(),
     };
 
     let mut functions = Vec::new();
@@ -109,6 +116,13 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
     g.lazy_inits(&mut inits);
     let mut names = String::new();
     g.function_names(&mut names);
+    let mut shapes = String::new();
+    if debug {
+        names.push_str(&g.global_table());
+        // Descriptions of objects lead to their shapes, and those to types.
+        data = g.object_shapes() + &data;
+        shapes = g.shapes();
+    }
 
     let count = parts::count(functions.iter().map(|f| f.code.len()).sum());
     let parts = (count > 1).then(|| Parts::new(&functions, &[&data, &unboxing, &inits, &start], count));
@@ -125,12 +139,13 @@ pub fn generate(program: &Program, sources: &SourceMap) -> String {
     rest.push('\n');
     match &parts {
         None => {
+            rest.push_str(&shapes);
             rest.extend([data, inits]);
             rest.extend(functions.into_iter().map(|f| f.code));
             rest.extend([start, names]);
         }
         Some(parts) => {
-            rest.extend([parts::data(&data), inits, parts.code(&functions)]);
+            rest.extend([parts::data(&shapes), parts::data(&data), inits, parts.code(&functions)]);
             rest.push_str(&parts::only_first(&(start + &names)));
         }
     }

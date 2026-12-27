@@ -250,6 +250,13 @@ static bool enter_quickly(Bucket *b, u64 own, bool can_wait) {
 
 /* `ns` is how long to wait at most, or below 0 for any time. */
 i32 eer_monitor_enter(const void *key, i64 ns, bool can_interrupt) {
+#ifdef EER_DEBUG
+    if (is_asking && ns < 0) {
+        /* The thread that has the lock may have to wait for the debugger. */
+        if (eer_monitor_enter(key, 100000000, false) == 1) return 1;
+        eer_fail_null(eer_string_from("the lock is busy"));
+    }
+#endif
     if (EER_UNLIKELY(!key)) eer_throw_null("cannot lock `null`");
     eer_stack_probe();
     Bucket *b = bucket_of(key);

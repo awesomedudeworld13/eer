@@ -27,6 +27,7 @@ Usage:
   eer build <file.eer> [-o <name>]   compile a program to an executable
   eer check <file.eer>               look for mistakes without compiling
   eer emit-c <file.eer>              print the generated C code
+  eer debug --socket <path> <file>   run a program that an editor watches, see docs/debugger.md
   eer <file.eer> [arguments]         same as `eer run`
 
 Options, given before the file:

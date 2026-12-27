@@ -1,14 +1,14 @@
 {
   "name": "eer",
   "displayName": "Eer",
-  "description": "The Eer programming language: suggestions and mistakes while you type, and a Run button",
-  "version": "0.2.0",
+  "description": "The Eer programming language: suggestions and mistakes while you type, a Run button and a debugger",
+  "version": "0.3.0",
   "publisher": "awesomedudeworld13",
   "private": true,
   "repository": { "type": "git", "url": "https://github.com/awesomedudeworld13/eer.git", "directory": "editors/vscode" },
   "icon": "icon.png",
   "engines": { "vscode": "^1.85.0" },
-  "categories": ["Programming Languages", "Snippets", "Linters"],
+  "categories": ["Programming Languages", "Debuggers", "Snippets", "Linters"],
   "main": "./extension.js",
   "activationEvents": [],
   "extensionKind": ["workspace"],
@@ -35,13 +35,43 @@
     "snippets": [{ "language": "eer", "path": "./snippets/eer.json" }],
     "commands": [
       { "command": "eer.run", "title": "Run Program", "category": "Eer", "icon": "$(play)", "enablement": "isWorkspaceTrusted" },
-      { "command": "eer.build", "title": "Build Executable", "category": "Eer", "enablement": "isWorkspaceTrusted" }
+      { "command": "eer.build", "title": "Build Executable", "category": "Eer", "enablement": "isWorkspaceTrusted" },
+      { "command": "eer.debug", "title": "Debug Program", "category": "Eer", "icon": "$(debug-alt)", "enablement": "isWorkspaceTrusted" }
+    ],
+    "breakpoints": [{ "language": "eer" }],
+    "debuggers": [
+      {
+        "type": "eer",
+        "label": "Eer",
+        "languages": ["eer"],
+        "configurationAttributes": {
+          "launch": {
+            "required": ["program"],
+            "properties": {
+              "program": { "type": "string", "description": "The file with `main`", "default": "${file}" },
+              "args": { "type": ["array", "string"], "items": { "type": "string" }, "description": "What `main(String[] args)` gets", "default": [] },
+              "cwd": { "type": "string", "description": "The folder in which the program runs (default: its own)" },
+              "env": { "type": "object", "description": "Environment variables", "default": {} }
+            }
+          }
+        },
+        "configurationSnippets": [
+          {
+            "label": "Eer: Debug a program",
+            "body": { "type": "eer", "request": "launch", "name": "Debug ${1:program}", "program": "^\"\\${workspaceFolder}/${2:main.eer}\"", "args": [] }
+          }
+        ]
+      }
     ],
     "menus": {
-      "editor/title/run": [{ "command": "eer.run", "when": "resourceLangId == eer", "group": "navigation@1" }],
+      "editor/title/run": [
+        { "command": "eer.run", "when": "resourceLangId == eer", "group": "navigation@1" },
+        { "command": "eer.debug", "when": "resourceLangId == eer", "group": "navigation@2" }
+      ],
       "commandPalette": [
         { "command": "eer.run", "when": "editorLangId == eer" },
-        { "command": "eer.build", "when": "editorLangId == eer" }
+        { "command": "eer.build", "when": "editorLangId == eer" },
+        { "command": "eer.debug", "when": "editorLangId == eer" }
       ]
     },
     "keybindings": [{ "command": "eer.run", "key": "ctrl+f5", "when": "editorLangId == eer" }],
@@ -63,7 +93,7 @@
     }
   },
   "scripts": {
-    "test": "node test/colors.js && node test/start.js",
+    "test": "node test/colors.js && node test/debugger.js && node test/start.js",
     "package": "vsce package --skip-license -o eer.vsix"
   },
   "devDependencies": {

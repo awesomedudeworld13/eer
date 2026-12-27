@@ -10,6 +10,7 @@
 //! `EER_BLESS=1 cargo test` writes the expected files anew. `EER_TEST=text` runs only the
 //! programs whose path contains that text. `EER_CC=gcc` tests with another C compiler.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -295,6 +296,127 @@ fn suggestions_for_editors() {
         let answer = ask("call", &program(code));
         assert!(answer.contains(wanted), "`{code}`: {answer}");
     }
+}
+
+/// Steps through programs like an editor does, and looks at all variables on the way. They still
+/// have to print the same.
+#[test]
+fn debugger() {
+    let names = ["classes", "generics", "structs", "exceptions", "multithread", "references", "string", "matrix"];
+    let mut files = files(&root().join("tests/run"), "eer");
+    files.retain(|f| names.iter().any(|n| f.file_stem().unwrap() == *n));
+    let failures = for_all(&files, |file| {
+        debug(file).err().map(|e| format!("{}: {e}", file.display()))
+    });
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn debug(file: &Path) -> Result<(), String> {
+    use std::io::{BufRead, BufReader, Write};
+    let name = file.file_stem().unwrap().to_str().unwrap();
+    let place = std::env::temp_dir().join(format!("eer-debug-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_file(&place);
+    let listener = std::os::unix::net::UnixListener::bind(&place).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_eer"))
+        .args(["debug", "--socket"])
+        .arg(&place)
+        .arg(file)
+        .env("EER_CACHE", root().join("target/eer-test-cache"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    let output = std::thread::spawn(move || {
+        let mut text = String::new();
+        stdout.read_to_string(&mut text).map(|_| text)
+    });
+    let (mut socket, _) = listener.accept().unwrap();
+    let _ = std::fs::remove_file(&place);
+    socket.set_read_timeout(Some(std::time::Duration::from_secs(60))).unwrap();
+    let mut lines = BufReader::new(socket.try_clone().unwrap()).lines();
+    let mut next = || lines.next().unwrap_or(Ok(String::new())).map_err(|e| e.to_string());
+    if !next()?.contains("\"ready\"") {
+        return Err("it does not start".into());
+    }
+    // Events that come before an answer.
+    let mut events = std::collections::VecDeque::new();
+    let mut id = 0;
+    let mut ask = |command: &str, events: &mut std::collections::VecDeque<String>| -> Result<String, String> {
+        id += 1;
+        // Even if the program has just ended, there may be something left to read.
+        let _ = socket.write_all(format!("{id}\t{command}\n").as_bytes());
+        loop {
+            match next()? {
+                line if line.is_empty() => return Err(format!("it ended after `{command}`")),
+                line if line.starts_with(&format!("{{\"id\":{id}")) => return Ok(line),
+                line => events.push_back(line),
+            }
+        }
+    };
+    let numbers = |line: &str, key: &str| -> Vec<u32> {
+        let key = format!("\"{key}\":");
+        let parts = line.split(&key).skip(1);
+        parts.filter_map(|p| p.split([',', '}']).next()?.parse().ok()).collect()
+    };
+    // The first line stands for the next one that has code.
+    let text = std::fs::read_to_string(file).unwrap();
+    let main = text.lines().position(|l| l.contains("void main(")).unwrap() + 1;
+    let answer = ask(&format!("break\t{}\t{main}\t99999", file.display()), &mut events)?;
+    if numbers(&answer, "lines") != [] || !answer.contains(",0]") {
+        return Err(format!("breakpoints: {answer}"));
+    }
+    ask("run", &mut events)?;
+    let mut stops = 0;
+    loop {
+        let event = match events.pop_front() {
+            Some(event) => event,
+            None => {
+                // The answer to any question comes after what happened before.
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                let answer = ask("threads", &mut events);
+                if events.is_empty() {
+                    answer?;
+                }
+                continue;
+            }
+        };
+        if !event.contains("\"stopped\"") {
+            break;
+        }
+        stops += 1;
+        let thread = numbers(&event, "thread")[0];
+        let mut open = numbers(&ask(&format!("stack\t{thread}\t0\t3"), &mut events)?, "ref");
+        let is_inside = open.len() > 1;
+        for _ in 0..2 {
+            let mut inside = Vec::new();
+            for view in open.iter().take(20) {
+                let answer = ask(&format!("values\t{view}\t0\t10"), &mut events)?;
+                if !answer.contains("\"values\":[") {
+                    return Err(format!("values: {answer}"));
+                }
+                inside.extend(numbers(&answer, "ref"));
+            }
+            open = inside;
+        }
+        let how = match stops % 4 {
+            _ if stops >= 60 => "go",
+            0 | 2 => "into",
+            3 if is_inside => "out",
+            _ => "over",
+        };
+        ask(&format!("{how}\t{thread}"), &mut events)?;
+        if stops > 1000 {
+            return Err("it stops too often".into());
+        }
+    }
+    let _ = child.wait();
+    let printed = output.join().unwrap().unwrap();
+    let expected = std::fs::read_to_string(file.with_extension("expected")).unwrap();
+    if stops < 20 || !expected.starts_with(&printed) {
+        return Err(format!("stopped {stops} times and printed {printed}"));
+    }
+    Ok(())
 }
 
 /// Java programs print the same as with the real Java, unless they are on the list of those that
