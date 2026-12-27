@@ -1,0 +1,120 @@
+// USACO, US Open 2025, Platinum 3: Package Pickup
+//
+// Going over the line from left to right, each step is walked by the cow before it, by the cow after it, or by nobody.
+// A cow that goes both ways walks one of them twice. This makes five states, and a table with the lowest costs from each
+// state to each other. The line repeats after M steps, as long as no interval begins or ends.
+final long NEVER = 4_000_000_000_000_000_000L;
+final int NOBODY = 0, RIGHT = 1, RIGHT_TWICE = 2, LEFT = 3, LEFT_TWICE = 4, STATES = 5;
+final int[] FACTOR = {0, 1, 2, 1, 2};
+
+/// into[to] = the table at `to`, from the one at a and the one at b after it.
+void join(long[] into, int to, long[] x, int a, long[] y, int b) {
+    for (int i = 0; i < STATES; i++) {
+        long c0 = NEVER, c1 = NEVER, c2 = NEVER, c3 = NEVER, c4 = NEVER;
+        for (int k = 0; k < STATES; k++) {
+            long cost = x[a + i * STATES + k];
+            if (cost == NEVER) continue;
+            int row = b + k * STATES;
+            c0 = min(c0, cost + y[row]);
+            c1 = min(c1, cost + y[row + 1]);
+            c2 = min(c2, cost + y[row + 2]);
+            c3 = min(c3, cost + y[row + 3]);
+            c4 = min(c4, cost + y[row + 4]);
+        }
+        int row = to + i * STATES;
+        into[row] = c0;
+        into[row + 1] = c1;
+        into[row + 2] = c2;
+        into[row + 3] = c3;
+        into[row + 4] = c4;
+    }
+}
+
+record Row(long from, long to, long place, boolean isCow) {}
+record Event(long time, int row, boolean begins) {}
+
+void main() {
+    long m = input();
+    int cows = input(), packages = input(), n = cows + packages;
+    var rows = new ArrayList<Row>();
+    for (int i = 0; i < n; i++) {
+        long from = input(), to = input();
+        rows.add(new Row(from / m, to / m, from % m, i < cows));
+    }
+    sort(rows, Comparator.comparing(Row::place).thenComparing(r -> r.isCow() ? 0 : 1));
+
+    final int SIZE = STATES * STATES;
+    int leaves = 1;
+    while (leaves < n + 1) leaves *= 2;
+    var tree = new long[2 * leaves * SIZE];
+    /// The part of the line from a row to the next one.
+    void set(int row, boolean isThere) {
+        int at = (leaves + row) * SIZE;
+        for (int i = 0; i < SIZE; i++) tree[at + i] = NEVER;
+        long begin = row < 0 || row >= n ? 0 : rows[row].place();
+        long end = row >= n ? (row == n ? rows[0].place() : 0) : row == n - 1 ? m : rows[row + 1].place();
+        void allow(int before, int after) { tree[at + before * STATES + after] = FACTOR[after] * (end - begin); }
+        if (!isThere) {
+            for (int s = 0; s < STATES; s++) allow(s, s);
+        } else if (rows[row].isCow()) {
+            allow(NOBODY, NOBODY);
+            allow(NOBODY, RIGHT);
+            allow(LEFT, NOBODY);
+            allow(LEFT, RIGHT_TWICE);
+            allow(LEFT_TWICE, RIGHT);
+        } else {
+            allow(RIGHT, RIGHT);
+            allow(RIGHT, NOBODY);
+            allow(RIGHT_TWICE, RIGHT_TWICE);
+            allow(RIGHT_TWICE, NOBODY);
+            allow(NOBODY, LEFT);
+            allow(NOBODY, LEFT_TWICE);
+            allow(LEFT, LEFT);
+            allow(LEFT_TWICE, LEFT_TWICE);
+        }
+    }
+    void update(int node) { join(tree, node * SIZE, tree, 2 * node * SIZE, tree, (2 * node + 1) * SIZE); }
+    for (int i = 0; i < leaves; i++) set(i, false);
+    for (int node = leaves - 1; node > 0; node--) update(node);
+
+    var events = new ArrayList<Event>();
+    for (int i = 0; i < n; i++) {
+        events.add(new Event(rows[i].from(), i, true));
+        events.add(new Event(rows[i].to() + 1, i, false));
+    }
+    sort(events, Comparator.comparing(Event::time));
+
+    var best = new long[STATES], next = new long[STATES];
+    Arrays.fill(best, NEVER);
+    best[NOBODY] = 0;
+    var period = new long[SIZE], square = new long[SIZE];
+    for (int e = 0; e < events.size(); ) {
+        long time = events[e].time();
+        for (; e < events.size() && events[e].time() == time; e++) {
+            set(events[e].row(), events[e].begins());
+            for (int node = (leaves + events[e].row()) / 2; node > 0; node /= 2) update(node);
+        }
+        if (e == events.size()) break;
+        // The leaf after the last row is the beginning of the line, so the periods begin at the first row.
+        System.arraycopy(tree, SIZE, period, 0, SIZE);
+        for (long times = events[e].time() - time; times > 0; times /= 2) {
+            if (times % 2 == 1) {
+                for (int to = 0; to < STATES; to++) {
+                    long cost = NEVER;
+                    for (int s = 0; s < STATES; s++) cost = min(cost, best[s] + period[s * STATES + to]);
+                    next[to] = cost;
+                }
+                var old = best;
+                best = next;
+                next = old;
+            }
+            if (times > 1) {
+                join(square, 0, period, 0, period, 0);
+                var old = period;
+                period = square;
+                square = old;
+            }
+        }
+    }
+    print(best[NOBODY]);
+}

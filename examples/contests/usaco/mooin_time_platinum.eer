@@ -1,0 +1,64 @@
+// USACO, December 2024, Platinum 2: It's Mooin' Time
+int l;
+string text;
+int[] cost;
+
+/// The lowest cost for each number of moos between two places. It is convex.
+class Part {
+    /// Without the first i and the last j characters.
+    long[][][] best = new long[l][l][];
+}
+
+/// The cost of a moo that begins here.
+long moo(int at) {
+    long total = 0;
+    for (int i = 0; i < l; i++) if ((text[at + i] == 'M') != (i == 0)) total += cost[at + i];
+    return total;
+}
+
+/// Lowers `into` to the best sums of a and b with `more` moos that cost `extra`.
+void add(long[] into, long[] a, long[] b, int more, long extra) {
+    int i = 0, j = 0;
+    while (true) {
+        into[i + j + more] = min(into[i + j + more], a[i] + b[j] + extra);
+        boolean first = i + 1 < a.length, second = j + 1 < b.length;
+        if (first && (!second || a[i + 1] - a[i] <= b[j + 1] - b[j])) i++;
+        else if (second) j++;
+        else return;
+    }
+}
+
+Part solve(int from, int to) {
+    var part = new Part();
+    int n = to - from;
+    if (n == 1) {
+        for (int i = 0; i < l; i++)
+            for (int j = 0; i + j <= 1 && j < l; j++) part.best[i][j] = l == 1 ? new long[] {0, moo(from)} : new long[] {0};
+        return part;
+    }
+    int middle = (from + to) / 2;
+    auto left = solve(from, middle), right = solve(middle, to);
+    for (int i = 0; i < l; i++)
+        for (int j = 0; j < l && i + j <= n; j++) {
+            var best = new long[(n - i - j) / l + 1];
+            Arrays.fill(best, Long.MAX_VALUE);
+            // A moo can begin `cut` characters before the middle.
+            for (int cut = 0; cut < l; cut++) {
+                int rest = cut == 0 ? 0 : l - cut;
+                auto a = left.best[i][cut], b = right.best[rest][j];
+                if (a != null && b != null) add(best, a, b, min(cut, 1), cut == 0 ? 0 : moo(middle - cut));
+            }
+            if (best[0] == Long.MAX_VALUE) best[0] = 0;      // too short for the parts
+            part.best[i][j] = best;
+        }
+    return part;
+}
+
+void main() {
+    l = input();
+    int n = input();
+    text = input();
+    cost = input();
+    auto best = solve(0, n).best[0][0];
+    for (int k = 1; k < best.length; k++) print(best[k]);
+}

@@ -1,0 +1,63 @@
+// USACO, February 2025, Platinum 3: True or False Test
+record Question(int a, int b) {}
+
+void main() {
+    int n = input(), queries = input();
+    var questions = new Question[n];
+    for (int i = 0; i < n; i++) questions[i] = new Question(input(), input());
+    // Elsie changes the k answered ones with the largest a + b, so all later ones are worth answering.
+    sort(questions, (x, y) -> y.a() + y.b() - x.a() - x.b());
+    var gain = new long[n + 1];
+    for (int i = n - 1; i >= 0; i--) gain[i] = gain[i + 1] + questions[i].a();
+
+    // The lowest b among the first `size` questions, in a tree of sums.
+    auto byB = new ArrayList<int>();
+    for (int i = 0; i < n; i++) byB.add(i);
+    sort(byB, (x, y) -> questions[x].b() - questions[y].b());
+    var rank = new int[n];
+    for (int i = 0; i < n; i++) rank[byB[i]] = i + 1;
+    int top = Integer.highestOneBit(n), size = 0;
+    var count = new int[n + 1];
+    var sums = new long[n + 1];
+    void change(int question, int by) {
+        long b = (long) by * questions[question].b();
+        for (int i = rank[question]; i <= n; i += i & -i) {
+            count[i] += by;
+            sums[i] += b;
+        }
+    }
+    /// The points if the k changed ones are among the first `prefix`.
+    long points(int k, int prefix) {
+        while (size < prefix) change(size++, 1);
+        while (size > prefix) change(--size, -1);
+        long lost = 0;
+        int at = 0, left = k;
+        for (int step = top; step > 0; step /= 2) {
+            if (at + step <= n && count[at + step] <= left) {
+                at += step;
+                left -= count[at];
+                lost += sums[at];
+            }
+        }
+        return gain[prefix] - lost;
+    }
+
+    var answer = new long[n + 1];
+    // A larger k never needs a shorter beginning.
+    void solve(int from, int to, int low, int high) {
+        if (from > to) return;
+        int k = (from + to) / 2, best = -1;
+        answer[k] = Long.MIN_VALUE;
+        for (int prefix = max(low, k); prefix <= high; prefix++) {
+            long now = points(k, prefix);
+            if (now > answer[k]) {
+                answer[k] = now;
+                best = prefix;
+            }
+        }
+        solve(from, k - 1, low, best);
+        solve(k + 1, to, best, high);
+    }
+    solve(0, n, 0, n);
+    while (queries-- > 0) print(answer[input()]);
+}

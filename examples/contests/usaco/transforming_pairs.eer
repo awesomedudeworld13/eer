@@ -1,0 +1,89 @@
+// USACO, February 2025, Platinum 2: Transforming Pairs
+record State(long c, long d, long steps) {}
+
+/// The steps from (a, b) to (c, d) if none of them is negative, or -1. There is only one way back from (c, d).
+long grow(long a, long b, long c, long d) {
+    if (a == c && b == d) return 0;
+    long steps = 0;
+    while (c > 0 && d > 0) {
+        if (c >= d) {
+            if (b == d && a <= c && (c - a) % d == 0) return steps + (c - a) / d;
+            if (b == 0 && a == d && c % d == 0) return steps + c / d;
+            steps += c / d;
+            c %= d;
+        } else {
+            if (a == c && b <= d && (d - b) % c == 0) return steps + (d - b) / c;
+            if (a == 0 && b == c && d % c == 0) return steps + d / c;
+            steps += d / c;
+            d %= c;
+        }
+    }
+    return -1;
+}
+
+/// The steps from (a, -b) to (c, d), all of them above 0. The pair shrinks, then b becomes positive, and then both grow.
+long cross(long a, long b, long c, long d) {
+    var states = new ArrayList<State>();
+    auto wanted = new State(c, d, 0);
+    long steps = 0;
+    while (c > 0 && d > 0) {
+        if (c >= d) {
+            states.add(new State(c, d, steps));
+            steps += c / d;
+            c %= d;
+        } else {
+            steps += d / c;
+            d %= c;
+        }
+    }
+    long common = max(c, d), best = Long.MAX_VALUE;
+    steps = 0;
+    while (a > 0 && b > 0) {
+        if (a > b) {
+            // (x, -b) becomes (x, x - b), which has to be one of (c, d), (c - d, d), ...
+            for (auto s : states) {
+                long x = b + s.d();
+                if (x > a || x > s.c() || (a - x) % b != 0 || (s.c() - x) % s.d() != 0) continue;
+                best = min(best, steps + (a - x) / b + 1 + s.steps() + (s.c() - x) / s.d());
+            }
+        }
+        if (a == b) {
+            if (a != common) return -1;
+            // Or b becomes 0, and then the same as a.
+            long rest = grow(a, 0, wanted.c(), wanted.d());
+            if (rest >= 0) best = min(best, steps + 1 + rest);
+            break;
+        }
+        if (a > b) {
+            long k = (a - 1) / b;
+            steps += k;
+            a -= k * b;
+        } else {
+            long k = (b - 1) / a;
+            steps += k;
+            b -= k * a;
+        }
+    }
+    return best == Long.MAX_VALUE ? -1 : best;
+}
+
+long solve(long a, long b, long c, long d) {
+    if (a == c && b == d) return 0;
+    if (a == 0 && b == 0) return -1;
+    if (a <= 0 && b <= 0) return solve(-a, -b, -c, -d);
+    if (a >= 0 && b >= 0) return c >= 0 && d >= 0 ? grow(a, b, c, d) : -1;
+    if (a < 0) return solve(b, a, d, c);
+    // Now a > 0 > b.
+    if (c > 0 && d < 0) return grow(c, -d, a, -b);
+    if (c > 0 && d > 0) return cross(a, -b, c, d);
+    if (c < 0 && d < 0) return cross(-b, a, -d, -c);
+    long same = max(c, -d);
+    if (same <= 0 || c < 0 || d > 0) return -1;
+    long steps = grow(same, same, a, -b);
+    return steps < 0 ? -1 : steps + 1;
+}
+
+void main() {
+    int queries = input();
+    while (queries-- > 0) print(solve(input(), input(), input(), input()));
+}

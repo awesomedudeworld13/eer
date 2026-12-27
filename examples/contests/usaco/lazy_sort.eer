@@ -1,0 +1,44 @@
+// USACO, US Open 2025, Platinum 2: Lazy Sort
+//
+// It works if no cow has two boxes less than one before her. So the largest number so far either stays, with two
+// possible values for the next cow, or grows by any amount: ((2 - x) / (1 - x))^n = (1 + 1 / (1 - x))^n for n cows.
+final long MOD = 1_000_000_007;
+
+void main() {
+    int n = input(), known = input();
+    var inverse = new int[n + 2];
+    inverse[1] = 1;
+    for (int i = 2; i < n + 2; i++) inverse[i] = (int) ((MOD - MOD / i) * inverse[(int) (MOD % i)] % MOD);
+
+    /// In how many ways the largest number grows by `growth`, or up to that, over some cows.
+    long ways(int cows, long growth, boolean orLess) {
+        if (growth < 0) return 0;
+        long total = 0, choose = 1;             // cows over j
+        long spread = orLess ? 1 : 0;           // the ways to split the growth into j parts
+        if (orLess || growth == 0) total = 1;
+        for (int j = 1; j <= cows; j++) {
+            choose = choose * (cows - j + 1) % MOD * inverse[j] % MOD;
+            if (orLess) spread = spread * ((growth + j) % MOD) % MOD * inverse[j] % MOD;
+            else spread = j == 1 ? 1 : spread * ((growth + j - 1) % MOD) % MOD * inverse[j - 1] % MOD;
+            total += choose * spread % MOD;
+        }
+        return total % MOD;
+    }
+
+    int at = input();
+    long value = input();
+    // The largest number so far is the last known value, or one more.
+    long same = 1, above = 0;
+    for (int i = 1; i < known; i++) {
+        int next = input();
+        long wanted = input(), growth = wanted - value;
+        int cows = next - at - 1;
+        long nextSame = same * ways(cows, growth, true) + (above == 0 ? 0 : above * ways(cows, growth - 1, true));
+        long nextAbove = same * ways(cows, growth + 1, false) + (above == 0 ? 0 : above * ways(cows, growth, false));
+        same = nextSame % MOD;
+        above = nextAbove % MOD;
+        at = next;
+        value = wanted;
+    }
+    print((same + above) % MOD);
+}

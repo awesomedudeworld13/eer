@@ -1,0 +1,116 @@
+// USACO, December 2024, Platinum 3: Maximize Minimum Difference
+//
+// With N = 2m + 1, the numbers below m and above m take turns, and m stands next to 0 or 2m. Each part grows by one low and
+// one high number at a time, at one of two places. A number with a known position allows only one way to come there.
+final long MOD = 1_000_000_007;
+long[] factorial, inverse, powers;
+int n, m;
+int[] where;        // the position of each number, or -1
+
+long choose(int a, int b) {
+    return b < 0 || b > a ? 0 : factorial[a] * inverse[b] % MOD * inverse[a - b] % MOD;
+}
+
+int high(int i) { return m + 1 + i; }
+
+boolean fits(int number, int position) { return where[number] < 0 || where[number] == position; }
+
+/// How often the first place was used, if this number came there: `start`, or a multiple of `step` later.
+/// -2 if that cannot be, and -1 if any number of times is fine.
+int times(int number, int start, int step) {
+    if (where[number] < 0) return -1;
+    int far = where[number] - start;
+    return far % step != 0 || far / step < 0 ? -2 : far / step;
+}
+
+int both(int a, int b) { return a == -1 ? b : b == -1 || a == b ? a : -2; }
+
+/// So many steps, one for each low i from `first` on (up or down), together with high i - 1. The first place for the low number is `l1`,
+/// for the high number `h1`, and both move by `s1` with each use. In the end, the first place was used `end` times (-1: any).
+long ways(int steps, int first, int by, int l1, int h1, int s1, int l2, int h2, int s2, int end) {
+    if (end == -2) return 0;
+    // The states after `at` steps: how often the first place was used, and in how many ways.
+    int at = 0, countA = 0, countB = -1;
+    long waysA = 1, waysB = 0;
+    for (int t = 0; t < steps; t++) {
+        int i = first + t * by;
+        if (where[i] < 0 && where[high(i - 1)] < 0) continue;
+        int one = both(times(i, l1, s1), times(high(i - 1), h1, s1));
+        int two = both(times(i, l2, s2), times(high(i - 1), h2, s2));
+        if (two >= 0) two = t - two;
+        long reach(int count) {
+            if (count < 0) return 0;
+            return (waysA * choose(t - at, count - countA) + (waysB == 0 ? 0 : waysB * choose(t - at, count - countB))) % MOD;
+        }
+        long a = reach(one), b = reach(two);
+        if (a == 0 && b == 0) return 0;
+        waysA = a;
+        waysB = b;
+        countA = one + 1;
+        countB = two;
+        at = t + 1;
+    }
+    long finish(long ways, int count) {
+        if (ways == 0) return 0;
+        return ways * (end == -1 ? powers[steps - at] : choose(steps - at, end - count)) % MOD;
+    }
+    return (finish(waysA, countA) + finish(waysB, countB)) % MOD;
+}
+
+/// All orders in which 0 comes before m, or 2m after it.
+long count() {
+    long total = 0;
+    for (int y = 0; y <= m; y++) {
+        // Position 2y holds m. Low y and what is above fills the places after it.
+        if (!fits(m, 2 * y) || y > 0 && !fits(0, 2 * y - 1)) continue;
+        if (y < m && !fits(2 * m, 2 * y + 1)) continue;
+        long before = y == 0 ? 1 : ways(y - 1, 1, 1, 1, 0, 2, 2 * y - 3, 2 * y - 2, -2, times(high(y - 1), 0, 2));
+        if (before == 0) continue;
+        long after = y == m ? 1 : ways(m - 1 - y, m - 1, -1, 2 * y + 2, 2 * y + 3, 2, 2 * m, 2 * m - 1, -2, times(y, 2 * y + 2, 2));
+        total += before * after % MOD;
+    }
+    for (int p = 0; p < m; p++) {
+        if (!fits(0, 2 * p) || !fits(m, 2 * p + 1) || !fits(2 * m, 2 * p + 2)) continue;
+        total += ways(m - 1, m - 1, -1, 0, 1, 2, 2 * p + 3, 2 * p + 4, 2, p);
+    }
+    return total % MOD;
+}
+
+void main() {
+    int tests = input();
+    n = input();
+    m = n / 2;
+    factorial = new long[n + 1];
+    inverse = new long[n + 1];
+    powers = new long[n + 1];
+    factorial[0] = factorial[1] = inverse[0] = inverse[1] = powers[0] = 1;
+    powers[1] = 2;
+    for (int i = 2; i <= n; i++) {
+        factorial[i] = factorial[i - 1] * i % MOD;
+        powers[i] = powers[i - 1] * 2 % MOD;
+        inverse[i] = (MOD - MOD / i) * inverse[(int) (MOD % i)] % MOD;
+    }
+    for (int i = 2; i <= n; i++) inverse[i] = inverse[i] * inverse[i - 1] % MOD;
+    where = new int[n];
+    while (tests-- > 0) {
+        Arrays.fill(where, -1);
+        int k = input();
+        while (k-- > 0) {
+            int position = input(), number = input();
+            where[number] = position;
+        }
+        long total = 0;
+        for (int mirrored = 0; mirrored < 2; mirrored++) {
+            if (n % 2 == 1) {
+                total += count();
+            } else {
+                // m - 1, 2m - 1, m - 2, 2m - 2, ..., 0, m
+                boolean isRight = true;
+                for (int i = 0; i < m; i++) isRight &= fits(m - 1 - i, 2 * i) && fits(n - 1 - i, 2 * i + 1);
+                if (isRight) total++;
+            }
+            for (auto& p : where) if (p >= 0) p = n - 1 - p;
+        }
+        print(total % MOD);
+    }
+}

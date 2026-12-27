@@ -93,6 +93,7 @@ void main() {
     print(words.map(w -> w.length()));                      // [3, 4, 4]
     print(words.filter(w -> w.length() > 3));               // [moon, star]
     print(max(2, 5), sqrt(16), abs(-3), round(2.6));        // 5 4.0 3 3
+    print(max(2, 5, 3), min(4, 1.5, 3, 8));                 // 5 1.5
 }
 ```
 

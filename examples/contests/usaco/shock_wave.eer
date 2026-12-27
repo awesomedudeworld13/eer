@@ -1,0 +1,43 @@
+// USACO, January 2025, Platinum 2: Shock Wave
+//
+// It is best to punch only the two ends, and at most one other tile once.
+boolean works(long[] p, long punches) {
+    int last = p.length - 1;
+    // How many punches the last tile needs at least and at most, if there could be fractions of them.
+    long least = 0, most = punches;
+    for (int i = 0; i <= last; i++) {
+        long missing = p[i] - punches * i;
+        int gain = last - 2 * i;
+        if (gain == 0 && missing > 0) return false;
+        if (gain > 0) least = max(least, Math.ceilDiv(missing, gain));
+        if (gain < 0) most = min(most, Math.floorDiv(missing, gain));
+    }
+    if (least <= most) return true;
+    long right = least - 1, left = punches - least;
+    if (most != right || right < 0 || left < 0) return false;
+    // One more punch, not at the ends. Tiles that need more only allow it far away.
+    var change = new int[last + 2];
+    for (int i = 0; i <= last; i++) {
+        long missing = p[i] - right * (last - i) - left * i;
+        if (missing <= 0) continue;
+        change[(int) max(0, i - missing + 1)]++;
+        change[(int) min(last + 1, i + missing)]--;
+    }
+    int against = 0;
+    for (int x = 0; x <= last; x++) if ((against += change[x]) == 0) return true;
+    return false;
+}
+
+void main() {
+    int tests = input();
+    while (tests-- > 0) {
+        int n = input();
+        long[] p = input();
+        long low = 0, high = 2 * Math.ceilDiv(max(p), n - 1);
+        while (low < high) {
+            long middle = (low + high) / 2;
+            if (works(p, middle)) high = middle; else low = middle + 1;
+        }
+        print(low);
+    }
+}

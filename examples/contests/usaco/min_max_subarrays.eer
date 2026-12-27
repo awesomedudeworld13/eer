@@ -1,0 +1,59 @@
+// USACO, February 2025, Platinum 1: Min Max Subarrays
+//
+// Trying all short lists shows: with an odd length from 5 on, the largest number can stay, and with an even length from 8
+// on, the second largest. Only the lengths 3, 4 and 6 are different.
+
+/// How many lists begin at from1..to1 and end at from2..to2, with a length that is even or odd.
+long lists(int from1, int to1, int from2, int to2, boolean isEven) {
+    long even(int from, int to) { return to / 2 - (from - 1) / 2; }
+    long evenStarts = even(from1, to1), oddStarts = to1 - from1 + 1 - evenStarts;
+    long evenEnds = even(from2, to2), oddEnds = to2 - from2 + 1 - evenEnds;
+    return isEven ? evenStarts * oddEnds + oddStarts * evenEnds : evenStarts * evenEnds + oddStarts * oddEnds;
+}
+
+void main() {
+    int n = input();
+    int[] numbers = input();
+    // With room for two walls on both sides.
+    var a = new int[n + 4];
+    System.arraycopy(numbers, 0, a, 2, n);
+    var before = new int[n + 4], after = new int[n + 4];
+    for (int i = 0; i < n + 4; i++) {
+        before[i] = max(i - 1, 0);
+        after[i] = min(i + 1, n + 3);
+    }
+    // All places from the smallest number to the largest.
+    var starts = new int[n + 2];
+    for (int x : numbers) starts[x + 1]++;
+    for (int x = 1; x <= n + 1; x++) starts[x] += starts[x - 1];
+    var order = new int[n];
+    for (int i = 2; i < n + 2; i++) order[starts[a[i]]++] = i;
+
+    long total = 0;
+    for (int i : order) {
+        // Only larger numbers are left around it.
+        int p = max(before[i], 1), q = min(after[i], n + 2);
+        total += a[i] * lists(p + 1, i, i, q - 1, false);
+        if (p > 1) total += a[i] * lists(max(before[p], 1) + 1, p, i, q - 1, true);
+        if (q < n + 2) total += a[i] * lists(p + 1, i, q, min(after[q], n + 2) - 1, true);
+        after[before[i]] = after[i];
+        before[after[i]] = before[i];
+    }
+
+    for (int i = 2; i + 2 < n + 2; i++) total += max(a[i], a[i + 2]) - max(a[i], a[i + 1], a[i + 2]);
+    void special(int size, Function<Integer, Integer> real) {
+        for (int i = 2; i + size <= n + 2; i++) {
+            int first = 0, second = 0;
+            for (int j = i; j < i + size; j++) {
+                if (a[j] > first) { second = first; first = a[j]; }
+                else second = max(second, a[j]);
+            }
+            total += real(i) - second;
+        }
+    }
+    special(4, i -> max(min(a[i], max(a[i + 1], a[i + 3])), min(a[i + 2], a[i + 3])));
+    special(6, i -> max(
+        max(min(a[i], max(a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5])), min(a[i + 5], max(a[i + 1], a[i + 2], a[i + 3], a[i + 4]))),
+        max(min(a[i + 1], a[i + 2]), min(a[i + 2], a[i + 3]), min(a[i + 3], a[i + 4]))));
+    print(total);
+}

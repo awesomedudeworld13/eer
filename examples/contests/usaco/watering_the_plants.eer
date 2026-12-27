@@ -1,0 +1,61 @@
+// USACO, January 2025, Platinum 3: Watering the Plants
+//
+// The lowest cost, by how much the last canal gives, is convex. Its pieces wait in a queue with two ends. Each plant
+// drops some of them, turns the rest around and makes all of them steeper.
+void main() {
+    int n = input();
+    int[] water = input(), price = input();
+    var length = new long[2 * n + 2], slope = new long[2 * n + 2];
+    int low = n, high = n;          // the pieces are at low..high-1
+    boolean turned = false;         // the first piece is at the high end
+    long sign = 1, more = 0;        // the real slope of a piece is `sign * slope + more`
+    long total = 0, start = 0;      // the length of all pieces, and the cost where the first one begins
+    long rise = 0;                  // how much all pieces add to the cost
+    long rest = 2_000_000;          // the slope after the last piece: at first, more than any real canal
+
+    for (int i = 0; i < n; i++) {
+        long w = water[i];
+        // More than the cheapest amount is never needed, so nothing falls.
+        while (low < high) {
+            int first = turned ? high - 1 : low;
+            long real = sign * slope[first] + more;
+            if (real >= 0) break;
+            start += real * length[first];
+            rise -= real * length[first];
+            // The cost stays the same here.
+            total -= length[first];
+            w -= length[first];
+            if (turned) high--; else low++;
+        }
+        // `w` counts from the first piece that is left.
+        long flat = min(water[i], water[i] - w);
+        w = max(w, 0);
+        while (total > w) {
+            int last = turned ? low : high - 1;
+            long real = sign * slope[last] + more, cut = min(length[last], total - w);
+            rise -= real * cut;
+            total -= cut;
+            if ((length[last] -= cut) == 0) if (turned) low++; else high--;
+        }
+        void push(boolean atEnd, long size, long real) {
+            if (size == 0) return;
+            int at = atEnd != turned ? high++ : --low;
+            length[at] = size;
+            slope[at] = sign * (real - more);
+            total += size;
+            rise += size * real;
+        }
+        push(true, w - total, rest);
+        push(false, flat, 0);
+        long now = start + rise;    // the plant gets all its water from the canal before
+        if (i > 0) print(now);
+        if (i == n - 1) break;
+
+        turned = !turned;
+        sign = -sign;
+        more = price[i] - more;
+        rise = price[i] * total - rise;
+        start = now;
+        rest = price[i];
+    }
+}

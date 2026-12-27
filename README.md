@@ -249,5 +249,5 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 27. [An extension for VS Code](editors/vscode/README.md): colors, mistakes while you type, and a Run button
 - [x] 28. Suggestions, explanations and help with calls while you type
 - [x] 29. [A debugger](docs/debugger.md): breakpoints with conditions, single steps, and all variables, also in lambdas and threads
-- [x] 30. [Contest problems](examples/contests/README.md): 34 from USACO, ICPC and UIL, with times and how each was checked
+- [x] 30. [Contest problems](examples/contests/README.md): 45 from USACO, ICPC and UIL, up to a whole season of USACO Platinum, with times and how each was checked
 - [x] 31. Finding all uses of a name, and changing it in all files without breaking anything

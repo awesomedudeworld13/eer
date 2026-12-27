@@ -1752,6 +1752,68 @@ class Math {
     static long min(long a, long b) { return a < b ? a : b; }
     static float min(float a, float b) { return a != a ? a : a < b || (a == b && b == 0 && 1 / a < 0) ? a : b; }
     static double min(double a, double b) { return a != a ? a : a < b || (a == b && b == 0 && 1 / a < 0) ? a : b; }
+
+    // For three numbers and more.
+    static int max(int a, int b, int c) { return max(max(a, b), c); }
+    static int max(int a, int b, int c, int... more) {
+        int best = max(a, b, c);
+        for (int x : more) best = max(best, x);
+        return best;
+    }
+    static int min(int a, int b, int c) { return min(min(a, b), c); }
+    static int min(int a, int b, int c, int... more) {
+        int best = min(a, b, c);
+        for (int x : more) best = min(best, x);
+        return best;
+    }
+    static long max(long a, long b, long c) { return max(max(a, b), c); }
+    static long max(long a, long b, long c, long... more) {
+        long best = max(a, b, c);
+        for (long x : more) best = max(best, x);
+        return best;
+    }
+    static long min(long a, long b, long c) { return min(min(a, b), c); }
+    static long min(long a, long b, long c, long... more) {
+        long best = min(a, b, c);
+        for (long x : more) best = min(best, x);
+        return best;
+    }
+    static double max(double a, double b, double c) { return max(max(a, b), c); }
+    static double max(double a, double b, double c, double... more) {
+        double best = max(a, b, c);
+        for (double x : more) best = max(best, x);
+        return best;
+    }
+    static double min(double a, double b, double c) { return min(min(a, b), c); }
+    static double min(double a, double b, double c, double... more) {
+        double best = min(a, b, c);
+        for (double x : more) best = min(best, x);
+        return best;
+    }
+    static bigint max(bigint a, bigint b, bigint c) { return max(max(a, b), c); }
+    static bigint max(bigint a, bigint b, bigint c, bigint... more) {
+        bigint best = max(a, b, c);
+        for (bigint x : more) best = max(best, x);
+        return best;
+    }
+    static bigint min(bigint a, bigint b, bigint c) { return min(min(a, b), c); }
+    static bigint min(bigint a, bigint b, bigint c, bigint... more) {
+        bigint best = min(a, b, c);
+        for (bigint x : more) best = min(best, x);
+        return best;
+    }
+    static decimal max(decimal a, decimal b, decimal c) { return max(max(a, b), c); }
+    static decimal max(decimal a, decimal b, decimal c, decimal... more) {
+        decimal best = max(a, b, c);
+        for (decimal x : more) best = max(best, x);
+        return best;
+    }
+    static decimal min(decimal a, decimal b, decimal c) { return min(min(a, b), c); }
+    static decimal min(decimal a, decimal b, decimal c, decimal... more) {
+        decimal best = min(a, b, c);
+        for (decimal x : more) best = min(best, x);
+        return best;
+    }
     static int clamp(long x, int low, int high) {
         if (low > high) throw new IllegalArgumentException(low + " > " + high);
         return (int) min(max(x, low), high);

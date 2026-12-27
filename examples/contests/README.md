@@ -25,6 +25,25 @@ The USACO and ICPC programs ran on all official test data. Where a problem has s
 | Gold 3: [oohmoo_milk](usaco/oohmoo_milk.eer) | 20 | 0.05 s |
 | Platinum 1: [forklift_certified](usaco/forklift_certified.eer) | 16 | 0.43 s |
 
+### USACO Platinum, season 2024-25: 12 of 12 solved
+
+The hardest division, all four contests. The limits are those for C++; Java gets twice as much there.
+
+| Problem | Tests | Time | Limit |
+|---|---|---|---|
+| December 1: [all_pairs_similarity](usaco/all_pairs_similarity.eer) | 15 | 1.13 s | 2 s |
+| December 2: [mooin_time_platinum](usaco/mooin_time_platinum.eer) | 18 | 0.55 s | 3 s |
+| December 3: [maximize_minimum_difference](usaco/maximize_minimum_difference.eer) | 20 | 0.26 s | 4 s |
+| January 1: [dfs_order](usaco/dfs_order.eer) | 23 | 0.36 s | 2 s |
+| January 2: [shock_wave](usaco/shock_wave.eer) | 14 | 0.21 s | 2 s |
+| January 3: [watering_the_plants](usaco/watering_the_plants.eer) | 19 | 0.27 s | 2 s |
+| February 1: [min_max_subarrays](usaco/min_max_subarrays.eer) | 13 | 0.36 s | 3 s |
+| February 2: [transforming_pairs](usaco/transforming_pairs.eer) | 19 | 0.41 s | 2 s |
+| February 3: [true_or_false_test](usaco/true_or_false_test.eer) | 20 | 0.58 s | 3 s |
+| US Open 1: [forklift_certified](usaco/forklift_certified.eer) | 16 | 0.43 s | 2 s |
+| US Open 2: [lazy_sort](usaco/lazy_sort.eer) | 15 | 0.23 s | 2 s |
+| US Open 3: [package_pickup](usaco/package_pickup.eer) | 20 | 0.30 s | 4 s |
+
 ### ICPC: BAPC 2022, 12 of 12 solved
 
 The preliminary contest of Belgium, the Netherlands and Luxembourg.
