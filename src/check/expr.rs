@@ -106,7 +106,7 @@ impl<'a> Checker<'a> {
                 self.condition(e).0
             }
             Ast::Unary(op, operand) => self.unary(*op, operand, want, span),
-            Ast::Binary(op, l, r) => self.binary(*op, l, r, span),
+            Ast::Binary(op, l, r) => self.binary(*op, l, r, want, span),
             Ast::Ternary(c, a, b) => self.ternary(c, a, b, want, span),
             Ast::Assign { target, op: None, value } => self.assign(target, value, span),
             Ast::Assign { target, op: Some(op), value } => self.op_assign(*op, target, value, span),
@@ -315,7 +315,7 @@ impl<'a> Checker<'a> {
 
     /// Checks both operands. A plain number beside a `long` or an unsigned value takes its type,
     /// so that `x * 31` works whatever `x` is.
-    fn operands(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr) -> (Expr, Expr) {
+    fn operands(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, want: Option<Ty>) -> (Expr, Expr) {
         if op.is_shift() {
             // How far to shift says nothing about the number.
             return (self.expr(l, None), self.expr(r, None));
@@ -323,29 +323,32 @@ impl<'a> Checker<'a> {
         let is_literal = |e: &ast::Expr| {
             matches!(strip_parens(e).kind, Ast::Int { suffix: IntSuffix::None, .. })
         };
+        // In `int rest = 10 - sum(a)`, the sum is an `int` as well.
+        let want = want.filter(|_| !op.is_comparison());
+        let part = |e: &ast::Expr| want.filter(|_| has_sum(e));
         let adapts = |c: &Self, t: Ty| {
             let t = c.types.unboxed(t).unwrap_or(t);
             let is_big = c.big_kind(t).is_some();
             (t == Ty::LONG || t == Ty::UINT || t == Ty::ULONG || is_big).then_some(t)
         };
         if is_literal(l) && !is_literal(r) {
-            let r = self.expr(r, None);
+            let r = self.expr(r, part(r));
             let want = adapts(self, r.ty);
             return (self.expr(l, want), r);
         }
-        let l = self.expr(l, None);
-        let want = if is_literal(r) { adapts(self, l.ty) } else { None };
+        let l = self.expr(l, part(l));
+        let want = if is_literal(r) { adapts(self, l.ty) } else { part(r) };
         let r = self.expr(r, want);
         (l, r)
     }
 
-    fn binary(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, span: Span) -> Expr {
+    fn binary(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, want: Option<Ty>, span: Span) -> Expr {
         let is_input = |e: &ast::Expr| {
             matches!(&strip_parens(e).kind, Ast::Call { callee, .. }
                 if matches!(&callee.kind, Ast::Name(n) if n.as_str() == "input"))
         };
         let inputs = [is_input(l), is_input(r)];
-        let (l, r) = self.operands(op, l, r);
+        let (l, r) = self.operands(op, l, r, want);
         for (read, other) in [(&l, r.ty), (&r, l.ty)].into_iter().zip(inputs).filter(|x| x.1).map(|x| x.0) {
             // `2 * input()`: the text beside a number was meant to be one.
             if read.ty == Ty::STRING && other.is_numeric() && op != BinOp::Add {
@@ -827,7 +830,7 @@ impl<'a> Checker<'a> {
         let prim = self.types.unboxed(ty).unwrap_or(ty);
         let is_long = prim == Ty::LONG || prim == Ty::UINT || prim == Ty::ULONG;
         let adapts = (is_long || self.big_kind(prim).is_some()) && !op.is_shift();
-        let value = self.expr(value, adapts.then_some(prim));
+        let value = self.expr(value, (adapts || has_sum(value)).then_some(prim));
         let value = self.before_borrowed(first, value);
         self.update(op, place, ty, value, false, span)
     }
@@ -998,5 +1001,15 @@ fn constant_text(e: &Expr) -> Option<String> {
         Const::Null => Some("null".into()),
         // Numbers with a fraction are left to the runtime, which knows how to print them.
         Const::Float(_) | Const::Int(_) => None,
+    }
+}
+
+/// If a calculation adds up something with `sum(...)`, whose type depends on what is needed.
+fn has_sum(e: &ast::Expr) -> bool {
+    match &strip_parens(e).kind {
+        Ast::Call { callee, .. } => matches!(&callee.kind, Ast::Name(n) if n.as_str() == "sum"),
+        Ast::Unary(AstUnOp::Neg, e) => has_sum(e),
+        Ast::Binary(_, l, r) => has_sum(l) || has_sum(r),
+        _ => false,
     }
 }

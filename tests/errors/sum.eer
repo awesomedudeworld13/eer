@@ -1,0 +1,7 @@
+void main() {
+    print(sum(List.of("a", "b"), s -> s));
+    int a = sum(new long[] {1, 2});
+    int b = sum(List.of(1, 2), x -> (long) x);
+    int c = sum(new double[] {1.5});
+    print(sum("abc"));
+}

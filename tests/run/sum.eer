@@ -1,19 +1,43 @@
-// `sum` never gives a wrong number.
+// `sum` never gives a wrong number, and what it is needed for decides its type.
 record Person(String name, int age, double height) {}
 
+int years(List<Person> people) { return sum(people, p -> p.age()); }
+void show(int x) { print("int", x); }
+void show(long x) { print("long", x); }
+void show(bigint x) { print("bigint", x); }
+
 void main() {
-    int[] big = {2_000_000_000, 2_000_000_000, -2_000_000_000};
-    print(sum(big), sum(new int[0]), sum(new long[] {Long.MAX_VALUE, 5, -5}), sum(new long[] {Long.MIN_VALUE, -1, 1}));
-    print(sum(big, x -> (long) x), sum(big, x -> x / 2.0), sum(big, x -> x / 1000));
-    print(sum(List.of(1, 2, 3), x -> x * x));
+    int[] big = {2_000_000_000, 2_000_000_000, 1};
+    var all = sum(big);
+    show(all);
+    show(sum(big, x -> x / 1000));
+    print(sum(big, x -> x / 2.0), sum(big, x -> 3L * x), sum(new int[0]), sum(List.of(1, 2, 3), x -> x * x));
+
+    // An `int` if it is needed.
+    int[] few = {1, 2, 3};
+    int total = sum(few), rest = 10 - sum(few), half = (sum(few) + 1) / 2;
+    Integer box = sum(List.of(4, 5));
+    total += sum(few);
+    show((int) sum(few));
+    print(total, rest, half, box, new int[sum(few)].length);
+    try { total = sum(big); } catch (ArithmeticException e) { print(e.getMessage()); }
+    try { total = 1 - sum(big, x -> x); } catch (ArithmeticException e) { print(e.getMessage()); }
+    long wide = sum(big) + 1;
+    double mean = (double) sum(few) / few.length;
+    print(wide, mean);
+
+    // Only the result has to fit. A `bigint` always does.
+    long[] longs = {Long.MAX_VALUE, Long.MAX_VALUE, 5};
+    print(sum(new long[] {Long.MAX_VALUE, 5, -5}), sum(new long[] {Long.MIN_VALUE, -1, 1}));
+    try { print(sum(longs)); } catch (ArithmeticException e) { print(e.getMessage()); }
+    bigint exact = sum(longs), more = sum(longs) + 1, least = sum(longs, x -> -x);
+    show(exact);
+    print(more, least, sum(new bigint[] {exact, 1}), sum(new decimal[] {0.1, 0.2}));
+    bigint small = sum(few);
+    print(small);
+
     var people = List.of(new Person("Ann", 31, 1.7), new Person("Bob", 42, 1.8));
-    int years = sum(people, p -> p.age());
     double meters = sum(people, p -> p.height());
-    print(years, meters, sum(people, Person::age), sum(new String[] {"a", "bcd"}, s -> s.length()));
-    big[2] = 1;
-    try { print(sum(big)); } catch (ArithmeticException e) { print(e.getMessage()); }
-    try { print(sum(List.of(Integer.MIN_VALUE, -1))); } catch (ArithmeticException e) { print(e.getMessage()); }
-    try { print(sum(new long[] {Long.MAX_VALUE, 1})); } catch (ArithmeticException e) { print(e.getMessage()); }
-    try { print(sum(big, x -> x)); } catch (ArithmeticException e) { print(e.getMessage()); }
-    print(sum(big, x -> (long) x));
+    long ages = sum(people, Person::age);
+    print(years(people), meters, ages, sum(new String[] {"a", "bcd"}, s -> s.length()));
 }

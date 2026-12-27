@@ -73,21 +73,40 @@
     }
     static <T> void shuffle(List<T> items) { Collections.shuffle(items, ThreadLocalRandom.current()); }
 
-    /// All numbers added up. If the result does not fit its type, that is an error, not a wrong number.
-    static int sum(int[] numbers) { long sum = 0; for (int x : numbers) sum += x; return total(sum); }
+    /// All numbers added up. The sum of `int`s is a `long`. `int n = sum(numbers)` works as well, and
+    /// `bigint n = sum(longs)`. A sum that does not fit is an error, not a wrong number.
+    static long sum(int[] numbers) { long sum = 0; for (int x : numbers) sum += x; return sum; }
+    static long sum(Collection<int> numbers) { long sum = 0; for (int x : numbers) sum += x; return sum; }
+    static long sum(Collection<Integer> numbers) { long sum = 0; for (int x : numbers) sum += x; return sum; }
     static long sum(long[] numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.total(); }
-    static double sum(double[] numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
-    static int sum(Collection<int> numbers) { long sum = 0; for (int x : numbers) sum += x; return total(sum); }
     static long sum(Collection<long> numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.total(); }
-    static double sum(Collection<double> numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
-    static int sum(Collection<Integer> numbers) { long sum = 0; for (int x : numbers) sum += x; return total(sum); }
     static long sum(Collection<Long> numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.total(); }
+    static double sum(double[] numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
+    static double sum(Collection<double> numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
     static double sum(Collection<Double> numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
-    /// `sum(people, p -> p.age())` adds up all ages. The type of the numbers is that of the sum.
+    static bigint sum(bigint[] numbers) { bigint sum = 0; for (var x : numbers) sum += x; return sum; }
+    static bigint sum(Collection<bigint> numbers) { bigint sum = 0; for (var x : numbers) sum += x; return sum; }
+    static decimal sum(decimal[] numbers) { decimal sum = 0; for (var x : numbers) sum += x; return sum; }
+    static decimal sum(Collection<decimal> numbers) { decimal sum = 0; for (var x : numbers) sum += x; return sum; }
+    /// `sum(people, p -> p.age())` adds up all ages.
     static <T, R extends Number> R sum(T[] items, (T) -> R number) { return sum(items.map(number)); }
     static <T, R extends Number> R sum(Collection<T> items, (T) -> R number) { return sum(items.map(number)); }
-    private static int total(long sum) {
-        if ((int) sum != sum) throw new ArithmeticException("the sum " + sum + " does not fit an int; for a long, write sum(numbers, x -> (long) x)");
+
+    // The compiler calls these in place of `sum`, depending on what the sum is needed for.
+    private static int intSum(int[] numbers) { return toInt(sum(numbers)); }
+    private static int intSum(Collection<int> numbers) { return toInt(sum(numbers)); }
+    private static int intSum(Collection<Integer> numbers) { return toInt(sum(numbers)); }
+    private static <T, R extends Number> int intSum(T[] items, (T) -> R number) { return toInt((long) sum(items.map(number))); }
+    private static <T, R extends Number> int intSum(Collection<T> items, (T) -> R number) { return toInt((long) sum(items.map(number))); }
+    private static <T, R extends Number> long longSum(T[] items, (T) -> R number) { return (long) sum(items.map(number)); }
+    private static <T, R extends Number> long longSum(Collection<T> items, (T) -> R number) { return (long) sum(items.map(number)); }
+    private static <T, R extends Number> bigint bigSum(T[] items, (T) -> R number) { return bigSum(items.map(number)); }
+    private static <T, R extends Number> bigint bigSum(Collection<T> items, (T) -> R number) { return bigSum(items.map(number)); }
+    private static bigint bigSum(long[] numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.exact(); }
+    private static bigint bigSum(Collection<long> numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.exact(); }
+    private static bigint bigSum(Collection<Long> numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.exact(); }
+    private static int toInt(long sum) {
+        if ((int) sum != sum) throw new ArithmeticException("the sum " + sum + " does not fit an int; use a long for it");
         return (int) sum;
     }
 
@@ -276,7 +295,8 @@
         sum = next;
     }
     long total() {
-        if (turns != 0) throw new ArithmeticException("the sum does not fit a long; for a bigint, write `for (long x : numbers) sum += x;`");
+        if (turns != 0) throw new ArithmeticException("the sum " + exact() + " does not fit a long; use a bigint for it");
         return sum;
     }
+    bigint exact() -> (new bigint(turns) << 64) + sum;
 }

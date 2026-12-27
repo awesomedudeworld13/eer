@@ -400,9 +400,10 @@ impl<'a> Checker<'a> {
         if self.template(m.id).ast.name == name {
             self.explain_function(m.id, Some(m.ret), at);
         }
+        self.fit_sum(&mut m, want);
         let t = self.template(m.id);
         let (ast, owner, is_static) = (t.ast.clone(), t.owner, t.is_static);
-        if let Some(owner) = owner {
+        if let Some(owner) = owner.filter(|_| ast.name == name) {
             if !self.may_use(owner, ast.mods.vis) {
                 let class = self.class_template(owner).name.clone();
                 self.report(
@@ -443,6 +444,34 @@ impl<'a> Checker<'a> {
         let owner = self.template(m.id).owner.unwrap();
         let object = self.receiver(object, owner);
         self.finish_call(callee, Some(object), m, span)
+    }
+
+    /// The sum of `int`s is a `long`, unless an `int` is needed; that of `long`s can be a `bigint`.
+    fn fit_sum(&mut self, m: &mut Matched, want: Option<Ty>) {
+        let t = self.template(m.id);
+        let holder = self.class_templates[self.special.globals.expect("part of the standard library").0 as usize].raw;
+        if t.ast.name.as_str() != "sum" || t.owner != Some(holder) {
+            return;
+        }
+        let want = want.map(|ty| self.types.unboxed(ty).unwrap_or(ty));
+        // With a lambda, the result is what the lambda gives.
+        let is_lambda = m.values.len() == 2;
+        let (name, ret) = match want {
+            Some(ty) if self.big_kind(ty) == Some(Big::Int) && !(is_lambda && m.ret != Ty::LONG) => ("bigSum", ty),
+            _ if is_lambda && m.ret != Ty::INT => return,
+            Some(Ty::INT) => ("intSum", Ty::INT),
+            _ if is_lambda => ("longSum", Ty::LONG),
+            _ => return,
+        };
+        let params = |c: &mut Self, id| {
+            let text = c.describe(id);
+            text[text.find('(').unwrap_or(0)..].to_string()
+        };
+        let wanted = params(self, m.id);
+        let instead = self.methods_named(holder, Sym::new(name));
+        if let Some(id) = instead.into_iter().find(|id| params(self, *id) == wanted) {
+            (m.id, m.ret) = (id, ret);
+        }
     }
 
     /// `list.add(1)` is a mistake if all that is known is that it is a `List<?>`.

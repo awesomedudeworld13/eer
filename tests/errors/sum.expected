@@ -1,0 +1,45 @@
+error: cannot use `long` as `int`
+ --> tests/errors/sum.eer:3:13
+  |
+3 |     int a = sum(new long[] {1, 2});
+  |             ^^^^^^^^^^^^^^^^^^^^^^ expected `int`, found `long`
+  = help: write `(int) value` if losing digits is fine
+
+error: cannot use `long` as `int`
+ --> tests/errors/sum.eer:4:13
+  |
+4 |     int b = sum(List.of(1, 2), x -> (long) x);
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `int`, found `long`
+  = help: write `(int) value` if losing digits is fine
+
+error: cannot use `double` as `int`
+ --> tests/errors/sum.eer:5:13
+  |
+5 |     int c = sum(new double[] {1.5});
+  |             ^^^^^^^^^^^^^^^^^^^^^^^ expected `int`, found `double`
+  = help: write `(int) value` to drop the fraction
+
+error: no `sum` takes these arguments: (String)
+ --> tests/errors/sum.eer:6:11
+  |
+6 |     print(sum("abc"));
+  |           ^^^^^^^^^^
+  = help: there is `long sum(int[] numbers)`
+  = help: there is `long sum(Collection<int> numbers)`
+  = help: there is `long sum(Collection<Integer> numbers)`
+  = help: there is `long sum(long[] numbers)`
+  = help: there is `long sum(Collection<long> numbers)`
+  = help: and 10 more
+
+error: `String` does not extend `Number`, which `R` requires
+ --> tests/errors/sum.eer:2:11
+  |
+2 |     print(sum(List.of("a", "b"), s -> s));
+  |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: it is required here
+  --> std/globals.eer:93:16
+   |
+93 |     static <T, R extends Number> R sum(Collection<T> items, (T) -> R number) { return sum(items.map(number)); }
+   |                ^
+
+5 errors

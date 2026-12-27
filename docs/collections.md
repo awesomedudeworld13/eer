@@ -84,7 +84,7 @@ void main() {
 void main() {
     int[] numbers = {3, 1, 2};
     print(sum(numbers), max(numbers), min(numbers));        // 6 3 1
-    print(sum(numbers, x -> x * x));                        // 14
+    print(sum(numbers, x -> x * x));                        // 14, the sum of the squares
     sort(numbers);
     reverse(numbers);
     print(numbers);                                         // [3, 2, 1]
@@ -98,7 +98,20 @@ void main() {
 }
 ```
 
-`sum` never gives a wrong number: a sum that is too large for its type throws an `ArithmeticException`. To add up `int`s as a `long`, write `sum(numbers, x -> (long) x)`. The `sum()` of a stream goes past the largest number without a word, as in Java.
+`sum` never gives a wrong number. The sum of `int`s is a `long`, where it always fits. If you need another type, the variable decides, as with `input()`:
+
+```java
+void main() {
+    int[] numbers = {1, 2, 3};
+    var total = sum(numbers);                       // a long
+    int small = sum(numbers);                       // an int; an ArithmeticException if it does not fit
+    long[] large = {Long.MAX_VALUE, 1};
+    bigint exact = sum(large);                      // always right; as a long, this one would be an error
+    print(total, small, exact);                     // 6 6 9223372036854775808
+}
+```
+
+The `sum()` of a stream goes past the largest number without a word, as in Java.
 
 `map` and `filter` give a new list. For longer chains, `stream()` is there as in Java. Everything in `Math` can be called without `Math.` in front.
 
