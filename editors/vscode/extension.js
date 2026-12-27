@@ -266,7 +266,9 @@ async function suggest(document, position, token) {
             label.detail = versions.length > 1 ? `(...) +${versions.length - 1}` : versions[0].slice(start + s.name.length);
             label.description = versions[0].slice(0, start).trim();
         } else if (/^(variable|field|constant|argument)$/.test(s.kind)) {
-            label.description = s.detail.split(` ${label.label}`)[0];
+            const [type, value] = s.detail.split(` ${label.label}`);
+            label.description = type;
+            if (s.kind === 'argument' && value) label.detail = value; // ` = 100`
         }
         const item = new vscode.CompletionItem(label, vscode.CompletionItemKind[kinds[s.kind]]);
         item.sortText = s.rank + s.name.toLowerCase();
@@ -302,7 +304,7 @@ async function findDeclaration(document, position, token) {
 
 async function showCall(document, position, token) {
     const found = await ask('call', document, position, token);
-    if (!found) return undefined;
+    if (!found || found.signatures.every(s => s.params.length === 0)) return undefined;
     const help = new vscode.SignatureHelp();
     help.signatures = found.signatures.map(s => {
         const signature = new vscode.SignatureInformation(s.text, described('', s.doc));

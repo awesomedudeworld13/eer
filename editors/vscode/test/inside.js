@@ -95,6 +95,7 @@ const steps = {
         assert(!names.has('print'), 'only members after a dot');
         const args = await suggest('void main() { var m = new XGBoost(|); }');
         assert.strictEqual(args.get('rounds').insertText, 'rounds = ');
+        assert.match(args.get('rounds').label.detail, /^ = \d+$/);
         assert.strictEqual((await suggest('void main() { int coun| }')).size, 0, 'a new name');
     },
     async 'explanations and declarations'(at) {
