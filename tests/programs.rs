@@ -168,6 +168,36 @@ fn mistakes() {
     check_all(files(&root().join("tests/errors"), "eer"), |file| eer(&["check"], file).stderr);
 }
 
+/// What editors get: `eer check --json --stdin`, with text that is not in any file.
+#[test]
+fn mistakes_for_editors() {
+    let check = |text: &str| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_eer"))
+            .args(["check", "--json", "--stdin", "no/such/file.eer"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::io::Write::write_all(&mut child.stdin.take().unwrap(), text.as_bytes()).unwrap();
+        String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
+    };
+    let place = |line, from, to| {
+        format!(
+            r#""file":"no/such/file.eer","isLibrary":false,"start":{{"line":{line},"character":{from}}},"end":{{"line":{line},"character":{to}}}"#
+        )
+    };
+    assert_eq!(check("void main() { print(1); }"), "[]\n");
+    assert_eq!(check("class Part { int size; }"), "[]\n", "it can belong to a program");
+    // An emoji has two UTF-16 units.
+    let expected = format!(
+        r#"[{{{},"message":"there is no variable called `limt`","label":"","help":["did you mean `limit`?"],"notes":[]}}]"#,
+        place(2, 17, 21)
+    );
+    assert_eq!(check("void main() {\n    int limit = 1;\n    print(\"é😀\", limt);\n}\n").trim_end(), expected);
+    let twice = check("void f() {}\nvoid f() {}\nvoid main() { print(\"\\q\"); }");
+    assert!(twice.contains(r#"\\q"#), "{twice}");
+}
+
 /// Java programs print the same as with the real Java, unless they are on the list of those that
 /// do not work yet. One that works has to leave the list, so that it stays that way.
 #[test]

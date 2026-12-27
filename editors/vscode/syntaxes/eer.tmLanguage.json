@@ -1,0 +1,339 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Eer",
+  "scopeName": "source.eer",
+  "patterns": [
+    {
+      "include": "#code"
+    }
+  ],
+  "repository": {
+    "code": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#groups"
+        },
+        {
+          "include": "#annotations"
+        },
+        {
+          "include": "#declarations"
+        },
+        {
+          "include": "#keywords"
+        },
+        {
+          "include": "#names"
+        },
+        {
+          "include": "#operators"
+        }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.shebang.eer",
+          "match": "\\A#!.*$"
+        },
+        {
+          "name": "comment.line.documentation.eer",
+          "match": "///.*$"
+        },
+        {
+          "name": "comment.line.double-slash.eer",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.documentation.eer",
+          "begin": "/\\*\\*(?!/)",
+          "end": "\\*/"
+        },
+        {
+          "name": "comment.block.eer",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.eer",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.eer",
+          "begin": "\"",
+          "end": "\"|$",
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.eer",
+          "begin": "'",
+          "end": "'|$",
+          "patterns": [
+            {
+              "include": "#escapes"
+            }
+          ]
+        }
+      ]
+    },
+    "escapes": {
+      "name": "constant.character.escape.eer",
+      "match": "\\\\(u+[0-9a-fA-F]{4}|[0-7]{1,3}|.|$)"
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.eer",
+          "match": "\\b0[xX][0-9a-fA-F_]*(\\.[0-9a-fA-F_]*)?([pP][+-]?[0-9_]+[fFdD]?)?([uU]?[lL]|[lL]?[uU])?\\b"
+        },
+        {
+          "name": "constant.numeric.binary.eer",
+          "match": "\\b0[bB][01_]+([uU]?[lL]|[lL]?[uU])?\\b"
+        },
+        {
+          "name": "constant.numeric.decimal.eer",
+          "match": "(\\b[0-9][0-9_]*(\\.[0-9_]*(?![\\w.]))?|\\b[0-9][0-9_]*\\.[0-9][0-9_]*|(?<![\\w)\\]])\\.[0-9][0-9_]*)([eE][+-]?[0-9_]+)?([uU]?[lL]|[lL]?[uU]|[fFdD])?"
+        }
+      ]
+    },
+    "annotations": {
+      "match": "(@)(?!interface\\b)([\\p{L}_$][\\p{L}\\p{N}_$.]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.annotation.eer"
+        },
+        "2": {
+          "name": "storage.type.annotation.eer"
+        }
+      }
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(class|interface|enum|struct|record)\\s+([\\p{L}_$][\\p{L}\\p{N}_$]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.class.eer"
+            },
+            "2": {
+              "name": "entity.name.type.class.eer"
+            }
+          }
+        },
+        {
+          "match": "\\b(package|import)\\b\\s*(?:(static)\\b\\s*)?([\\p{L}\\p{N}_$.*]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.import.eer"
+            },
+            "2": {
+              "name": "storage.modifier.eer"
+            },
+            "3": {
+              "name": "entity.name.namespace.eer"
+            }
+          }
+        },
+        {
+          "match": "\\b(operator)\\s*(\\[\\s*\\]\\s*=?|\\(\\s*\\)|[-+*/%&|^!~<>=]+)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.operator.eer"
+            },
+            "2": {
+              "name": "entity.name.function.operator.eer"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "constant.language.eer",
+          "match": "(?<!\\.)\\b(true|false|null)\\b"
+        },
+        {
+          "name": "variable.language.eer",
+          "match": "\\b(this|super)\\b"
+        },
+        {
+          "name": "keyword.other.unsafe.eer",
+          "match": "\\bunsafe\\b"
+        },
+        {
+          "name": "keyword.control.eer",
+          "match": "(?<!\\.)\\b(if|else|for|while|do|switch|case|default|break|continue|return|yield(?=\\s+[^=;.\\s])|try|catch|finally|throw|assert|goto)\\b"
+        },
+        {
+          "name": "keyword.operator.new.eer",
+          "match": "\\bnew\\b"
+        },
+        {
+          "name": "keyword.operator.instanceof.eer",
+          "match": "\\binstanceof\\b"
+        },
+        {
+          "name": "keyword.other.eer",
+          "match": "\\b(asm|sizeof)(?=\\s*\\()"
+        },
+        {
+          "name": "storage.modifier.eer",
+          "match": "\\b(public|private|protected|static|final|abstract|native|synchronized|transient|volatile|const|throws|extends|implements|permits(?=\\s+\\p{Lu})|sealed(?=\\s+(abstract|interface|class|public|static))|non-sealed)\\b"
+        },
+        {
+          "name": "storage.type.primitive.eer",
+          "match": "(?<!\\.)\\b(void|boolean|char|byte|short|int|long|ubyte|ushort|uint|ulong|float|double)\\b"
+        },
+        {
+          "name": "storage.type.primitive.eer",
+          "match": "(?<!\\.)\\b(var|auto|string|bigint|decimal)\\b(?=\\s*[\\[<&]|\\s+[\\p{L}_$]|\\s*\\()"
+        },
+        {
+          "name": "storage.type.class.eer",
+          "match": "\\b(class)\\b"
+        }
+      ]
+    },
+    "names": {
+      "patterns": [
+        {
+          "name": "variable.parameter.lambda.eer",
+          "match": "\\b[\\p{L}_$][\\p{L}\\p{N}_$]*(?=\\s*->)"
+        },
+        {
+          "name": "constant.other.eer",
+          "match": "\\b\\p{Lu}[\\p{Lu}\\p{N}]*_[\\p{Lu}\\p{N}_]*\\b"
+        },
+        {
+          "name": "constant.other.eer",
+          "match": "(?<=\\.)\\p{Lu}[\\p{Lu}\\p{N}]+\\b(?!\\s*[(<.])"
+        },
+        {
+          "match": "(?<=\\bnew\\s)\\s*([\\p{L}_$][\\p{L}\\p{N}_$]*)",
+          "captures": {
+            "1": {
+              "name": "entity.name.type.class.eer"
+            }
+          }
+        },
+        {
+          "name": "entity.name.function.eer",
+          "match": "\\b[\\p{Ll}_$][\\p{L}\\p{N}_$]*(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.function.eer",
+          "match": "(?<=::)[\\p{L}_$][\\p{L}\\p{N}_$]*"
+        },
+        {
+          "name": "entity.name.type.class.eer",
+          "match": "\\b\\p{Lu}[\\p{L}\\p{N}_$]*\\b"
+        },
+        {
+          "name": "variable.other.eer",
+          "match": "\\b[\\p{L}_$][\\p{L}\\p{N}_$]*\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "storage.type.function.arrow.eer",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.eer",
+          "match": "::|<<=|<<|<=|>=|==|!=|&&|\\|\\||\\+\\+|--|[-+*/%&|^]=|[-+*/%&|^~!=?:<>]"
+        },
+        {
+          "name": "punctuation.terminator.eer",
+          "match": ";"
+        },
+        {
+          "name": "punctuation.separator.eer",
+          "match": ","
+        },
+        {
+          "name": "punctuation.accessor.eer",
+          "match": "\\."
+        }
+      ]
+    },
+    "groups": {
+      "patterns": [
+        {
+          "begin": "\\(",
+          "end": "\\)",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.parens.begin.eer"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.parens.end.eer"
+            }
+          },
+          "patterns": [
+            {
+              "match": "(?:(?<=[(,])|^)\\s*([\\p{Ll}_$][\\p{L}\\p{N}_$]*)\\s*(=)(?!=)",
+              "captures": {
+                "1": {
+                  "name": "variable.parameter.eer"
+                },
+                "2": {
+                  "name": "keyword.operator.assignment.eer"
+                }
+              }
+            },
+            {
+              "include": "#code"
+            }
+          ]
+        },
+        {
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.block.begin.eer"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.block.end.eer"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#code"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

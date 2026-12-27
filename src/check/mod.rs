@@ -353,6 +353,8 @@ impl Program {
     }
 }
 
+pub const NO_MAIN: &str = "this program has no `main` function";
+
 /// Checks a program made of the given files. Those of the standard library come first and the
 /// main file comes last.
 pub fn check(
@@ -699,7 +701,7 @@ impl<'a> Checker<'a> {
         let Some(&id) = found.first() else {
             let span = Span::new(self.main_file, 0, 0);
             self.report(
-                Diagnostic::error(span, "this program has no `main` function")
+                Diagnostic::error(span, NO_MAIN)
                     .help("add one: `void main() { ... }`"),
             );
             return None;

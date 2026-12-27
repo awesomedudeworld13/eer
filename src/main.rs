@@ -30,6 +30,8 @@ Usage:
 
 Options, given before the file:
   -O0, -O1, -O2, -O3   how hard to optimise (default: -O2)
+  --json               for `check`: print the mistakes as JSON, for editors
+  --stdin              for `check`: the text of the file comes from the standard input
   --native             use every instruction this computer has (default for `run`)
   -h, --help           show this text
   -V, --version        show the version

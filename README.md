@@ -33,6 +33,17 @@ void main() {
 }
 ```
 
+### VS Code
+
+The [extension](editors/vscode/README.md) shows colors, underlines mistakes while you type, corrects typos with one click, and has a Run button. Download `eer.vsix` from the [newest version](https://github.com/awesomedudeworld13/eer/releases/tag/latest), and install it with "Extensions: Install from VSIX..." in the command palette, or in a terminal:
+
+```sh
+gh release download latest -R awesomedudeworld13/eer -p eer.vsix
+code --install-extension eer.vsix
+```
+
+### Other commands
+
 `eer build` makes an executable, `eer check` only looks for mistakes, and `eer emit-c` shows the generated C. To remove Eer, delete `~/.local/bin/eer` and `~/.cache/eer`.
 
 ## What it looks like
@@ -233,3 +244,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 24. [Web requests](docs/web.md): `fetch("https://...")`, which also sends and reads JSON
 - [x] 25. [A web server](docs/web-server.md): `serve(8080, request -> players)`, or a `WebServer` with several addresses
 - [x] 26. [Installing](#install) with one command, and tests on GitHub for every push
+- [x] 27. [An extension for VS Code](editors/vscode/README.md): colors, mistakes while you type, and a Run button

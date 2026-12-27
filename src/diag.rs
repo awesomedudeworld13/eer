@@ -83,6 +83,43 @@ pub fn render(sources: &SourceMap, d: &Diagnostic, color: bool) -> String {
     out
 }
 
+/// All mistakes for an editor. Lines and columns begin at 0, and a column counts UTF-16 units, as
+/// in the Language Server Protocol.
+pub fn json(sources: &SourceMap, diags: &[Diagnostic]) -> String {
+    let quoted = |text: &str| {
+        let mut out = String::from('"');
+        for c in text.chars() {
+            match c {
+                '"' | '\\' => out.extend(['\\', c]),
+                c if c < ' ' => out += &format!("\\u{:04x}", c as u32),
+                c => out.push(c),
+            }
+        }
+        out + "\""
+    };
+    let place = |span: Span| {
+        let file = sources.file(span.file);
+        let at = |offset: u32| {
+            let (line, col) = file.line_col(offset);
+            let units: usize = file.line_text(line).chars().take(col - 1).map(char::len_utf16).sum();
+            format!("{{\"line\":{},\"character\":{units}}}", line - 1)
+        };
+        format!(
+            "\"file\":{},\"isLibrary\":{},\"start\":{},\"end\":{}",
+            quoted(&file.name), file.is_std, at(span.lo), at(span.hi)
+        )
+    };
+    let list = |items: Vec<String>| format!("[{}]", items.join(","));
+    list(diags.iter().map(|d| {
+        let notes = d.notes.iter().map(|(span, text)| format!("{{{},\"message\":{}}}", place(*span), quoted(text)));
+        format!(
+            "{{{},\"message\":{},\"label\":{},\"help\":{},\"notes\":{}}}",
+            place(d.span), quoted(&d.message), quoted(&d.label),
+            list(d.help.iter().map(|h| quoted(h)).collect()), list(notes.collect())
+        )
+    }).collect())
+}
+
 fn gutter_width(sources: &SourceMap, span: Span) -> usize {
     sources.file(span.file).line_col(span.lo).0.to_string().len()
 }
@@ -129,23 +166,25 @@ pub fn closest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>) -> Opt
     let length = name.chars().count();
     // Every one-letter name is close to every other.
     let limit = if length == 1 { 0 } else { (length / 3).max(1) };
-    let mut best: Option<(usize, &str)> = None;
+    // Of several, the one that also has the same capital letters: for `limt`, `limit` and not `List`.
+    let mut best: Option<(usize, usize, &str)> = None;
     for c in candidates {
         if c == name {
             continue;
         }
-        let d = edit_distance(name, c);
-        if d <= limit && best.is_none_or(|(b, s)| d < b || (d == b && c < s)) {
-            best = Some((d, c));
+        let d = edit_distance(&name.to_lowercase(), &c.to_lowercase());
+        if d <= limit && best.is_none_or(|(b, ..)| d <= b) {
+            let new = (d, edit_distance(name, c), c);
+            best = Some(best.map_or(new, |old| old.min(new)));
         }
     }
-    best.map(|(_, s)| s)
+    best.map(|(.., s)| s)
 }
 
-/// Edit distance where a case change costs nothing and a swap of neighbours costs one.
+/// Edit distance where a swap of neighbours costs one.
 fn edit_distance(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.to_lowercase().chars().collect();
-    let b: Vec<char> = b.to_lowercase().chars().collect();
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
     let mut d = vec![vec![0usize; b.len() + 1]; a.len() + 1];
     for (i, row) in d.iter_mut().enumerate() {
         row[0] = i;

@@ -1,0 +1,108 @@
+// Runs inside VS Code.
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vscode = require('vscode');
+
+const sleep = ms => new Promise(done => setTimeout(done, ms));
+
+/// Waits until it is true, and fails after a while.
+async function until(what, test) {
+    for (let i = 0; i < 200; i++) {
+        const result = await test();
+        if (result) return result;
+        await sleep(100);
+    }
+    const all = vscode.languages.getDiagnostics().map(([u, d]) => `${u.fsPath}: ${d.map(x => x.message).join(' / ')}`);
+    assert.fail(`${what} did not happen. Shown are:\n${all.join('\n')}`);
+}
+
+const mistakes = document => vscode.languages.getDiagnostics(document.uri);
+
+async function edit(document, change) {
+    const e = new vscode.WorkspaceEdit();
+    change(e);
+    assert(await vscode.workspace.applyEdit(e));
+}
+
+const steps = {
+    async 'a mistake is shown at the right place'(at) {
+        const d = await vscode.workspace.openTextDocument(at('wrong.eer'));
+        await vscode.window.showTextDocument(d);
+        assert.strictEqual(d.languageId, 'eer');
+        const [m] = await until('the mistake', () => mistakes(d).length === 1 && mistakes(d));
+        assert.match(m.message, /^there is no variable called `cuont`/);
+        assert.strictEqual(d.getText(m.range), 'cuont');
+    },
+    async 'one click fixes it, without saving'(at) {
+        const d = await vscode.workspace.openTextDocument(at('wrong.eer'));
+        const [m] = mistakes(d);
+        const actions = await vscode.commands.executeCommand('vscode.executeCodeActionProvider', d.uri, m.range);
+        const fix = actions.find(a => a.title === 'Change to `count`');
+        assert(fix, actions.map(a => a.title).join());
+        assert(await vscode.workspace.applyEdit(fix.edit));
+        await until('the end of the mistake', () => mistakes(d).length === 0);
+        assert(d.isDirty);
+        assert.match(d.getText(), /print\(count\)/);
+        await d.save();
+    },
+    async 'files know each other'(at) {
+        const main = await vscode.workspace.openTextDocument(at('main.eer'));
+        const dog = await vscode.workspace.openTextDocument(at('Dog.eer'));
+        await sleep(1500);
+        assert.deepStrictEqual([mistakes(main), mistakes(dog)], [[], []], 'a file without `main` is fine');
+        await edit(dog, e => e.replace(dog.uri, new vscode.Range(3, 11, 3, 16), 'talk'));
+        await dog.save();
+        const [m] = await until('the mistake in the other file', () => mistakes(main).length > 0 && mistakes(main));
+        assert.match(m.message, /`Dog` has no method `speak`/);
+        await edit(dog, e => e.replace(dog.uri, new vscode.Range(3, 11, 3, 15), 'speak'));
+        await dog.save();
+        await until('the end of the mistake', () => mistakes(main).length === 0);
+    },
+    async 'a program that is in no file yet'() {
+        const d = await vscode.workspace.openTextDocument({ language: 'eer', content: 'void main() { int x = "a"; }' });
+        const [m] = await until('the mistake', () => mistakes(d).length === 1 && mistakes(d));
+        assert.match(m.message, /cannot use `String` as `int`/);
+        await edit(d, e => e.delete(d.uri, new vscode.Range(0, 0, 0, 100)));
+        await until('the end of the mistake', () => mistakes(d).length === 0);
+    },
+    async 'fast typing'(at) {
+        const d = await vscode.workspace.openTextDocument(at('wrong.eer'));
+        for (let i = 0; i < 40; i++) {
+            await edit(d, e => e.insert(d.uri, new vscode.Position(2, 0), ' oops'));
+            await sleep(i % 10 * 40);
+        }
+        await until('a mistake', () => mistakes(d).length > 0);
+        await edit(d, e => e.replace(d.uri, new vscode.Range(2, 0, 3, 0), '}\n'));
+        await until('the end of all mistakes', () => mistakes(d).length === 0);
+        await sleep(600);
+        assert.strictEqual(mistakes(d).length, 0, 'an old check has the last word');
+        await d.save();
+    },
+    async 'the Run button'(at) {
+        const d = await vscode.workspace.openTextDocument(at('main.eer'));
+        await vscode.window.showTextDocument(d);
+        const ended = new Promise(done => vscode.tasks.onDidEndTaskProcess(e => done(e.exitCode)));
+        await vscode.commands.executeCommand('eer.run');
+        assert.strictEqual(await ended, 0);
+        assert.strictEqual(fs.readFileSync(at('ran.txt').fsPath, 'utf8'), 'Rex!');
+    },
+    async 'building'(at) {
+        const ended = new Promise(done => vscode.tasks.onDidEndTaskProcess(e => done(e.exitCode)));
+        await vscode.commands.executeCommand('eer.build');
+        assert.strictEqual(await ended, 0);
+        assert(fs.existsSync(at('main').fsPath));
+    },
+};
+
+exports.run = async () => {
+    const folder = vscode.workspace.workspaceFolders[0].uri.fsPath;
+    for (const [name, step] of Object.entries(steps)) {
+        try {
+            await step(file => vscode.Uri.file(path.join(folder, file)));
+        } catch (e) {
+            throw new Error(`${name}: ${e.stack}`);
+        }
+        console.log(`ok: ${name}`);
+    }
+};

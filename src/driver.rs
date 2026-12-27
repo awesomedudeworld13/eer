@@ -7,7 +7,7 @@ use crate::source::{SourceMap, Sym};
 use crate::lexer::{self, Kw, Tok, Token};
 use crate::{ast, codegen, parser};
 use std::collections::{HashMap, HashSet};
-use std::io::{IsTerminal, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -27,6 +27,10 @@ pub struct Command {
     args: Vec<String>,
     output: Option<PathBuf>,
     options: Options,
+    /// Prints mistakes in a form for editors.
+    json: bool,
+    /// The text of the file comes from the standard input, because it is not saved yet.
+    stdin: bool,
 }
 
 impl Command {
@@ -53,6 +57,7 @@ impl Command {
         let mut options = Options { native: action == Action::Run, ..Options::default() };
         let mut file: Option<PathBuf> = None;
         let mut output = None;
+        let (mut json, mut stdin) = (false, false);
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "-o" => {
@@ -60,6 +65,8 @@ impl Command {
                 }
                 "-O0" | "-O1" | "-O2" | "-O3" => options.level = arg.as_bytes()[2] - b'0',
                 "--native" => options.native = true,
+                "--json" if action == Action::Check => json = true,
+                "--stdin" if action == Action::Check => stdin = true,
                 "-h" | "--help" => return Err(String::new()),
                 _ if arg.starts_with('-') => return Err(format!("there is no option `{arg}`")),
                 _ => {
@@ -78,14 +85,28 @@ impl Command {
         if !file.exists() && file.extension().is_none() {
             return Err(format!("there is no command or file `{}`", file.display()));
         }
-        Ok(Command { action, file, args: args.cloned().collect(), output, options })
+        Ok(Command { action, file, args: args.cloned().collect(), output, options, json, stdin })
     }
 
     pub fn run(self) -> ExitCode {
-        let (sources, program, diags) = match compile(&self.file) {
+        let mut text = None;
+        if self.stdin {
+            let mut typed = String::new();
+            if let Err(e) = std::io::stdin().read_to_string(&mut typed) {
+                return fail(&format!("cannot read the standard input: {e}"));
+            }
+            text = Some(typed);
+        }
+        let (sources, program, mut diags) = match compile(&self.file, text) {
             Ok(result) => result,
             Err(message) => return fail(&message),
         };
+        if self.json {
+            // It may be one of the other files of a program.
+            diags.retain(|d| d.message != check::NO_MAIN);
+            println!("{}", diag::json(&sources, &diags));
+            return if diags.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE };
+        }
         let ok = report(&sources, &diags);
         let Some(program) = program.filter(|_| ok) else { return ExitCode::FAILURE };
         if self.action == Action::Check {
@@ -183,6 +204,8 @@ struct Files {
     diags: Vec<Diagnostic>,
     /// The folder of the main file.
     start: PathBuf,
+    /// What the main file holds, if it is not saved yet.
+    typed: Option<String>,
     /// The files that were loaded, by their full paths.
     seen: HashMap<PathBuf, u32>,
     /// The files in every folder that was looked at: names without the ending, and paths.
@@ -190,13 +213,14 @@ struct Files {
 }
 
 /// Reads and checks a program and the files that it needs.
-fn compile(file: &Path) -> Result<(SourceMap, Option<Program>, Vec<Diagnostic>), String> {
+fn compile(file: &Path, typed: Option<String>) -> Result<(SourceMap, Option<Program>, Vec<Diagnostic>), String> {
     let mut files = Files::default();
     for (name, text) in STD {
         let (id, module) = files.parse(name.to_string(), text.to_string(), true);
         files.modules.push((id, module));
     }
     files.start = file.parent().unwrap_or(Path::new("")).to_path_buf();
+    files.typed = typed;
     files.load(file, None)?;
     let Files { sources, modules, mut diags, .. } = files;
     let mut program = None;
@@ -231,9 +255,13 @@ impl Files {
         if let Some(id) = self.seen.get(&full) {
             return Ok(Some(*id));
         }
-        let bytes = std::fs::read(file).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
-        let text = String::from_utf8(bytes)
-            .map_err(|_| format!("`{}` is not UTF-8 text", file.display()))?;
+        let text = match self.typed.take() {
+            Some(text) => text,
+            None => {
+                let bytes = std::fs::read(file).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
+                String::from_utf8(bytes).map_err(|_| format!("`{}` is not UTF-8 text", file.display()))?
+            }
+        };
         if class.is_some_and(|c| !text.contains(c.as_str())) {
             return Ok(None);
         }

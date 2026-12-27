@@ -125,7 +125,7 @@ error: there is no type `strng`
    |
 27 |     strng t = "a";
    |     ^^^^^
-   = help: did you mean `String`?
+   = help: did you mean `string`?
 
 error: `print` has no parameter `separator`
   --> tests/errors/names.eer:28:16

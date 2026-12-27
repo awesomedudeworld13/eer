@@ -1,0 +1,74 @@
+{
+  "name": "eer",
+  "displayName": "Eer",
+  "description": "The Eer programming language: colors, mistakes while you type, and a Run button",
+  "version": "0.1.0",
+  "publisher": "awesomedudeworld13",
+  "private": true,
+  "repository": { "type": "git", "url": "https://github.com/awesomedudeworld13/eer.git", "directory": "editors/vscode" },
+  "icon": "icon.png",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Programming Languages", "Snippets", "Linters"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Programs are only checked and run in folders that you trust. Colors always work.",
+      "restrictedConfigurations": ["eer.path"]
+    },
+    "virtualWorkspaces": { "supported": "limited", "description": "Only colors work here." }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "eer",
+        "aliases": ["Eer"],
+        "extensions": [".eer"],
+        "firstLine": "^#!.*\\beer\\b",
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [{ "language": "eer", "scopeName": "source.eer", "path": "./syntaxes/eer.tmLanguage.json" }],
+    "snippets": [{ "language": "eer", "path": "./snippets/eer.json" }],
+    "commands": [
+      { "command": "eer.run", "title": "Run Program", "category": "Eer", "icon": "$(play)", "enablement": "isWorkspaceTrusted" },
+      { "command": "eer.build", "title": "Build Executable", "category": "Eer", "enablement": "isWorkspaceTrusted" }
+    ],
+    "menus": {
+      "editor/title/run": [{ "command": "eer.run", "when": "resourceLangId == eer", "group": "navigation@1" }],
+      "commandPalette": [
+        { "command": "eer.run", "when": "editorLangId == eer" },
+        { "command": "eer.build", "when": "editorLangId == eer" }
+      ]
+    },
+    "keybindings": [{ "command": "eer.run", "key": "ctrl+f5", "when": "editorLangId == eer" }],
+    "configuration": {
+      "title": "Eer",
+      "properties": {
+        "eer.path": {
+          "type": "string",
+          "default": "eer",
+          "scope": "machine-overridable",
+          "description": "The program `eer`. If it is not on the PATH, ~/.local/bin is tried, too."
+        },
+        "eer.checkWhileTyping": {
+          "type": "boolean",
+          "default": true,
+          "description": "Look for mistakes while you type, and not only when you save."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node test/colors.js && node test/start.js",
+    "package": "vsce package --skip-license -o eer.vsix"
+  },
+  "devDependencies": {
+    "@vscode/test-electron": "^2.4.0",
+    "@vscode/vsce": "^3.0.0",
+    "vscode-oniguruma": "^2.0.0",
+    "vscode-textmate": "^9.0.0"
+  }
+}
