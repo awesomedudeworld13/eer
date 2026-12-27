@@ -331,7 +331,7 @@
     static void run(int count, int size, (int, int) -> void action) {
         if (count <= 0) return;
         if (size <= 0) throw new IllegalArgumentException("the size of a range must be above 0: " + size);
-        int helpers = (int) Math.min((long) threadCount(), ((long) count + size - 1) / size) - 1;
+        int helpers = count <= size ? 0 : (int) Math.min((long) threadCount(), ((long) count + size - 1) / size) - 1;
         if (helpers <= 0) {
             for (int from = 0; from < count; from += Math.min(size, count - from)) action(from, from + Math.min(size, count - from));
             return;

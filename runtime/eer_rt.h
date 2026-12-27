@@ -470,6 +470,12 @@ i32 eer_Formatter_writeDigits(void *to, i32 at, const void *spec, bool negative,
 i32 eer_Formatter_writeDouble(void *to, i32 at, const void *spec, f64 v);
 i32 eer_Formatter_writeDecimal(void *to, i32 at, const void *spec, bool negative, const EerString *text, i32 point);
 
+/* matrix.c */
+void eer_matrix_multiply(void *out, i32 out_at, i32 out_row, const void *a, i32 a_at, i32 a_row, i32 a_column,
+                         const void *b, i32 b_at, i32 b_row, i32 n, i32 k, i32 m);
+void eer_matrix_distances(void *out, const void *a, i32 a_at, const void *b, i32 b_at, i32 n, i32 m, i32 k,
+                          const void *limits);
+
 /* bigint.c */
 i32 eer_big_compare(const void *a, const void *b);
 u64 eer_big_add(void *to, const void *a, const void *b);

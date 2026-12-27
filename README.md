@@ -251,4 +251,5 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 29. [A debugger](docs/debugger.md): breakpoints with conditions, single steps, and all variables, also in lambdas and threads
 - [x] 30. [Contest problems](examples/contests/README.md): 57 from USACO, ICPC and UIL, up to a whole season of USACO Platinum and a whole ICPC regional, with times and how each was checked
 - [x] 31. Finding all uses of a name, and changing it in all files without breaking anything
-- [x] 32. [AI on real data](bench/ai/README.md): the same scores as scikit-learn and XGBoost, in 0.80 times the time
+- [x] 32. [AI on real data](bench/ai/README.md): the same scores as scikit-learn and XGBoost
+- [x] 33. Matrix math with the vectors of the processor: Eer's models take 0.57 times as long as those of Python
