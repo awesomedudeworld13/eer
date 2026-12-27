@@ -198,6 +198,105 @@ fn mistakes_for_editors() {
     assert!(twice.contains(r#"\\q"#), "{twice}");
 }
 
+/// What `eer check --ask` answers for the place of `|` in a text.
+fn ask(question: &str, text: &str) -> String {
+    let (before, after) = text.split_once('|').unwrap();
+    let line = before.matches('\n').count();
+    let character = before.rsplit('\n').next().unwrap().encode_utf16().count();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_eer"))
+        .args(["check", "--ask", &format!("{question}:{line}:{character}"), "--stdin", "no/such/file.eer"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), format!("{before}{after}").as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{question} {text}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn suggestions_for_editors() {
+    let program = |code: &str| {
+        format!(
+            "record Player(String name, int score) {{}}\nenum Level {{ EASY, HARD }}\n\
+             class Dog {{\n    /// On the collar.\n    String name;\n    private int age;\n    \
+             void bark(int times, boolean loud = false) {{}}\n    static int count;\n}}\n\
+             void main() {{\n    var players = new ArrayList<Player>();\n    var dog = new Dog();\n    \
+             Level level = Level.EASY;\n    int[] numbers = {{1}};\n    {code}\n}}\n"
+        )
+    };
+    // The code, what has to be suggested, and what must not be.
+    let cases = [
+        ("players.|", "add stream sort", "print dog score"),
+        ("players.|\n    dog = null;", "add stream", "print"),
+        ("players.stream()\n        .fil|\n        .toList();", "filter map", "add"),
+        ("players.sort((a, b) -> a.|)", "score name", "sort"),
+        ("players.sort((a, b) -> a.|", "score name", "sort"),
+        ("players.map(p -> p.name()).filter(n -> n.|)", "length substring", "score"),
+        ("players.map(Player::|)", "score name", "sort"),
+        ("multithread(players, p -> { p.| });", "score", "print"),
+        ("for (auto p : players) p.|", "score", "print"),
+        ("for (int i = 0; i|", "i numbers", ""),
+        ("for (int i = 0; i < numbers.|", "length", "score"),
+        ("if (dog.|) {", "name bark", "age count"),
+        ("dog.| = \"Rex\";", "name", "print"),
+        ("Dog.|", "count", "name bark"),
+        ("switch (level) { case | }", "EASY HARD", "dog"),
+        ("|", "dog players level Dog Player ArrayList print max if", "$here"),
+        ("dog.bark(1, |)", "loud dog", "times"),
+        ("new XGBoost(|)", "rounds maxDepth loss", ""),
+        ("new |", "Dog ArrayList<> XGBoost", "print dog List"),
+        ("new Thread(new Runnable() { public void run() { | } });", "dog run print", ""),
+        ("List<|> x;", "Player Dog", "print"),
+        ("int |", "", "dog print"),
+        ("List<Player> |", "", "dog print"),
+        ("print(\"dog.|\");", "", "name"),
+        ("// dog.|", "", "name"),
+        ("double x = 3.|", "", "intValue"),
+    ];
+    for (code, wanted, unwanted) in cases {
+        let answer = ask("suggest", &program(code));
+        let has = |name: &str| ["", " = "].iter().any(|end| answer.contains(&format!("{{\"name\":\"{name}{end}\"")));
+        for name in wanted.split_whitespace() {
+            assert!(has(name), "`{code}` does not suggest `{name}`: {answer}");
+        }
+        for name in unwanted.split_whitespace() {
+            assert!(!has(name), "`{code}` suggests `{name}`");
+        }
+    }
+    // Generic code that nothing uses yet, and code outside of functions.
+    assert!(ask("suggest", "<T> void f(List<T> all) { all.| }").contains("\"name\":\"add\""));
+    assert!(ask("suggest", "class A { class B {} void f() { try {} catch (|").contains("\"name\":\"B\""));
+
+    let explained = |code: &str| ask("explain", &program(code));
+    let cases = [
+        ("play|ers.clear();", "\"text\":\"ArrayList<Player> players\""),
+        ("print(dog.na|me);", "\"text\":\"String Dog.name\",\"doc\":\"On the collar.\",\"declared\":{\"file\""),
+        ("players.map(p -> p.sc|ore());", "\"text\":\"int score()\""),
+        ("players.forEach(p|q -> print(pq));", "\"text\":\"Player pq\""),
+        ("var o|ther = players.map(p -> p.score());", "\"text\":\"List<Integer> other\""),
+        ("Dog.cou|nt = 3;", "\"text\":\"int Dog.count\""),
+        ("print(| 1);", "null"),
+    ];
+    for (code, wanted) in cases {
+        let answer = explained(code);
+        assert!(answer.contains(wanted), "`{code}`: {answer}");
+    }
+
+    let cases = [
+        ("dog.bark(|)", "\"params\":[[10,19],[21,41]],\"active\":0"),
+        ("dog.bark(1, |", "\"active\":1}"),
+        ("dog.bark(loud = |)", "\"active\":1}"),
+        ("print(dog.name.substring(1, 2|));", "{\"active\":1,"),
+        ("if (|) {}", "null"),
+    ];
+    for (code, wanted) in cases {
+        let answer = ask("call", &program(code));
+        assert!(answer.contains(wanted), "`{code}`: {answer}");
+    }
+}
+
 /// Java programs print the same as with the real Java, unless they are on the list of those that
 /// do not work yet. One that works has to leave the list, so that it stays that way.
 #[test]

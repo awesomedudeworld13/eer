@@ -134,6 +134,7 @@ impl<'a> Checker<'a> {
                 return self.call_value(f, args, want, span);
             }
         }
+        self.explain_built_in(name, at);
         // As in Java, a function and a variable that is none may share a name.
         if found.is_empty() && self.find_name(name, at).is_some() {
             self.check_anyway(args);
@@ -218,6 +219,10 @@ impl<'a> Checker<'a> {
         want: Option<Ty>,
         span: Span,
     ) -> Expr {
+        if super::ask::is_mark(name) {
+            self.suggest_after(base);
+            return Expr::error(span);
+        }
         let call = Call { name, at, explicit, args, want, span };
         match self.base(base) {
             Base::Error => {
@@ -392,6 +397,9 @@ impl<'a> Checker<'a> {
         let Some(mut m) = self.match_call(found, name.as_str(), explicit, args, want, None, span) else {
             return Expr::error(span);
         };
+        if self.template(m.id).ast.name == name {
+            self.explain_function(m.id, Some(m.ret), at);
+        }
         let t = self.template(m.id);
         let (ast, owner, is_static) = (t.ast.clone(), t.owner, t.is_static);
         if let Some(owner) = owner {
@@ -649,6 +657,8 @@ impl<'a> Checker<'a> {
         ret: Option<Ty>,
         span: Span,
     ) -> Option<Matched> {
+        self.note_call(found, span);
+        self.suggest_arguments(found, args);
         let matched = self.find_match(found, name, explicit, args, want, ret, span);
         if matched.is_none() {
             // Even so, this may say which class the result would have.
@@ -1579,6 +1589,11 @@ impl<'a> Checker<'a> {
 
     /// A function's header, for messages.
     pub(crate) fn describe(&mut self, id: TemplateId) -> String {
+        self.describe_parts(id).0
+    }
+
+    /// The same, and which parts of it are the parameters.
+    pub(crate) fn describe_parts(&mut self, id: TemplateId) -> (String, Vec<std::ops::Range<usize>>) {
         let sig = self.signature(id);
         let ast = self.template(id).ast.clone();
         let mut types = sig.params.iter();
@@ -1605,15 +1620,20 @@ impl<'a> Checker<'a> {
             let and = if p.by_ref { "&" } else { "" };
             params.push(format!("{ty}{and}{dots} {}{default}", p.name));
         }
-        let params = params.join(", ");
-        if ast.kind == FuncKind::Constructor {
-            return format!("{}({params})", ast.name);
-        }
-        let ret = match &ast.ret {
-            Some(written) if self.types.is_open(sig.ret) => self.sources.text_of(written.span).to_string(),
-            _ => self.show(sig.ret),
+        let mut text = match &ast.ret {
+            _ if ast.kind == FuncKind::Constructor => String::new(),
+            Some(written) if self.types.is_open(sig.ret) => format!("{} ", self.sources.text_of(written.span)),
+            _ => format!("{} ", self.show(sig.ret)),
         };
-        format!("{ret} {}({params})", ast.name)
+        text += &format!("{}(", ast.name);
+        let mut places = Vec::new();
+        for (i, p) in params.iter().enumerate() {
+            text += if i > 0 { ", " } else { "" };
+            places.push(text.len()..text.len() + p.len());
+            text += p;
+        }
+        text.push(')');
+        (text, places)
     }
 
     // ----- operators -----

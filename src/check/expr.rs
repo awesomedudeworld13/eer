@@ -214,6 +214,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn name(&mut self, name: Sym, span: Span) -> Expr {
+        self.explain_name(name, span);
         if let Some((value, ty)) = self.local_constant(name) {
             return Expr::constant(value, ty, span);
         }

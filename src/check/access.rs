@@ -63,6 +63,7 @@ impl<'a> Checker<'a> {
         if self.find_name(path[0], span).is_some() {
             return self.value_base(e);
         }
+        self.explain_type(&path, span);
         match self.find_type(&path) {
             Some(TypeName::Class(id, _)) => Base::Class(self.class_templates[id.0 as usize].raw),
             Some(TypeName::Param(ty)) => match self.class_for(ty) {
@@ -150,6 +151,10 @@ impl<'a> Checker<'a> {
     /// `base.name`
     pub(crate) fn field(&mut self, base: &ast::Expr, name: Sym, name_span: Span, span: Span) -> Expr {
         match name.as_str() {
+            super::ask::MARK => {
+                self.suggest_after(base);
+                return Expr::error(span);
+            }
             "this" => return self.outer_this(base, span),
             "super" => {
                 self.error(span, "`super` is only used to call a method: `super.method()`");
@@ -222,6 +227,7 @@ impl<'a> Checker<'a> {
     /// The field `name` of a value.
     pub(crate) fn member(&mut self, value: Expr, name: Sym, name_span: Span, span: Span) -> Expr {
         if (self.types.elem(value.ty).is_some() || self.types.fixed(value.ty).is_some()) && name.as_str() == "length" {
+            self.explain_text(name_span, "int length");
             return Expr::new(ExprKind::ArrayLength(Box::new(value)), Ty::INT, span);
         }
         let value = self.through_pointer(value, name);
@@ -251,6 +257,7 @@ impl<'a> Checker<'a> {
         name_span: Span,
         span: Span,
     ) -> Expr {
+        self.explain_field(owner, index, name_span);
         let field = &self.class(owner).fields[index as usize];
         let (ty, vis, name, first) = (field.ty, field.vis, field.name, field.span);
         if !self.may_use(owner, vis) {
@@ -303,6 +310,7 @@ impl<'a> Checker<'a> {
 
     pub(crate) fn global(&mut self, id: GlobalId, span: Span) -> Expr {
         self.use_global(id);
+        self.explain_global(id, span);
         let decl = self.global_decl(id);
         let (is_final, class) = (decl.is_final, decl.class);
         let vis = match &decl.value {
@@ -461,6 +469,9 @@ impl<'a> Checker<'a> {
     pub(crate) fn place(&mut self, target: &ast::Expr, reads: bool) -> Place {
         let target = strip_parens(target);
         let span = target.span;
+        if let Ast::Name(name) = target.kind {
+            self.explain_name(name, span);
+        }
         match &target.kind {
             Ast::Name(name) => match self.find_name(*name, span) {
                 Some(Named::Local(id)) => {
@@ -496,6 +507,8 @@ impl<'a> Checker<'a> {
             Ast::Field { base, name, name_span } => {
                 if let Base::Class(c) = self.quiet_base(base) {
                     if let Some(id) = self.find_static(c, *name) {
+                        self.explain_type(&path_of(base).unwrap(), base.span);
+                        self.explain_global(id, *name_span);
                         return self.global_place(id, span);
                     }
                 }

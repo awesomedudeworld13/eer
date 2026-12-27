@@ -1,8 +1,8 @@
 {
   "name": "eer",
   "displayName": "Eer",
-  "description": "The Eer programming language: colors, mistakes while you type, and a Run button",
-  "version": "0.1.0",
+  "description": "The Eer programming language: suggestions and mistakes while you type, and a Run button",
+  "version": "0.2.0",
   "publisher": "awesomedudeworld13",
   "private": true,
   "repository": { "type": "git", "url": "https://github.com/awesomedudeworld13/eer.git", "directory": "editors/vscode" },
@@ -31,6 +31,7 @@
       }
     ],
     "grammars": [{ "language": "eer", "scopeName": "source.eer", "path": "./syntaxes/eer.tmLanguage.json" }],
+    "configurationDefaults": { "[eer]": { "editor.wordBasedSuggestions": "off" } },
     "snippets": [{ "language": "eer", "path": "./snippets/eer.json" }],
     "commands": [
       { "command": "eer.run", "title": "Run Program", "category": "Eer", "icon": "$(play)", "enablement": "isWorkspaceTrusted" },

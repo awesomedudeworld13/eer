@@ -79,6 +79,38 @@ const steps = {
         assert.strictEqual(mistakes(d).length, 0, 'an old check has the last word');
         await d.save();
     },
+    async 'suggestions'() {
+        const type = async text => {
+            const d = await vscode.workspace.openTextDocument({ language: 'eer', content: text.replace('|', '') });
+            return [d.uri, d.positionAt(text.indexOf('|')), d];
+        };
+        const suggest = async text => {
+            const [uri, at] = await type(text);
+            const list = await vscode.commands.executeCommand('vscode.executeCompletionItemProvider', uri, at, '.');
+            return new Map(list.items.map(i => [i.label.label || i.label, i]));
+        };
+        const names = await suggest('record P(int age) {}\nvoid main() {\n    var all = List.of(new P(1));\n    all.map(p -> p.|)\n}\n');
+        assert.strictEqual(names.get('age').insertText.value, 'age()');
+        assert.strictEqual(names.get('age').label.description, 'int');
+        assert(!names.has('print'), 'only members after a dot');
+        const args = await suggest('void main() { var m = new XGBoost(|); }');
+        assert.strictEqual(args.get('rounds').insertText, 'rounds = ');
+        assert.strictEqual((await suggest('void main() { int coun| }')).size, 0, 'a new name');
+    },
+    async 'explanations and declarations'(at) {
+        const main = at('main.eer');
+        const place = new vscode.Position(2, 16); // speak
+        await vscode.workspace.openTextDocument(main);
+        const [hover] = await vscode.commands.executeCommand('vscode.executeHoverProvider', main, place);
+        assert.match(hover.contents[0].value, /String speak\(\)/);
+        const [declared] = await vscode.commands.executeCommand('vscode.executeDefinitionProvider', main, place);
+        assert.match(declared.uri.fsPath, /Dog\.eer$/);
+        assert.strictEqual(declared.range.start.line, 3);
+        const d = await vscode.workspace.openTextDocument({ language: 'eer', content: 'void main() { print("a".substring(1, )); }' });
+        const help = await vscode.commands.executeCommand('vscode.executeSignatureHelpProvider', d.uri, new vscode.Position(0, 37), ',');
+        assert.match(help.signatures[help.activeSignature].label, /substring\(int from, int to\)/);
+        assert.strictEqual(help.activeParameter, 1);
+    },
     async 'the Run button'(at) {
         const d = await vscode.workspace.openTextDocument(at('main.eer'));
         await vscode.window.showTextDocument(d);

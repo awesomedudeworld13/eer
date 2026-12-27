@@ -1,8 +1,9 @@
 //! The steps from the command line to a running program.
 
 use crate::build::{self, Options};
-use crate::check::{self, Program};
+use crate::check::{self, Ask, Program};
 use crate::diag::{self, Diagnostic};
+use crate::editor::Request;
 use crate::source::{SourceMap, Sym};
 use crate::lexer::{self, Kw, Tok, Token};
 use crate::{ast, codegen, parser};
@@ -31,6 +32,8 @@ pub struct Command {
     json: bool,
     /// The text of the file comes from the standard input, because it is not saved yet.
     stdin: bool,
+    /// Answers this question of an editor instead of looking for mistakes.
+    ask: Option<Request>,
 }
 
 impl Command {
@@ -57,7 +60,7 @@ impl Command {
         let mut options = Options { native: action == Action::Run, ..Options::default() };
         let mut file: Option<PathBuf> = None;
         let mut output = None;
-        let (mut json, mut stdin) = (false, false);
+        let (mut json, mut stdin, mut ask) = (false, false, None);
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "-o" => {
@@ -67,6 +70,10 @@ impl Command {
                 "--native" => options.native = true,
                 "--json" if action == Action::Check => json = true,
                 "--stdin" if action == Action::Check => stdin = true,
+                "--ask" if action == Action::Check => {
+                    let question = args.next().and_then(|a| Request::parse(a));
+                    ask = Some(question.ok_or("`--ask` needs a question like `suggest:3:10`")?);
+                }
                 "-h" | "--help" => return Err(String::new()),
                 _ if arg.starts_with('-') => return Err(format!("there is no option `{arg}`")),
                 _ => {
@@ -85,7 +92,7 @@ impl Command {
         if !file.exists() && file.extension().is_none() {
             return Err(format!("there is no command or file `{}`", file.display()));
         }
-        Ok(Command { action, file, args: args.cloned().collect(), output, options, json, stdin })
+        Ok(Command { action, file, args: args.cloned().collect(), output, options, json, stdin, ask })
     }
 
     pub fn run(self) -> ExitCode {
@@ -96,6 +103,15 @@ impl Command {
                 return fail(&format!("cannot read the standard input: {e}"));
             }
             text = Some(typed);
+        }
+        if let Some(request) = &self.ask {
+            return match answer(&self.file, text, request) {
+                Ok(answer) => {
+                    println!("{answer}");
+                    ExitCode::SUCCESS
+                }
+                Err(message) => fail(&message),
+            };
         }
         let (sources, program, mut diags) = match compile(&self.file, text) {
             Ok(result) => result,
@@ -214,6 +230,34 @@ struct Files {
 
 /// Reads and checks a program and the files that it needs.
 fn compile(file: &Path, typed: Option<String>) -> Result<(SourceMap, Option<Program>, Vec<Diagnostic>), String> {
+    let Files { sources, modules, mut diags, .. } = read(file, typed)?;
+    let mut program = None;
+    if diags.is_empty() {
+        (program, diags) = check::check(&sources, modules);
+    }
+    Ok((sources, program, diags))
+}
+
+/// Finds out for an editor what it wants to know about a program that may be full of mistakes.
+fn answer(file: &Path, typed: Option<String>, request: &Request) -> Result<String, String> {
+    let text = match typed {
+        Some(text) => text,
+        None => std::fs::read_to_string(file).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?,
+    };
+    for attempt in request.attempts(&text) {
+        let Files { sources, modules, .. } = read(file, Some(attempt.text))?;
+        let main = modules.last().map_or(0, |m| m.0);
+        let ask = Ask::new(attempt.question, main, attempt.offset);
+        let (_, _, ask) = check::check_and_ask(&sources, modules, Some(ask));
+        if ask.as_ref().is_some_and(|a| a.is_answered) {
+            return Ok(request.answer(&text, &sources, ask));
+        }
+    }
+    Ok(request.answer(&text, &SourceMap::default(), None))
+}
+
+/// Reads the library, a program and the files that it needs.
+fn read(file: &Path, typed: Option<String>) -> Result<Files, String> {
     let mut files = Files::default();
     for (name, text) in STD {
         let (id, module) = files.parse(name.to_string(), text.to_string(), true);
@@ -222,12 +266,7 @@ fn compile(file: &Path, typed: Option<String>) -> Result<(SourceMap, Option<Prog
     files.start = file.parent().unwrap_or(Path::new("")).to_path_buf();
     files.typed = typed;
     files.load(file, None)?;
-    let Files { sources, modules, mut diags, .. } = files;
-    let mut program = None;
-    if diags.is_empty() {
-        (program, diags) = check::check(&sources, modules);
-    }
-    Ok((sources, program, diags))
+    Ok(files)
 }
 
 impl Files {

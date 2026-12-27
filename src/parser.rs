@@ -21,6 +21,8 @@ pub struct Parser {
     quiet: usize,
     /// True in `case` labels, where `x ->` starts the body and not a lambda.
     in_case_label: bool,
+    /// The unfinished name that an editor asks about, with what stands before it.
+    marked: Option<Expr>,
     /// The parts of the file, as positions of tokens, that may use `short` and `float`.
     hardware: Vec<std::ops::Range<usize>>,
 }
@@ -79,7 +81,7 @@ enum Member {
 
 impl Parser {
     fn new(toks: Vec<Token>) -> Parser {
-        Parser { toks, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false, hardware: Vec::new() }
+        Parser { toks, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false, marked: None, hardware: Vec::new() }
     }
 
     /// `short`, `ushort` and `float` only exist for code that has to match hardware or C, where
@@ -1060,13 +1062,22 @@ impl Parser {
             match self.stmt() {
                 Ok(s) => stmts.push(s),
                 Err(Reported) => {
-                    if self.quiet > 0 {
+                    // What is asked about counts even if the rest of the statement makes no sense.
+                    if let Some(marked) = self.marked_since(start) {
+                        stmts.push(marked);
+                    } else if self.quiet > 0 {
                         return Err(Reported);
                     }
                     self.recover(start);
                 }
             }
         }
+    }
+
+    /// The unfinished name that an editor asks about, if it is in the statement that began here.
+    fn marked_since(&mut self, start: usize) -> Option<Stmt> {
+        let e = self.marked.take().filter(|e| e.span.lo >= self.toks[start].span.lo)?;
+        Some(Stmt { span: e.span, kind: StmtKind::Expr(e) })
     }
 
     fn stmt(&mut self) -> PResult<Stmt> {
@@ -1406,7 +1417,7 @@ impl Parser {
             self.expect(P::Colon)?;
             let iter = self.expr()?;
             self.expect(P::RParen)?;
-            let body = self.stmt()?;
+            let body = self.stmt_or_marked()?;
             return Ok(StmtKind::ForEach(Box::new(ForEach { ty, by_ref, name, name_span, is_final, iter, body })));
         }
         let mut init = Vec::new();
@@ -1430,6 +1441,20 @@ impl Parser {
                 .help("write `for (int x : list)`");
             return self.fail(d);
         }
+        let start = self.pos;
+        match self.for_rest() {
+            Ok((cond, step, body)) => Ok(StmtKind::For { init, cond, step, body: Box::new(body) }),
+            Err(Reported) => {
+                // The unfinished name can still be one of the variables.
+                let body = Box::new(self.marked_since(start).ok_or(Reported)?);
+                self.recover(start);
+                Ok(StmtKind::For { init, cond: None, step: Vec::new(), body })
+            }
+        }
+    }
+
+    /// `; i < n; i++) ...`
+    fn for_rest(&mut self) -> PResult<(Option<Expr>, Vec<Expr>, Stmt)> {
         self.expect(P::Semi)?;
         let cond = if self.at(P::Semi) { None } else { Some(self.expr()?) };
         self.expect(P::Semi)?;
@@ -1441,8 +1466,16 @@ impl Parser {
             }
         }
         self.expect(P::RParen)?;
-        let body = Box::new(self.stmt()?);
-        Ok(StmtKind::For { init, cond, step, body })
+        Ok((cond, step, self.stmt_or_marked()?))
+    }
+
+    fn stmt_or_marked(&mut self) -> PResult<Stmt> {
+        let start = self.pos;
+        self.stmt().or_else(|Reported| {
+            let marked = self.marked_since(start).ok_or(Reported)?;
+            self.recover(start);
+            Ok(marked)
+        })
     }
 
     fn try_stmt(&mut self) -> PResult<StmtKind> {
@@ -1516,7 +1549,11 @@ impl Parser {
             return self.fail(Diagnostic::error(start, msg));
         }
         let span = start.to(self.prev_span());
-        let body = if self.eat(P::Arrow) {
+        let is_unfinished = !self.at(P::Arrow) && !self.at(P::Colon) && self.marked.is_some();
+        let body = if is_unfinished {
+            self.eat(P::Semi);
+            CaseBody::Old(Vec::new())
+        } else if self.eat(P::Arrow) {
             if self.at(P::LBrace) || self.at_kw(Kw::Throw) {
                 CaseBody::Stmt(self.stmt()?)
             } else {
@@ -1528,7 +1565,7 @@ impl Parser {
             self.expect(P::Colon)?;
             let mut stmts = Vec::new();
             while !matches!(self.tok(), Tok::Kw(Kw::Case | Kw::Default) | Tok::P(P::RBrace) | Tok::Eof) {
-                stmts.push(self.stmt()?);
+                stmts.push(self.stmt_or_marked()?);
             }
             CaseBody::Old(stmts)
         };
@@ -1645,8 +1682,14 @@ impl Parser {
 
     // ----- expressions -----
 
-    fn make(&self, kind: ExprKind, span: Span) -> Expr {
-        Expr { kind, span }
+    fn make(&mut self, kind: ExprKind, span: Span) -> Expr {
+        let e = Expr { kind, span };
+        if let ExprKind::Name(name) | ExprKind::Field { name, .. } = e.kind {
+            if name.as_str() == crate::check::MARK {
+                self.marked = Some(e.clone());
+            }
+        }
+        e
     }
 
     pub fn expr(&mut self) -> PResult<Expr> {

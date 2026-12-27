@@ -86,29 +86,7 @@ pub fn render(sources: &SourceMap, d: &Diagnostic, color: bool) -> String {
 /// All mistakes for an editor. Lines and columns begin at 0, and a column counts UTF-16 units, as
 /// in the Language Server Protocol.
 pub fn json(sources: &SourceMap, diags: &[Diagnostic]) -> String {
-    let quoted = |text: &str| {
-        let mut out = String::from('"');
-        for c in text.chars() {
-            match c {
-                '"' | '\\' => out.extend(['\\', c]),
-                c if c < ' ' => out += &format!("\\u{:04x}", c as u32),
-                c => out.push(c),
-            }
-        }
-        out + "\""
-    };
-    let place = |span: Span| {
-        let file = sources.file(span.file);
-        let at = |offset: u32| {
-            let (line, col) = file.line_col(offset);
-            let units: usize = file.line_text(line).chars().take(col - 1).map(char::len_utf16).sum();
-            format!("{{\"line\":{},\"character\":{units}}}", line - 1)
-        };
-        format!(
-            "\"file\":{},\"isLibrary\":{},\"start\":{},\"end\":{}",
-            quoted(&file.name), file.is_std, at(span.lo), at(span.hi)
-        )
-    };
+    let place = |span: Span| place(sources, span);
     let list = |items: Vec<String>| format!("[{}]", items.join(","));
     list(diags.iter().map(|d| {
         let notes = d.notes.iter().map(|(span, text)| format!("{{{},\"message\":{}}}", place(*span), quoted(text)));
@@ -118,6 +96,37 @@ pub fn json(sources: &SourceMap, diags: &[Diagnostic]) -> String {
             list(d.help.iter().map(|h| quoted(h)).collect()), list(notes.collect())
         )
     }).collect())
+}
+
+/// A text in JSON.
+pub fn quoted(text: &str) -> String {
+    let mut out = String::from('"');
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            c if c < ' ' => out += &format!("\\u{:04x}", c as u32),
+            c => out.push(c),
+        }
+    }
+    out + "\""
+}
+
+pub fn units(text: &str) -> usize {
+    text.chars().map(char::len_utf16).sum()
+}
+
+/// The fields of a JSON object that say where something is.
+pub fn place(sources: &SourceMap, span: Span) -> String {
+    let file = sources.file(span.file);
+    let at = |offset: u32| {
+        let (line, col) = file.line_col(offset);
+        let units: usize = file.line_text(line).chars().take(col - 1).map(char::len_utf16).sum();
+        format!("{{\"line\":{},\"character\":{units}}}", line - 1)
+    };
+    format!(
+        "\"file\":{},\"isLibrary\":{},\"start\":{},\"end\":{}",
+        quoted(&file.name), file.is_std, at(span.lo), at(span.hi)
+    )
 }
 
 fn gutter_width(sources: &SourceMap, span: Span) -> usize {

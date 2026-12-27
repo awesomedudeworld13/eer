@@ -437,6 +437,9 @@ impl<'a> Checker<'a> {
             let constants = self.class_template(c).ast.clone();
             let mut names = constants.constants.iter().map(|k| k.name);
             let Some(i) = names.position(|n| n == *name) else {
+                if super::ask::is_mark(*name) {
+                    self.suggest_constants(c);
+                }
                 let shown = self.class_template(c).name.clone();
                 let mut d = Diagnostic::error(span, format!("`{shown}` has no constant `{name}`"));
                 let names = constants.constants.iter().map(|k| k.name.as_str());

@@ -39,11 +39,13 @@ impl<'a> Checker<'a> {
                 return Expr::error(span);
             }
         };
+        self.explain_type(path, t.span);
         let found = match &outer {
             Some(o) => self.types.class_of(o.ty).and_then(|c| self.nested_type(c, path[0])),
             None => self.find_type(path),
         };
         if let Some(TypeName::Class(id, _)) = found {
+            self.suggest_field_args(id, args);
             let (own, fields) = self.split_field_args(id, args);
             if own.len() < args.len() {
                 let object = self.new_object(t, &own, body, outer, want, span);
@@ -301,6 +303,7 @@ impl<'a> Checker<'a> {
 
     /// The variables of the surrounding functions that the code of a class mentions.
     fn used_variables(&mut self, decl: &ClassDecl) -> (Vec<CapturedVar>, Vec<(Sym, Rc<refs::Alias>)>) {
+        self.suggest_around(decl);
         let mut found: Vec<CapturedVar> = Vec::new();
         let mut aliases = Vec::new();
         let mut names = decl.names.clone();

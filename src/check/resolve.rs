@@ -131,6 +131,7 @@ impl<'a> Checker<'a> {
         match &t.kind {
             TypeExprKind::Prim(p) => Ty::from_prim(*p),
             TypeExprKind::Named { path, args } => {
+                self.explain_type(path, t.span);
                 let Some(found) = self.find_type(path) else {
                     self.unknown_type(path, t.span);
                     return Ty::ERROR;
@@ -622,6 +623,9 @@ impl<'a> Checker<'a> {
     }
 
     fn unknown_type(&mut self, path: &[Sym], span: Span) {
+        if super::ask::is_mark(*path.last().unwrap()) {
+            self.suggest_type_in(path);
+        }
         let name = path.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(".");
         let mut d = Diagnostic::error(span, format!("there is no type `{name}`"));
         // Names from other languages that are not close to the right one.

@@ -413,6 +413,9 @@ impl<'a> Checker<'a> {
     // ----- method references -----
 
     pub(crate) fn method_ref(&mut self, r: &MethodRef, want: Option<Ty>, span: Span) -> Expr {
+        if self.suggest_references(r) {
+            return Expr::error(span);
+        }
         match want {
             Some(want) if want.is_error() => Expr::error(span),
             Some(want) => self.method_ref_for(r, want, &mut [], &[], span),
@@ -435,6 +438,9 @@ impl<'a> Checker<'a> {
         fallbacks: &[Ty],
         span: Span,
     ) -> Expr {
+        if self.suggest_references(r) {
+            return Expr::error(span);
+        }
         let implicit = self.implicit_constructors(target);
         let mut functions = implicit.iter().filter(|(_, p)| self.types.class_of(*p).is_some());
         if let Some(&(m, param)) = functions.next() {

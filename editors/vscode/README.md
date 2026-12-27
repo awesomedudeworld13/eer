@@ -2,6 +2,8 @@
 
 - **Colors** for `.eer` files.
 - **Mistakes while you type**, with the compiler's own explanations. Nothing has to be saved for this, and mistakes in other files of the program are shown there. Where the message says "did you mean", the light bulb (Ctrl+.) corrects it.
+- **Suggestions while you type**: after `players.`, everything a list can do, with the right types even inside lambdas. After `new XGBoost(`, all of its settings with their usual values.
+- **Explanations** when you hold the mouse over a name: its type and the comment above its declaration. Ctrl+click jumps there. While you write a call, you see what goes into it.
 - **Run** with the ▷ button at the top right, or with Ctrl+F5. "Eer: Build Executable" is in the command palette.
 - **Short forms** such as `main`, `fori`, `train`, `fetch` and `serve`, which turn into code when you press Tab.
 

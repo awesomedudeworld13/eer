@@ -52,6 +52,10 @@ impl<'a> Checker<'a> {
         }
         let id = self.new_local(name, ty, is_final, span);
         self.cx().scopes.last_mut().unwrap().push((name, id));
+        self.explain_local(id, span);
+        if super::ask::is_mark(name) {
+            self.no_suggestions();
+        }
         id
     }
 
@@ -434,6 +438,9 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn unknown_name(&mut self, name: Sym, span: Span, what: &str) {
+        if super::ask::is_mark(name) {
+            self.suggest_names();
+        }
         let mut d = Diagnostic::error(span, format!("there is no {what} called `{name}`"));
         let instead = match name.as_str() {
             "None" | "nil" | "nullptr" | "NULL" | "undefined" => Some("null"),

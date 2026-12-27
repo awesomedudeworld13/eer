@@ -1,4 +1,4 @@
-// Finds mistakes with `eer check`, and runs programs. There is nothing to compile here: VS Code
+// Finds mistakes with `eer check`, asks it what could be written, and runs programs. There is nothing to compile here: VS Code
 // loads this file as it is.
 
 const vscode = require('vscode');
@@ -42,6 +42,10 @@ function activate(context) {
         vscode.languages.registerCodeActionsProvider('eer', { provideCodeActions: fixes }, {
             providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
         }),
+        vscode.languages.registerCompletionItemProvider('eer', { provideCompletionItems: suggest }, '.', ':'),
+        vscode.languages.registerHoverProvider('eer', { provideHover: explain }),
+        vscode.languages.registerDefinitionProvider('eer', { provideDefinition: findDeclaration }),
+        vscode.languages.registerSignatureHelpProvider('eer', { provideSignatureHelp: showCall }, '(', ','),
     );
     checkAll();
 }
@@ -93,13 +97,27 @@ function forget(document) {
     show();
 }
 
+function placeOf(document) {
+    const isUntitled = document.isUntitled;
+    const folder = isUntitled ? ownFolder : path.dirname(document.uri.fsPath);
+    return { folder, name: isUntitled ? 'untitled.eer' : path.basename(document.uri.fsPath) };
+}
+
+/// Starts `eer check` with the text as it is in the editor.
+function callEer(document, options, done) {
+    const { folder, name } = placeOf(document);
+    // `./`, so that a name such as `-x.eer` is no option.
+    const args = ['check', ...options, '--stdin', './' + name];
+    const child = execFile(program(), args, { cwd: folder, timeout: 20000, maxBuffer: 1 << 26 }, done);
+    child.stdin.on('error', () => {}); // it may end before it has read everything
+    child.stdin.end(document.getText());
+    return child;
+}
+
 function runCheck(o) {
     const { document } = o;
-    const folder = document.isUntitled ? ownFolder : path.dirname(document.uri.fsPath);
-    const name = document.isUntitled ? 'untitled.eer' : path.basename(document.uri.fsPath);
-    // `./`, so that a name such as `-x.eer` is no option.
-    const args = ['check', '--json', '--stdin', './' + name];
-    const child = execFile(program(), args, { cwd: folder, timeout: 20000, maxBuffer: 1 << 26 }, (error, out, err) => {
+    const { folder, name } = placeOf(document);
+    const child = callEer(document, ['--json'], (error, out, err) => {
         if (o.process !== child) return; // there is a newer one
         o.process = undefined;
         let mistakes;
@@ -120,8 +138,6 @@ function runCheck(o) {
         show();
     });
     o.process = child;
-    child.stdin.on('error', () => {}); // it may end before it has read everything
-    child.stdin.end(document.getText());
 }
 
 function convert(m, folder, main, mainUri) {
@@ -202,6 +218,101 @@ function fixes(document, range, context) {
         found.push(fix);
     }
     return found;
+}
+
+// ----- help while writing -----
+
+/// Asks `eer` about a place. There is no answer if it is too old, or if nobody waits any more.
+function ask(question, document, position, token) {
+    if (!vscode.workspace.isTrusted || !(document.uri.scheme === 'file' || document.isUntitled)) return undefined;
+    return new Promise(done => {
+        const options = ['--ask', `${question}:${position.line}:${position.character}`];
+        const child = callEer(document, options, (error, out) => {
+            try {
+                done(error ? undefined : JSON.parse(out) || undefined);
+            } catch (e) {
+                done(undefined);
+            }
+        });
+        token.onCancellationRequested(() => child.kill());
+    });
+}
+
+const kinds = {
+    argument: 'Property', class: 'Class', constant: 'EnumMember', enum: 'Enum', field: 'Field', function: 'Function',
+    interface: 'Interface', keyword: 'Keyword', method: 'Method', struct: 'Struct', type: 'TypeParameter', variable: 'Variable',
+};
+
+function described(code, doc) {
+    const text = new vscode.MarkdownString();
+    if (code) text.appendCodeblock(code, 'eer');
+    if (doc) text.appendMarkdown(doc.replace(/</g, '&lt;'));
+    return text;
+}
+
+async function suggest(document, position, token) {
+    const line = document.lineAt(position.line).text;
+    const before = line.slice(0, position.character);
+    if (/(^|[^:]):$/.test(before)) return undefined; // only `::` comes before a name
+    const found = await ask('suggest', document, position, token);
+    if (!found) return undefined;
+    const after = line.slice(position.character).replace(/^[\p{L}\p{N}_$]*/u, '');
+    return found.map(s => {
+        const versions = s.detail.split('\n');
+        const label = { label: s.name.replace(/ = $/, '') };
+        const isFunction = s.kind === 'method' || s.kind === 'function';
+        if (isFunction) {
+            const start = versions[0].indexOf(s.name + '(');
+            label.detail = versions.length > 1 ? `(...) +${versions.length - 1}` : versions[0].slice(start + s.name.length);
+            label.description = versions[0].slice(0, start).trim();
+        } else if (/^(variable|field|constant|argument)$/.test(s.kind)) {
+            label.description = s.detail.split(` ${label.label}`)[0];
+        }
+        const item = new vscode.CompletionItem(label, vscode.CompletionItemKind[kinds[s.kind]]);
+        item.sortText = s.rank + s.name.toLowerCase();
+        item.filterText = label.label;
+        item.insertText = s.name;
+        if (s.detail || s.doc) item.documentation = described(s.detail, s.doc);
+        if (s.takes !== null && !/^\s*[(<]/.test(after)) {
+            // The cursor goes between the parentheses if something belongs there.
+            item.insertText = new vscode.SnippetString().appendText(s.name + '(');
+            if (s.takes) item.insertText.appendTabstop(0);
+            item.insertText.appendText(')');
+            if (s.takes) item.command = { command: 'editor.action.triggerParameterHints', title: '' };
+        } else if (s.kind === 'argument') {
+            item.command = { command: 'editor.action.triggerSuggest', title: '' };
+        }
+        return item;
+    });
+}
+
+async function explain(document, position, token) {
+    const found = await ask('explain', document, position, token);
+    return found && new vscode.Hover(described(found.text, found.doc), rangeOf(found));
+}
+
+async function findDeclaration(document, position, token) {
+    const found = await ask('explain', document, position, token);
+    if (!found || !found.declared) return undefined;
+    const { folder, name } = placeOf(document);
+    const file = path.resolve(folder, found.declared.file);
+    const uri = file === path.join(folder, name) ? document.uri : vscode.Uri.file(file);
+    return new vscode.Location(uri, rangeOf(found.declared));
+}
+
+async function showCall(document, position, token) {
+    const found = await ask('call', document, position, token);
+    if (!found) return undefined;
+    const help = new vscode.SignatureHelp();
+    help.signatures = found.signatures.map(s => {
+        const signature = new vscode.SignatureInformation(s.text, described('', s.doc));
+        signature.parameters = s.params.map(range => new vscode.ParameterInformation(range));
+        signature.activeParameter = s.active === null ? s.params.length : s.active;
+        return signature;
+    });
+    help.activeSignature = found.active;
+    help.activeParameter = help.signatures[found.active].activeParameter;
+    return help;
 }
 
 // ----- running -----

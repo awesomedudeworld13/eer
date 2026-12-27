@@ -186,6 +186,7 @@ impl<'a> Checker<'a> {
     }
 
     fn methods_meant(&mut self, r: &MethodRef) -> Option<Vec<(TemplateId, bool)>> {
+        self.suggest_references(r);
         if r.name.as_str() == "new" {
             return None;
         }

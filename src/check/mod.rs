@@ -5,6 +5,7 @@
 //! `main`. That is also how the checker finds out which classes and methods a program uses.
 
 mod access;
+mod ask;
 mod call;
 mod class;
 mod construct;
@@ -29,6 +30,7 @@ mod synth;
 mod unsafe_code;
 pub(crate) use unsafe_code::is_volatile;
 
+pub use ask::{Ask, Question, MARK};
 pub use class::Class;
 
 use self::resolve::Big;
@@ -255,6 +257,8 @@ enum Origin {
 }
 
 pub struct Checker<'a> {
+    /// What an editor wants to know.
+    ask: Option<Ask>,
     /// Elements like `list[i]` that the expression being checked changes in part.
     borrowed: Vec<refs::Borrowed>,
     /// The references that the code of a local class can use.
@@ -361,7 +365,18 @@ pub fn check(
     sources: &SourceMap,
     modules: Vec<(u32, ast::Module)>,
 ) -> (Option<Program>, Vec<Diagnostic>) {
+    let (program, diags, _) = check_and_ask(sources, modules, None);
+    (program, diags)
+}
+
+/// Checks a program and answers a question about it on the way.
+pub fn check_and_ask(
+    sources: &SourceMap,
+    modules: Vec<(u32, ast::Module)>,
+    ask: Option<Ask>,
+) -> (Option<Program>, Vec<Diagnostic>, Option<Ask>) {
     let mut c = Checker {
+        ask,
         sources,
         diags: Vec::new(),
         seen: HashSet::new(),
@@ -417,6 +432,7 @@ pub fn check(
     let exported = c.check_all();
     let main = c.find_main();
     c.drain_queue();
+    c.finish_question();
     c.find_changes();
     for d in std::mem::take(&mut c.late_diags) {
         c.report(d);
@@ -447,7 +463,7 @@ pub fn check(
         }),
         _ => None,
     };
-    (program, c.diags)
+    (program, c.diags, c.ask)
 }
 
 impl<'a> Checker<'a> {
