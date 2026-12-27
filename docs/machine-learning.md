@@ -14,6 +14,7 @@ model.fit(parts.train);
 print(model.score(parts.test));                    // accuracy, or R² if the target is a number
 print(model.predict(parts.test));
 print(model.predictProba(parts.test));             // the probability of every class
+print(model.predict(parts.test.x.row(0)));            // for a single row; the features one by one work, too
 ```
 
 A target of text gives a classification, a target of numbers a regression. For classes that are written as numbers, such as 0 and 1, call `data.withClasses()`. Columns of text become codes by themselves, and empty cells count as missing.

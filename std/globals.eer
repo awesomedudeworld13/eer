@@ -210,6 +210,14 @@
         return Web.request(Web.withQuery(url, query), method.toUpperCase(), all, bytes, timeout);
     }
 
+    /// A web server: `serve(8080, request -> "You asked for " + request.path)`. It runs until the program
+    /// is stopped. For several addresses, there is `WebServer`.
+    static void serve(int port, (Request) -> Object answer, String host = "localhost", int threads = 1) {
+        var server = new WebServer(port, host, threads).otherwise(answer).start();
+        System.err.println("Serving on http://" + (host.equals("0.0.0.0") ? "localhost" : host) + ":" + server.port() + " (Ctrl+C stops it)");
+        server.join();
+    }
+
     // ----- trained models -----
 
     /// `expModel(forest)` saves a trained model as `forest.json` in the folder where the program runs,

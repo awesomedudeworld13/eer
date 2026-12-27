@@ -928,17 +928,28 @@
         for (int i = 0; i < weights.length; i++) weights[i] = bound * (2 * rng.nextDouble() - 1);
     }
 
-    /// The outputs for some rows. The array is used again by the next call.
+    /// The outputs for some rows, for the training. The array is used again by the next call.
     double[] forward(double[] input, int rows) {
         this.input = input;
         if (output.length < rows * outputs) {
             output = new double[rows * outputs];
             slope = new double[rows * outputs];
         }
+        compute(input, rows, output, slope);
+        return output;
+    }
+
+    /// The outputs for some rows. It leaves no trace, so several threads can do this at the same time.
+    double[] values(double[] input, int rows) {
+        double[] made = new double[rows * outputs];
+        compute(input, rows, made, activation == null ? null : new double[rows * outputs]);
+        return made;
+    }
+
+    private void compute(double[] input, int rows, double[] output, double[] slope) {
         for (int r = 0; r < rows; r++) System.arraycopy(weights, biases, output, r * outputs, outputs);
         Matrix.multiply(input, weights, output, rows, inputs, outputs);
         if (activation != null) activation.change(output, slope, rows * outputs);
-        return output;
     }
 
     /// Computes the derivative of the loss by every weight. The error is its derivative by every
@@ -1075,7 +1086,7 @@
     /// One step of all weights. Returns the mean loss of the batch before the step.
     private double trainBatch(Matrix x, double[] y, double rate) {
         int outputs = trainedLoss.outputs();
-        double[][] raw = rawOutputs(x);
+        double[][] raw = rawOutputs(x, true);
         double[] ones = ones(y.length);
         trainedLoss.prepare(y, raw, ones);
         double error = trainedLoss.error(y, raw, ones);
@@ -1095,9 +1106,11 @@
     }
 
     /// The raw predictions for scaled features, as [output][row].
-    private double[][] rawOutputs(Matrix x) {
+    private double[][] rawOutputs(Matrix x, boolean isTraining) {
         double[] values = x.data;
-        for (int i = 0; i < layers.length; i++) values = layers[i].forward(values, x.rows);
+        for (int i = 0; i < layers.length; i++) {
+            values = isTraining ? layers[i].forward(values, x.rows) : layers[i].values(values, x.rows);
+        }
         int outputs = trainedLoss.outputs();
         double[][] raw = new double[outputs][x.rows];
         for (int r = 0; r < x.rows; r++) {
@@ -1167,7 +1180,7 @@
     double[][] predictRaw(Matrix x) {
         checkFeatures(x);
         checkComplete(x);
-        return rawOutputs(scaleInputs ? scaler.transform(x) : x);
+        return rawOutputs(scaleInputs ? scaler.transform(x) : x, false);
     }
 
     // ----- helpers -----

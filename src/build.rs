@@ -35,6 +35,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("memory.h", include_str!("../runtime/memory.h")),
     ("number.c", include_str!("../runtime/number.c")),
     ("pow10.h", include_str!("../runtime/pow10.h")),
+    ("sockets.c", include_str!("../runtime/sockets.c")),
     ("stack.c", include_str!("../runtime/stack.c")),
     ("stack.h", include_str!("../runtime/stack.h")),
     ("string.c", include_str!("../runtime/string.c")),

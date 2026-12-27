@@ -417,6 +417,21 @@ i32 eer_Web_size(i64 answer, i32 part);
 void eer_Web_copy(i64 answer, i32 part, void *to);
 void eer_Web_free(i64 answer);
 
+/* ----- class Sockets ----- */
+
+i32 eer_Sockets_listen(EerString *host, i32 port);
+i32 eer_Sockets_port(i32 s);
+i32 eer_Sockets_accept(i32 listener);
+i32 eer_Sockets_read(i32 s, void *bytes, i32 from, i32 count);
+i32 eer_Sockets_write(i32 s, void *bytes, i32 from, i32 count);
+bool eer_Sockets_isLater(i32 error);
+void eer_Sockets_finish(i32 s);
+i32 eer_Sockets_poller(void);
+i32 eer_Sockets_bell(void);
+void eer_Sockets_ring(i32 bell);
+i32 eer_Sockets_watch(i32 poller, i32 s, bool is_new, bool once, bool to_write);
+i32 eer_Sockets_wait(i32 poller, i32 millis);
+
 i32 eer_char_type(u32 c);
 i32 eer_char_flags(u32 c);
 u32 eer_char_upper(u32 c);

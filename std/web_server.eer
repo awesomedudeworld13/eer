@@ -1,0 +1,741 @@
+// A web server: `serve(8080, request -> "Hello!")`, or a `WebServer` with several addresses.
+
+final class Sockets {
+    static native int listen(String host, int port);
+    static native int port(int socket);
+    static native int accept(int listener);
+    static native int read(int socket, byte[] bytes, int from, int count);
+    static native int write(int socket, byte[] bytes, int from, int count);
+    static native boolean isLater(int error);
+    /// Says that nothing more will be written.
+    static native void finish(int socket);
+    static native int poller();
+    static native int bell();
+    static native void ring(int bell);
+    static native int watch(int poller, int socket, boolean isNew, boolean once, boolean toWrite);
+    static native int wait(int poller, int millis);
+
+    static int check(int result, String what) {
+        if (result < 0) throw new WebException(what + ": " + Disk.reason(result));
+        return result;
+    }
+}
+
+/// What someone asks a `WebServer` for.
+@Package("eer") final class Request {
+    /// `GET`, `POST` and so on.
+    final String method;
+    /// Such as `/players/Ada`, without what comes after a `?`.
+    final String path;
+    final String $raw; // still with `%20` instead of a space
+    /// What comes after the `?`, by its names.
+    final Map<String, String> query;
+    private final Map<String, String> headers;
+    private final byte[] body;
+    private Map<String, String> parts = Map.of(), form;
+
+    Request(String method, String path, Map<String, String> query, Map<String, String> headers, byte[] body) {
+        this.method = method;
+        this.path = HttpText.decoded(path, false);
+        this.$raw = path;
+        this.query = query;
+        this.headers = headers;
+        this.body = body;
+    }
+
+    String text() { return new String(body); }
+    byte[] bytes() { return body.clone(); }
+    Json json() { return Json.of(text()); }
+
+    String header(String name) { return headers.get(name); }
+    Map<String, String> headers() { return Collections.unmodifiableMap(headers); }
+
+    /// A `{name}` of the address, or else what comes after `?name=`, or else a field of a form that
+    /// was sent. `null` if there is none.
+    String get(String name) {
+        String found = parts.get(name);
+        if (found == null) found = query.get(name);
+        if (found == null) found = form().get(name);
+        return found;
+    }
+    String operator[](String name) { return get(name); }
+
+    /// The fields of a form that was sent.
+    Map<String, String> form() {
+        if (form == null) {
+            String type = header("Content-Type");
+            boolean isForm = type != null && type.toLowerCase().startsWith("application/x-www-form-urlencoded");
+            form = isForm ? Collections.unmodifiableMap(HttpText.pairs(text())) : Map.<String, String>of();
+        }
+        return form;
+    }
+
+    boolean $hasBody() { return body.length > 0; }
+    void $parts(Map<String, String> parts) { this.parts = parts; }
+
+    public String toString() { return "Request[" + method + " " + path + "]"; }
+}
+
+/// A request that no program should have to look at. The connection ends after it.
+class BadRequest extends RuntimeException {
+    final int status;
+    BadRequest(int status, String message) {
+        super(message);
+        this.status = status;
+    }
+}
+
+final class HttpText {
+    static int hex(char c) {
+        if ('0' <= c && c <= '9') return c - '0';
+        if ('a' <= c && c <= 'f') return c - 'a' + 10;
+        return 'A' <= c && c <= 'F' ? c - 'A' + 10 : -1;
+    }
+
+    /// Turns `%20` back into a space, and in a query or a form also `+`.
+    static String decoded(String text, boolean withPlus) {
+        if (text.indexOf('%') < 0 && !(withPlus && text.indexOf('+') >= 0)) return text;
+        byte[] from = text.getBytes(), to = new byte[from.length];
+        int size = 0;
+        for (int i = 0; i < from.length; i++) {
+            byte b = from[i];
+            if (b == '%') {
+                int high = i + 2 < from.length ? hex((char) from[i + 1]) : -1;
+                int low = i + 2 < from.length ? hex((char) from[i + 2]) : -1;
+                if (high < 0 || low < 0) throw new BadRequest(400, "a % in the address has no two hexadecimal digits after it");
+                b = (byte) (high * 16 + low);
+                i += 2;
+            } else if (b == '+' && withPlus) {
+                b = ' ';
+            }
+            to[size++] = b;
+        }
+        return new String(to, 0, size);
+    }
+
+    /// `a=1&b=2`. If a name comes twice, the first one counts.
+    static Map<String, String> pairs(String text) {
+        Map<String, String> found = new LinkedHashMap<>();
+        for (String pair : text.split("&")) {
+            if (pair.isEmpty()) continue;
+            int at = pair.indexOf('=');
+            String name = at < 0 ? pair : pair.substring(0, at), value = at < 0 ? "" : pair.substring(at + 1);
+            found.putIfAbsent(decoded(name, true), decoded(value, true));
+        }
+        return found;
+    }
+
+    static String reason(int status) {
+        return switch (status) {
+            case 200 -> "OK";
+            case 201 -> "Created";
+            case 204 -> "No Content";
+            case 303 -> "See Other";
+            case 304 -> "Not Modified";
+            case 400 -> "Bad Request";
+            case 401 -> "Unauthorized";
+            case 403 -> "Forbidden";
+            case 404 -> "Not Found";
+            case 405 -> "Method Not Allowed";
+            case 413 -> "Content Too Large";
+            case 431 -> "Request Header Fields Too Large";
+            case 500 -> "Internal Server Error";
+            case 501 -> "Not Implemented";
+            default -> "Status";
+        };
+    }
+
+    static String typeOf(String path) {
+        String type = switch (path.substring(path.lastIndexOf('.') + 1).toLowerCase()) {
+            case "html", "htm" -> "text/html; charset=utf-8";
+            case "css" -> "text/css; charset=utf-8";
+            case "js", "mjs" -> "text/javascript; charset=utf-8";
+            case "json" -> "application/json";
+            case "txt", "md", "eer", "java" -> "text/plain; charset=utf-8";
+            case "csv" -> "text/csv; charset=utf-8";
+            case "xml" -> "application/xml";
+            case "svg" -> "image/svg+xml";
+            case "png" -> "image/png";
+            case "jpg", "jpeg" -> "image/jpeg";
+            case "gif" -> "image/gif";
+            case "webp" -> "image/webp";
+            case "ico" -> "image/x-icon";
+            case "pdf" -> "application/pdf";
+            case "wasm" -> "application/wasm";
+            case "woff2" -> "font/woff2";
+            case "mp3" -> "audio/mpeg";
+            case "mp4" -> "video/mp4";
+            default -> "application/octet-stream";
+        };
+        return type;
+    }
+}
+
+/// One client. It belongs to one thread at a time: the one to which `wait` reported it.
+final class Connection {
+    private static final int MOST_HEAD = 64 << 10;
+
+    final int socket;
+    boolean isBusy;            // these two only with the lock of the server
+    long lastUsed;
+    boolean isEnding;          // to be closed as soon as everything is sent
+    boolean isConfused;        // the client has sent something that makes no sense
+    private long ignored = -1; // how much has come after the end; -1 before it
+    private byte[] in = new byte[2048], out;
+    private int inSize, sent;
+    private int searched;      // up to here there is no end of the head
+    private byte[] dechunked;  // what has come of a body in chunks
+    private int dechunkedSize, chunkAt;
+    private boolean hasContinued;
+
+    Connection(int socket) { this.socket = socket; }
+
+    /// Takes what has arrived. Returns false if the client has hung up.
+    boolean receive() {
+        // Not all of it at once, so that nobody can fill the memory, or keep the others waiting.
+        for (int turn = 0; turn < 16; turn++) {
+            if (inSize == in.length) in = Arrays.copyOf(in, in.length * 2);
+            int count = Sockets.read(socket, in, inSize, in.length - inSize);
+            if (Sockets.isLater(count)) return true;
+            if (count <= 0) return false;
+            inSize += count;
+            if (inSize < in.length) return true;
+        }
+        return true;
+    }
+
+    /// After a request that makes no sense, more of it can be on its way. If the connection were closed now,
+    /// the system would tell the client that it is broken, and the client would not see the answer.
+    boolean ignoreRest() {
+        if (ignored < 0) {
+            Sockets.finish(socket);
+            ignored = 0;
+        }
+        for (int turn = 0; turn < 16; turn++) {
+            int count = Sockets.read(socket, in, 0, in.length);
+            if (Sockets.isLater(count)) return true;
+            ignored += count;
+            if (count <= 0 || ignored > 64 << 20) return false;
+        }
+        return true;
+    }
+    boolean isIgnoring() { return ignored >= 0; }
+
+    boolean hasMoreToSend() { return out != null; }
+
+    /// Returns false if the client has hung up.
+    boolean send() {
+        while (sent < out.length) {
+            int count = Sockets.write(socket, out, sent, out.length - sent);
+            if (Sockets.isLater(count)) return true;
+            if (count < 0) return false;
+            sent += count;
+        }
+        out = null;
+        sent = 0;
+        return true;
+    }
+
+    private static boolean isWord(String s) {
+        if (s.isEmpty()) return false;
+        for (int i = 0; i < s.byteSize(); i++) {
+            char c = (char) s.byteAt(i);
+            if (!('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || "!#$%&'*+-.^_`|~".indexOf(c) >= 0)) return false;
+        }
+        return true;
+    }
+
+    /// The next request, or `null` if it has not arrived completely.
+    Request next(int maxBody) {
+        int end = -1;
+        for (int i = Math.max(3, searched); i < inSize; i++) {
+            if (in[i] == '\n' && in[i - 1] == '\r' && in[i - 2] == '\n' && in[i - 3] == '\r') {
+                end = i + 1;
+                break;
+            }
+        }
+        if (end < 0 ? inSize > MOST_HEAD : end > MOST_HEAD) throw new BadRequest(431, "the headers are too long");
+        if (end < 0) {
+            searched = Math.max(0, inSize);
+            return null;
+        }
+        String[] lines = new String(in, 0, end - 4).split("\r\n");
+        String[] first = lines[0].split(" ", -1);
+        if (first.length != 3 || !isWord(first[0])) throw new BadRequest(400, "this is no HTTP request");
+        if (!first[2].equals("HTTP/1.1") && !first[2].equals("HTTP/1.0")) throw new BadRequest(400, "this server speaks HTTP/1.1");
+
+        Map<String, String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (int i = 1; i < lines.length; i++) {
+            int colon = lines[i].indexOf(':');
+            if (colon < 0 || !isWord(lines[i].substring(0, colon))) throw new BadRequest(400, "a header has no name");
+            String name = lines[i].substring(0, colon), value = lines[i].substring(colon + 1).strip();
+            for (int k = 0; k < value.byteSize(); k++) {
+                if (value.byteAt(k) < ' ' && value.byteAt(k) != '\t') throw new BadRequest(400, "a header has a control character");
+            }
+            String before = headers.get(name);
+            headers.put(name, before == null ? value : before + (name.equalsIgnoreCase("Cookie") ? "; " : ", ") + value);
+        }
+
+        String length = headers.get("Content-Length"), coding = headers.get("Transfer-Encoding");
+        byte[] body;
+        int next;
+        if (coding != null) {
+            // Two lengths are how requests get smuggled past a server in front of this one.
+            if (length != null) throw new BadRequest(400, "the body has two lengths");
+            if (!coding.equalsIgnoreCase("chunked")) throw new BadRequest(501, "unknown Transfer-Encoding");
+            if (dechunked == null) {
+                dechunked = new byte[1024];
+                chunkAt = end;
+            }
+            if (!readChunks(maxBody)) return waitForBody(headers);
+            body = Arrays.copyOf(dechunked, dechunkedSize);
+            next = chunkAt;
+        } else {
+            int size = 0;
+            if (length != null) {
+                if (length.isEmpty() || !length.chars().allMatch(c -> '0' <= c && c <= '9')) throw new BadRequest(400, "Content-Length is no number");
+                String digits = length.replaceFirst("^0+", "");
+                if (digits.length() > 9 || digits.toInt(0) > maxBody) throw new BadRequest(413, "the body is too large");
+                size = digits.toInt(0);
+            }
+            if (inSize - end < size) {
+                if (in.length < end + size) in = Arrays.copyOf(in, Math.min(end + size, in.length * 2));
+                return waitForBody(headers);
+            }
+            body = Arrays.copyOfRange(in, end, end + size);
+            next = end + size;
+        }
+
+        String target = first[1];
+        // Someone may write the whole address.
+        if (target.startsWith("http://")) {
+            int slash = target.indexOf('/', 7);
+            target = slash < 0 ? "/" : target.substring(slash);
+        }
+        int mark = target.indexOf('?');
+        String path = mark < 0 ? target : target.substring(0, mark);
+        if (!path.startsWith("/") && !path.equals("*")) throw new BadRequest(400, "the address does not begin with /");
+        var query = mark < 0 ? Map.<String, String>of() : Collections.unmodifiableMap(HttpText.pairs(target.substring(mark + 1)));
+        var request = new Request(first[0], path, query, headers, body);
+
+        String wish = headers.getOrDefault("Connection", "").toLowerCase();
+        isEnding = first[2].equals("HTTP/1.0") ? !wish.contains("keep-alive") : wish.contains("close");
+
+        // What comes after it is the next request already.
+        byte[] rest = in.length > (64 << 10) ? new byte[Math.max(2048, inSize - next)] : in;
+        System.arraycopy(in, next, rest, 0, inSize - next);
+        in = rest;
+        inSize -= next;
+        searched = 0;
+        dechunked = null;
+        dechunkedSize = 0;
+        hasContinued = false;
+        return request;
+    }
+
+    /// Some clients ask before they send a large body.
+    private Request waitForBody(Map<String, String> headers) {
+        if (!hasContinued && "100-continue".equalsIgnoreCase(headers.get("Expect"))) {
+            byte[] yes = "HTTP/1.1 100 Continue\r\n\r\n".getBytes();
+            Sockets.write(socket, yes, 0, yes.length);
+        }
+        hasContinued = true;
+        return null;
+    }
+
+    /// Returns false if there is more to come.
+    private boolean readChunks(int maxBody) {
+        while (true) {
+            int at = chunkAt, size = 0, digits = 0;
+            while (at < inSize && HttpText.hex((char) (in[at] & 0xFF)) >= 0) {
+                if (++digits > 7) throw new BadRequest(413, "the body is too large");
+                size = size * 16 + HttpText.hex((char) in[at++]);
+            }
+            int line = at;
+            while (line < inSize && in[line] != '\n') line++;
+            if (line - at > 1024) throw new BadRequest(400, "a chunk has too much to say about itself");
+            if (line == inSize) return false;
+            if (digits == 0 || in[line - 1] != '\r' || in[at] != '\r' && in[at] != ';') throw new BadRequest(400, "a chunk has no size");
+            line++;
+            if (size == 0) {
+                // There may be more headers, which nobody needs.
+                while (true) {
+                    int stop = line;
+                    while (stop < inSize && in[stop] != '\n') stop++;
+                    if (stop - chunkAt > MOST_HEAD) throw new BadRequest(431, "the headers are too long");
+                    if (stop == inSize) return false;
+                    boolean isLast = stop - line <= 1;
+                    line = stop + 1;
+                    if (isLast) break;
+                }
+                chunkAt = line;
+                return true;
+            }
+            if (size > maxBody - dechunkedSize) throw new BadRequest(413, "the body is too large");
+            if (inSize - line < size + 2) return false;
+            if (in[line + size] != '\r' || in[line + size + 1] != '\n') throw new BadRequest(400, "a chunk is longer than its size");
+            if (dechunkedSize + size > dechunked.length) dechunked = Arrays.copyOf(dechunked, Math.max(dechunked.length * 2, dechunkedSize + size));
+            System.arraycopy(in, line, dechunked, dechunkedSize, size);
+            dechunkedSize += size;
+            // Many small chunks take little room, but what has been read can go.
+            int rest = line + size + 2;
+            if (rest - chunkAt > 4096) {
+                System.arraycopy(in, rest, in, chunkAt, inSize - rest);
+                inSize -= rest - chunkAt;
+            } else {
+                chunkAt = rest;
+            }
+        }
+    }
+
+    void answer(Response r, boolean isHead) {
+        byte[] body = r.$body();
+        boolean hasBody = r.status != 204 && r.status != 304;
+        var head = new StringBuilder("HTTP/1.1 ").append(r.status).append(' ').append(HttpText.reason(r.status)).append("\r\n");
+        for (var h : r.headers().entrySet()) {
+            String name = h.getKey();
+            // These follow from what is sent.
+            if (name.equalsIgnoreCase("Content-Length") || name.equalsIgnoreCase("Transfer-Encoding") || name.equalsIgnoreCase("Connection")) continue;
+            head.append(name).append(": ").append(h.getValue()).append("\r\n");
+        }
+        if (r.header("X-Content-Type-Options") == null) head.append("X-Content-Type-Options: nosniff\r\n");
+        if (hasBody) head.append("Content-Length: ").append(body.length).append("\r\n");
+        head.append(isEnding ? "Connection: close\r\n\r\n" : "Connection: keep-alive\r\n\r\n");
+        byte[] start = head.toString().getBytes();
+        if (isHead || !hasBody) {
+            out = start;
+        } else {
+            out = Arrays.copyOf(start, start.length + body.length);
+            System.arraycopy(body, 0, out, start.length, body.length);
+        }
+        sent = 0;
+    }
+}
+
+/// Answers requests from the web. Each address gets a lambda, and what that returns is the answer:
+/// text, bytes, any object as JSON, or a `Response`. With `null`, there is no such page.
+@Package("eer") class WebServer {
+    private static final int TIMEOUT = 30; // seconds without anything to do, until a connection is closed
+
+    private record Route(String method, String[] parts, boolean isOpen, (Request) -> Object handler) {
+        /// The smallest text wins. So `/players/new` comes before `/players/{name}`.
+        String order() {
+            var made = new StringBuilder();
+            for (String p : parts) made.append(p.startsWith("{") ? 'b' : 'a');
+            return made.append(isOpen ? "c" : "").toString();
+        }
+        boolean fits(String[] path) {
+            if (isOpen ? path.length < parts.length : path.length != parts.length) return false;
+            for (int i = 0; i < parts.length; i++) {
+                if (!parts[i].startsWith("{") && !parts[i].equals(path[i])) return false;
+            }
+            return true;
+        }
+    }
+
+    private final String host;
+    private final int wantedPort, threads, maxBody;
+    private final List<Route> routes = new ArrayList<>();
+    private final Map<Integer, Connection> connections = new HashMap<>();
+    private final List<Thread> workers = new ArrayList<>();
+    private int listener = -1, poller = -1, bell = -1, realPort;
+    private volatile boolean isStopping;
+    private long lastCleaned;
+
+    /// Port 0 stands for any that is free; `port()` tells which one it is. Only this computer can reach the
+    /// server, unless `host` is "0.0.0.0". One request is answered after the other, unless there are more
+    /// `threads`; then the lambdas run at the same time. `maxBody` is in bytes.
+    WebServer(int port = 8080, String host = "localhost", int threads = 1, int maxBody = 10 << 20) {
+        if (port < 0 || port > 65535) throw new IllegalArgumentException("there is no port " + port);
+        if (threads < 1) throw new IllegalArgumentException("a server needs at least 1 thread, not " + threads);
+        if (maxBody < 0 || maxBody > 1 << 30) throw new IllegalArgumentException("maxBody is " + maxBody);
+        this.wantedPort = port;
+        this.host = host;
+        this.threads = threads;
+        this.maxBody = maxBody;
+    }
+
+    // ----- what there is -----
+
+    WebServer get(String path, (Request) -> Object handler) { return on("GET", path, handler); }
+    WebServer post(String path, (Request) -> Object handler) { return on("POST", path, handler); }
+    WebServer put(String path, (Request) -> Object handler) { return on("PUT", path, handler); }
+    WebServer delete(String path, (Request) -> Object handler) { return on("DELETE", path, handler); }
+
+    /// For any other method.
+    synchronized WebServer on(String method, String path, (Request) -> Object handler) {
+        if (!path.startsWith("/")) throw new IllegalArgumentException("the address \"" + path + "\" has to begin with /");
+        String[] parts = partsOf(path);
+        Set<String> names = new HashSet<>();
+        for (String p : parts) {
+            if (p.startsWith("{") != p.endsWith("}") || p.equals("{}")) throw new IllegalArgumentException("\"" + p + "\" in \"" + path + "\" should be like {name}");
+            if (p.startsWith("{") && !names.add(p)) throw new IllegalArgumentException("\"" + path + "\" has two " + p);
+        }
+        add(new Route(method.toUpperCase(), parts, false, handler), path);
+        return this;
+    }
+
+    /// Everything that has no address of its own, with any method.
+    synchronized WebServer otherwise((Request) -> Object handler) {
+        add(new Route(null, new String[0], true, handler), "otherwise");
+        return this;
+    }
+
+    /// Everything in a folder, except for what begins with a dot.
+    synchronized WebServer files(String path, String folder) {
+        if (!path.startsWith("/")) throw new IllegalArgumentException("the address \"" + path + "\" has to begin with /");
+        if (!Files.isDirectory(Path.of(folder))) throw new IllegalArgumentException("there is no folder \"" + folder + "\"");
+        String[] parts = partsOf(path);
+        if (parts.length > 0 && parts[parts.length - 1].isEmpty()) parts = Arrays.copyOf(parts, parts.length - 1);
+        int skip = parts.length;
+        add(new Route("GET", parts, true, r -> file(folder, r.$raw, skip)), path);
+        return this;
+    }
+
+    private void add(Route route, String path) {
+        if (route.handler == null) throw new NullPointerException("the handler is null");
+        for (Route r : routes) {
+            if (Objects.equals(r.method, route.method) && r.order().equals(route.order()) && r.fits(route.parts) && route.fits(r.parts)) {
+                throw new IllegalArgumentException("there is already an answer for " + (route.method == null ? "" : route.method + " ") + path);
+            }
+        }
+        routes.add(route);
+        routes.sort(Comparator.comparing((Route r) -> r.order()));
+    }
+
+    /// "/" has none, and "/a/" has "a" and "".
+    private static String[] partsOf(String path) {
+        return path.equals("/") || path.equals("*") ? new String[0] : path.substring(1).split("/", -1);
+    }
+
+    private static Response file(String folder, String path, int skip) {
+        var full = new StringBuilder(folder);
+        String[] parts = partsOf(path);
+        for (int i = skip; i < parts.length; i++) {
+            String part = HttpText.decoded(parts[i], false);
+            if (part.isEmpty() && i == parts.length - 1) break;
+            // Nobody gets out of the folder with `..`, or sees files such as `.env`.
+            if (part.isEmpty() || part.startsWith(".") || part.contains("/") || part.contains("\\") || part.contains("\0")) return null;
+            full.append('/').append(part);
+        }
+        String file = full.toString();
+        if (Files.isDirectory(Path.of(file))) {
+            // Otherwise the links of the page would lead to the wrong places.
+            if (!path.endsWith("/")) return Response.redirect("/" + path.replaceFirst("^/+", "") + "/");
+            file += "/index.html";
+        } else if (path.endsWith("/")) {
+            return null;
+        }
+        return Files.isRegularFile(Path.of(file)) ? Response.file(file) : null;
+    }
+
+    // ----- answers -----
+
+    private Response answerTo(Request r) {
+        String[] path = partsOf(r.$raw);
+        boolean isHead = r.method.equals("HEAD");
+        try {
+            for (int i = 0; i < path.length; i++) path[i] = HttpText.decoded(path[i], false);
+            Set<String> others = new TreeSet<>();
+            for (Route route : routes) {
+                if (!route.fits(path)) continue;
+                if (route.method != null && !route.method.equals(isHead ? "GET" : r.method)) {
+                    others.add(route.method);
+                    continue;
+                }
+                if (route.method == null && !others.isEmpty()) break;
+                Map<String, String> found = new HashMap<>();
+                for (int i = 0; i < route.parts.length; i++) {
+                    String p = route.parts[i];
+                    if (p.startsWith("{")) found[p.substring(1, p.length() - 1)] = path[i];
+                }
+                r.$parts(found);
+                Object made = route.handler()(r);
+                if (made == null) return new Response(404, "not found");
+                return made instanceof Response done ? done : new Response(200, made);
+            }
+            if (others.isEmpty()) return new Response(404, "not found");
+            return new Response(405, "this address is only for " + String.join(", ", others), Map.of("Allow", String.join(", ", others)));
+        } catch (BadRequest e) {
+            return new Response(e.status, e.getMessage());
+        } catch (JsonException e) {
+            // Mostly it is about what the client has sent.
+            if (r.$hasBody()) return new Response(400, e.getMessage());
+            return failed(r, e);
+        } catch (Throwable e) {
+            return failed(r, e);
+        }
+    }
+
+    /// The client does not get to know what is wrong, because that can help an attacker.
+    private static Response failed(Request r, Throwable e) {
+        System.err.println("error while answering " + r.method + " " + r.path);
+        e.printStackTrace();
+        return new Response(500, "error in the server");
+    }
+
+    // ----- running -----
+
+    /// Starts to answer, in the background. The program goes on as long as the server does.
+    synchronized WebServer start() {
+        if (listener >= 0) throw new IllegalStateException("the server is running already");
+        if (routes.isEmpty()) throw new IllegalStateException("the server has no answers yet; add one with get(\"/\", request -> ...)");
+        int socket = Sockets.listen(host, wantedPort);
+        if (socket < 0) {
+            String why = Disk.reason(socket);
+            if (why.equals("Address already in use")) why = "another program uses it already";
+            if (why.equals("Permission denied")) why = "ports below 1024 are only for administrators";
+            if (why.equals("Cannot assign requested address")) why = "this computer has no such address";
+            throw new WebException("cannot serve on port " + wantedPort + " of " + host + ": " + why);
+        }
+        realPort = Sockets.port(socket);
+        poller = Sockets.check(Sockets.poller(), "cannot start the server");
+        bell = Sockets.check(Sockets.bell(), "cannot start the server");
+        Sockets.check(Sockets.watch(poller, socket, true, false, false), "cannot start the server");
+        Sockets.check(Sockets.watch(poller, bell, true, false, false), "cannot start the server");
+        listener = socket;
+        isStopping = false;
+        lastCleaned = System.nanoTime();
+        workers.clear();
+        for (int i = 0; i < threads; i++) workers.add(new Thread(() -> work(), "WebServer-" + (i + 1)));
+        for (Thread t : workers) t.start();
+        return this;
+    }
+
+    synchronized int port() { return realPort; }
+
+    /// Stops the server. What is being answered now is finished first.
+    void stop() {
+        List<Thread> all;
+        synchronized (this) {
+            if (listener < 0) return;
+            isStopping = true;
+            Sockets.ring(bell);
+            all = new ArrayList<>(workers);
+        }
+        // A handler can stop its own server.
+        if (!all.contains(Thread.currentThread())) for (Thread t : all) t.join();
+    }
+
+    /// Waits until the server stops.
+    void join() {
+        List<Thread> all;
+        synchronized (this) { all = new ArrayList<>(workers); }
+        for (Thread t : all) t.join();
+    }
+
+    private void work() {
+        int listener, bell;
+        synchronized (this) {
+            listener = this.listener;
+            bell = this.bell;
+        }
+        while (!isStopping) {
+            int ready = Sockets.wait(poller, 0);
+            if (ready < 0) {
+                // Nothing to do. Now is the time for what has been printed, because the program may never end.
+                System.out.flush();
+                ready = Sockets.wait(poller, 1000);
+            }
+            clean();
+            if (ready < 0 || ready == bell) continue;
+            if (ready == listener) {
+                welcome();
+                continue;
+            }
+            Connection c;
+            synchronized (connections) {
+                c = connections[ready];
+                if (c == null || c.isBusy) continue;
+                c.isBusy = true;
+            }
+            boolean isOpen = false;
+            try {
+                isOpen = attend(c);
+            } catch (Throwable e) {
+                e.printStackTrace();
+            }
+            synchronized (connections) {
+                c.isBusy = false;
+                c.lastUsed = System.nanoTime();
+                if (!isOpen || Sockets.watch(poller, c.socket, false, true, c.hasMoreToSend()) < 0) close(c);
+            }
+        }
+        // The last one turns off the light.
+        synchronized (this) {
+            workers.remove(Thread.currentThread());
+            if (!workers.isEmpty()) return;
+            synchronized (connections) {
+                for (Connection c : new ArrayList<>(connections.values())) close(c);
+            }
+            Disk.close(this.listener);
+            Disk.close(poller);
+            Disk.close(this.bell);
+            this.listener = -1;
+        }
+    }
+
+    private void welcome() {
+        int socket = Sockets.accept(listener);
+        if (socket < 0) {
+            // With too many open files, this would come again at once.
+            if (!Sockets.isLater(socket)) Thread.sleep(10);
+            return;
+        }
+        var c = new Connection(socket);
+        c.lastUsed = System.nanoTime();
+        synchronized (connections) {
+            connections[socket] = c;
+            if (Sockets.watch(poller, socket, true, true, false) < 0) close(c);
+        }
+    }
+
+    private void close(Connection c) {
+        connections.remove(c.socket);
+        Disk.close(c.socket);
+    }
+
+    private void clean() {
+        synchronized (connections) {
+            long now = System.nanoTime();
+            if (now - lastCleaned < 1_000_000_000L) return;
+            lastCleaned = now;
+            for (Connection c : new ArrayList<>(connections.values())) {
+                if (!c.isBusy && now - c.lastUsed > TIMEOUT * 1_000_000_000L) close(c);
+            }
+        }
+    }
+
+    /// Reads and writes as much as is possible without waiting. Returns false to close the connection.
+    private boolean attend(Connection c) {
+        if (c.hasMoreToSend()) {
+            if (!c.send()) return false;
+            if (c.hasMoreToSend()) return true;
+            if (c.isEnding) return c.isConfused && c.ignoreRest();
+        } else if (c.isIgnoring()) {
+            return c.ignoreRest();
+        } else if (!c.receive()) {
+            return false;
+        }
+        while (true) {
+            boolean isHead = false;
+            Response answer;
+            try {
+                Request r = c.next(maxBody);
+                if (r == null) return true;
+                isHead = r.method.equals("HEAD");
+                answer = answerTo(r);
+            } catch (BadRequest e) {
+                // Where the next request begins is not clear.
+                c.isEnding = true;
+                c.isConfused = true;
+                answer = new Response(e.status, e.getMessage());
+            }
+            if (isStopping) c.isEnding = true;
+            c.answer(answer, isHead);
+            if (!c.send()) return false;
+            if (c.hasMoreToSend()) return true;
+            if (c.isEnding) return c.isConfused && c.ignoreRest();
+        }
+    }
+}

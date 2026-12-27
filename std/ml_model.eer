@@ -33,6 +33,9 @@
         return classes == 0 ? predictValues(x) : mostLikely(predictProba(x));
     }
 
+    /// The same for a single row: `model.predict(70, 3)`.
+    double predict(double... features) { return predict(new Matrix(1, features.length, features))[0]; }
+
     /// Accuracy for classification, R2 for regression.
     double score(Matrix x, double[] y) {
         return classes == 0 ? Metrics.r2(y, predict(x)) : Metrics.accuracy(y, predict(x));

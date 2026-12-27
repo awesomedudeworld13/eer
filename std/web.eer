@@ -24,9 +24,7 @@ final class Web {
         if (!(seconds > 0)) throw new IllegalArgumentException("the timeout is " + seconds + " seconds");
         var lines = new StringBuilder();
         for (var h : headers.entrySet()) {
-            checkText(h.getKey(), "the name of a header");
-            checkText(h.getValue(), "the header " + h.getKey());
-            if (h.getKey().isEmpty() || h.getKey().contains(":")) throw new IllegalArgumentException("\"" + h.getKey() + "\" is no name of a header");
+            checkHeader(h.getKey(), h.getValue());
             // To libcurl, `Name:` means to leave it out, and `Name;` that it is empty.
             lines.append(h.getKey()).append(h.getValue().isBlank() ? ";" : ": " + h.getValue()).append('\n');
         }
@@ -41,6 +39,12 @@ final class Web {
         } finally {
             free(answer);
         }
+    }
+
+    static void checkHeader(String name, String value) {
+        checkText(name, "the name of a header");
+        checkText(value, "the header " + name);
+        if (name.isEmpty() || name.contains(":") || name.contains(" ")) throw new IllegalArgumentException("\"" + name + "\" is no name of a header");
     }
 
     /// A line break in a header would start another one.
@@ -124,7 +128,7 @@ final class Web {
 /// A web request got no answer, or one that says that something is wrong.
 @Package("eer") class WebException extends IOException {}
 
-/// The answer to a web request.
+/// The answer to a web request: what `fetch` gets, and what a `WebServer` gives.
 @Package("eer") final class Response {
     /// 200 if all is well, 404 if there is no such page, and so on.
     final int status;
@@ -132,6 +136,28 @@ final class Web {
     final String url;
     private final Map<String, String> headers;
     private final byte[] body;
+
+    /// An answer of your own server. The body is text, bytes, or any object, which then turns into JSON.
+    Response(int status, Object body = null, Map<String, String> headers = null) {
+        if (status < 200 || status > 599) throw new IllegalArgumentException("there is no status " + status);
+        Map<String, String> all = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        if (headers != null) {
+            for (var h : headers.entrySet()) {
+                Web.checkHeader(h.getKey(), h.getValue());
+                all.put(h.getKey(), h.getValue());
+            }
+        }
+        this.status = status;
+        this.url = "";
+        this.body = body == null ? new byte[0] : Web.bodyOf(body, all);
+        this.headers = all;
+    }
+    static Response html(String text) { return new Response(200, text, Map.of("Content-Type", "text/html; charset=utf-8")); }
+    static Response file(String path) { return new Response(200, readBytes(path), Map.of("Content-Type", HttpText.typeOf(path))); }
+    /// Sends the client on to another address.
+    static Response redirect(String url) { return new Response(303, null, Map.of("Location", url)); }
+
+    byte[] $body() { return body; }
 
     Response(int status, String url, Map<String, String> headers, byte[] body) {
         this.status = status;

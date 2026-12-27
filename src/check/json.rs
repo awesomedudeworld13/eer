@@ -45,8 +45,8 @@ impl<'a> Checker<'a> {
         for (file, module) in modules {
             let file = self.sources.file(*file);
             if !file.is_std {
-                // `fetch` turns objects into JSON.
-                self.uses_json |= ["toJson", "fetch"].iter().any(|f| file.text.contains(f));
+                // All of these turn objects into JSON.
+                self.uses_json |= ["toJson", "fetch", "serve", "WebServer", "Response"].iter().any(|f| file.text.contains(f));
                 names(&module.classes, &mut self.own_classes);
             }
         }

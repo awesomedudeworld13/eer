@@ -1,0 +1,151 @@
+// `WebServer`, asked by `fetch` in the same program.
+
+record Player(String name, int score = 1) {}
+
+void fails(() -> void job) {
+    try {
+        job();
+        print("no error");
+    } catch (Exception e) {
+        print(e.getClass().getSimpleName() + ":", e.getMessage());
+    }
+}
+
+String at = "";
+
+void show(String path, Object body = null, String method = null) {
+    var r = fetch(at + path, body, method);
+    print(r.status, r.header("content-type"), r.body().strip());
+}
+
+void main() {
+    var players = new ArrayList<Player>(List.of(new Player("Ada", 3)));
+    var server = new WebServer(port = 0, maxBody = 200_000);
+    server.get("/", r -> Response.html("<h1>Hello</h1>"));
+    server.get("/players", r -> players);
+    server.get("/players/{name}", r -> players.stream().filter(p -> p.name().equals(r["name"])).findFirst().orElse(null));
+    server.get("/players/best", r -> "the best");
+    server.post("/players", r -> {
+        Player p = fromJson(r);
+        players.add(p);
+        return new Response(201, p);
+    });
+    server.put("/players/{name}", r -> r.text().toUpperCase());
+    server.delete("/players/{name}", r -> new Response(204));
+    server.get("/add/{a}/{b}", r -> r["a"].toInt() + r["b"].toInt());
+    server.get("/kinds", r -> switch (r["kind"]) {
+        case "text" -> "Hello, wörld <script>";
+        case "json" -> "{\"a\": 1}";
+        case "bytes" -> new byte[] {65, 66};
+        case "map" -> Map.of("x", 1.5);
+        case "true" -> true;
+        case "empty" -> "";
+        case "string" -> new string("changeable");
+        default -> null;
+    });
+    server.post("/form", r -> r["first name"] + "|" + r["b"] + "|" + r["none"] + "|" + r.form().size());
+    server.post("/size", r -> r.bytes().length);
+    server.post("/json", r -> r.json()["deep"][1].toInt() + 1);
+    server.on("patch", "/any", r -> r.method + " " + r.path + " " + r.query);
+    server.get("/headers", r -> new Response(200, r.header("X-KEY"), Map.of("X-Back", "yes", "content-type", "text/odd", "Content-Length", "3")));
+    server.get("/moved", r -> Response.redirect("/players/Ada"));
+    server.get("/large", r -> "x".repeat(20_000_000));
+    server.get("/picture", r -> Response.file("tests/data/web/style.css"));
+    server.files("/static/", "tests/data/web");
+    server.start();
+    at = "http://localhost:" + server.port();
+
+    print("--- addresses");
+    show("/");
+    show("/players");
+    show("/players/Ada");
+    show("/players/best");
+    show("/players/Nobody");
+    show("/players/");
+    show("/nothing");
+    show("/add/2/40");
+    show("/add/2");
+    show("/players", method = "DELETE");
+    show("/any?b=2&a=1&b=3&c", method = "PATCH");
+
+    print("--- sending");
+    show("/players", new Player("Zoë Q", 5));
+    show("/players/Zo%C3%AB%20Q");
+    show("/players/Bob", "loud", "PUT");
+    show("/players/Bob", method = "DELETE");
+    show("/players", "{\"name\": 5}");
+    show("/players", "{\"name\": ");
+    show("/json", "{\"deep\": [1, 41]}");
+    print(fetch(at + "/form", "first+name=A%26B&b=%C3%A9&b=2", headers = Map.of("Content-Type", "application/x-www-form-urlencoded")).text());
+    show("/form", "first+name=x");
+    show("/size", new byte[200_000]);
+    show("/size", new byte[200_001]);
+    print(fetch(at + "/size", new byte[150_000], headers = Map.of("Transfer-Encoding", "chunked")).text());
+    print(fetch(at + "/size", new byte[150_000], headers = Map.of("Expect", "100-continue")).text());
+
+    print("--- answers");
+    for (String kind : List.of("text", "json", "bytes", "map", "true", "empty", "string", "none")) show("/kinds?kind=" + kind);
+    var r = fetch(at + "/headers", headers = Map.of("x-key", "secret"));
+    print(r.text(), r.header("x-back"), r.header("content-type"), r.header("content-length"));
+    r = fetch(at + "/moved");
+    print(r.url.equals(at + "/players/Ada"), r.text());
+    print(fetch(at + "/large").text().length());
+    r = fetch(at + "/players", method = "HEAD");
+    print(r.status, r.header("content-length").toInt() > 20, r.body().isEmpty());
+
+    print("--- files");
+    for (String path : List.of("", "/", "/index.html", "/style.css", "/sub", "/sub/", "/sub/index.html/", "/with%20space.txt",
+            "/none.txt", "/.env", "/.hidden/a.txt", "/%2e%2e/web/style.css", "/sub%2Findex.html", "/sub//index.html", "/%00")) show("/static" + path);
+    show("/picture");
+    show("/static/style.css", "x", "POST");
+
+    print("--- many at once");
+    print(multithread(300, i -> fetch(at + "/add/" + i + "/1").text().toInt()).stream().mapToInt(n -> n).sum());
+    server.stop();
+    try {
+        print(fetch(at, timeout = 2).status);
+    } catch (WebException e) {
+        print(e.getMessage().replace("" + server.port(), "PORT"));
+    }
+    server.stop();
+
+    print("--- several threads");
+    var counter = new AtomicInteger();
+    var both = new CountDownLatch(4);
+    var wide = new WebServer(0, threads = 4).otherwise(q -> {
+        both.countDown();
+        both.await();       // only goes on if four of them are here at the same time
+        return counter.incrementAndGet();
+    }).start();
+    String there = "http://localhost:" + wide.port() + "/";
+    List<Thread> clients = new ArrayList<>();
+    for (int i = 0; i < 4; i++) clients.add(new Thread(() -> { fetch(there).text(); }));
+    for (Thread t : clients) t.start();
+    for (Thread t : clients) t.join();
+    print(counter);
+    print(multithread(200, i -> fetch(there).text().toInt()).stream().distinct().count());
+    int port = wide.port();
+    fails(() -> { try { new WebServer(port).get("/", q -> 1).start(); } catch (WebException e) { throw new WebException(e.getMessage().replace("" + port, "PORT")); } });
+    wide.stop();
+    // Again on the same port, and stopped by a request.
+    WebServer last = new WebServer(port);
+    last.get("/stop", q -> { last.stop(); return "bye"; });
+    last.start();
+    print(fetch(there + "stop").text());
+    last.join();
+    print("stopped");
+
+    print("--- mistakes");
+    fails(() -> { new WebServer().start(); });
+    fails(() -> { new WebServer(70000); });
+    fails(() -> { new WebServer(host = "no.such.host.invalid").get("/", q -> 1).start(); });
+    fails(() -> { new WebServer().get("a", q -> 1); });
+    fails(() -> { new WebServer().get("/{a", q -> 1); });
+    fails(() -> { new WebServer().get("/{a}/{a}", q -> 1); });
+    fails(() -> { new WebServer().get("/{a}", q -> 1).get("/{b}", q -> 2); });
+    fails(() -> { new WebServer().get("/a", q -> 1).post("/a", q -> 2).get("/b", q -> 3).get("/a", q -> 2); });
+    fails(() -> { new WebServer().files("/", "no/such/folder"); });
+    fails(() -> { new Response(99); });
+    fails(() -> { new Response(200, "", Map.of("X-A", "1\nX-B: 2")); });
+    fails(() -> { Response.redirect("/a\r\nSet-Cookie: x"); });
+}

@@ -17,6 +17,8 @@ use std::sync::Mutex;
 
 #[path = "support/server.rs"]
 mod server;
+#[path = "support/raw.rs"]
+mod raw;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -145,6 +147,12 @@ fn programs() {
     check_all(files(&root().join("tests/run"), "eer"), transcript);
 }
 
+/// A web server has to put up with everything.
+#[test]
+fn raw_requests() {
+    raw::check(&root());
+}
+
 /// Programs of several files. Those with something expected are the main files.
 #[test]
 fn projects() {
@@ -257,7 +265,10 @@ fn guides_and_examples() {
         }
     }
     let reports = for_all(&programs, |file| {
-        let output = eer(&["run"], file);
+        let code = std::fs::read_to_string(file).unwrap();
+        // Such a server would run forever.
+        let is_endless = code.contains(" serve(") || code.contains("WebServer(") && !code.contains(".stop()");
+        let output = eer(&[if is_endless { "check" } else { "run" }], file);
         (output.code != Some(0)).then(|| format!("{}\n{}{}", file.display(), output.stdout, output.stderr))
     });
     assert!(reports.is_empty(), "\n{}", reports.join("\n"));

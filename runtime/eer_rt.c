@@ -17,6 +17,7 @@
 #include "hardware.c"
 #include "threads.c"
 #include "web.c"
+#include "sockets.c"
 
 /* ----- objects and arrays ----- */
 

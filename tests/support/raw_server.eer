@@ -1,0 +1,10 @@
+// Prints its port, and answers with what it understood. The test `raw_requests` asks it.
+void main() {
+    var server = new WebServer(port = 0, maxBody = 100_000);
+    server.get("/fails", r -> { int[] none = {}; return none[r["i"].toInt(0)]; });
+    server.get("/large", r -> "x".repeat(5_000_000));
+    server.get("/stop", r -> { server.stop(); return "bye"; });
+    server.otherwise(r -> r.method + " " + r.path + " " + r.query + " " + (r.bytes().length > 100 ? "" + r.bytes().length : r.text()) + " " + r.header("x-a"));
+    server.start();
+    print(server.port());
+}

@@ -1,0 +1,30 @@
+// A prediction for a single row is the same as for that row among others, also in several threads at once.
+void main() {
+    var csv = new StringBuilder("a,b,y\n");
+    for (int i = 0; i < 80; i++) csv.append(i % 9).append(',').append(i % 7).append(',').append((i % 9) * 2 + i % 7).append('\n');
+    Dataset numbers = Dataset.parse(csv.toString(), target = "y");
+    test(numbers, List.of(new LinearRegression(), new Lasso(), new DecisionTree(), new RandomForest(), new GradientBoost(),
+            new XGBoost(), new KNearest(), new NeuralNet()));
+    // Three classes.
+    Dataset classes = Dataset.parse(csv.toString().replaceAll(",(\\d+)\n", ",c$1\n").replaceAll("c\\d*([0-3])\n", "low\n")
+            .replaceAll("c\\d*([4-6])\n", "middle\n").replaceAll("c\\d+\n", "high\n"), target = "y");
+    print(classes.classes());
+    test(classes, List.of(new LogisticRegression(), new NaiveBayes(), new DecisionTree(), new RandomForest(), new GradientBoost(),
+            new XGBoost(), new KNearest(), new NeuralNet()));
+}
+
+void test(Dataset data, List<Model> models) {
+    for (Model m : models) {
+        m.fit(data);
+        double[] all = m.predict(data);
+        boolean isSame = true;
+        for (int i = 0; i < data.x.rows; i++) isSame &= abs(m.predict(data.x.row(i)) - all[i]) < 1e-9;
+        List<Boolean> many = multithread(2000, i -> abs(m.predict(data.x[i % 80, 0], data.x[i % 80, 1]) - all[i % 80]) < 1e-9);
+        print(m.getClass().getSimpleName(), isSame, many.stream().allMatch(b -> b));
+        try {
+            print(m.predict(1));
+        } catch (Exception e) {
+            print(e.getMessage());
+        }
+    }
+}

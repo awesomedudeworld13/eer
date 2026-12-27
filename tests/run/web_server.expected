@@ -1,0 +1,79 @@
+--- addresses
+200 text/html; charset=utf-8 <h1>Hello</h1>
+200 application/json [{"name":"Ada","score":3}]
+200 application/json {"name":"Ada","score":3}
+200 text/plain; charset=utf-8 the best
+404 text/plain; charset=utf-8 not found
+404 text/plain; charset=utf-8 not found
+404 text/plain; charset=utf-8 not found
+200 application/json 42
+404 text/plain; charset=utf-8 not found
+405 text/plain; charset=utf-8 this address is only for GET, POST
+200 text/plain; charset=utf-8 PATCH /any {b=2, a=1, c=}
+--- sending
+201 application/json {"name":"Zoë Q","score":5}
+200 application/json {"name":"Zoë Q","score":5}
+200 text/plain; charset=utf-8 LOUD
+204 null 
+400 text/plain; charset=utf-8 name should be text, but is 5
+400 text/plain; charset=utf-8 line 1, column 10: expected a value, but the text ends
+200 application/json 42
+A&B|é|null|2
+200 text/plain; charset=utf-8 null|null|null|0
+200 application/json 200000
+413 text/plain; charset=utf-8 the body is too large
+150000
+150000
+--- answers
+200 text/plain; charset=utf-8 Hello, wörld <script>
+200 application/json {"a": 1}
+200 application/octet-stream AB
+200 application/json {"x":1.5}
+200 application/json true
+200 text/plain; charset=utf-8 
+200 text/plain; charset=utf-8 changeable
+404 text/plain; charset=utf-8 not found
+secret yes text/odd 6
+true {"name":"Ada","score":3}
+20000000
+200 true true
+--- files
+200 text/html; charset=utf-8 <!doctype html><h1>Home</h1>
+200 text/html; charset=utf-8 <!doctype html><h1>Home</h1>
+200 text/html; charset=utf-8 <!doctype html><h1>Home</h1>
+200 text/css; charset=utf-8 h1 { color: red }
+200 text/html; charset=utf-8 <p>Sub</p>
+200 text/html; charset=utf-8 <p>Sub</p>
+404 text/plain; charset=utf-8 not found
+200 text/plain; charset=utf-8 spaces
+404 text/plain; charset=utf-8 not found
+404 text/plain; charset=utf-8 not found
+404 text/plain; charset=utf-8 not found
+404 text/plain; charset=utf-8 not found
+404 text/plain; charset=utf-8 not found
+404 text/plain; charset=utf-8 not found
+404 text/plain; charset=utf-8 not found
+200 text/css; charset=utf-8 h1 { color: red }
+405 text/plain; charset=utf-8 this address is only for GET
+--- many at once
+45150
+cannot connect to localhost:PORT
+--- several threads
+4
+200
+WebException: cannot serve on port PORT of localhost: another program uses it already
+bye
+stopped
+--- mistakes
+IllegalStateException: the server has no answers yet; add one with get("/", request -> ...)
+IllegalArgumentException: there is no port 70000
+WebException: cannot serve on port 8080 of no.such.host.invalid: this computer has no such address
+IllegalArgumentException: the address "a" has to begin with /
+IllegalArgumentException: "{a" in "/{a" should be like {name}
+IllegalArgumentException: "/{a}/{a}" has two {a}
+IllegalArgumentException: there is already an answer for GET /{b}
+IllegalArgumentException: there is already an answer for GET /a
+IllegalArgumentException: there is no folder "no/such/folder"
+IllegalArgumentException: there is no status 99
+IllegalArgumentException: the header X-A has a line break or another control character
+IllegalArgumentException: the header Location has a line break or another control character

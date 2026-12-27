@@ -150,6 +150,7 @@ unsafe {
 | Files | `Files.readString(Path.of("a.txt"))` | `readFile("a.txt")` ([more](docs/files.md)) |
 | JSON | a library such as Gson or Jackson | `toJson(player)`, `Player p = fromJson(text)` ([more](docs/json.md)) |
 | Web requests | `HttpClient`, `HttpRequest.newBuilder()`, `BodyHandlers` | `fetch("https://...").text()` ([more](docs/web.md)) |
+| A web server | `HttpServer`, `HttpExchange`, streams, or a framework | `serve(8080, request -> "Hello!")` ([more](docs/web-server.md)) |
 | Numbers from text | `Integer.parseInt(text)` | `text.toInt()`, or `text.toInt(0)` in case it is none ([more](docs/numbers.md#numbers-from-text)) |
 | Random numbers | `new Random().nextInt(6) + 1` | `random(1, 6)` ([more](docs/numbers.md#random-numbers)) |
 | All processors | `ExecutorService`, `parallelStream()` | `multithread(images, i -> resize(i));` ([more](docs/threads.md)) |
@@ -215,3 +216,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 22. [Programs with several files](docs/projects.md): classes of the same folder without an import, `import shapes.*;`, `import static`, and whole Java projects with packages
 - [x] 23. [JSON](docs/json.md): `toJson(player)` and `Player p = fromJson(text)`, for any class
 - [x] 24. [Web requests](docs/web.md): `fetch("https://...")`, which also sends and reads JSON
+- [x] 25. [A web server](docs/web-server.md): `serve(8080, request -> players)`, or a `WebServer` with several addresses

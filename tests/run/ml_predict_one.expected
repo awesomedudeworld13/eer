@@ -1,0 +1,33 @@
+LinearRegression true true
+the model was trained on 2 features, not 1
+Lasso true true
+the model was trained on 2 features, not 1
+DecisionTree true true
+the model was trained on 2 features, not 1
+RandomForest true true
+the model was trained on 2 features, not 1
+GradientBoost true true
+the model was trained on 2 features, not 1
+XGBoost true true
+the model was trained on 2 features, not 1
+KNearest true true
+the model was trained on 2 features, not 1
+NeuralNet true true
+the model was trained on 2 features, not 1
+3
+LogisticRegression true true
+the model was trained on 2 features, not 1
+NaiveBayes true true
+the model was trained on 2 features, not 1
+DecisionTree true true
+the model was trained on 2 features, not 1
+RandomForest true true
+the model was trained on 2 features, not 1
+GradientBoost true true
+the model was trained on 2 features, not 1
+XGBoost true true
+the model was trained on 2 features, not 1
+KNearest true true
+the model was trained on 2 features, not 1
+NeuralNet true true
+the model was trained on 2 features, not 1

@@ -24,6 +24,7 @@
     }
 
     static Json of(Json json) { return json == null ? new Json(NULL, null) : json; }
+    static Json of(Request request) { return request.json(); }
     static Json of(Response answer) { return answer.json(); }
     static Json of(CharSequence text) { return new JsonParser(text.toString()).read(); }
 
