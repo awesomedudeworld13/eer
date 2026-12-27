@@ -73,15 +73,23 @@
     }
     static <T> void shuffle(List<T> items) { Collections.shuffle(items, ThreadLocalRandom.current()); }
 
-    static int sum(int[] numbers) { int sum = 0; for (int x : numbers) sum += x; return sum; }
-    static long sum(long[] numbers) { long sum = 0; for (long x : numbers) sum += x; return sum; }
+    /// All numbers added up. If the result does not fit its type, that is an error, not a wrong number.
+    static int sum(int[] numbers) { long sum = 0; for (int x : numbers) sum += x; return total(sum); }
+    static long sum(long[] numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.total(); }
     static double sum(double[] numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
-    static int sum(Collection<int> numbers) { int sum = 0; for (int x : numbers) sum += x; return sum; }
-    static long sum(Collection<long> numbers) { long sum = 0; for (long x : numbers) sum += x; return sum; }
+    static int sum(Collection<int> numbers) { long sum = 0; for (int x : numbers) sum += x; return total(sum); }
+    static long sum(Collection<long> numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.total(); }
     static double sum(Collection<double> numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
-    static int sum(Collection<Integer> numbers) { int sum = 0; for (int x : numbers) sum += x; return sum; }
-    static long sum(Collection<Long> numbers) { long sum = 0; for (long x : numbers) sum += x; return sum; }
+    static int sum(Collection<Integer> numbers) { long sum = 0; for (int x : numbers) sum += x; return total(sum); }
+    static long sum(Collection<Long> numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.total(); }
     static double sum(Collection<Double> numbers) { double sum = 0; for (double x : numbers) sum += x; return sum; }
+    /// `sum(people, p -> p.age())` adds up all ages. The type of the numbers is that of the sum.
+    static <T, R extends Number> R sum(T[] items, (T) -> R number) { return sum(items.map(number)); }
+    static <T, R extends Number> R sum(Collection<T> items, (T) -> R number) { return sum(items.map(number)); }
+    private static int total(long sum) {
+        if ((int) sum != sum) throw new ArithmeticException("the sum " + sum + " does not fit an int; for a long, write sum(numbers, x -> (long) x)");
+        return (int) sum;
+    }
 
     /// The largest or smallest item. An empty list or array is an error.
     static <T extends Comparable<? super T>> T max(T[] items) { return best(items, (a, b) -> a.compareTo(b) > 0); }
@@ -254,5 +262,21 @@
     static <T extends Storable> T loadModel(String name, T into) {
         ModelFile.read(ModelStore.find(name)).into(into);
         return into;
+    }
+}
+
+/// Adds up longs. Only the result has to fit, not each step on the way.
+@Package("eer") struct LongSum {
+    private long sum = 0;
+    private long turns = 0;      // how often it went past the largest number, less how often past the smallest one
+
+    void add(long x) {
+        long next = sum + x;
+        if (((sum ^ next) & (x ^ next)) < 0) turns += x < 0 ? -1 : 1;
+        sum = next;
+    }
+    long total() {
+        if (turns != 0) throw new ArithmeticException("the sum does not fit a long; for a bigint, write `for (long x : numbers) sum += x;`");
+        return sum;
     }
 }

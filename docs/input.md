@@ -58,4 +58,32 @@ void main() {
 
 The same works with `String line`. Other types throw a `NoSuchElementException` at the end.
 
+## Lines of any length
+
+Contest problems often do not say how much is on a line. An array takes what is there, and `input()` for a number takes only that number, like `nextInt()`. So both can be on the same line:
+
+```java
+void main() {
+    int cases = input();                // 2
+    while (cases-- > 0) {
+        String name = inputWord();      // Ann 3 4 5
+        int[] scores = input();         // the rest of the line, here [3, 4, 5]
+        print(name, scores.length, sum(scores));
+    }
+    String line;                        // all other lines, until the end
+    while ((line = input()) != null) {
+        String[] words = line.split(" ");
+        print(words.length, "words");
+    }
+}
+```
+
+| The input has | Read it with |
+|---|---|
+| one number, maybe with more behind it | `int n = input();` |
+| a line of unknown length | `int[] row = input();` or `String[] words = input();` |
+| numbers until the end, on any lines | `Integer n; while ((n = input()) != null)` |
+| lines until the end | `String line; while ((line = input()) != null)` |
+| words until the end, on any lines | `String word; while ((word = inputWord()) != null)` |
+
 `Scanner` and `BufferedReader` exist as well and work as in Java. Use either them or `input()` in one program, because each of them reads ahead.

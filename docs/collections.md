@@ -84,6 +84,7 @@ void main() {
 void main() {
     int[] numbers = {3, 1, 2};
     print(sum(numbers), max(numbers), min(numbers));        // 6 3 1
+    print(sum(numbers, x -> x * x));                        // 14
     sort(numbers);
     reverse(numbers);
     print(numbers);                                         // [3, 2, 1]
@@ -96,6 +97,8 @@ void main() {
     print(max(2, 5, 3), min(4, 1.5, 3, 8));                 // 5 1.5
 }
 ```
+
+`sum` never gives a wrong number: a sum that is too large for its type throws an `ArithmeticException`. To add up `int`s as a `long`, write `sum(numbers, x -> (long) x)`. The `sum()` of a stream goes past the largest number without a word, as in Java.
 
 `map` and `filter` give a new list. For longer chains, `stream()` is there as in Java. Everything in `Math` can be called without `Math.` in front.
 

@@ -1,0 +1,15 @@
+// Lines of any length, and single numbers and words between them.
+void main() {
+    int cases = input();
+    while (cases-- > 0) {
+        String name = inputWord();
+        int[] scores = input();             // the rest of the line, however long
+        print(name, scores.length, sum(scores));
+    }
+    int a = input(), b = input();           // one number at a time
+    print(a * b);
+    String[] parts = input();
+    print(parts);
+    String line;
+    while ((line = input()) != null) print(line.split(" ").length, "words:", line);
+}

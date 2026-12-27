@@ -1,0 +1,9 @@
+2000000000 0 9223372036854775807 -9223372036854775808
+2000000000 1.0E9 2000000
+14
+73 3.5 73 4
+the sum 4000000001 does not fit an int; for a long, write sum(numbers, x -> (long) x)
+the sum -2147483649 does not fit an int; for a long, write sum(numbers, x -> (long) x)
+the sum does not fit a long; for a bigint, write `for (long x : numbers) sum += x;`
+the sum 4000000001 does not fit an int; for a long, write sum(numbers, x -> (long) x)
+4000000001

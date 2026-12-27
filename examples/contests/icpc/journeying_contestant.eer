@@ -80,7 +80,8 @@ void main() {
     long set = 0;
     from.walk(i -> { set += code[i]; sets.add(set); }, i -> set -= code[i]);
 
-    long all = sum(code);
+    long all = 0;
+    for (long c : code) all += c;   // may go past the largest number, as all of these sums
     long before = 0;                // the attractions up to 1
     int shortcuts = 0;              // from one of them past 1, to one that would come later
     var isBefore = new boolean[n];

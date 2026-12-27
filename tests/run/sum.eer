@@ -1,0 +1,19 @@
+// `sum` never gives a wrong number.
+record Person(String name, int age, double height) {}
+
+void main() {
+    int[] big = {2_000_000_000, 2_000_000_000, -2_000_000_000};
+    print(sum(big), sum(new int[0]), sum(new long[] {Long.MAX_VALUE, 5, -5}), sum(new long[] {Long.MIN_VALUE, -1, 1}));
+    print(sum(big, x -> (long) x), sum(big, x -> x / 2.0), sum(big, x -> x / 1000));
+    print(sum(List.of(1, 2, 3), x -> x * x));
+    var people = List.of(new Person("Ann", 31, 1.7), new Person("Bob", 42, 1.8));
+    int years = sum(people, p -> p.age());
+    double meters = sum(people, p -> p.height());
+    print(years, meters, sum(people, Person::age), sum(new String[] {"a", "bcd"}, s -> s.length()));
+    big[2] = 1;
+    try { print(sum(big)); } catch (ArithmeticException e) { print(e.getMessage()); }
+    try { print(sum(List.of(Integer.MIN_VALUE, -1))); } catch (ArithmeticException e) { print(e.getMessage()); }
+    try { print(sum(new long[] {Long.MAX_VALUE, 1})); } catch (ArithmeticException e) { print(e.getMessage()); }
+    try { print(sum(big, x -> x)); } catch (ArithmeticException e) { print(e.getMessage()); }
+    print(sum(big, x -> (long) x));
+}
