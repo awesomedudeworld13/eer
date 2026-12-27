@@ -140,7 +140,7 @@ impl<'a> Checker<'a> {
         let (mutated, hoisted) = (false, false);
         cx.locals.push(ir::Local { name, ty, cell: Some(cell), mutated, hoisted, shown: true });
         let is_final = name.as_str() == "this";
-        let span = Span::default();
+        let span = self.cell_spans[cell.0 as usize];
         cx.info.push(LocalInfo { is_final, loop_depth: 0, span, is_early: false, constant: None, alias: None, by_ref: false });
         cx.captures.push((cell, id));
         id
@@ -171,6 +171,7 @@ impl<'a> Checker<'a> {
         let cell = CellId(self.cells.len() as u32);
         local.cell = Some(cell);
         self.cells.push(ir::Cell { mutated: local.mutated });
+        self.cell_spans.push(self.fns[depth].info[id.0 as usize].span);
         cell
     }
 

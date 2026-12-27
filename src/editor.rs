@@ -6,18 +6,23 @@ use crate::diag::{place, quoted, units};
 use crate::lexer::{self, Kw, Tok, Token, P};
 use crate::source::SourceMap;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[derive(Debug)]
-enum Kind {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kind {
     Suggest,
     Explain,
     Call,
+    /// All places where the same thing is meant.
+    Uses,
+    /// The names that have a meaning, for tests.
+    Names,
+    /// What to change so that it is called like this.
+    Rename(String),
 }
 
 /// A question, as it stands on the command line.
 #[derive(Debug)]
 pub struct Request {
-    kind: Kind,
+    pub kind: Kind,
     line: usize,
     character: usize,
 }
@@ -36,14 +41,20 @@ impl Request {
             "suggest" => Kind::Suggest,
             "explain" => Kind::Explain,
             "call" => Kind::Call,
+            "names" => Kind::Names,
+            "uses" => Kind::Uses,
+            "rename" => Kind::Rename(String::new()),
             _ => return None,
         };
-        let request = Request { kind, line: parts.next()?.parse().ok()?, character: parts.next()?.parse().ok()? };
+        let mut request = Request { kind, line: parts.next()?.parse().ok()?, character: parts.next()?.parse().ok()? };
+        if let Kind::Rename(name) = &mut request.kind {
+            *name = parts.next()?.to_string();
+        }
         parts.next().is_none().then_some(request)
     }
 
     /// The place in the text, in bytes.
-    fn offset(&self, text: &str) -> usize {
+    pub fn offset(&self, text: &str) -> usize {
         let mut start = 0;
         for _ in 0..self.line {
             start += text[start..].find('\n').map_or(text.len() - start, |i| i + 1);
@@ -62,6 +73,7 @@ impl Request {
     pub fn attempts(&self, text: &str) -> Vec<Attempt> {
         let offset = self.offset(text);
         match self.kind {
+            Kind::Uses | Kind::Rename(_) | Kind::Names => Vec::new(),
             Kind::Explain => {
                 vec![Attempt { text: text.into(), question: Question::Explain, offset: offset as u32 }]
             }
@@ -85,6 +97,7 @@ impl Request {
     /// The answer in JSON. `text` is the one in the editor.
     pub fn answer(&self, text: &str, sources: &SourceMap, ask: Option<Ask>) -> String {
         match self.kind {
+            Kind::Uses | Kind::Rename(_) | Kind::Names => "null".into(),
             Kind::Suggest => suggestions(ask),
             Kind::Explain => match ask.and_then(|a| a.explanation) {
                 Some(e) => {

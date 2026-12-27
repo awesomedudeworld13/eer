@@ -95,6 +95,8 @@ pub struct FuncDecl {
     pub params: Vec<Param>,
     /// `None` for constructors.
     pub ret: Option<TypeExpr>,
+    /// What it says that it throws, which is not checked.
+    pub throws: Vec<TypeExpr>,
     /// `None` for abstract, interface and native functions.
     pub body: Option<Block>,
     pub mods: Modifiers,

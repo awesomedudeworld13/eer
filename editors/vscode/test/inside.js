@@ -3,6 +3,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const vscode = require('vscode');
+const { rename } = require('../extension');
 
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
@@ -111,6 +112,44 @@ const steps = {
         const help = await vscode.commands.executeCommand('vscode.executeSignatureHelpProvider', d.uri, new vscode.Position(0, 37), ',');
         assert.match(help.signatures[help.activeSignature].label, /substring\(int from, int to\)/);
         assert.strictEqual(help.activeParameter, 1);
+    },
+    async 'finding all uses'(at) {
+        const main = at('main.eer'), dog = at('Dog.eer');
+        const uses = async (uri, line, character) => {
+            const found = await vscode.commands.executeCommand('vscode.executeReferenceProvider', uri, new vscode.Position(line, character));
+            return found.map(l => `${path.basename(l.uri.fsPath)}:${l.range.start.line}`).sort();
+        };
+        assert.deepStrictEqual(await uses(main, 2, 16), ['Dog.eer:3', 'main.eer:2', 'main.eer:3']);
+        // Only the other file knows `main.eer`, but it is in the same folder.
+        assert.deepStrictEqual(await uses(dog, 3, 12), ['Dog.eer:3', 'main.eer:2', 'main.eer:3']);
+    },
+    async 'changing names'(at) {
+        const { token } = new vscode.CancellationTokenSource();
+        const main = await vscode.workspace.openTextDocument(at('main.eer'));
+        const before = [main.getText(), fs.readFileSync(at('Dog.eer').fsPath, 'utf8')];
+        const change = async (uri, line, character, name) => {
+            // The command for this makes a mess of changes that also give files new names.
+            const e = await rename(await vscode.workspace.openTextDocument(uri), new vscode.Position(line, character), name, token);
+            assert(await vscode.workspace.applyEdit(e));
+            for (const d of vscode.workspace.textDocuments) if (d.isDirty && !d.isUntitled) await d.save();
+        };
+        await change(main.uri, 2, 16, 'say');
+        await until('the new name', () => /\bsay\(/.test(fs.readFileSync(at('Dog.eer').fsPath, 'utf8')) && /\.say\(/.test(main.getText()));
+        await change(main.uri, 2, 16, 'speak');
+        // The file of a class gets the new name too.
+        const place = before[0].split('\n').findIndex(l => l.includes('new Dog'));
+        const column = before[0].split('\n')[place].indexOf('Dog');
+        await change(main.uri, place, column, 'Hound');
+        await until('the new file', () => fs.existsSync(at('Hound.eer').fsPath) && !fs.existsSync(at('Dog.eer').fsPath));
+        assert.match(main.getText(), /new Hound/);
+        await change(main.uri, place, column, 'Dog');
+        await until('the old file', () => fs.existsSync(at('Dog.eer').fsPath));
+        assert.deepStrictEqual([main.getText(), fs.readFileSync(at('Dog.eer').fsPath, 'utf8')], before);
+        await until('no mistakes', () => mistakes(main).length === 0);
+        await assert.rejects(change(main.uri, 2, 16, 'class'), /cannot be a name/);
+        const d = await vscode.workspace.openTextDocument({ language: 'eer', content: 'void main() { int a = 1, b = 2; print(a + b); }' });
+        await assert.rejects(change(d.uri, 0, 18, 'b'), /already/);
+        await assert.rejects(vscode.commands.executeCommand('vscode.prepareRename', d.uri, new vscode.Position(0, 34)), /standard library|Only a name/);
     },
     async 'the Run button'(at) {
         const d = await vscode.workspace.openTextDocument(at('main.eer'));

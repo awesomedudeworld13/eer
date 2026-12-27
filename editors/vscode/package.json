@@ -2,7 +2,7 @@
   "name": "eer",
   "displayName": "Eer",
   "description": "The Eer programming language: suggestions and mistakes while you type, a Run button and a debugger",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "publisher": "awesomedudeworld13",
   "private": true,
   "repository": { "type": "git", "url": "https://github.com/awesomedudeworld13/eer.git", "directory": "editors/vscode" },

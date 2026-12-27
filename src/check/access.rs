@@ -56,6 +56,9 @@ impl<'a> Checker<'a> {
         if let Ast::Field { base, name, .. } = &e.kind {
             // `Shape.super.describe()` picks one of several interfaces.
             if name.as_str() == "super" {
+                if let Some(path) = path_of(base) {
+                    self.note_type(&path, base.span);
+                }
                 return self.super_base(path_of(base), span);
             }
         }

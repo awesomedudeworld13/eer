@@ -39,11 +39,17 @@ impl<'a> Checker<'a> {
                 return Expr::error(span);
             }
         };
-        self.explain_type(path, t.span);
+        // A class inside that of `outer` can have the same name as another one.
+        if outer.is_none() {
+            self.explain_type(path, t.span);
+        }
         let found = match &outer {
             Some(o) => self.types.class_of(o.ty).and_then(|c| self.nested_type(c, path[0])),
             None => self.find_type(path),
         };
+        if let (Some(TypeName::Class(id, _)), true) = (found, outer.is_some()) {
+            self.note_use(t.span, self.class_templates[id.0 as usize].ast.name_span);
+        }
         if let Some(TypeName::Class(id, _)) = found {
             self.suggest_field_args(id, args);
             let (own, fields) = self.split_field_args(id, args);
@@ -289,7 +295,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn local_class(&mut self, decl: &Rc<ClassDecl>) {
         // The class can refer to itself, so its name is declared first.
         let id = ClassTemplateId(self.class_templates.len() as u32);
-        self.env.declare(decl.name, TypeName::Class(id, self.env.class));
+        self.env.declare(decl.name, decl.name_span, TypeName::Class(id, self.env.class));
         let env = self.env.clone();
         // Records, enums and interfaces do not belong to the code around them, as in Java.
         let is_class = decl.kind == ClassKind::Class;

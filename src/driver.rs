@@ -3,7 +3,8 @@
 use crate::build::{self, Options};
 use crate::check::{self, Ask, Program};
 use crate::diag::{self, Diagnostic};
-use crate::editor::Request;
+use crate::editor::{Kind, Request};
+use crate::uses;
 use crate::source::{SourceMap, Sym};
 use crate::lexer::{self, Kw, Tok, Token};
 use crate::{ast, codegen, parser};
@@ -37,6 +38,8 @@ pub struct Command {
     stdin: bool,
     /// Answers this question of an editor instead of looking for mistakes.
     ask: Option<Request>,
+    /// The folder with all files that may belong together.
+    root: Option<PathBuf>,
     /// Where the editor waits for the program to debug.
     socket: Option<PathBuf>,
 }
@@ -69,7 +72,7 @@ impl Command {
         if action == Action::Debug {
             (options.debug, options.level) = (true, 1);
         }
-        let (mut json, mut stdin, mut ask) = (false, false, None);
+        let (mut json, mut stdin, mut ask, mut root) = (false, false, None, None);
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "-o" => {
@@ -85,6 +88,9 @@ impl Command {
                 "--ask" if action == Action::Check => {
                     let question = args.next().and_then(|a| Request::parse(a));
                     ask = Some(question.ok_or("`--ask` needs a question like `suggest:3:10`")?);
+                }
+                "--root" if action == Action::Check => {
+                    root = Some(PathBuf::from(args.next().ok_or("`--root` needs a folder")?));
                 }
                 "-h" | "--help" => return Err(String::new()),
                 _ if arg.starts_with('-') => return Err(format!("there is no option `{arg}`")),
@@ -107,7 +113,7 @@ impl Command {
         if !file.exists() && file.extension().is_none() {
             return Err(format!("there is no command or file `{}`", file.display()));
         }
-        Ok(Command { action, file, args: args.cloned().collect(), output, options, json, stdin, ask, socket })
+        Ok(Command { action, file, args: args.cloned().collect(), output, options, json, stdin, ask, root, socket })
     }
 
     pub fn run(self) -> ExitCode {
@@ -120,7 +126,7 @@ impl Command {
             text = Some(typed);
         }
         if let Some(request) = &self.ask {
-            return match answer(&self.file, text, request) {
+            return match answer(&self.file, text, request, self.root.as_deref()) {
                 Ok(answer) => {
                     println!("{answer}");
                     ExitCode::SUCCESS
@@ -245,16 +251,16 @@ const STD: &[(&str, &str)] = &[
 
 /// The files of a program, in the order in which they have to be checked.
 #[derive(Default)]
-struct Files {
-    sources: SourceMap,
-    modules: Vec<(u32, ast::Module)>,
-    diags: Vec<Diagnostic>,
+pub struct Files {
+    pub sources: SourceMap,
+    pub modules: Vec<(u32, ast::Module)>,
+    pub diags: Vec<Diagnostic>,
     /// The folder of the main file.
     start: PathBuf,
-    /// What the main file holds, if it is not saved yet.
-    typed: Option<String>,
+    /// What is not saved yet.
+    changed: Changed,
     /// The files that were loaded, by their full paths.
-    seen: HashMap<PathBuf, u32>,
+    pub seen: HashMap<PathBuf, u32>,
     /// The files in every folder that was looked at: names without the ending, and paths.
     folders: HashMap<PathBuf, Vec<(Sym, PathBuf)>>,
 }
@@ -269,12 +275,44 @@ fn compile(file: &Path, typed: Option<String>) -> Result<(SourceMap, Option<Prog
     Ok((sources, program, diags))
 }
 
+/// What to read instead of the files, as they will be after a change.
+#[derive(Default, Clone)]
+pub struct Changed {
+    /// By their full paths.
+    pub texts: HashMap<PathBuf, String>,
+    /// Files that will have other names: the full paths now and then.
+    pub names: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Changed {
+    /// The full path that a file has now, or nothing if there is none any more.
+    fn path_of(&self, path: &Path) -> Option<PathBuf> {
+        let full = full_path(path);
+        match self.names.iter().find(|(_, new)| *new == full) {
+            Some((old, _)) => Some(old.clone()),
+            None => (!self.names.iter().any(|(old, _)| *old == full)).then_some(full),
+        }
+    }
+}
+
+/// The full path of a file, which does not have to be there.
+pub fn full_path(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| {
+        let folder = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
+        folder.join(path.file_name().unwrap_or_default())
+    })
+}
+
 /// Finds out for an editor what it wants to know about a program that may be full of mistakes.
-fn answer(file: &Path, typed: Option<String>, request: &Request) -> Result<String, String> {
+fn answer(file: &Path, typed: Option<String>, request: &Request, root: Option<&Path>) -> Result<String, String> {
     let text = match typed {
         Some(text) => text,
         None => std::fs::read_to_string(file).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?,
     };
+    if matches!(request.kind, Kind::Uses | Kind::Rename(_) | Kind::Names) {
+        return uses::answer(file, text, request, root);
+    }
     for attempt in request.attempts(&text) {
         let Files { sources, modules, .. } = read(file, Some(attempt.text))?;
         let main = modules.last().map_or(0, |m| m.0);
@@ -289,13 +327,18 @@ fn answer(file: &Path, typed: Option<String>, request: &Request) -> Result<Strin
 
 /// Reads the library, a program and the files that it needs.
 fn read(file: &Path, typed: Option<String>) -> Result<Files, String> {
-    let mut files = Files::default();
+    let mut changed = Changed::default();
+    changed.texts.extend(typed.map(|text| (full_path(file), text)));
+    read_changed(file, changed)
+}
+
+pub fn read_changed(file: &Path, changed: Changed) -> Result<Files, String> {
+    let mut files = Files { changed, ..Files::default() };
     for (name, text) in STD {
         let (id, module) = files.parse(name.to_string(), text.to_string(), true);
         files.modules.push((id, module));
     }
     files.start = file.parent().unwrap_or(Path::new("")).to_path_buf();
-    files.typed = typed;
     files.load(file, None)?;
     Ok(files)
 }
@@ -321,14 +364,15 @@ impl Files {
 
     /// Loads a file after the ones that it needs. With `class`, only if it declares that class.
     fn load(&mut self, file: &Path, class: Option<Sym>) -> Result<Option<u32>, String> {
-        let full = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+        let full = full_path(file);
         if let Some(id) = self.seen.get(&full) {
             return Ok(Some(*id));
         }
-        let text = match self.typed.take() {
-            Some(text) => text,
+        let place = self.changed.path_of(file).unwrap_or_else(|| file.to_path_buf());
+        let text = match self.changed.texts.get(&place) {
+            Some(text) => text.clone(),
             None => {
-                let bytes = std::fs::read(file).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
+                let bytes = std::fs::read(if place == full { file } else { &place }).map_err(|e| format!("cannot read `{}`: {e}", file.display()))?;
                 String::from_utf8(bytes).map_err(|_| format!("`{}` is not UTF-8 text", file.display()))?
             }
         };
@@ -386,7 +430,7 @@ impl Files {
         // `import a.B.C;` can also mean the class or the member C in the file a/B.eer.
         (1..=names.len()).rev().filter(|n| names[n - 1] != "*").find_map(|n| {
             let path = folder.join(names[..n].join("/"));
-            ENDINGS.iter().map(|e| path.with_extension(e)).find(|p| p.is_file()).map(|p| vec![p])
+            ENDINGS.iter().map(|e| path.with_extension(e)).find(|p| self.changed.path_of(p).is_some_and(|p| p.is_file())).map(|p| vec![p])
         })
     }
 
@@ -412,7 +456,10 @@ impl Files {
         let place = if folder.as_os_str().is_empty() { Path::new(".") } else { folder };
         let mut files: Vec<(Sym, PathBuf)> = Vec::new();
         for entry in std::fs::read_dir(place).into_iter().flatten().flatten() {
-            let path = folder.join(entry.file_name());
+            let mut path = folder.join(entry.file_name());
+            if let Some((_, new)) = self.changed.names.iter().find(|(old, _)| *old == full_path(&path)) {
+                path.set_file_name(new.file_name().unwrap_or_default());
+            }
             let is_program = path.extension().is_some_and(|e| ENDINGS.iter().any(|x| e == *x));
             if let Some(stem) = path.file_stem().and_then(|s| s.to_str()).filter(|_| is_program) {
                 files.push((Sym::new(stem), path));
@@ -426,7 +473,7 @@ impl Files {
     }
 }
 
-const ENDINGS: [&str; 2] = ["eer", "java"];
+pub const ENDINGS: [&str; 2] = ["eer", "java"];
 
 /// The names in a file.
 struct Mentioned {

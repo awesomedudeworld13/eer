@@ -686,6 +686,7 @@ impl<'a> Checker<'a> {
         if ast.type_params.is_empty() || ast.kind == ClassKind::Struct {
             return self.resolve_value_type(elem);
         }
+        self.explain_type(path, elem.span);
         let mut wanted = want;
         for _ in 0..dims {
             wanted = wanted.and_then(|w| self.types.elem(w));

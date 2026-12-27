@@ -53,6 +53,8 @@ function activate(context) {
         vscode.languages.registerCompletionItemProvider('eer', { provideCompletionItems: suggest }, '.', ':'),
         vscode.languages.registerHoverProvider('eer', { provideHover: explain }),
         vscode.languages.registerDefinitionProvider('eer', { provideDefinition: findDeclaration }),
+        vscode.languages.registerReferenceProvider('eer', { provideReferences: findUses }),
+        vscode.languages.registerRenameProvider('eer', { prepareRename, provideRenameEdits: rename }),
         vscode.languages.registerSignatureHelpProvider('eer', { provideSignatureHelp: showCall }, '(', ','),
     );
     checkAll();
@@ -231,10 +233,11 @@ function fixes(document, range, context) {
 // ----- help while writing -----
 
 /// Asks `eer` about a place. There is no answer if it is too old, or if nobody waits any more.
-function ask(question, document, position, token) {
+function ask(question, document, position, token, more = {}) {
     if (!vscode.workspace.isTrusted || !(document.uri.scheme === 'file' || document.isUntitled)) return undefined;
     return new Promise(done => {
-        const options = ['--ask', `${question}:${position.line}:${position.character}`];
+        const options = ['--ask', [question, position.line, position.character, ...(more.values || [])].join(':')];
+        if (more.root) options.push('--root', more.root);
         const child = callEer(document, options, (error, out) => {
             try {
                 done(error ? undefined : JSON.parse(out) || undefined);
@@ -304,10 +307,60 @@ async function explain(document, position, token) {
 async function findDeclaration(document, position, token) {
     const found = await ask('explain', document, position, token);
     if (!found || !found.declared) return undefined;
+    return new vscode.Location(uriIn(document, found.declared.file), rangeOf(found.declared));
+}
+
+/// The address of a file that is mentioned in an answer about a document.
+function uriIn(document, mentioned) {
     const { folder, name } = placeOf(document);
-    const file = path.resolve(folder, found.declared.file);
-    const uri = file === path.join(folder, name) ? document.uri : vscode.Uri.file(file);
-    return new vscode.Location(uri, rangeOf(found.declared));
+    const file = path.resolve(folder, mentioned);
+    return file === path.join(folder, name) ? document.uri : vscode.Uri.file(file);
+}
+
+/// Other programs in the folder that is open can use the same thing.
+function rootOf(document) {
+    const folder = document.isUntitled ? undefined : vscode.workspace.getWorkspaceFolder(document.uri);
+    return { root: folder && folder.uri.fsPath };
+}
+
+/// Files that `eer` only knows as they were saved.
+function otherUnsaved(document) {
+    return vscode.workspace.textDocuments.filter(d => d !== document && d.isDirty && !d.isUntitled && /\.(eer|java)$/.test(d.fileName));
+}
+
+async function findUses(document, position, context, token) {
+    const found = await ask('uses', document, position, token, rootOf(document));
+    if (!found) return undefined;
+    const unsaved = new Map(otherUnsaved(document).map(d => [d.uri.toString(), d]));
+    return found.uses
+        .filter(u => context.includeDeclaration || !u.isDeclaration)
+        .map(u => new vscode.Location(uriIn(document, u.file), rangeOf(u)))
+        .filter(l => {
+            const changed = unsaved.get(l.uri.toString());
+            return !changed || changed.getText(l.range) === found.name;
+        });
+}
+
+/// VS Code shows the message of an error next to the name.
+async function prepareRename(document, position, token) {
+    const found = await ask('uses', document, position, token);
+    if (!found) throw new Error('Only a name can be changed here.');
+    if (!found.isOwn) throw new Error(`\`${found.name}\` belongs to the standard library, so it has to keep its name.`);
+    return { range: rangeOf(found), placeholder: found.name };
+}
+
+async function rename(document, position, newName, token) {
+    const [unsaved] = otherUnsaved(document);
+    if (unsaved) throw new Error(`Save ${path.basename(unsaved.fileName)} first.`);
+    if (/[:\s]/.test(newName)) throw new Error(`\`${newName}\` cannot be a name.`);
+    const found = await ask('rename', document, position, token, { ...rootOf(document), values: [newName] });
+    if (!found) throw new Error('This name cannot be changed.');
+    if (found.error) throw new Error(found.error[0].toUpperCase() + found.error.slice(1) + '.');
+    const edit = new vscode.WorkspaceEdit();
+    for (const c of found.changes) edit.replace(uriIn(document, c.file), rangeOf(c), c.text);
+    // A file is called like the class in it.
+    for (const f of found.files) edit.renameFile(uriIn(document, f.from), uriIn(document, f.to));
+    return edit;
 }
 
 async function showCall(document, position, token) {
@@ -397,4 +450,4 @@ function connect() {
     });
 }
 
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, rename };

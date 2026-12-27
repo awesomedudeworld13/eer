@@ -154,6 +154,7 @@ impl<'a> Checker<'a> {
             }
             Ast::Name(name) => match self.find_name(*name, span)? {
                 Named::Alias(alias) => {
+                    self.note_reference(span, alias.span);
                     parts.extend(&alias.parts);
                     Some(alias.at(span))
                 }

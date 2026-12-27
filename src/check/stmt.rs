@@ -141,6 +141,9 @@ impl<'a> Checker<'a> {
                 StmtKind::Block(None, code)
             }
             Ast::Labeled(label, inner) => {
+                let at = Span { hi: span.lo + label.as_str().len() as u32, ..span };
+                self.labels.push((*label, at));
+                self.note_use(at, at);
                 if self.cx().targets.iter().any(|t| t.label == Some(*label)) {
                     self.error(span, format!("the label `{label}` is already in use here"));
                 }
@@ -443,6 +446,11 @@ impl<'a> Checker<'a> {
         span: Span,
         out: &mut Vec<Stmt>,
     ) {
+        if let Some((name, at)) = label {
+            if let Some((_, first)) = self.labels.iter().rfind(|l| l.0 == name) {
+                self.note_use(at, *first);
+            }
+        }
         let word = if is_break { "break" } else { "continue" };
         let cx = self.cx();
         let found = cx.targets.iter().rposition(|t| match label {

@@ -35,7 +35,7 @@ void main() {
 
 ### VS Code
 
-The [extension](editors/vscode/README.md) suggests what you can write next, underlines mistakes while you type, explains names under the mouse, and has a Run button and a [debugger](docs/debugger.md): stop at any line, go on step by step, and look at all variables. Download `eer.vsix` from the [newest version](https://github.com/awesomedudeworld13/eer/releases/tag/latest), and install it with "Extensions: Install from VSIX..." in the command palette, or in a terminal:
+The [extension](editors/vscode/README.md) suggests what you can write next, underlines mistakes while you type, explains names under the mouse, finds all uses of a name (Shift+F12), changes it everywhere (F2), and has a Run button and a [debugger](docs/debugger.md): stop at any line, go on step by step, and look at all variables. Download `eer.vsix` from the [newest version](https://github.com/awesomedudeworld13/eer/releases/tag/latest), and install it with "Extensions: Install from VSIX..." in the command palette, or in a terminal:
 
 ```sh
 gh release download latest -R awesomedudeworld13/eer -p eer.vsix
@@ -250,3 +250,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 28. Suggestions, explanations and help with calls while you type
 - [x] 29. [A debugger](docs/debugger.md): breakpoints with conditions, single steps, and all variables, also in lambdas and threads
 - [x] 30. [Contest problems](examples/contests/README.md): 34 from USACO, ICPC and UIL, with times and how each was checked
+- [x] 31. Finding all uses of a name, and changing it in all files without breaking anything

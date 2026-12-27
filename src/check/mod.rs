@@ -28,9 +28,11 @@ mod switch;
 mod text;
 mod synth;
 mod unsafe_code;
+mod uses;
 pub(crate) use unsafe_code::is_volatile;
 
 pub use ask::{Ask, Question, MARK};
+pub use uses::Uses;
 pub use class::Class;
 
 use self::resolve::Big;
@@ -109,6 +111,8 @@ pub(crate) struct Env {
 pub(crate) struct TypeNames {
     pub name: Sym,
     pub meaning: TypeName,
+    /// Where a type parameter is declared.
+    pub span: Span,
     pub next: Option<Rc<TypeNames>>,
 }
 
@@ -121,8 +125,8 @@ pub(crate) enum TypeName {
 }
 
 impl Env {
-    fn declare(&mut self, name: Sym, meaning: TypeName) {
-        self.names = Some(Rc::new(TypeNames { name, meaning, next: self.names.take() }));
+    fn declare(&mut self, name: Sym, span: Span, meaning: TypeName) {
+        self.names = Some(Rc::new(TypeNames { name, meaning, span, next: self.names.take() }));
     }
 }
 
@@ -279,6 +283,10 @@ pub struct Checker<'a> {
     global_decls: Vec<statics::GlobalDecl>,
     pub inits: Vec<ir::Init>,
     cells: Vec<ir::Cell>,
+    /// Where their variables are declared.
+    cell_spans: Vec<Span>,
+    /// The labels so far, and where they are.
+    labels: Vec<(Sym, Span)>,
     queue: VecDeque<FuncId>,
     /// Functions that only code that was tried out has used.
     dormant: HashSet<FuncId>,
@@ -391,6 +399,8 @@ pub fn check_and_ask(
         global_decls: Vec::new(),
         inits: Vec::new(),
         cells: Vec::new(),
+        cell_spans: Vec::new(),
+        labels: Vec::new(),
         queue: VecDeque::new(),
         dormant: HashSet::new(),
         twins: HashSet::new(),
@@ -429,6 +439,7 @@ pub fn check_and_ask(
     c.declare_near(&modules);
     c.find_special_classes();
     c.check_static_imports(&modules);
+    c.note_imports(&modules);
     let exported = c.check_all();
     let main = c.find_main();
     c.drain_queue();
@@ -775,7 +786,7 @@ impl<'a> Checker<'a> {
         let mut fallbacks = t.owner.map_or(Vec::new(), |owner| vec![Ty::OBJECT; self.open_args(owner)]);
         let first = fallbacks.len();
         for (i, p) in ast.type_params.iter().enumerate() {
-            env.declare(p.name, TypeName::Param(self.types.infer(first + i)));
+            env.declare(p.name, p.span, TypeName::Param(self.types.infer(first + i)));
             fallbacks.push(Ty::OBJECT);
         }
         let declared = fallbacks.len();
@@ -954,7 +965,7 @@ impl<'a> Checker<'a> {
         let Some(mut body) = ast.body.clone() else { return };
         let mut env = t.env.clone();
         for (p, ty) in ast.type_params.iter().zip(args) {
-            env.declare(p.name, TypeName::Param(*ty));
+            env.declare(p.name, p.span, TypeName::Param(*ty));
         }
         if Some(id) == self.special.make_json {
             body = self.reader_body(args[0], &mut env);

@@ -450,6 +450,7 @@ impl<'a> Checker<'a> {
                 all.is_broken = true;
                 return;
             };
+            self.note_use(e.span, constants.constants[i].span);
             value = Const::Int(i as i128);
             covers.push(Cover::Constant(c, i));
         } else {

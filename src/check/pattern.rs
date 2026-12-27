@@ -231,6 +231,7 @@ impl<'a> Checker<'a> {
             let to = self.resolve_type(t);
             return if to.is_error() { error } else { (to, self.class_for(to)) };
         }
+        self.explain_type(path, t.span);
         // `o instanceof Pair p`, without type arguments. In the class `Pair` itself, that
         // means one with the same ones.
         let mut level = self.env.class.filter(|_| written.is_empty());

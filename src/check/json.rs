@@ -254,7 +254,7 @@ impl<'a> Checker<'a> {
         let mut types = 0;
         let mut type_name = |ty: Ty| {
             types += 1;
-            env.declare(Sym::new(&format!("$T{types}")), TypeName::Param(ty));
+            env.declare(Sym::new(&format!("$T{types}")), Span::default(), TypeName::Param(ty));
             format!("$T{types}")
         };
         let own = type_name(ty);

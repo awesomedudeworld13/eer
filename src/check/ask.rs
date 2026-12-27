@@ -24,6 +24,8 @@ pub enum Question {
     },
     Explain,
     Call,
+    /// What all names mean.
+    Uses,
 }
 
 /// Something that could be written.
@@ -69,6 +71,7 @@ pub struct Ask {
     pub suggestions: Vec<Suggestion>,
     pub explanation: Option<Explanation>,
     pub signatures: Vec<Signature>,
+    pub uses: Uses,
     /// The size of the call that they belong to.
     width: u32,
 }
@@ -83,6 +86,7 @@ impl Ask {
             suggestions: Vec::new(),
             explanation: None,
             signatures: Vec::new(),
+            uses: Uses::default(),
             width: u32::MAX,
         }
     }
@@ -607,7 +611,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A class with the type arguments that it has if nobody says any.
-    fn usual_class(&mut self, id: ClassTemplateId) -> ClassId {
+    pub(crate) fn usual_class(&mut self, id: ClassTemplateId) -> ClassId {
         if self.class_templates[id.0 as usize].ast.type_params.is_empty() {
             return self.class_templates[id.0 as usize].raw;
         }
@@ -646,11 +650,12 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn explain_name(&mut self, name: Sym, at: Span) {
-        if !self.is_asked(at) {
+        if !self.is_asked(at) && !self.finds_uses() {
             return;
         }
         match self.find_name(name, at) {
             Some(names::Named::Local(id)) => self.explain_local(id, at),
+            Some(names::Named::Alias(alias)) if self.finds_uses() => self.note_reference(at, alias.span),
             Some(names::Named::Alias(alias)) => {
                 let place = alias.at(at);
                 let before = self.ask.take();
@@ -666,6 +671,8 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn explain_local(&mut self, id: LocalId, at: Span) {
+        let declared = self.cx().info[id.0 as usize].span;
+        self.note_use(at, declared);
         if self.is_asked(at) {
             let cx = self.cx();
             let (local, declared) = (&cx.locals[id.0 as usize], cx.info[id.0 as usize].span);
@@ -678,6 +685,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn explain_field(&mut self, owner: ClassId, index: u32, at: Span) {
+        self.note_use(at, self.class(owner).fields[index as usize].span);
         if self.is_asked(at) {
             let f = self.class(owner).fields[index as usize].clone();
             let class = self.class_template(owner).name.clone();
@@ -687,6 +695,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn explain_global(&mut self, id: GlobalId, at: Span) {
+        self.note_use(at, self.globals[id.0 as usize].span);
         if self.is_asked(at) {
             let g = &self.globals[id.0 as usize];
             let (text, span) = (format!("{} {}", self.show(g.ty), g.name), g.span);
@@ -696,6 +705,7 @@ impl<'a> Checker<'a> {
 
     /// The function that a call means. `ret` is what it gives in this call.
     pub(crate) fn explain_function(&mut self, id: TemplateId, ret: Option<Ty>, at: Span) {
+        self.note_use(at, self.template(id).ast.name_span);
         if self.is_asked(at) {
             let mut text = self.describe(id);
             let declared = self.signature(id).ret;
@@ -724,6 +734,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn explain_type(&mut self, path: &[Sym], at: Span) {
+        self.note_type(path, at);
         if self.is_asked(at) {
             if let Some(TypeName::Class(id, _)) = self.find_type(path) {
                 self.explain_class(id, at);
@@ -802,6 +813,14 @@ impl<'a> Checker<'a> {
         let (question, file) = (ask.question, ask.file);
         if question == Question::Explain {
             self.explain_declarations();
+        }
+        if question == Question::Uses {
+            for (id, file) in self.sources.files.iter().enumerate() {
+                if !file.is_std {
+                    self.check_generic(id as u32);
+                }
+            }
+            return self.finish_uses();
         }
         if !self.ask.as_ref().unwrap().is_answered {
             self.check_generic(file);

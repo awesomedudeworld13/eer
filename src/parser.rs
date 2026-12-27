@@ -443,7 +443,7 @@ impl Parser {
             if name == class_name && next == Tok::P(P::LParen) {
                 let name_span = self.bump().span;
                 let params = self.params(false)?;
-                self.throws()?;
+                let throws = self.throws()?;
                 let body = Some(self.block()?);
                 return Ok(Member::Func(Rc::new(FuncDecl {
                     kind: FuncKind::Constructor,
@@ -452,6 +452,7 @@ impl Parser {
                     type_params,
                     params,
                     ret: None,
+                    throws,
                     body,
                     mods,
                 })));
@@ -472,6 +473,7 @@ impl Parser {
                     type_params,
                     params: Vec::new(),
                     ret: None,
+                    throws: Vec::new(),
                     body,
                     mods,
                 })));
@@ -584,7 +586,7 @@ impl Parser {
         name_span: Span,
     ) -> PResult<Member> {
         let params = self.params(mods.is_native)?;
-        self.throws()?;
+        let throws = self.throws()?;
         let body = if self.at(P::LBrace) {
             Some(self.block()?)
         } else if self.eat(P::Arrow) {
@@ -613,20 +615,22 @@ impl Parser {
             type_params,
             params,
             ret,
+            throws,
             body,
             mods,
         })))
     }
 
     /// `throws A, B` is accepted for Java's sake. Eer does not check it.
-    fn throws(&mut self) -> PResult<()> {
+    fn throws(&mut self) -> PResult<Vec<TypeExpr>> {
+        let mut types = Vec::new();
         if self.eat_kw(Kw::Throws) {
-            self.ty()?;
+            types.push(self.ty()?);
             while self.eat(P::Comma) {
-                self.ty()?;
+                types.push(self.ty()?);
             }
         }
-        Ok(())
+        Ok(types)
     }
 
     fn operator_name(&mut self) -> PResult<(Sym, Span)> {

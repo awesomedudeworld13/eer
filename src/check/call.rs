@@ -665,6 +665,9 @@ impl<'a> Checker<'a> {
             let ret = ret.unwrap_or_else(|| self.signature(found[0]).ret);
             self.failed = self.types.class_of(ret);
         }
+        if let Some(m) = &matched {
+            self.note_arguments(m.id, args);
+        }
         matched
     }
 

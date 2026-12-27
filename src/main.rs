@@ -13,6 +13,7 @@ mod memory;
 mod parser;
 mod source;
 mod types;
+mod uses;
 
 use std::process::ExitCode;
 
@@ -35,7 +36,9 @@ Options, given before the file:
   --json               for `check`: print the mistakes as JSON, for editors
   --stdin              for `check`: the text of the file comes from the standard input
   --ask <question>     for `check`: answer an editor instead, as JSON. The question is one of
-                       suggest:3:10, explain:3:10 and call:3:10; both numbers begin at 0
+                       suggest:3:10, explain:3:10, call:3:10, uses:3:10 and
+                       rename:3:10:newName; both numbers begin at 0
+  --root <folder>      for `uses` and `rename`: where other files may be (default: that of the file)
   --native             use every instruction this computer has (default for `run`)
   -h, --help           show this text
   -V, --version        show the version

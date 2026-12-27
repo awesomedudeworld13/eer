@@ -358,6 +358,7 @@ impl<'a> Checker<'a> {
         if let TypeExprKind::Named { path, args } = &t.kind {
             if let (true, Some(TypeName::Param(ty))) = (args.is_empty(), self.find_type(path)) {
                 if self.types.is_any(ty) {
+                    self.explain_type(path, t.span);
                     self.used_any = true;
                     return ty;
                 }
@@ -723,7 +724,7 @@ impl<'a> Checker<'a> {
         let mut env = t.env.clone();
         let args = args[declared - t.ast.type_params.len()..declared].to_vec();
         for (p, a) in t.ast.type_params.iter().zip(&args) {
-            env.declare(p.name, TypeName::Param(*a));
+            env.declare(p.name, p.span, TypeName::Param(*a));
         }
         (args, env)
     }

@@ -5,6 +5,7 @@
 //! - `tests/tables/*.eer`: where the garbage collector finds references is in `*.expected`.
 //! - `tests/java/**/*.java`: valid Java programs; `*.out` holds what the real Java printed.
 //!   `tests/java/pending.txt` lists the ones that Eer cannot run yet.
+//! - `NAMES`: programs in which an editor finds all uses of a name, and changes it.
 //! - `docs/*.md`, `examples/**/*.eer`: these programs only have to run without an error. If there
 //!   is an `*.expected`, they have to print that.
 //!
@@ -75,7 +76,7 @@ fn eer(args: &[&str], file: &Path) -> Output {
 }
 
 /// Runs `test` on each file, several at a time, and collects what it reports.
-fn for_all(files: &[PathBuf], test: impl Fn(&Path) -> Option<String> + Sync) -> Vec<String> {
+fn for_all<T: Sync>(files: &[T], test: impl Fn(&T) -> Option<String> + Sync) -> Vec<String> {
     let next = AtomicUsize::new(0);
     let reports = Mutex::new(Vec::new());
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
@@ -202,11 +203,15 @@ fn mistakes_for_editors() {
 
 /// What `eer check --ask` answers for the place of `|` in a text.
 fn ask(question: &str, text: &str) -> String {
+    ask_with(question, text, "")
+}
+
+fn ask_with(question: &str, text: &str, more: &str) -> String {
     let (before, after) = text.split_once('|').unwrap();
     let line = before.matches('\n').count();
     let character = before.rsplit('\n').next().unwrap().encode_utf16().count();
     let mut child = Command::new(env!("CARGO_BIN_EXE_eer"))
-        .args(["check", "--ask", &format!("{question}:{line}:{character}"), "--stdin", "no/such/file.eer"])
+        .args(["check", "--ask", &format!("{question}:{line}:{character}{more}"), "--stdin", "no/such/file.eer"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -297,6 +302,185 @@ fn suggestions_for_editors() {
         let answer = ask("call", &program(code));
         assert!(answer.contains(wanted), "`{code}`: {answer}");
     }
+}
+
+/// Programs in which one thing is marked as `[name]`, wherever it is meant.
+const NAMES: &[&str] = &[
+    // Variables, also in lambdas, references and loops. Others can have the same name.
+    "void main() { int [n] = 1; Runnable r = () -> print([n]); { int m = [n]; } r.run(); } void f(int n) { print(n); }",
+    "void main() { int n = 1; { print(n); } } void f(int [n]) { Fn: for (;;) { print([n]); break Fn; } }",
+    "void main() { [out]: for (;;) { for (;;) { break [out]; } } int out = 1; }",
+    "void main() { var l = List.of(1); l.map([x] -> l.map(y -> [x] + y)); l.map(x -> x); }",
+    "void main() { int[] a = {1}; auto& [first] = a[0]; [first] = 2; Runnable r = () -> print([first]); }",
+    "class P { int n; } void main() { var p = new P(); auto& [n] = p.n; [n]++; print(p.n); }",
+    "void main() { Object o = 1; if (o instanceof Integer [i] && [i] > 0) print([i]); }",
+    // Methods with the ones that they override, but not other versions.
+    "interface A { int [size](); } class B implements A { public int [size]() { return 1; } int size(int x) { return x; } }
+     class C extends B { public int [size]() { return super.[size]() + size(2); } }
+     class D { int size() { return 1; } } void main() { A a = new C(); print(a.[size](), new D().size()); }",
+    "interface Shape<T> { T [grow](T by); } class S implements Shape<Integer> { public Integer [grow](Integer b) { return b; } }
+     void main() { Shape<Integer> s = new S(); s.[grow](1); new S().[grow](2); Shape<String> t = new Shape<>() {
+     public String [grow](String x) { return x; } }; }",
+    // A lambda has no name of its own.
+    "interface F { int [go](int x); } void main() { F f = x -> x; print(f.[go](1)); F g = f::[go]; }",
+    "record P(int [age], int x) { P { [age] = 1; } int twice() { return [age] * 2 + this.[age]; } }
+     void main() { var p = new P(1, 2); print(p.[age]()); List.of(p).map(P::[age]).sum(); if (p instanceof P(int age, int x)) print(age); }",
+    "record P(int [age]) { public int [age]() { return this.[age]; } } void main() { new P([age] = 1).[age](); }",
+    // A field and what the compiler makes of it.
+    "class Dog { String [name]; int age; } void main() { var d = new Dog([name] = \"x\", age = 1); d.[name] = \"a\"; }",
+    "class Dog { String [name]; Dog(String name) { this.[name] = name; } } void main() { new Dog(name = \"a\").[name] = \"\"; }",
+    "class Dog { String name; Dog(String [name]) { this.name = [name]; } } void main() { new Dog([name] = \"a\").name = \"\"; }",
+    "void f(int a, int [b] = 2) { print([b]); } void main() { f(1, [b] = 3); f(1); int b = 1; }",
+    // Classes.
+    "class [Dog] { [Dog]() {} [Dog](int x) { this(); } static int n; } void main() { [Dog] d = new [Dog](1); Object o = d;
+     List<[Dog]> l = new ArrayList<[Dog]>(); print(o instanceof [Dog], [Dog].n, [Dog].class); Supplier<[Dog]> s = [Dog]::new; var a = new [Dog][3]; }",
+    "class [Box]<T> { T v; [Box](T v) { this.v = v; } <R> [Box]<R> with(R r) { return new [Box]<>(r); } }
+     void main() { print(new [Box]<Integer>(1).with(\"a\").v); }",
+    "class Tree<T> { class [Node] { T v; } [Node] root; } void main() { var t = new Tree<Integer>(); var m = t.new [Node](); }",
+    "sealed interface S permits [A], B {} record [A](int x) implements S {} record B() implements S {}
+     void main() { S s = new [A](1); print(switch (s) { case [A](int x) -> x; case B b -> 0; }); }",
+    "class [Wrong] extends Exception {} void f() throws [Wrong] { throw new [Wrong](); } void main() { try { f(); } catch ([Wrong] e) {} }",
+    "class Box<[T]> { [T] v; [T] get() { List<[T]> l; return v; } <T> T id(T x) { return x; } } void main() {}",
+    "<[T] extends Comparable<[T]>> [T] best(List<[T]> l) { [T] b = l.get(0); return b; } void main() { best(List.of(1)); }",
+    // Constants.
+    "enum C { [RED], BLUE; C next() { return this == [RED] ? BLUE : [RED]; } } void main() { C c = C.[RED];
+     switch (c) { case [RED] -> print(1); default -> print(2); } }",
+    "static final int [MAX] = 3; void main() { int[] a = new int[[MAX]]; switch (3) { case [MAX]: print([MAX]); } }",
+    "@Symbol(\"abs\") native int [positive](int x); void main() { print([positive](-1)); }",
+    // Functions that nothing calls are read too.
+    "<T> void f(T x) { [g](x); } void [g](Object o) {} void main() { [g](1); Runnable r = () -> [g](2); }",
+];
+
+struct Name {
+    file: String,
+    line: usize,
+    character: usize,
+}
+
+/// The files without the marks, and where the marks are.
+fn without_marks(texts: &[(&str, &str)]) -> (Vec<(String, String)>, Vec<Name>) {
+    let mut names = Vec::new();
+    let mut files = Vec::new();
+    for (file, marked) in texts {
+        let mut text = String::new();
+        let mut rest = *marked;
+        while let Some(at) = rest.find('[') {
+            text.push_str(&rest[..at]);
+            rest = &rest[at + 1..];
+            let word = rest.split(']').next().unwrap();
+            // Arrays use the same brackets.
+            if word.is_empty() || !word.chars().all(char::is_alphabetic) {
+                text.push('[');
+                continue;
+            }
+            let line = text.matches('\n').count();
+            let character = text.rsplit('\n').next().unwrap().encode_utf16().count();
+            names.push(Name { file: file.to_string(), line, character });
+            text.push_str(word);
+            rest = &rest[word.len() + 1..];
+        }
+        files.push((file.to_string(), text + rest));
+    }
+    (files, names)
+}
+
+/// Asks about a name in real files.
+fn ask_in(folder: &Path, question: &str, name: &Name, more: &str) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_eer"))
+        .args(["check", "--ask", &format!("{question}:{}:{}{more}", name.line, name.character), "--root", ".", &name.file])
+        .current_dir(folder)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// The places in an answer.
+fn places(answer: &str) -> Vec<String> {
+    let mut found: Vec<String> = answer
+        .split("{\"file\":\"")
+        .skip(1)
+        .map(|part| {
+            let (file, rest) = part.split_once('"').unwrap();
+            let start = rest.split_once("\"start\":{").unwrap().1.split_once('}').unwrap().0;
+            format!("{}:{start}", file.trim_start_matches("./"))
+        })
+        .collect();
+    found.sort();
+    found
+}
+
+/// All marked names mean the same thing, and nothing else does.
+fn check_names(texts: &[(&str, &str)]) -> Result<String, String> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!("eer-names-{}-{number}", std::process::id()));
+    let (files, names) = without_marks(texts);
+    for (file, text) in &files {
+        let path = folder.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let show = |n: &Name| format!("{}:\"line\":{},\"character\":{}", n.file, n.line, n.character);
+    let mut wanted: Vec<String> = names.iter().map(show).collect();
+    wanted.sort();
+    let mut result = Ok(String::new());
+    for name in &names {
+        let uses = places(&ask_in(&folder, "uses", name, ""));
+        let answer = ask_in(&folder, "rename", name, ":zebra");
+        if uses != wanted {
+            result = Err(format!("from {}: {uses:?} instead of {wanted:?}", show(name)));
+        } else if places(&answer) != wanted {
+            result = Err(format!("from {}: {answer}", show(name)));
+        } else {
+            result = result.map(|_| answer);
+        }
+        if result.is_err() {
+            break;
+        }
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+    result
+}
+
+/// "Find all uses" and "rename".
+#[test]
+fn uses_of_names() {
+    let failures = for_all(NAMES, |text| check_names(&[("a.eer", text)]).err().map(|e| format!("{text}\n{e}")));
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+
+    // Files that only belong together through a third one, and folders.
+    let main = "import shapes.*;\nimport static tools.Maths.[twice];\nvoid main() { print(new Circle([twice](2)).area()); }";
+    let maths = "class Maths { static int [twice](int x) { return 2 * x; } }";
+    let circle = "import tools.Maths;\nrecord Circle(int r) { int area() { return Maths.[twice](r); } }";
+    let other = "void main() { int twice = 1; print(twice); }";
+    check_names(&[("main.eer", main), ("tools/Maths.eer", maths), ("shapes/Circle.eer", circle), ("other.eer", other)]).unwrap();
+    // The file is called like the class.
+    let main = "import tools.[Maths];\nvoid main() { print([Maths].two()); }";
+    let second = "import tools.*;\nvoid main() { print([Maths].two()); }";
+    let answer = check_names(&[("main.eer", main), ("tools/Maths.eer", "class [Maths] { static int two() { return 2; } }"), ("b.eer", second)]);
+    let answer = answer.unwrap();
+    assert!(answer.contains("tools/Maths.eer\",\"to\":") && answer.contains("tools/zebra.eer\"}]"), "{answer}");
+
+    // What cannot be changed, and why.
+    let cases = [
+        ("void main() { int a|b = 1; int c = 2; print(ab, c); }", "c", "`c` is already declared"),
+        ("void main() { int a|b = 1; }", "class", "`class` cannot be a name"),
+        ("void main() { int a|b = 1; }", "a+b", "cannot be a name"),
+        ("void main() { print(\"a\".len|gth()); }", "size", "belongs to the standard library"),
+        ("class A { public String to|String() { return \"\"; } } void main() {}", "text", "belongs to the standard library"),
+        ("void ma|in() {}", "start", "programs begin with `main`"),
+        ("unsafe native int a|bs(int x); void main() {}", "positive", "`abs` is the name of a function in C"),
+        // It would still compile.
+        ("int size = 1; void main() { int n|ew1 = 2; print(size); }", "size", "`size` would mean something else"),
+        ("class A { int f(Object o) { return 1; } int g|2(int o) { return 2; } } void main() { new A().f(1); }", "f", "`f` would mean something else"),
+        ("class A { int f() { return 1; } } class B extends A { int g|2() { return 2; } } void main() { new B().f(); }", "f", "would mean something else"),
+    ];
+    for (text, name, wanted) in cases {
+        let answer = ask_with("rename", text, &format!(":{name}"));
+        assert!(answer.contains("\"error\"") && answer.contains(wanted), "{text}: {answer}");
+    }
+    assert_eq!(ask("uses", "void main() { print(| 1); }").trim(), "null");
 }
 
 /// Steps through programs like an editor does, and looks at all variables on the way. They still

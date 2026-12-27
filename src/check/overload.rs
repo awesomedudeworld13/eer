@@ -39,6 +39,7 @@ pub(crate) struct Before {
     assigned: usize,
     depth: usize,
     is_guess: bool,
+    uses: usize,
 }
 
 impl<'a> Checker<'a> {
@@ -56,6 +57,7 @@ impl<'a> Checker<'a> {
             assigned: self.cx().assigned.len(),
             depth: self.fns.len(),
             is_guess: std::mem::take(&mut self.is_guess),
+            uses: self.ask.as_ref().map_or(0, |a| a.uses.found.len()),
         }
     }
 
@@ -76,6 +78,9 @@ impl<'a> Checker<'a> {
         self.cx().flow = before.flow;
         self.cx().assigned.truncate(before.assigned);
         self.is_guess = before.is_guess;
+        if let Some(ask) = &mut self.ask {
+            ask.uses.undo(before.uses);
+        }
     }
 
     pub(crate) fn keep(&mut self, before: Before) {
