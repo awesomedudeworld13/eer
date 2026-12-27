@@ -435,9 +435,9 @@
     int size() { return items.size(); }
     boolean contains(T item) { return items.contains(item); }
     Iterator<T> iterator() { return new FixedWalk<T>(items.iterator()); }
-    boolean remove(T item) { throw new UnsupportedOperationException(); }
-    boolean removeIf(Predicate<? super T> test) { throw new UnsupportedOperationException(); }
-    void clear() { throw new UnsupportedOperationException(); }
+    boolean remove(T item) { throw Failure.fixedMap(); }
+    boolean removeIf(Predicate<? super T> test) { throw Failure.fixedMap(); }
+    void clear() { throw Failure.fixedMap(); }
     String toString() { return items.toString(); }
 }
 @Package("java.util") final class FixedWalk<T> implements Iterator<T> {
@@ -456,12 +456,12 @@
 
     int size() { return items.size(); }
     T get(int index) { return items.get(index); }
-    void sort(Comparator<? super T> order) { throw new UnsupportedOperationException(); }
-    void replaceAll(UnaryOperator<T> change) { throw new UnsupportedOperationException(); }
-    boolean removeIf(Predicate<? super T> test) { throw new UnsupportedOperationException(); }
-    boolean remove(T item) { throw new UnsupportedOperationException(); }
-    void clear() { throw new UnsupportedOperationException(); }
-    boolean addAll(Collection<? extends T> items) { throw new UnsupportedOperationException(); }
+    void sort(Comparator<? super T> order) { throw Failure.fixedList(); }
+    void replaceAll(UnaryOperator<T> change) { throw Failure.fixedList(); }
+    boolean removeIf(Predicate<? super T> test) { throw Failure.fixedList(); }
+    boolean remove(T item) { throw Failure.fixedList(); }
+    void clear() { throw Failure.fixedList(); }
+    boolean addAll(Collection<? extends T> items) { throw Failure.fixedList(); }
     Iterator<T> iterator() { return new FixedWalk<T>(items.iterator()); }
 }
 @Package("java.util") final class FixedMap<K, V> extends AbstractMap<K, V> {
@@ -471,9 +471,9 @@
     int size() { return map.size(); }
     Nullable<V> get(K key) { return map.get(key); }
     boolean containsKey(K key) { return map.containsKey(key); }
-    Nullable<V> remove(K key) { throw new UnsupportedOperationException(); }
-    Nullable<V> putIfAbsent(K key, V value) { throw new UnsupportedOperationException(); }
-    void clear() { throw new UnsupportedOperationException(); }
+    Nullable<V> remove(K key) { throw Failure.fixedMap(); }
+    Nullable<V> putIfAbsent(K key, V value) { throw Failure.fixedMap(); }
+    void clear() { throw Failure.fixedMap(); }
     Set<K> keySet() { return new FixedSet<K>(map.keySet()); }
     Collection<V> values() { return new FixedCollection<V>(map.values()); }
     Set<Map.Entry<K, V>> entrySet() { return new FixedSet<Map.Entry<K, V>>(map.entrySet()); }

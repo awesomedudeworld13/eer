@@ -222,7 +222,10 @@ class IllegalThreadStateException extends IllegalArgumentException {}
 class NegativeArraySizeException extends RuntimeException {}
 class NullPointerException extends RuntimeException {}
 class SecurityException extends RuntimeException {}
-class UnsupportedOperationException extends RuntimeException {}
+class UnsupportedOperationException extends RuntimeException {
+    /// What to do instead. The message stays empty, as in Java.
+    String advice;
+}
 class IndexOutOfBoundsException extends RuntimeException {
     IndexOutOfBoundsException() {}
     IndexOutOfBoundsException(String message) { super(message); }
@@ -329,7 +332,42 @@ final class Failure {
 
     /// Nobody caught this exception, so the program ends.
     @Export("eer_uncaught")
-    static void uncaught(Throwable exception) { exception.printStackTrace(); }
+    static void uncaught(Throwable exception) {
+        exception.printStackTrace();
+        // A cause may lead back to where it began.
+        for (int i = 0; exception != null && i < 20; i++, exception = exception.getCause()) {
+            String advice = null;
+            if (exception instanceof UnsupportedOperationException e) advice = e.advice;
+            else if (exception instanceof ConcurrentModificationException && exception.getMessage() == null) {
+                advice = "something was added or removed while a loop went over it; "
+                    + "use `removeIf`, or go over a copy, such as `new ArrayList<>(list)`";
+            }
+            if (advice != null) {
+                System.err.println("help: " + advice);
+                return;
+            }
+        }
+    }
+
+    private static UnsupportedOperationException fixed(String advice) {
+        var e = new UnsupportedOperationException();
+        e.advice = advice;
+        return e;
+    }
+    /// Someone wants to change a list that never changes.
+    static UnsupportedOperationException fixedList() {
+        return fixed("this list never changes, like those of `List.of` and the `toList()` of a stream; "
+            + "`new ArrayList<>(list)` makes a copy that can");
+    }
+    /// Someone wants to add to or remove from a list that uses an array.
+    static UnsupportedOperationException fixedSize() {
+        return fixed("this list always keeps its size, like those of `Arrays.asList`; "
+            + "`new ArrayList<>(list)` makes a copy that can grow");
+    }
+    static UnsupportedOperationException fixedMap() {
+        return fixed("this map or set never changes, like those of `Map.of` and `Set.of`; "
+            + "`new HashMap<>(map)` or `new HashSet<>(set)` makes a copy that can");
+    }
 
     static String outside(long index, long length) {
         return "Index " + index + " out of bounds for length " + length;

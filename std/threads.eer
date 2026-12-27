@@ -127,7 +127,7 @@ class Thread implements Runnable {
             return;
         }
         System.err.print("Exception in thread \"" + name + "\" ");
-        e.printStackTrace();
+        Failure.uncaught(e);
     }
 
     /// Waits until this thread has ended.

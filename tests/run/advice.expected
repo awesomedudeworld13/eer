@@ -1,0 +1,45 @@
+java.lang.UnsupportedOperationException null
+--- sort
+--- asList
+--- unmodifiable
+--- map
+--- set
+--- view
+--- own
+--- cause
+--- stderr
+Exception in thread "sort" UnsupportedOperationException
+    at Globals.sort
+    at lambda(advice.eer:12)
+help: this list never changes, like those of `List.of` and the `toList()` of a stream; `new ArrayList<>(list)` makes a copy that can
+Exception in thread "asList" UnsupportedOperationException
+    at ArrayList.add
+    at lambda(advice.eer:13)
+help: this list always keeps its size, like those of `Arrays.asList`; `new ArrayList<>(list)` makes a copy that can grow
+Exception in thread "unmodifiable" UnsupportedOperationException
+    at FixedList.clear
+    at lambda(advice.eer:14)
+help: this list never changes, like those of `List.of` and the `toList()` of a stream; `new ArrayList<>(list)` makes a copy that can
+Exception in thread "map" UnsupportedOperationException
+    at Map.operator[]=
+    at lambda(advice.eer:15)
+help: this map or set never changes, like those of `Map.of` and `Set.of`; `new HashMap<>(map)` or `new HashSet<>(set)` makes a copy that can
+Exception in thread "set" UnsupportedOperationException
+    at HashSet.add
+    at lambda(advice.eer:16)
+help: this map or set never changes, like those of `Map.of` and `Set.of`; `new HashMap<>(map)` or `new HashSet<>(set)` makes a copy that can
+Exception in thread "view" UnsupportedOperationException
+    at Map.put
+    at lambda(advice.eer:17)
+help: this map or set never changes, like those of `Map.of` and `Set.of`; `new HashMap<>(map)` or `new HashSet<>(set)` makes a copy that can
+Exception in thread "own" UnsupportedOperationException: not yet
+    at lambda(advice.eer:18)
+Exception in thread "cause" RuntimeException: no
+    at lambda(advice.eer:19)
+Caused by: UnsupportedOperationException
+    ... 1 more
+ConcurrentModificationException
+    at ArrayList.Walk.next
+    at main(advice.eer:21)
+help: something was added or removed while a loop went over it; use `removeIf`, or go over a copy, such as `new ArrayList<>(list)`
+--- exit code 1

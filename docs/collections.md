@@ -53,6 +53,19 @@ void main() {
 
 `String.join` takes lists and arrays of anything, not only of text.
 
+## Lists that never change
+
+As in Java, `List.of(...)`, `Set.of(...)`, `Map.of(...)` and the `toList()` of a stream never change. A program that ends because it tried says what to do:
+
+```
+UnsupportedOperationException
+    at Globals.sort
+    at main(ski.eer:4)
+help: this list never changes, like those of `List.of` and the `toList()` of a stream; `new ArrayList<>(list)` makes a copy that can
+```
+
+The same goes for a list that changes while a loop goes over it. `list.removeIf(x -> x < 0)` removes items without a loop.
+
 ## Count
 
 In a map, `++`, `--`, `+=` and `-=` start at 0, or at an empty text:

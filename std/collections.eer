@@ -23,7 +23,7 @@
     }
 
     /// Adds something. The result is false if a set has it already.
-    default boolean add(T item) { throw new UnsupportedOperationException(); }
+    default boolean add(T item) { throw Failure.fixedMap(); }
     default boolean addAll(Collection<? extends T> items) {
         boolean isChanged = false;
         for (T item : items) isChanged |= add(item);
@@ -123,8 +123,8 @@
     default List<T> lockedList() { return new SynchronizedList<T>(this); }
 
     T get(int index);
-    default T set(int index, T item) { throw new UnsupportedOperationException(); }
-    default T remove(int index) { throw new UnsupportedOperationException(); }
+    default T set(int index, T item) { throw Failure.fixedList(); }
+    default T remove(int index) { throw Failure.fixedList(); }
     default boolean remove(T item) {
         int at = indexOf(item);
         if (at >= 0) remove(at);
@@ -134,7 +134,7 @@
         add(size(), item);
         return true;
     }
-    default void add(int index, T item) { throw new UnsupportedOperationException(); }
+    default void add(int index, T item) { throw Failure.fixedList(); }
     default boolean addAll(int index, Collection<? extends T> items) {
         for (T item : items) add(index++, item);
         return !items.isEmpty();
@@ -472,7 +472,7 @@
         return items[index];
     }
     T set(int index, T item) {
-        if (limits > 1) throw new UnsupportedOperationException();
+        if (limits > 1) throw Failure.fixedList();
         if ((uint) index >= (uint) size) checkItem(index, size);
         T old = items[index];
         items[index] = item;
@@ -525,7 +525,7 @@
         }
         if (modCount != before) throw new ConcurrentModificationException();
         if (count == 0) return false;
-        if (limits > 0) throw new UnsupportedOperationException();
+        if (limits > 0) throw limits > 1 ? Failure.fixedList() : Failure.fixedSize();
         int to = 0;
         for (int i = 0; i < isGone.length; i++) {
             if (!isGone[i]) items[to++] = items[i];
@@ -544,12 +544,12 @@
     void trimToSize() { items = Arrays.copyOf(items, size); }
 
     private void reserve(int needed) {
-        if (limits > 0) throw new UnsupportedOperationException();
+        if (limits > 0) throw limits > 1 ? Failure.fixedList() : Failure.fixedSize();
         items = Arrays.copyOf(items, Arrays.larger(items.length, needed));
     }
     /// Makes a gap in front of `index`.
     private void open(int index, int count) {
-        if (limits > 0) throw new UnsupportedOperationException();
+        if (limits > 0) throw limits > 1 ? Failure.fixedList() : Failure.fixedSize();
         if (size + count > items.length) reserve(size + count);
         System.arraycopy(items, index, items, index + count, size - index);
         size += count;
@@ -557,7 +557,7 @@
     }
     /// Removes a range.
     private void close(int from, int to) {
-        if (limits > 0) throw new UnsupportedOperationException();
+        if (limits > 0) throw limits > 1 ? Failure.fixedList() : Failure.fixedSize();
         System.arraycopy(items, to, items, from, size - to);
         int end = size - (to - from);
         for (int i = end; i < size; i++) items[i] = default(T);
@@ -577,11 +577,11 @@
         if (modCount != before) throw new ConcurrentModificationException();
     }
     void replaceAll(UnaryOperator<T> change) {
-        if (limits > 1) throw new UnsupportedOperationException();
+        if (limits > 1) throw Failure.fixedList();
         for (int i = 0; i < size; i++) items[i] = change.apply(items[i]);
     }
     void sort(Comparator<? super T> order) {
-        if (limits > 1) throw new UnsupportedOperationException();
+        if (limits > 1) throw Failure.fixedList();
         int before = modCount;
         Arrays.sort(items, 0, size, order);
         if (modCount != before) throw new ConcurrentModificationException();
@@ -745,7 +745,7 @@
     default boolean containsValue(V value) { return values().contains(value); }
 
     /// Sets the value of a key. The result is the value it had before.
-    default Nullable<V> put(K key, V value) { throw new UnsupportedOperationException(); }
+    default Nullable<V> put(K key, V value) { throw Failure.fixedMap(); }
     default void putAll(Map<? extends K, ? extends V> others) {
         for (var e : others.entrySet()) put(e.getKey(), e.getValue());
     }
@@ -1175,7 +1175,7 @@
 
     /// Adds a key that is not there yet.
     private void insert(K key, int hash, V value) {
-        if (isFrozen) throw new UnsupportedOperationException();
+        if (isFrozen) throw Failure.fixedMap();
         if (end == keys.length) makeRoom();
         if (size >= limit) spread(places.length < 8 ? 16 : places.length * 2);
         int at = end;
@@ -1199,7 +1199,7 @@
     }
 
     private void removeAt(int at) {
-        if (isFrozen) throw new UnsupportedOperationException();
+        if (isFrozen) throw Failure.fixedMap();
         // Whatever could not have its first choice because of this key moves up.
         int mask = places.length - 1, free = placeOf(at), i = free;
         while (true) {
@@ -1235,7 +1235,7 @@
     boolean removeKey(K key) {
         int at = position(key);
         if (at >= 0) removeAt(at);
-        else if (isFrozen) throw new UnsupportedOperationException();
+        else if (isFrozen) throw Failure.fixedMap();
         return at >= 0;
     }
 
@@ -1278,7 +1278,7 @@
             afterInsert();
             return null;
         }
-        if (isFrozen) throw new UnsupportedOperationException();
+        if (isFrozen) throw Failure.fixedMap();
         V old = values[at];
         values[at] = value;
         if (byAccess) renew(at);
@@ -1295,7 +1295,7 @@
     Nullable<V> remove(K key) {
         int at = position(key);
         if (at < 0) {
-            if (isFrozen) throw new UnsupportedOperationException();
+            if (isFrozen) throw Failure.fixedMap();
             return null;
         }
         V old = values[at];
@@ -1303,7 +1303,7 @@
         return old;
     }
     void clear() {
-        if (isFrozen) throw new UnsupportedOperationException();
+        if (isFrozen) throw Failure.fixedMap();
         Arrays.fill(places, 0);
         Arrays.fill(keys, first, end, default(K));
         Arrays.fill(values, first, end, default(V));
@@ -1316,7 +1316,7 @@
 
     /// Sets or removes the value of a key that was looked up before.
     private Nullable<V> store(K key, int hash, int at, Nullable<V> value) {
-        if (isFrozen) throw new UnsupportedOperationException();
+        if (isFrozen) throw Failure.fixedMap();
         if (value == null) {
             if (at >= 0) removeAt(at);
         } else if (at >= 0) {
@@ -1381,7 +1381,7 @@
         }
     }
     void replaceAll(BiFunction<? super K, ? super V, ? extends V> change) {
-        if (isFrozen) throw new UnsupportedOperationException();
+        if (isFrozen) throw Failure.fixedMap();
         int before = changes;
         for (int at = first; at < end; at = after(at)) {
             values[at] = change.apply(keys[at], values[at]);
@@ -1468,7 +1468,7 @@
         K getKey() { return key; }
         V getValue() { return value; }
         V setValue(V value) {
-            if (map.isFrozen) throw new UnsupportedOperationException();
+            if (map.isFrozen) throw Failure.fixedMap();
             V old = this.value;
             this.value = value;
             if (map.changes == changes) map.values[at] = value;

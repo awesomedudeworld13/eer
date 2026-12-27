@@ -1,0 +1,22 @@
+// What someone reads who changed something that cannot change, or at the wrong time.
+void fails(String name, Runnable task) {
+    print("---", name);
+    var thread = new Thread(task, name);
+    thread.start();
+    thread.join();
+}
+
+void main() {
+    var doubled = List.of(3, 1, 2).stream().map(x -> x * 2).toList();
+    try { doubled.add(1); } catch (UnsupportedOperationException e) { print(e, e.getMessage()); }
+    fails("sort", () -> sort(doubled));
+    fails("asList", () -> Arrays.asList(1, 2).add(3));
+    fails("unmodifiable", () -> Collections.unmodifiableList(new ArrayList<>(doubled)).clear());
+    fails("map", () -> { Map.of("a", 1)["b"] = 2; });
+    fails("set", () -> Set.of(1).add(2));
+    fails("view", () -> Collections.unmodifiableMap(new HashMap<>(Map.of("a", 1))).put("b", 2));
+    fails("own", () -> { throw new UnsupportedOperationException("not yet"); });
+    fails("cause", () -> { throw new RuntimeException("no", new UnsupportedOperationException()); });
+    var list = doubled.stream().collect(Collectors.toList());
+    for (int x : list) if (x == 6) list.remove(0);
+}
