@@ -255,7 +255,10 @@ impl<'a> Checker<'a> {
     pub(crate) fn initial_value(&mut self, init: &ast::Expr) -> Expr {
         let value = self.expr(init, None);
         let problem = match value.ty {
-            Ty::VOID => "this gives no value, so it cannot be stored",
+            Ty::VOID => {
+                self.no_value(value.span, "this gives no value, so it cannot be stored");
+                return Expr::error(value.span);
+            }
             Ty::NULL => "`null` alone does not say which type the variable has",
             _ => return value,
         };

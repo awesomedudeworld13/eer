@@ -345,6 +345,12 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn binary_values(&mut self, op: BinOp, l: Expr, r: Expr, span: Span) -> Expr {
+        for side in [&l, &r] {
+            if side.ty == Ty::VOID {
+                self.no_value(side.span, format!("this gives no value, which `{}` needs", op.text()));
+                return Expr::error(span);
+            }
+        }
         if l.ty.is_error() || r.ty.is_error() {
             return Expr::error(span);
         }

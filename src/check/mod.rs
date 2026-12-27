@@ -478,6 +478,27 @@ impl<'a> Checker<'a> {
         self.report(Diagnostic::error(span, msg));
     }
 
+    /// Reports a call that gives nothing, where its value is needed. Many expect that sorting and
+    /// the like give the result, while they change what is there.
+    pub(crate) fn no_value(&mut self, span: Span, msg: impl Into<String>) {
+        const CHANGES: &str =
+            "sort reverse shuffle fill append insert delete deleteCharAt clear setLength addFirst addLast";
+        let mut d = Diagnostic::error(span, msg);
+        let call = self.sources.text_of(span);
+        let changed = call.split_once('(').and_then(|(name, rest)| match name.rsplit_once('.') {
+            Some((what, name)) if !matches!(what, "Arrays" | "Collections") => Some((what, name)),
+            other => Some((rest.split([',', ')']).next()?, other.map_or(name, |o| o.1))),
+        });
+        if let Some((what, name)) = changed {
+            let is_name = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_alphanumeric() || c == '_');
+            let is_place = what.split('.').all(is_name) && !what.starts_with(|c: char| c.is_numeric());
+            if is_place && CHANGES.split(' ').any(|n| n == name) {
+                d = d.help(format!("`{name}` changes `{what}` itself; write `{call};` before this, and then use `{what}`"));
+            }
+        }
+        self.report(d);
+    }
+
     pub(crate) fn cx(&mut self) -> &mut FnCtx {
         self.fns.last_mut().expect("inside a function")
     }

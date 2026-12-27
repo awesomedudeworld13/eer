@@ -268,7 +268,7 @@ impl<'a> Checker<'a> {
             Goal::About(want) => self.expr(e, want),
         };
         if value.ty == Ty::VOID {
-            self.error(span, "this gives no value, but the `switch` needs one");
+            self.no_value(value.span, "this gives no value, but the `switch` needs one");
             value = Expr::error(span);
         }
         let kind = match value.as_const() {

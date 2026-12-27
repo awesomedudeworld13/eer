@@ -84,7 +84,7 @@ impl<'a> Checker<'a> {
             return Base::Error;
         }
         if value.ty == Ty::VOID {
-            self.error(e.span, "this gives no value, so it has no members");
+            self.no_value(e.span, "this gives no value, so it has no members");
             return Base::Error;
         }
         if value.ty == Ty::NULL {
@@ -711,7 +711,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn text_part(&mut self, e: Expr) -> Expr {
         let (ty, span) = (e.ty, e.span);
         if ty == Ty::VOID {
-            self.error(span, "this gives no value that could be turned into text");
+            self.no_value(span, "this gives no value that could be turned into text");
             return Expr::error(span);
         }
         if self.types.is_ptr(ty) {

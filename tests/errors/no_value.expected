@@ -1,0 +1,89 @@
+error: this gives no value to print
+  --> tests/errors/no_value.eer:12:11
+   |
+12 |     print(s.reverse());
+   |           ^^^^^^^^^^^
+   = help: `reverse` changes `s` itself; write `s.reverse();` before this, and then use `s`
+
+error: this gives no value, but `String` is expected
+  --> tests/errors/no_value.eer:13:16
+   |
+13 |     String t = s.reverse();
+   |                ^^^^^^^^^^^
+   = help: `reverse` changes `s` itself; write `s.reverse();` before this, and then use `s`
+
+error: this gives no value, but `int[]` is expected
+  --> tests/errors/no_value.eer:14:15
+   |
+14 |     int[] b = sort(a);
+   |               ^^^^^^^
+   = help: `sort` changes `a` itself; write `sort(a);` before this, and then use `a`
+
+error: this gives no value to print
+  --> tests/errors/no_value.eer:15:11
+   |
+15 |     print(sort(a, x -> -x));
+   |           ^^^^^^^^^^^^^^^^
+   = help: `sort` changes `a` itself; write `sort(a, x -> -x);` before this, and then use `a`
+
+error: this gives no value, so it cannot be stored
+  --> tests/errors/no_value.eer:16:13
+   |
+16 |     var c = reverse(a);
+   |             ^^^^^^^^^^
+   = help: `reverse` changes `a` itself; write `reverse(a);` before this, and then use `a`
+
+error: this gives no value, which `+` needs
+  --> tests/errors/no_value.eer:17:17
+   |
+17 |     print("x" + s.reverse());
+   |                 ^^^^^^^^^^^
+   = help: `reverse` changes `s` itself; write `s.reverse();` before this, and then use `s`
+
+error: this gives no value, which `==` needs
+  --> tests/errors/no_value.eer:18:9
+   |
+18 |     if (s.reverse() == "cba") print(1);
+   |         ^^^^^^^^^^^
+   = help: `reverse` changes `s` itself; write `s.reverse();` before this, and then use `s`
+
+error: this gives no value that could be passed on
+  --> tests/errors/no_value.eer:19:11
+   |
+19 |     first(Arrays.fill(a, 1));
+   |           ^^^^^^^^^^^^^^^^^
+   = help: `fill` changes `a` itself; write `Arrays.fill(a, 1);` before this, and then use `a`
+
+error: this gives no value to print
+  --> tests/errors/no_value.eer:20:11
+   |
+20 |     print(team.name.clear());
+   |           ^^^^^^^^^^^^^^^^^
+   = help: `clear` changes `team.name` itself; write `team.name.clear();` before this, and then use `team.name`
+
+error: `char[]` has no method `sort`
+  --> tests/errors/no_value.eer:21:31
+   |
+21 |     print("abc".toCharArray().sort());
+   |                               ^^^^
+
+error: this gives no value to print
+  --> tests/errors/no_value.eer:22:11
+   |
+22 |     print(nothing(1));
+   |           ^^^^^^^^^^
+
+error: this gives no value, so it has no members
+  --> tests/errors/no_value.eer:23:16
+   |
+23 |     int size = sort(a).length;
+   |                ^^^^^^^
+   = help: `sort` changes `a` itself; write `sort(a);` before this, and then use `a`
+
+error: this gives no value, so it cannot be stored
+  --> tests/errors/no_value.eer:24:13
+   |
+24 |     var d = nothing(2);
+   |             ^^^^^^^^^^
+
+13 errors

@@ -1,0 +1,25 @@
+// Sorting and turning around change what is there; they do not give a new one.
+class Team { string name = "abc"; }
+
+void nothing(int x) {}
+
+int first(int[] a) { return a[0]; }
+
+void main() {
+    string s = "abc";
+    int[] a = {3, 1};
+    var team = new Team();
+    print(s.reverse());
+    String t = s.reverse();
+    int[] b = sort(a);
+    print(sort(a, x -> -x));
+    var c = reverse(a);
+    print("x" + s.reverse());
+    if (s.reverse() == "cba") print(1);
+    first(Arrays.fill(a, 1));
+    print(team.name.clear());
+    print("abc".toCharArray().sort());
+    print(nothing(1));
+    int size = sort(a).length;
+    var d = nothing(2);
+}

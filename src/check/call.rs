@@ -593,7 +593,7 @@ impl<'a> Checker<'a> {
                 None => {
                     let value = self.expr(&a.value, None);
                     if value.ty == Ty::VOID {
-                        self.error(value.span, "this gives no value to print");
+                        self.no_value(value.span, "this gives no value to print");
                         return Expr::error(span);
                     }
                     if sep.is_some() || end.is_some() {
@@ -736,7 +736,7 @@ impl<'a> Checker<'a> {
         for v in values.iter().flatten() {
             is_wrong |= v.ty.is_error();
             if v.ty == Ty::VOID {
-                self.error(v.span, "this gives no value that could be passed on");
+                self.no_value(v.span, "this gives no value that could be passed on");
                 is_wrong = true;
             }
         }

@@ -198,7 +198,7 @@ impl<'a> Checker<'a> {
         let (from, span) = (e.ty, e.span);
         let (f, t) = (self.show(from), self.show(to));
         if from == Ty::VOID {
-            self.error(span, format!("this gives no value, but `{t}` is expected"));
+            self.no_value(span, format!("this gives no value, but `{t}` is expected"));
             return;
         }
         let mut d = Diagnostic::error(span, format!("cannot use `{f}` as `{t}`"))

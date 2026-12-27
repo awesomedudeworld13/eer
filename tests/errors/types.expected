@@ -108,7 +108,6 @@ error: this gives no value, so it cannot be stored
    |
 18 |     var nothing = print("x");
    |                   ^^^^^^^^^^
-   = help: write the type instead of `var` or `auto`
 
 error: `-` does not work on `boolean`
   --> tests/errors/types.eer:19:11
