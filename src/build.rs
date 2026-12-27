@@ -178,10 +178,24 @@ fn compiler() -> Result<String, String> {
         Command::new(cc).arg("--version").output().is_ok_and(|o| o.status.success())
     });
     found.map(String::from).ok_or_else(|| {
-        "Eer needs a C compiler, but found neither clang nor gcc.\n\
-         Install one, or set EER_CC to the path of yours."
-            .into()
+        format!(
+            "Eer needs a C compiler, but found neither clang nor gcc.\n\
+             {}, or set EER_CC to the path of yours.",
+            how_to_install()
+        )
     })
+}
+
+/// How to get a complete C compiler on this computer.
+fn how_to_install() -> &'static str {
+    let ways = [
+        ("/usr/bin/apt-get", "Install one with `sudo apt install clang`"),
+        ("/usr/bin/dnf", "Install one with `sudo dnf install clang`"),
+        ("/usr/bin/pacman", "Install one with `sudo pacman -S clang`"),
+        ("/usr/bin/zypper", "Install one with `sudo zypper install clang`"),
+        ("/sbin/apk", "Install one with `sudo apk add clang gcc musl-dev linux-headers`"),
+    ];
+    ways.iter().find(|w| std::path::Path::new(w.0).exists()).map_or("Install one", |w| w.1)
 }
 
 fn is_clang(cc: &str) -> bool {
@@ -234,6 +248,10 @@ fn compile(command: &mut Command) -> Result<(), String> {
         return Ok(());
     }
     let text = String::from_utf8_lossy(&output.stderr);
+    // With some systems, the C compiler comes without the headers of the C library.
+    if let Some(line) = text.lines().find(|l| l.contains(".h: No such file") || l.contains(".h' file not found")) {
+        return Err(format!("the C compiler is not complete. {}.\n{line}", how_to_install()));
+    }
     let text: Vec<&str> = text.lines().take(30).collect();
     Err(format!(
         "the C compiler rejected the generated code. This is a bug in Eer.\n{}",

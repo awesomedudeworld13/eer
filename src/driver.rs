@@ -36,7 +36,8 @@ impl Command {
         let action = match args.peek().map(|s| s.as_str()) {
             None | Some("-h" | "--help" | "help") => return Err(String::new()),
             Some("-V" | "--version") => {
-                println!("eer {}", env!("CARGO_PKG_VERSION"));
+                let commit = option_env!("EER_COMMIT").filter(|c| !c.is_empty()).map_or(String::new(), |c| format!(" ({c})"));
+                println!("eer {}{commit}", env!("CARGO_PKG_VERSION"));
                 std::process::exit(0);
             }
             Some("run") => Some(Action::Run),

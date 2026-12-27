@@ -8,11 +8,15 @@ mod diag;
 mod driver;
 mod ir;
 mod lexer;
+mod memory;
 mod parser;
 mod source;
 mod types;
 
 use std::process::ExitCode;
+
+#[global_allocator]
+static MEMORY: memory::Memory = memory::Memory;
 
 const HELP: &str = "\
 Eer compiler

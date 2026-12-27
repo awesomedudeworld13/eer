@@ -1,0 +1,65 @@
+# Tests every push with both C compilers. What is on `main` then becomes the version that install.sh
+# downloads.
+name: Tests
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [clang, gcc]
+    env:
+      EER_CC: ${{ matrix.cc }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo test --release
+
+  release:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      # These need nothing of the system, so they run on every Linux.
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          export EER_COMMIT=$(git rev-parse --short HEAD)
+          mkdir dist
+          for machine in x86_64 aarch64; do
+            rustup target add $machine-unknown-linux-musl
+            cargo build --release --target $machine-unknown-linux-musl
+            cp target/$machine-unknown-linux-musl/release/eer dist/eer-$machine-linux
+            (cd dist && sha256sum eer-$machine-linux > eer-$machine-linux.sha256)
+          done
+      - name: Try the installation
+        run: |
+          mkdir "$RUNNER_TEMP/home"
+          HOME=$RUNNER_TEMP/home EER_URL=file://$PWD/dist sh < install.sh | tee "$RUNNER_TEMP/log"
+          grep -q "Eer works." "$RUNNER_TEMP/log"
+      - name: Publish
+        run: |
+          git tag -f latest
+          git push -f origin latest
+          gh release view latest > /dev/null 2>&1 || gh release create latest --title "Newest version" \
+            --notes "What install.sh downloads. It is renewed with every change of main."
+          gh release upload latest dist/* --clobber

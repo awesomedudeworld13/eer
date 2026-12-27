@@ -9,16 +9,31 @@ Eer is a Java-like programming language that compiles to native code. If you kno
 
 > **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions with stack traces, collections, streams, numbers of any size, files, regular expressions, garbage collection, hardware access, threads and machine learning work today. The [roadmap](#roadmap) shows how far along Eer is.
 
-## Try it
-
-You need [Rust](https://rustup.rs) and clang or gcc.
+## Install
 
 ```sh
-cargo build --release
-./target/release/eer run examples/hello.eer
+curl -fsSL https://raw.githubusercontent.com/awesomedudeworld13/eer/main/install.sh | sh
 ```
 
-`eer build` makes an executable, `eer check` only looks for mistakes, and `eer emit-c` shows the generated C.
+As long as this repository is private, GitHub asks who you are. Then use [`gh`](https://cli.github.com), logged in with `gh auth login`:
+
+```sh
+gh api repos/awesomedudeworld13/eer/contents/install.sh -H "Accept: application/vnd.github.raw" | sh
+```
+
+This puts `eer` into `~/.local/bin`; no administrator rights are needed. The same command brings it up to date later. Eer runs on Linux, with x86-64 or ARM64 processors, and in [WSL](https://learn.microsoft.com/windows/wsl/install) on Windows. It needs clang or gcc; if there is none, the installer says how to get one.
+
+To build Eer yourself, get [Rust](https://rustup.rs), clone the repository, and run `./install.sh` in it.
+
+Now put this into `hello.eer`, and run `eer hello.eer`:
+
+```java
+void main() {
+    print("Hello!");
+}
+```
+
+`eer build` makes an executable, `eer check` only looks for mistakes, and `eer emit-c` shows the generated C. To remove Eer, delete `~/.local/bin/eer` and `~/.cache/eer`.
 
 ## What it looks like
 
@@ -217,3 +232,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 23. [JSON](docs/json.md): `toJson(player)` and `Player p = fromJson(text)`, for any class
 - [x] 24. [Web requests](docs/web.md): `fetch("https://...")`, which also sends and reads JSON
 - [x] 25. [A web server](docs/web-server.md): `serve(8080, request -> players)`, or a `WebServer` with several addresses
+- [x] 26. [Installing](#install) with one command, and tests on GitHub for every push
