@@ -1,0 +1,7 @@
+void main() {
+    double d = 2 * input();
+    if (input() > 3) print("large");
+    string line = "-" * 20;
+    String word = readWord();
+    print(1 + input());
+}

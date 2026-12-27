@@ -81,6 +81,7 @@ final class Input {
     }
 
     static String readLine(String prompt = "") -> read(prompt, "text", () -> line(), text -> text, () -> null);
+    static String nextWord(String prompt) -> read(prompt, "text", () -> word(), text -> text, () -> null);
     static int readInt(String prompt = "") -> value(prompt, "a whole number", s -> Integer.parseInt(s));
     static long readLong(String prompt = "") -> value(prompt, "a whole number", s -> Long.parseLong(s));
     static bigint readBigInt(String prompt = "") -> value(prompt, "a whole number", s -> new bigint(s));

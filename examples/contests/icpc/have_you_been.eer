@@ -1,0 +1,8 @@
+// ICPC, NWERC 2026, H: Have You Been To Baden-Württemberg?
+void main() {
+    String s = input();
+    // Each letter is on the sticker only once, so it shows where its sticker begins.
+    var starts = new HashSet<int>();
+    for (int i = 0; i < s.length(); i++) starts.add(i - "NWERC".indexOf(s[i]));
+    print(starts.size());
+}

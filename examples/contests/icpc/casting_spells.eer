@@ -1,0 +1,47 @@
+// ICPC, NWERC 2026, C: Casting Spells
+void main() {
+    int n = input(), s = input();
+    var spells = new HashMap<String, int>();
+    for (int i = s - 1; i >= 0; i--) spells[inputWord()] = i;
+    int all = 1 << s;
+    var knows = new int[n];
+    var count = new int[all];
+    for (auto& person : knows) {
+        int known = input();
+        while (known-- > 0) person |= 1 << spells[inputWord()];
+        count[person]++;
+    }
+
+    // After some spells: how many people know the same of the other spells as in the upper bits, and beat
+    // someone who knows the lower bits. Two people who differ in a spell are decided by it half of the time.
+    var better = new double[all];
+    for (int bit = 1; bit < all; bit *= 2) {
+        for (int at = 0; at < all; at += 2 * bit) {
+            int people = count[at + bit];
+            for (int i = at; i < at + bit; i++) {
+                double without = better[i], with = better[i + bit];
+                better[i] = without + (with + people) / 2;
+                better[i + bit] = with + without / 2;
+            }
+            count[at] += people;
+        }
+        // The counts are now those of all people who agree above this bit.
+        for (int at = 0; at < all; at += 2 * bit) count[at + bit] = 0;
+    }
+
+    // Draws go to the smaller number. Half of the bits are summed up when someone comes, the others for each question.
+    int half = s / 2, low = 1 << half, high = 1 << (s - half);
+    var same = new double[all];
+    var chance = new double[all];
+    for (int i = 0; i < all; i++) chance[i] = 1.0 / (1 << Integer.bitCount(i));
+    string answer = "";
+    for (int person : knows) {
+        double rank = 1 + better[person];
+        int upper = person >> half, lower = person & (low - 1);
+        for (int h = 0; h < high; h++) rank += chance[h ^ upper] * same[(h << half) + lower];
+        for (int l = 0; l < low; l++) same[(upper << half) + l] += chance[l ^ lower];
+        answer += rank;
+        answer += ' ';
+    }
+    print(answer);
+}

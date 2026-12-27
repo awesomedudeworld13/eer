@@ -1,0 +1,10 @@
+// ICPC, NWERC 2026, D: DB Adventures
+void main() {
+    int n = input();
+    int[] wanted = input(), now = input();
+    var place = new int[n + 1], turns = new int[n];
+    for (int i = 0; i < n; i++) place[wanted[i]] = i;
+    // Those who are equally far from their place can stay together.
+    for (int i = 0; i < n; i++) turns[(place[now[i]] - i + n) % n]++;
+    print(n - max(turns));
+}

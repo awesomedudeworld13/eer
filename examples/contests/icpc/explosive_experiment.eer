@@ -1,0 +1,18 @@
+// ICPC, NWERC 2026, E: Explosive Experiment
+void main() {
+    int c = input(), d = input(), x = input(), p = input();
+    int need = Math.ceilDiv(x, p);
+    // With C4 at a target, all dynamite there goes off. Best is some at both.
+    for (int first : List.of(min(d, (need - 1) / 2), min(d, need / 2))) {
+        int c1 = max(1, need - 2 * first), second = min(d - first, need / 2);
+        if (c - c1 >= max(1, need - 2 * second)) {
+            print(c1, first);
+            print(c - c1, second);
+            return;
+        }
+    }
+    int first = d / 2;
+    if (c > 0) first = (max(0, need - c) + 1) / 2;
+    print(c, first);
+    print(0, d - first);
+}

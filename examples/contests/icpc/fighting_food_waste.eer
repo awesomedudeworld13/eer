@@ -1,0 +1,32 @@
+// ICPC, NWERC 2026, F: Fighting Food Waste
+//
+// Feli eats in the order of the shelf lives. A dish for day t needs 2 (t - d) days in the fridge. The fridge is large
+// enough if this is true for each first part of the days: what has to be cold then fits.
+void main() {
+    int n = input();
+    long k = input();
+    int[] life = input();
+    sort(life);
+    var bend = new long[n + 2];     // how the slope of the total need changes after each day
+    for (int day = 1; day <= n; day++) {
+        int d = life[day - 1];
+        if (day > 2 * d) {
+            print("impossible");
+            return;
+        }
+        if (day > d) {
+            bend[2 * d - day]++;    // up to here, all of it can wait
+            bend[day]--;
+        }
+    }
+    long need = 0, slope = 0;
+    for (int day = 1; day <= n; day++) {
+        slope += bend[day - 1];
+        need += slope;
+        if (need > k * day) {
+            print("impossible");
+            return;
+        }
+    }
+    print("possible");
+}

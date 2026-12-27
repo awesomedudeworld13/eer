@@ -44,6 +44,25 @@ The hardest division, all four contests. The limits are those for C++; Java gets
 | US Open 2: [lazy_sort](usaco/lazy_sort.eer) | 15 | 0.23 s | 2 s |
 | US Open 3: [package_pickup](usaco/package_pickup.eer) | 20 | 0.30 s | 4 s |
 
+### ICPC: NWERC 2026, 12 of 12 solved
+
+The regional contest of northwestern Europe, from November 2026. For J and L, we took the idea from the slides of the jury and wrote the program ourselves. I runs three times for each test: twice to send a message, and once to read both of them where they overlap.
+
+| Problem | Tests | Time | Limit |
+|---|---|---|---|
+| A: [autobahn](icpc/autobahn.eer) | 65 | 0.11 s | 4 s |
+| B: [branch_manager](icpc/branch_manager.eer) | 78 | 0.42 s | 6 s |
+| C: [casting_spells](icpc/casting_spells.eer) | 54 | 0.61 s | 8 s |
+| D: [db_adventures](icpc/db_adventures.eer) | 50 | 0.16 s | 4 s |
+| E: [explosive_experiment](icpc/explosive_experiment.eer) | 110 | 0.01 s | 1 s |
+| F: [fighting_food_waste](icpc/fighting_food_waste.eer) | 100 | 0.07 s | 3 s |
+| G: [german_bureaucracy](icpc/german_bureaucracy.eer) | 138 | 0.04 s | 3 s |
+| H: [have_you_been](icpc/have_you_been.eer) | 83 | 0.02 s | 2 s |
+| I: [involuted_interference](icpc/involuted_interference.eer) | 178 | 0.01 s | 2 s |
+| J: [journeying_contestant](icpc/journeying_contestant.eer) | 122 | 1.44 s | 8 s |
+| K: [karlsruhe_commute](icpc/karlsruhe_commute.eer) | 78 | 0.09 s | 6 s |
+| L: [long_shot](icpc/long_shot.eer) | 88 | 1.25 s | 8 s |
+
 ### ICPC: BAPC 2022, 12 of 12 solved
 
 The preliminary contest of Belgium, the Netherlands and Luxembourg.

@@ -1,0 +1,29 @@
+error: `input()` gives text here, because nothing says what to read
+ --> tests/errors/input_type.eer:2:20
+  |
+2 |     double d = 2 * input();
+  |                    ^^^^^^^
+  = help: write `(int) input()`
+
+error: `input()` gives text here, because nothing says what to read
+ --> tests/errors/input_type.eer:3:9
+  |
+3 |     if (input() > 3) print("large");
+  |         ^^^^^^^
+  = help: write `(int) input()`
+
+error: `*` does not work on `String` and `int`
+ --> tests/errors/input_type.eer:4:19
+  |
+4 |     string line = "-" * 20;
+  |                   ^^^^^^^^
+  = help: to repeat a text, write `text.repeat(count)`
+
+error: there is no function called `readWord`
+ --> tests/errors/input_type.eer:5:19
+  |
+5 |     String word = readWord();
+  |                   ^^^^^^^^
+  = help: did you mean `inputWord`?
+
+4 errors

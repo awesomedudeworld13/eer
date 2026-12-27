@@ -139,6 +139,8 @@
 
     // ----- files -----
 
+    /// The next word that the user types, or `null` at the end. `String line = input();` reads a whole line.
+    static String inputWord(String question = "") { return Input.nextWord(question); }
     /// The text in a file.
     static String readFile(String path) { return Files.readString(path); }
     /// The lines of a file, without the line ends.

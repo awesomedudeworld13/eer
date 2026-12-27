@@ -1,0 +1,103 @@
+// ICPC, NWERC 2026, J: Journeying Contestant Problem
+//
+// Each route goes through attraction 1: first along the tree of shortest routes to it, then along the one from it.
+record Way(int to, long length) {}
+record Step(int at, long distance) {}
+
+class Tree {
+    long[] distance;
+    int[] parent;
+    ArrayList<ArrayList<int>> children = new ArrayList<>();
+
+    Tree(List<List<Way>> ways, List<List<Way>> back) {
+        int n = ways.size();
+        distance = new long[n];
+        parent = new int[n];
+        Arrays.fill(distance, Long.MAX_VALUE);
+        distance[0] = 0;
+        var next = new PriorityQueue<Step>((a, b) -> Long.compare(a.distance(), b.distance()));
+        next.add(new Step(0, 0));
+        while (!next.isEmpty()) {
+            var step = next.poll();
+            if (step.distance() > distance[step.at()]) continue;
+            for (auto way : ways[step.at()]) {
+                long now = step.distance() + way.length();
+                if (now >= distance[way.to()]) continue;
+                distance[way.to()] = now;
+                next.add(new Step(way.to(), now));
+            }
+        }
+        for (int i = 0; i < n; i++) children.add(new ArrayList<int>());
+        for (int i = 1; i < n; i++) {
+            // Of several shortest routes, only the one with the most stops can see all.
+            int best = -1;
+            for (auto way : back[i]) {
+                if (distance[way.to()] + way.length() != distance[i]) continue;
+                if (best < 0 || distance[way.to()] > distance[best]) best = way.to();
+            }
+            parent[i] = best;
+            children[best].add(i);
+        }
+    }
+
+    /// Calls `enter` and `leave` for each node, like a recursive function that never runs out of space.
+    void walk(IntConsumer enter, IntConsumer leave) {
+        var open = new Stack<int>();
+        open.push(0);
+        while (!open.isEmpty()) {
+            int node = open.pop();
+            if (node < 0) {
+                leave(~node);
+                continue;
+            }
+            enter(node);
+            open.push(~node);
+            for (int child : children[node]) open.push(child);
+        }
+    }
+}
+
+void main() {
+    int n = input(), m = input();
+    List<List<Way>> out = new ArrayList<>(), in = new ArrayList<>();
+    for (int i = 0; i < n; i++) {
+        out.add(new ArrayList<>());
+        in.add(new ArrayList<>());
+    }
+    while (m-- > 0) {
+        int u = input(), v = input();
+        long w = input();
+        out[u - 1].add(new Way(v - 1, w));
+        in[v - 1].add(new Way(u - 1, w));
+    }
+    auto from = new Tree(out, in), to = new Tree(in, out);
+
+    // Sums of random numbers stand for sets of attractions.
+    var random = new Random(2026);
+    var code = new long[n];
+    for (auto& c : code) c = random.nextLong();
+    var sets = new HashSet<long>();
+    long set = 0;
+    from.walk(i -> { set += code[i]; sets.add(set); }, i -> set -= code[i]);
+
+    long all = sum(code);
+    long before = 0;                // the attractions up to 1
+    int shortcuts = 0;              // from one of them past 1, to one that would come later
+    var isBefore = new boolean[n];
+    boolean isShortcut(int u, int v, long w) { return w < to.distance[u] + from.distance[v]; }
+    void change(int node, boolean enters) {
+        if (!enters) isBefore[node] = false;
+        int by = enters ? 1 : -1;
+        for (auto way : out[node]) if (!isBefore[way.to()] && isShortcut(node, way.to(), way.length())) shortcuts += by;
+        for (auto way : in[node]) if (isBefore[way.to()] && isShortcut(way.to(), node, way.length())) shortcuts -= by;
+        if (enters) isBefore[node] = true;
+        before += by * code[node];
+    }
+    var starts = new ArrayList<int>();
+    to.walk(i -> {
+        change(i, true);
+        if (shortcuts == 0 && sets.contains(all - before + code[0])) starts.add(i + 1);
+    }, i -> change(i, false));
+    print(starts.size());
+    print(String.join(" ", starts));
+}

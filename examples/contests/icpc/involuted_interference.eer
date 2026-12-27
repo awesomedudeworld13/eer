@@ -1,0 +1,82 @@
+// ICPC, NWERC 2026, I: Involuted Interference (runs three times)
+//
+// Each sends a mark and the message in one block, and then nothing: Alice for one block, Bob for two. Then each bit
+// is sent at least once while the other one is silent, wherever they begin.
+final int MARK = 86, TEXT = 251, BLOCK = MARK + TEXT, LENGTH = 2026;
+
+/// Bits that look random, but are always the same.
+int[] noise(long seed) {
+    var bits = new int[BLOCK];
+    for (auto& bit : bits) {
+        seed = seed * 6364136223846793005L + 1442695040888963407L;
+        bit = (int) (seed >>> 40) & 1;
+    }
+    return bits;
+}
+
+String encode(String message, long seed, int blocks) {
+    // A one after the message shows where it ends.
+    string text = "0".repeat(MARK) + message + "1";
+    text += "0".repeat(BLOCK - text.length());
+    int[] noise = noise(seed);
+    string sent = "";
+    for (int i = 0; i < BLOCK; i++) sent += (char) ('0' + (text[i] - '0' ^ noise[i]));
+    return sent + "0".repeat(BLOCK * (blocks - 1));
+}
+
+/// The first position of the block, so that all ones of the mark are there.
+List<int> starts(String heard, long seed, int blocks) {
+    int[] noise = noise(seed);
+    int period = blocks * BLOCK;
+    var found = new ArrayList<int>();
+    search:
+    for (int start = 0; start < period; start++) {
+        for (int i = 0; i < MARK; i++)
+            if (noise[i] == 1) for (int at = (start + i) % period; at < LENGTH; at += period) if (heard[at] == '0') continue search;
+        found.add(start);
+    }
+    return found;
+}
+
+/// What was sent in the block, or null if the mark is not right.
+String decode(String heard, long seed, int blocks, int start) {
+    int[] noise = noise(seed);
+    int period = blocks * BLOCK;
+    string text = "";
+    for (int i = 0; i < BLOCK; i++) {
+        int bit = 1;
+        for (int at = (start + i) % period; at < LENGTH; at += period) bit &= heard[at] - '0';
+        text += (char) ('0' + (bit ^ noise[i]));
+    }
+    int end = text.lastIndexOf("1");
+    return text.substring(0, MARK).contains("1") || end <= MARK ? null : text.substring(MARK, end);
+}
+
+void main() {
+    String who = input(), text = input();
+    if (who == "Alice") {
+        print(encode(text, 1, 2));
+    } else if (who == "Bob") {
+        print(encode(text, 2, 3));
+    } else {
+        for (int a : starts(text, 1, 2)) {
+            String first = decode(text, 1, 2, a);
+            if (first == null) continue;
+            for (int b : starts(text, 2, 3)) {
+                String second = decode(text, 2, 3, b);
+                if (second == null) continue;
+                // Together they have to give what Carol heard.
+                String sentA = encode(first, 1, 2), sentB = encode(second, 2, 3);
+                boolean isRight = true;
+                for (int i = 0; i < LENGTH; i++) {
+                    char one = sentA[Math.floorMod(i - a, 2 * BLOCK)], two = sentB[Math.floorMod(i - b, 3 * BLOCK)];
+                    isRight &= max(one, two) == text[i];
+                }
+                if (!isRight) continue;
+                print(first);
+                print(second);
+                return;
+            }
+        }
+    }
+}

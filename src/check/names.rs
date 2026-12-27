@@ -452,6 +452,7 @@ impl<'a> Checker<'a> {
             "self" => Some("this"),
             "println" | "echo" | "puts" | "cout" | "printf" => Some("print"),
             "cin" | "scanf" | "readLine" | "readln" | "gets" => Some("input"),
+            "readWord" | "nextWord" | "inputToken" => Some("inputWord"),
             _ => None,
         };
         let is_function = what == "function";

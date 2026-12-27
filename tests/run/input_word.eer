@@ -1,0 +1,12 @@
+// Words, numbers and lines in one input.
+void main() {
+    int n = input();
+    var ages = new TreeMap<String, int>();
+    for (int i = 0; i < n; i++) ages[inputWord()] = input();
+    print(ages);
+    String word = inputWord("First word? ");
+    String rest = input();
+    print(word + "|" + rest);
+    print(inputWord().length(), inputWord());
+    print(inputWord(), inputWord("More? "));
+}

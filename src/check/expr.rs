@@ -340,7 +340,23 @@ impl<'a> Checker<'a> {
     }
 
     fn binary(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, span: Span) -> Expr {
+        let is_input = |e: &ast::Expr| {
+            matches!(&strip_parens(e).kind, Ast::Call { callee, .. }
+                if matches!(&callee.kind, Ast::Name(n) if n.as_str() == "input"))
+        };
+        let inputs = [is_input(l), is_input(r)];
         let (l, r) = self.operands(op, l, r);
+        for (read, other) in [(&l, r.ty), (&r, l.ty)].into_iter().zip(inputs).filter(|x| x.1).map(|x| x.0) {
+            // `2 * input()`: the text beside a number was meant to be one.
+            if read.ty == Ty::STRING && other.is_numeric() && op != BinOp::Add {
+                let t = self.show(other);
+                self.report(
+                    Diagnostic::error(read.span, "`input()` gives text here, because nothing says what to read")
+                        .help(format!("write `({t}) input()`")),
+                );
+                return Expr::error(span);
+            }
+        }
         self.binary_values(op, l, r, span)
     }
 
@@ -458,6 +474,8 @@ impl<'a> Checker<'a> {
             d = d.help("one side can be negative and the other cannot; cast one of them");
         } else if is_text(self, lt) && is_text(self, rt) && op.is_comparison() {
             d = d.help(format!("write `a.compareTo(b) {} 0`", op.text()));
+        } else if op == BinOp::Mul && (is_text(self, lt) && rt.is_integral() || lt.is_integral() && is_text(self, rt)) {
+            d = d.help("to repeat a text, write `text.repeat(count)`");
         } else if let (true, Some(big)) = (lt.is_floating() || rt.is_floating(), self.big_kind(lt).or(self.big_kind(rt))) {
             let name = if big == Big::Int { "bigint" } else { "decimal" };
             d = d.help(format!("a `double` is not exact, so cast one side: `({name}) x` or `(double) x`"));

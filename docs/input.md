@@ -30,6 +30,17 @@ If someone types something else than a number, `input` says so and asks again. I
 | `String` `string` | a whole line |
 | `int[]` `long[]` `double[]` `String[]` | a whole line of them |
 
+A `String` that is only one word comes from `inputWord()`, for lines such as `Ann 31 1.70`:
+
+```java
+void main() {
+    String name = inputWord();
+    int age = input();
+    double height = input();
+    print(name, age, height);
+}
+```
+
 Where nothing says which type is needed, as in `var x = input();`, it is a `String`. A cast tells it, too: `print((int) input() + 1)`.
 
 ## Until the end
