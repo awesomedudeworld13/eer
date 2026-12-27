@@ -272,20 +272,45 @@
     /// The product of the transpose with the matrix itself, optionally with a weight per row.
     Matrix gram(double[] weight) {
         Matrix m = new Matrix(cols, cols);
-        for (int r = 0; r < rows; r++) {
-            int at = r * cols;
-            double w = weight == null ? 1 : weight[r];
-            for (int i = 0; i < cols; i++) {
-                double factor = w * data[at + i];
-                if (factor == 0) continue;
-                int to = i * cols;
-                for (int j = i; j < cols; j++) m.data[to + j] += factor * data[at + j];
-            }
+        // Every part adds up its own rows, so the result does not depend on the number of threads.
+        int size = Math.max(1024, 4 * cols), parts = rows == 0 ? 0 : (rows - 1) / size + 1;
+        double[][] sums = new double[parts][];
+        Parallel.run(parts, 1, (part, end) -> {
+            sums[part] = parts == 1 ? m.data : new double[cols * cols];
+            addProducts(weight, part * size, Math.min(rows - part * size, size), sums[part]);
+        });
+        for (int part = 0; part < parts && parts > 1; part++) {
+            for (int i = 0; i < m.data.length; i++) m.data[i] += sums[part][i];
         }
         for (int i = 0; i < cols; i++) {
             for (int j = 0; j < i; j++) m.data[i * cols + j] = m.data[j * cols + i];
         }
         return m;
+    }
+
+    /// Adds the products of all pairs of columns i <= j in some rows, four rows at once.
+    private void addProducts(double[] weight, int first, int count, double[] to) {
+        double[] none = new double[cols];            // in place of rows after the last one
+        for (int r = 0; r < count; r += 4) {
+            double w0 = weightAt(weight, first, r, count), w1 = weightAt(weight, first, r + 1, count);
+            double w2 = weightAt(weight, first, r + 2, count), w3 = weightAt(weight, first, r + 3, count);
+            for (int i = 0; i < cols; i++) {
+                unsafe {
+                    double* a = &data[(first + r) * cols];
+                    double* b = r + 1 < count ? a + cols : &none[0];
+                    double* c = r + 2 < count ? a + 2 * cols : &none[0];
+                    double* d = r + 3 < count ? a + 3 * cols : &none[0];
+                    double fa = w0 * a[i], fb = w1 * b[i], fc = w2 * c[i], fd = w3 * d[i];
+                    if (fa == 0 && fb == 0 && fc == 0 && fd == 0) continue;
+                    double* sum = &to[i * cols];
+                    for (int j = i; j < cols; j++) sum[j] += fa * a[j] + fb * b[j] + fc * c[j] + fd * d[j];
+                }
+            }
+        }
+    }
+
+    private static double weightAt(double[] weight, int first, int row, int count) {
+        return row >= count ? 0 : weight == null ? 1 : weight[first + row];
     }
 
     // ----- linear equations -----
@@ -482,30 +507,31 @@
     }
 
     static Dataset parse(String csv, String target = null) {
-        ArrayList<String[]> lines = CsvReader.read(csv);
-        if (lines.isEmpty()) throw new IllegalArgumentException("the file is empty");
-        String[] header = lines.get(0);
+        CsvTable table = new CsvTable(csv);
+        if (table.lines == 0) throw new IllegalArgumentException("the file is empty");
+        String[] header = new String[table.columns];
+        for (int column = 0; column < header.length; column++) header[column] = table.text(0, column);
         int targetColumn = target == null ? -1 : find(header, target);
         int features = target == null ? header.length : header.length - 1;
 
-        Matrix x = new Matrix(lines.size() - 1, features);
+        Matrix x = new Matrix(table.lines - 1, features);
         double[] y = new double[x.rows];
         Arrays.fill(y, Double.NaN);
         String[] names = new String[features];
         String[] classNames = null;
         String[][] categories = new String[features][];
-        int feature = 0;
-        for (int column = 0; column < header.length; column++) {
-            CsvColumn parsed = new CsvColumn(lines, column);
+        Parallel.run(header.length, 1, (column, end) -> {
+            CsvColumn parsed = new CsvColumn(table, column);
             if (column == targetColumn) {
                 y = parsed.values;
                 classNames = parsed.categories;
             } else {
+                int feature = targetColumn >= 0 && column > targetColumn ? column - 1 : column;
                 x.setColumn(feature, parsed.values);
                 categories[feature] = parsed.categories;
-                names[feature++] = header[column];
+                names[feature] = header[column];
             }
-        }
+        });
         return new Dataset(x, y, names, classNames, categories);
     }
 
@@ -864,68 +890,111 @@
     }
 }
 
-/// Splits CSV text into cells. Cells in double quotes may contain commas, line breaks and "" for ".
-@Package("eer.ml") class CsvReader {
-    private final String text;
+/// CSV text split into cells. Cells in double quotes may contain commas, line breaks and "" for ".
+/// It only notes where the cells are, because most of them are numbers and never needed as text.
+@Package("eer.ml") class CsvTable {
+    int lines;                       // with the header; blank ones do not count
+    int columns;
+    private final byte[] bytes;
+    private int[] cells = new int[1024];     // where every cell begins and ends
+    private int count;
+    private final ArrayList<String> quoted = new ArrayList<>();      // cell -1 - i is quoted[i]
     private int at;
 
-    private CsvReader(String text) {
-        this.text = text;
-        if (text.startsWith("\uFEFF")) at = 1;    // a byte order mark
-    }
-
-    /// All lines, the header first. An empty cell without quotes is null. Blank lines are skipped.
-    static ArrayList<String[]> read(String text) {
-        CsvReader reader = new CsvReader(text);
-        ArrayList<String[]> lines = new ArrayList<>();
-        int number = 0;
-        while (reader.at < text.length()) {
-            number++;
-            String[] cells = reader.line();
-            if (cells.length == 1 && cells[0] == null) continue;
-            if (!lines.isEmpty() && cells.length != lines.get(0).length) {
-                throw new IllegalArgumentException("record " + number + " has " + cells.length
-                        + " cells, the header has " + lines.get(0).length);
+    CsvTable(String text) {
+        bytes = text.getBytes();
+        if (bytes.length >= 3 && bytes[0] == (byte) 0xEF && bytes[1] == (byte) 0xBB && bytes[2] == (byte) 0xBF) at = 3;    // a byte order mark
+        for (int number = 1; at < bytes.length; number++) {
+            int before = count;
+            readLine();
+            int found = (count - before) / 2;
+            if (found == 1 && cells[before] >= 0 && cells[before] == cells[before + 1]) {
+                count = before;
+                continue;
             }
-            lines.add(cells);
+            if (lines == 0) columns = found;
+            if (found != columns) {
+                throw new IllegalArgumentException("record " + number + " has " + found
+                        + " cells, the header has " + columns);
+            }
+            lines++;
         }
-        return lines;
     }
 
-    private String[] line() {
-        ArrayList<String> cells = new ArrayList<>();
+    /// The text of a cell, or null if it is empty and has no quotes.
+    String text(int line, int column) {
+        int i = 2 * (line * columns + column), begin = cells[i], end = cells[i + 1];
+        if (begin < 0) return quoted.get(-1 - begin);
+        return begin == end ? null : new String(bytes, begin, end - begin);
+    }
+
+    /// The number in a cell if it is a simple one, otherwise NaN. Up to 2^53 and with up to 22 digits
+    /// after the point, dividing by a power of ten gives exactly the nearest number.
+    double simpleNumber(int line, int column) {
+        int i = 2 * (line * columns + column), begin = cells[i], end = cells[i + 1];
+        if (begin < 0 || begin == end || end - begin > 17) return Double.NaN;
+        boolean negative = bytes[begin] == '-';
+        if (negative || bytes[begin] == '+') begin++;
+        long digits = 0;
+        int point = -1;
+        for (int k = begin; k < end; k++) {
+            int c = bytes[k];
+            if (c >= '0' && c <= '9') digits = digits * 10 + (c - '0');
+            else if (c == '.' && point < 0) point = k;
+            else return Double.NaN;
+        }
+        if (end - begin == (point < 0 ? 0 : 1) || digits > 1L << 53) return Double.NaN;
+        double value = point < 0 ? digits : digits / POWERS[end - 1 - point];
+        return negative ? -value : value;
+    }
+    private static final double[] POWERS = {1, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17};
+
+    private void readLine() {
         do {
-            cells.add(cell());
+            readCell();
         } while (skip(','));
         skip('\r');
         skip('\n');
-        return cells.toArray(new String[0]);
     }
 
-    private String cell() {
+    private void readCell() {
         while (skip(' ')) { }
-        if (skip('"')) return quoted();
+        if (skip('"')) {
+            quoted.add(readQuoted());
+            add(-quoted.size(), 0);
+            return;
+        }
         int begin = at;
-        while (at < text.length() && ",\r\n".indexOf(text.charAt(at)) < 0) at++;
-        String cell = text.substring(begin, at).trim();
-        return cell.isEmpty() ? null : cell;
+        while (at < bytes.length && bytes[at] != ',' && bytes[at] != '\n' && bytes[at] != '\r') at++;
+        int end = at;
+        while (begin < end && bytes[begin] >= 0 && bytes[begin] <= ' ') begin++;
+        while (begin < end && bytes[end - 1] >= 0 && bytes[end - 1] <= ' ') end--;
+        add(begin, end);
     }
 
-    private String quoted() {
-        StringBuilder cell = new StringBuilder();
+    private void add(int begin, int end) {
+        if (count == cells.length) cells = Arrays.copyOf(cells, 2 * count);
+        cells[count++] = begin;
+        cells[count++] = end;
+    }
+
+    private String readQuoted() {
+        var cell = new StringBuilder();
         while (true) {
-            if (at >= text.length()) throw new IllegalArgumentException("a quote is never closed");
-            char c = text.charAt(at++);
-            if (c != '"') cell.append(c);
-            else if (skip('"')) cell.append('"');
-            else break;
+            int begin = at;
+            while (at < bytes.length && bytes[at] != '"') at++;
+            if (at >= bytes.length) throw new IllegalArgumentException("a quote is never closed");
+            cell.append(new String(bytes, begin, at - begin));
+            at++;
+            if (!skip('"')) break;
+            cell.append('"');
         }
         while (skip(' ')) { }
         return cell.toString();
     }
 
     private boolean skip(char c) {
-        if (at >= text.length() || text.charAt(at) != c) return false;
+        if (at >= bytes.length || bytes[at] != c) return false;
         at++;
         return true;
     }
@@ -936,20 +1005,20 @@
     final double[] values;          // NaN where the cell is empty
     final String[] categories;      // the texts in alphabetical order, null for numbers
 
-    CsvColumn(ArrayList<String[]> lines, int column) {
-        String[] cells = new String[lines.size() - 1];
-        for (int r = 0; r < cells.length; r++) {
-            String cell = lines.get(r + 1)[column];
-            cells[r] = isMissing(cell) ? null : cell;
-        }
-        double[] numbers = numbers(cells);
+    CsvColumn(CsvTable table, int column) {
+        double[] numbers = numbers(table, column);
         if (numbers != null) {
             values = numbers;
             categories = null;
-        } else {
-            categories = categories(cells);
-            values = codes(cells);
+            return;
         }
+        String[] cells = new String[table.lines - 1];
+        for (int r = 0; r < cells.length; r++) {
+            String cell = table.text(r + 1, column);
+            cells[r] = isMissing(cell) ? null : cell;
+        }
+        categories = categories(cells);
+        values = codes(cells);
     }
 
     private static boolean isMissing(String cell) {
@@ -957,11 +1026,15 @@
     }
 
     /// The cells as numbers, or null if one of them is not a number.
-    private static double[] numbers(String[] cells) {
-        double[] numbers = new double[cells.length];
-        for (int r = 0; r < cells.length; r++) {
-            if (cells[r] != null && !isNumber(cells[r])) return null;
-            numbers[r] = cells[r] == null ? Double.NaN : Double.parseDouble(cells[r]);
+    private static double[] numbers(CsvTable table, int column) {
+        double[] numbers = new double[table.lines - 1];
+        for (int r = 0; r < numbers.length; r++) {
+            numbers[r] = table.simpleNumber(r + 1, column);
+            if (!Double.isNaN(numbers[r])) continue;
+            String cell = table.text(r + 1, column);
+            if (isMissing(cell)) continue;
+            if (!isNumber(cell)) return null;
+            numbers[r] = Double.parseDouble(cell);
         }
         return numbers;
     }

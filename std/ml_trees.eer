@@ -343,19 +343,35 @@
         int c0 = f0 * next, c1 = f1 * next, c2 = f2 * next, c3 = f3 * next;
         int o0 = bins.offset[f0] * 2, o1 = bins.offset[f1] * 2;
         int o2 = bins.offset[f2] * 2, o3 = bins.offset[f3] * 2;
-        for (int i = 0; i < end - begin; i++) {
-            int at = rows[begin + i] * step;
-            double gi = g[i], hi = h[i];
-            int b0 = o0 + 2 * (data[at + c0] & 255), b1 = o1 + 2 * (data[at + c1] & 255);
-            int b2 = o2 + 2 * (data[at + c2] & 255), b3 = o3 + 2 * (data[at + c3] & 255);
-            histogram[b0] += gi;
-            histogram[b0 + 1] += hi;
-            histogram[b1] += gi;
-            histogram[b1 + 1] += hi;
-            histogram[b2] += gi;
-            histogram[b2 + 1] += hi;
-            histogram[b3] += gi;
-            histogram[b3 + 1] += hi;
+        // Each row is below bins.rows and each code below the number of bins, so nothing here needs a check.
+        unsafe {
+            byte* d0 = &data[c0];
+            byte* d1 = &data[c1];
+            byte* d2 = &data[c2];
+            byte* d3 = &data[c3];
+            double* h0 = &histogram[o0];
+            double* h1 = &histogram[o1];
+            double* h2 = &histogram[o2];
+            double* h3 = &histogram[o3];
+            int* row = &rows[begin];
+            double* gs = &g[0];
+            double* hs = &h[0];
+            for (int i = 0; i < end - begin; i++) {
+                int at = row[i] * step;
+                double gi = gs[i], hi = hs[i];
+                double* b0 = h0 + 2 * (d0[at] & 255);
+                double* b1 = h1 + 2 * (d1[at] & 255);
+                double* b2 = h2 + 2 * (d2[at] & 255);
+                double* b3 = h3 + 2 * (d3[at] & 255);
+                b0[0] += gi;
+                b0[1] += hi;
+                b1[0] += gi;
+                b1[1] += hi;
+                b2[0] += gi;
+                b2[1] += hi;
+                b3[0] += gi;
+                b3[1] += hi;
+            }
         }
     }
 }
@@ -1119,7 +1135,8 @@
     }
 
     /// Whether the best of several equally good features is a random one, and not the first. Small
-    /// nodes often have many of them, and trees that are to be averaged should not all take the same.
+    /// nodes often have many of them. Always taking the first gives slightly worse predictions, and
+    /// trees that are to be averaged should not all take the same.
     boolean shufflesFeatures() {
         return false;
     }
@@ -1338,6 +1355,10 @@
 /// A single decision tree for classification or regression, as in scikit-learn.
 @Package("eer.ml") class DecisionTree extends CartModel {
 
+    boolean shufflesFeatures() {
+        return true;
+    }
+
     void fit(Matrix x, double[] y, int classes) {
         TreeBuilder builder = prepare(x, y, classes);
         grown = new Tree[] {grow(builder, null, new Rng(seed))};
@@ -1489,6 +1510,8 @@
     private double[][] gradients;    // the derivatives of the loss, also as [output][row]
     private double[][] hessians;
     private GradientStats[] stats;   // what the tree of every output is grown on
+    private Bins bins;
+    private ConcurrentLinkedQueue<TreeBuilder> builders;      // to use again
     private double trainError;       // of the current round, NaN until somebody asks
     private double validError;
 
@@ -1503,9 +1526,9 @@
         this.y = y;
         prepareData();
         prepareRounds();
-        TreeBuilder builder = new TreeBuilder(this, new Bins(x));
+        bins = new Bins(x);
         for (int round = 0; round < rounds; round++) {
-            boost(builder, round);
+            boost(round);
             findBest(round);
             if (!afterRound(round)) break;
         }
@@ -1534,26 +1557,34 @@
         hessians = new double[start.length][x.rows];
         stats = new GradientStats[start.length];
         for (int k = 0; k < stats.length; k++) stats[k] = new GradientStats(x.rows, minSamplesLeaf > 1);
+        builders = new ConcurrentLinkedQueue<>();
         bestRound = -1;
         bestError = Double.POSITIVE_INFINITY;
     }
 
-    /// Grows one tree per output. All of them are based on the predictions before the round.
-    private void boost(TreeBuilder builder, int round) {
+    /// Grows one tree per output. All of them are based on the predictions before the round, so they
+    /// can grow at the same time.
+    private void boost(int round) {
         trainedLoss.prepare(y, raw, trainingWeight);
         trainedLoss.derivatives(y, raw, gradients, hessians);
         checkDerivatives(round);
         double rate = rateAt(round);
-        for (int k = 0; k < start.length; k++) {
-            Rng rng = new Rng(seed).split(grown.size());
+        Tree[] trees = new Tree[start.length];
+        Parallel.run(trees.length, 1, (first, last) -> {
+            int k = first;
+            Nullable<TreeBuilder> free = builders.poll();
+            TreeBuilder builder = free == null ? new TreeBuilder(this, bins) : (TreeBuilder) free;
+            Rng rng = new Rng(seed).split(grown.size() + k);
             setStats(stats[k], gradients[k], hessians[k], trainingWeight);
             Tree tree = builder.build(stats[k], sampleRows(rng), rng);
             finishTree(tree, builder);
             setLeaves(tree, builder, k, rate);
-            grown.add(tree);
+            trees[k] = tree;
             addTree(tree, builder, raw[k]);
             if (validRaw != null) Parallel.run(validX.rows, 4096, (from, to) -> addTree(tree, validX, from, to, validRaw[k]));
-        }
+            builders.add(builder);
+        });
+        for (auto tree : trees) grown.add(tree);
         trainError = Double.NaN;
         validError = Double.NaN;
     }
@@ -1595,6 +1626,8 @@
         validRaw = null;
         gradients = null;
         hessians = null;
+        bins = null;
+        builders = null;
         stats = null;
     }
 
@@ -2009,11 +2042,14 @@
 @Package("eer.ml") class XGBoostLogistic extends LogisticLoss {
 
     void derivatives(double[] y, double[][] raw, double[][] gradient, double[][] hessian) {
-        for (int r = 0; r < y.length; r++) {
-            float probability = 1 / ((float) Math.exp(-raw[0][r]) + 1);
-            gradient[0][r] = probability - (float) y[r];
-            hessian[0][r] = Math.max(probability * (1 - probability), 1e-16f);
-        }
+        double[] p = raw[0], g = gradient[0], h = hessian[0];
+        Parallel.run(y.length, 4096, (from, to) -> {
+            for (int r = from; r < to; r++) {
+                float probability = 1 / ((float) Math.exp(-p[r]) + 1);
+                g[r] = probability - (float) y[r];
+                h[r] = Math.max(probability * (1 - probability), 1e-16f);
+            }
+        });
     }
 
     double rawOf(double probability) {

@@ -1,0 +1,54 @@
+// Trains Eer's models on one of the datasets, and prints how long it took and how good they are.
+
+String name;
+String only;
+Dataset train, test;
+Dataset trainScaled, testScaled;
+
+double seconds(Runnable work) {
+    long start = System.nanoTime();
+    work.run();
+    return (System.nanoTime() - start) / 1e9;
+}
+
+void run(String title, Model model, boolean scaled = false) {
+    if (!only.isEmpty() && !only.equals(title)) return;
+    var from = scaled ? trainScaled : train, to = scaled ? testScaled : test;
+    double fit = seconds(() -> model.fit(from));
+    double[] predicted = {};
+    double predict = seconds(() -> { predicted = model.predict(to.x); });
+    double score = name == "housing" ? Metrics.r2(to.y, predicted) : Metrics.accuracy(to.y, predicted);
+    print(name + ";" + title + ";" + fit + ";" + predict + ";" + score);
+}
+
+Dataset scaledBy(StandardScaler scaler, Dataset d) {
+    return new Dataset(scaler.transform(d.x), d.y, d.featureNames, d.classNames, d.categories);
+}
+
+void main(String[] args) {
+    name = args[0];
+    only = args.length > 1 ? args[1] : "";
+    double load = seconds(() -> {
+        train = Dataset.load("bench/ai/data/" + name + "-train.csv", target = "target");
+        test = Dataset.load("bench/ai/data/" + name + "-test.csv", target = "target");
+    });
+    if (name != "housing") {
+        train = train.withClasses();
+        test = test.withClasses();
+    }
+    print(name + ";load;" + load + ";0;0");
+    var scaler = new StandardScaler();
+    scaler.fit(train.x);
+    trainScaled = scaledBy(scaler, train);
+    testScaled = scaledBy(scaler, test);
+
+    run("XGBoost", new XGBoost());
+    run("RandomForest", new RandomForest());
+    run("DecisionTree", new DecisionTree());
+    if (name == "adult" || name == "housing") run("GradientBoost", new GradientBoost());
+    if (name == "housing") run("LinearRegression", new LinearRegression());
+    else run("LogisticRegression", new LogisticRegression(), scaled = true);
+    if (name != "covertype") run("KNearest", new KNearest(), scaled = true);
+    if (name != "housing" && name != "covertype") run("NaiveBayes", new NaiveBayes(smoothing = 1e-3));
+    if (name != "covertype") run("NeuralNet", new NeuralNet(epochs = 20, patience = 0), scaled = true);
+}

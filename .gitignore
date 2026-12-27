@@ -4,3 +4,5 @@
 a.out
 tests/runtime/*/build
 tests/runtime/*/out
+/bench/ai/data
+/bench/ai/out

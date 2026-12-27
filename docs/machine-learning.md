@@ -237,7 +237,7 @@ No file can hold a lambda. Most of them only matter for training, so the loaded 
 
 ## Use all processors
 
-Forests, boosters, neural networks and matrix products share their work among all processors. The results do not depend on how many there are. Your lambdas for the loss, the learning rate or what happens after a round still run on one thread, one after another. Only a `RandomForest` calls `gain` and `leafValue` from several threads, so these should do nothing but compute.
+Forests, boosters, neural networks and matrix products share their work among all processors. The results do not depend on how many there are. Your lambdas for the loss, the learning rate or what happens after a round still run on one thread, one after another. Only `gain` and `leafValue` can be called from several threads, by a `RandomForest` and by boosters with more than two classes, whose trees grow at the same time. So these two should do nothing but compute, and the same goes for methods that a subclass overrides.
 
 Searches train one model after another, unless you ask for more:
 

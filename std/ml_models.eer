@@ -191,7 +191,8 @@
 @Package("eer.ml") class LogisticRegression extends Model {
     double l2 = 1;
     boolean fitIntercept = true;
-    double tolerance = 1e-10;        // stop when a step promises to improve the total loss by less
+    double tolerance = 1e-10;        // stop when a step promises to improve the total loss by less; with
+                                     // more than 1000 coefficients, when no slope per row is above sqrt(tolerance)
     int maxRounds = 100;
 
     Matrix coefficients;             // a row per class; for two classes only one, that of class 1
@@ -240,17 +241,28 @@
 
     /// The loss at w. Writes the gradient into the second argument.
     private double loss(Matrix x, double[] y, double[] w, double[] gradient) {
-        double[] p = new double[outputs];
+        // Every part has sums of its own, so the result does not depend on the number of threads.
+        int size = 1024, parts = (x.rows - 1) / size + 1;
+        double[] losses = new double[parts];
+        double[][] gradients = new double[parts][];
+        Parallel.run(parts, 1, (part, end) -> {
+            double[] p = new double[outputs], sums = new double[w.length];
+            for (int r = part * size; r < Math.min(x.rows, part * size + size); r++) {
+                scores(x, r, w, p);
+                losses[part] += rowLoss(p, (int) y[r]);
+                toProbabilities(p);
+                for (int k = 0; k < outputs; k++) {
+                    boolean right = y[r] == (outputs == 1 ? 1 : k);
+                    addRow(x, r, right ? p[k] - 1 : p[k], sums, k * width);
+                }
+            }
+            gradients[part] = sums;
+        });
         double loss = 0;
         Arrays.fill(gradient, 0);
-        for (int r = 0; r < x.rows; r++) {
-            scores(x, r, w, p);
-            loss += rowLoss(p, (int) y[r]);
-            toProbabilities(p);
-            for (int k = 0; k < outputs; k++) {
-                boolean right = y[r] == (outputs == 1 ? 1 : k);
-                addRow(x, r, right ? p[k] - 1 : p[k], gradient, k * width);
-            }
+        for (int part = 0; part < parts; part++) {
+            loss += losses[part];
+            for (int i = 0; i < w.length; i++) gradient[i] += gradients[part][i];
         }
         for (int i = 0; i < w.length; i++) {
             if (isIntercept(i)) {
@@ -266,10 +278,26 @@
     private void scores(Matrix x, int row, double[] w, double[] scores) {
         int at = row * x.cols;
         for (int k = 0; k < outputs; k++) {
-            double sum = w[k * width + x.cols];
-            for (int c = 0; c < x.cols; c++) sum += w[k * width + c] * x.data[at + c];
-            scores[k] = sum;
+            scores[k] = w[k * width + x.cols] + product(x.data, at, w, k * width, x.cols);
         }
+    }
+
+    /// The sum of the products of `count` numbers, four sums side by side.
+    private static double product(double[] a, int fromA, double[] b, int fromB, int count) {
+        double s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+        int i = 0;
+        unsafe {
+            double* p = &a[fromA];
+            double* q = &b[fromB];
+            for (; i + 3 < count; i += 4) {
+                s0 += p[i] * q[i];
+                s1 += p[i + 1] * q[i + 1];
+                s2 += p[i + 2] * q[i + 2];
+                s3 += p[i + 3] * q[i + 3];
+            }
+            for (; i < count; i++) s0 += p[i] * q[i];
+        }
+        return (s0 + s1) + (s2 + s3);
     }
 
     private double rowLoss(double[] scores, int label) {
@@ -286,8 +314,12 @@
     /// Adds a multiple of a row, followed by a 1 for the intercept.
     private static void addRow(Matrix x, int row, double factor, double[] to, int at) {
         int from = row * x.cols;
-        for (int c = 0; c < x.cols; c++) to[at + c] += factor * x.data[from + c];
         to[at + x.cols] += factor;
+        unsafe {
+            double* sums = &to[at];
+            double* values = &x.data[from];
+            for (int c = 0; c < x.cols; c++) sums[c] += factor * values[c];
+        }
     }
 
     private boolean isIntercept(int parameter) {
@@ -322,7 +354,7 @@
     private double[] lbfgs(Matrix x, double[] y) {
         Lbfgs search = new Lbfgs();
         search.maxRounds = 100 * maxRounds;
-        search.tolerance = 0.01 * Math.sqrt(tolerance);
+        search.tolerance = Math.sqrt(tolerance) * x.rows;
         return search.minimise((w, gradient) -> loss(x, y, w, gradient), new double[outputs * width]);
     }
 
@@ -330,7 +362,6 @@
     private Matrix hessian(Matrix x, double[] w) {
         Matrix h = new Matrix(w.length, w.length);
         double[] p = new double[outputs];
-        double[] factors = new double[x.rows];
         double[][] probability = new double[outputs][x.rows];
         for (int r = 0; r < x.rows; r++) {
             scores(x, r, w, p);
@@ -338,14 +369,15 @@
             for (int k = 0; k < outputs; k++) probability[k][r] = p[k];
         }
         Matrix wide = withOnes(x);
-        for (int k = 0; k < outputs; k++) {
-            for (int l = k; l < outputs; l++) {
-                for (int r = 0; r < x.rows; r++) {
-                    factors[r] = probability[k][r] * ((k == l ? 1 : 0) - probability[l][r]);
-                }
-                copyBlock(wide.gram(factors), h, k * width, l * width);
+        Parallel.run(outputs * outputs, 1, (pair, end) -> {
+            int k = pair / outputs, l = pair % outputs;
+            if (l < k) return;                       // the same as l and k
+            double[] factors = new double[x.rows];
+            for (int r = 0; r < x.rows; r++) {
+                factors[r] = probability[k][r] * ((k == l ? 1 : 0) - probability[l][r]);
             }
-        }
+            copyBlock(wide.gram(factors), h, k * width, l * width);
+        });
         for (int i = 0; i < w.length; i++) {
             if (!isIntercept(i)) h.data[i * w.length + i] += l2;
         }
@@ -494,76 +526,87 @@
     }
 
     double[] predictValues(Matrix x) {
-        checkFeatures(x);
         double[] values = new double[x.rows];
-        for (int r = 0; r < x.rows; r++) {
-            double[] distances = distances(x, r);
-            int[] nearest = nearest(distances);
-            double[] weights = weights(distances, nearest);
+        forEachRow(x, (r, nearest, weights) -> {
             double sum = 0;
             for (int i = 0; i < k; i++) sum += weights[i] * targets[nearest[i]];
             values[r] = sum;
-        }
+        });
         return values;
     }
 
     Matrix predictProba(Matrix x) {
-        checkFeatures(x);
         Matrix shares = new Matrix(x.rows, classes);
-        for (int r = 0; r < x.rows; r++) {
-            double[] distances = distances(x, r);
-            int[] nearest = nearest(distances);
-            double[] weights = weights(distances, nearest);
-            for (int i = 0; i < k; i++) {
-                shares.data[r * classes + (int) targets[nearest[i]]] += weights[i];
-            }
-        }
+        forEachRow(x, (r, nearest, weights) -> {
+            for (int i = 0; i < k; i++) shares.data[r * classes + (int) targets[nearest[i]]] += weights[i];
+        });
         return shares;
     }
 
-    /// The distances of a row to all training rows.
-    private double[] distances(Matrix x, int row) {
-        double[] a = x.row(row);
-        double[] distances = new double[known.rows];
-        for (int r = 0; r < known.rows; r++) {
-            distances[r] = distance != null ? distance(a, known.row(r)) : euclidean(a, r);
-        }
-        return distances;
-    }
-
-    private double euclidean(double[] a, int row) {
-        int at = row * known.cols;
-        double sum = 0;
-        for (int c = 0; c < a.length; c++) {
-            double d = a[c] - known.data[at + c];
-            sum += d * d;
-        }
-        return Math.sqrt(sum);
-    }
-
-    /// The k nearest rows, by insertion into a short sorted list. Of equal ones, the first counts.
-    private int[] nearest(double[] distances) {
-        int[] best = new int[k];
-        int found = 0;
-        for (int r = 0; r < distances.length; r++) {
-            if (found == k && distances[r] >= distances[best[k - 1]]) continue;
-            int at = found < k ? found++ : k - 1;
-            while (at > 0 && distances[best[at - 1]] > distances[r]) {
-                best[at] = best[at - 1];
-                at--;
+    /// Finds the neighbours of every row, on all processors unless the distance is one of the user.
+    /// Several rows look at the same part of the known rows, which then stays in the cache.
+    private void forEachRow(Matrix x, (int, int[], double[]) -> void use) {
+        checkFeatures(x);
+        int part = Math.max(16, 32_768 / Math.max(1, x.cols));
+        Parallel.run(x.rows, distance == null ? 32 : Math.max(1, x.rows), (from, to) -> {
+            var searches = new Neighbours[to - from];
+            for (int r = from; r < to; r++) searches[r - from] = new Neighbours(k, x.row(r));
+            for (int first = 0; first < known.rows; first += part) {
+                int last = Math.min(known.rows, first + part);
+                for (auto search : searches) look(search, first, last);
             }
-            best[at] = r;
+            for (int r = from; r < to; r++) {
+                auto found = searches[r - from];
+                if (distance == null) for (int i = 0; i < k; i++) found.distances[i] = Math.sqrt(found.distances[i]);
+                use(r, found.nearest, weights(found.distances));
+            }
+        });
+    }
+
+    /// Compares a row with the known rows from first to last - 1. Of equal ones, the first counts.
+    private void look(Neighbours search, int first, int last) {
+        for (int r = first; r < last; r++) {
+            search.add(r, distance != null ? distance(search.row, known.row(r)) : squaredDistance(search.row, r, search.limit));
         }
-        return best;
+    }
+
+    /// The square of the distance to a known row. It stops early once it is above the limit.
+    private double squaredDistance(double[] a, int row, double limit) {
+        int cols = a.length, c = 0;
+        double sum = 0;
+        unsafe {
+            double* p = &a[0];
+            double* q = &known.data[row * cols];
+            // With many features, four sums side by side, and a look at the limit now and then.
+            while (c + 63 < cols) {
+                double s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+                for (int end = c + 64; c < end; c += 4) {
+                    double d0 = p[c] - q[c], d1 = p[c + 1] - q[c + 1], d2 = p[c + 2] - q[c + 2], d3 = p[c + 3] - q[c + 3];
+                    s0 += d0 * d0;
+                    s1 += d1 * d1;
+                    s2 += d2 * d2;
+                    s3 += d3 * d3;
+                }
+                sum += (s0 + s1) + (s2 + s3);
+                if (sum > limit) return sum;
+            }
+            for (; c + 3 < cols; c += 4) {
+                double d0 = p[c] - q[c], d1 = p[c + 1] - q[c + 1], d2 = p[c + 2] - q[c + 2], d3 = p[c + 3] - q[c + 3];
+                sum += (d0 * d0 + d1 * d1) + (d2 * d2 + d3 * d3);
+                if (sum > limit) return sum;
+            }
+            for (; c < cols; c++) sum += (p[c] - q[c]) * (p[c] - q[c]);
+        }
+        return sum;
     }
 
     /// How much every neighbour counts; the sum is 1. Rows without any distance outweigh the rest.
-    private double[] weights(double[] distances, int[] nearest) {
+    private double[] weights(double[] distances) {
         double[] weights = new double[k];
-        boolean exact = distances[nearest[0]] == 0;
+        boolean exact = distances[0] == 0;
         double sum = 0;
         for (int i = 0; i < k; i++) {
-            double d = distances[nearest[i]];
+            double d = distances[i];
             weights[i] = !weighted ? 1 : exact ? (d == 0 ? 1 : 0) : 1 / d;
             sum += weights[i];
         }
@@ -586,6 +629,35 @@
             throw new IllegalArgumentException("the model was trained with a distance of your own, which no file can hold; "
                     + "say it again: loadModel(name, new KNearest(distance = (a, b) -> ...))");
         }
+    }
+}
+
+/// The nearest rows found so far, as a short sorted list.
+@Package("eer.ml") class Neighbours {
+    final double[] row;
+    final int[] nearest;
+    final double[] distances;
+    double limit = Double.POSITIVE_INFINITY;         // nothing farther away gets into the list
+    private int found;
+
+    Neighbours(int k, double[] row) {
+        this.row = row;
+        nearest = new int[k];
+        distances = new double[k];
+    }
+
+    void add(int r, double d) {
+        int k = nearest.length;
+        if (found == k && d >= limit) return;
+        int at = found < k ? found++ : k - 1;
+        while (at > 0 && distances[at - 1] > d) {
+            nearest[at] = nearest[at - 1];
+            distances[at] = distances[at - 1];
+            at--;
+        }
+        nearest[at] = r;
+        distances[at] = d;
+        if (found == k) limit = distances[k - 1];
     }
 }
 

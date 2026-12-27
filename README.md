@@ -129,7 +129,7 @@ class CautiousBoost extends XGBoost {
 }
 ```
 
-There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost. The [guide](docs/machine-learning.md) shows how to use, change and save them. Training uses all processors, and with [`multithread(images, image -> resize(image))`](docs/threads.md), so does your own code.
+There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost, and on [real data](bench/ai/README.md) they are as good and mostly as fast or faster. The [guide](docs/machine-learning.md) shows how to use, change and save them. Training uses all processors, and with [`multithread(images, image -> resize(image))`](docs/threads.md), so does your own code.
 
 Hardware access goes in an `unsafe` block (see the [guide](docs/hardware.md)):
 
@@ -251,3 +251,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 29. [A debugger](docs/debugger.md): breakpoints with conditions, single steps, and all variables, also in lambdas and threads
 - [x] 30. [Contest problems](examples/contests/README.md): 57 from USACO, ICPC and UIL, up to a whole season of USACO Platinum and a whole ICPC regional, with times and how each was checked
 - [x] 31. Finding all uses of a name, and changing it in all files without breaking anything
+- [x] 32. [AI on real data](bench/ai/README.md): the same scores as scikit-learn and XGBoost, in 0.80 times the time

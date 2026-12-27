@@ -691,14 +691,16 @@
     }
 
     void derivatives(double[] y, double[][] raw, double[][] gradient, double[][] hessian) {
-        double[] p = new double[classes];
-        for (int r = 0; r < y.length; r++) {
-            probabilities(raw, r, p);
-            for (int k = 0; k < classes; k++) {
-                gradient[k][r] = y[r] == k ? p[k] - 1 : p[k];
-                hessian[k][r] = hessian(p[k], gradient[k][r]);
+        Parallel.run(y.length, 1024, (from, to) -> {
+            double[] p = new double[classes];
+            for (int r = from; r < to; r++) {
+                probabilities(raw, r, p);
+                for (int k = 0; k < classes; k++) {
+                    gradient[k][r] = y[r] == k ? p[k] - 1 : p[k];
+                    hessian[k][r] = hessian(p[k], gradient[k][r]);
+                }
             }
-        }
+        });
     }
 
     double error(double[] y, double[][] raw, double[] weight) {
