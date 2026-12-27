@@ -33,6 +33,9 @@
         });
         int next = 0;
         for (int f = 0; f < features; f++) {
+            // Threads take four features each. With 64 bytes between them, no two write to the same
+            // cache line, which would then travel from one processor to the other all the time.
+            if (f > 0 && f % 4 == 0) next += 4;
             offset[f] = next;
             next += size(f);
         }
@@ -222,11 +225,12 @@
     /// Whether all these rows want the same prediction, so that splitting them is pointless.
     abstract boolean isPure(int[] rows, int begin, int end);
 
-    /// Copies the numbers of these rows next to each other, for the add methods below.
+    /// Copies the numbers of these rows next to each other, for the add methods below. Threads can do
+    /// this at the same time for different parts of `rows`.
     abstract void gather(int[] rows, int begin, int end);
 
-    /// Adds gathered row i to bin bins[i], for the first count rows.
-    abstract void add(int[] bins, int count, double[] histogram);
+    /// Adds the gathered row of rows[i] to bin bins[i], for i from begin to end - 1.
+    abstract void add(int[] bins, int begin, int end, double[] histogram);
 
     /// Adds the gathered rows, which are rows[begin] to rows[end - 1], to the bins of one feature.
     abstract void addFeature(Bins bins, int feature, int[] rows, int begin, int end, double[] histogram);
@@ -242,18 +246,30 @@
     /// its sibling, equal splits get equal gains, and summing up in parallel gives the same tree.
     /// Positive values stay positive, because a leaf may need a hessian above zero.
     static void makeSummable(double[] values) {
+        int parts = values.length / 8192 + 1;
+        double[] most = new double[parts];
+        Parallel.run(values.length, 8192, (from, to) -> {
+            double largest = 0;
+            for (int i = from; i < to; i++) {
+                double size = Math.abs(values[i]);
+                largest = size > largest ? size : largest;
+            }
+            most[from / 8192] = largest;
+        });
         double largest = 0;
-        for (int i = 0; i < values.length; i++) largest = Math.max(largest, Math.abs(values[i]));
+        for (double m : most) largest = Math.max(largest, m);
         if (largest == 0) return;
         double limit = 1;                         // a power of two above every possible sum
         while (limit < largest * values.length) limit *= 2;
         while (limit / 2 >= largest * values.length) limit /= 2;
         double shift = 1.5 * limit;               // adding it pushes the lowest bits out
         double least = limit * 0x1p-52;           // the smallest number that is left
-        for (int i = 0; i < values.length; i++) {
-            double rounded = (values[i] + shift) - shift;
-            values[i] = rounded == 0 && values[i] > 0 ? least : rounded;
-        }
+        Parallel.run(values.length, 8192, (from, to) -> {
+            for (int i = from; i < to; i++) {
+                double rounded = (values[i] + shift) - shift;
+                values[i] = rounded == 0 && values[i] > 0 ? least : rounded;
+            }
+        });
     }
 }
 
@@ -295,13 +311,13 @@
     void gather(int[] rows, int begin, int end) {
         for (int i = begin; i < end; i++) {
             int row = rows[i];
-            g[i - begin] = gradient[row];
-            h[i - begin] = hessian[row];
+            g[i] = gradient[row];
+            h[i] = hessian[row];
         }
     }
 
-    void add(int[] bins, int count, double[] histogram) {
-        for (int i = 0; i < count; i++) {
+    void add(int[] bins, int begin, int end, double[] histogram) {
+        for (int i = begin; i < end; i++) {
             int at = bins[i] * width;
             histogram[at] += g[i];
             histogram[at + 1] += h[i];
@@ -314,8 +330,8 @@
         byte[] data = codes.data;
         int step = codes.rowStep, first = feature * codes.featureStep;
         int offset = bins.offset[feature] * width;
-        for (int i = 0; i < end - begin; i++) {
-            int at = offset + (data[rows[begin + i] * step + first] & 255) * width;
+        for (int i = begin; i < end; i++) {
+            int at = offset + (data[rows[i] * step + first] & 255) * width;
             histogram[at] += g[i];
             histogram[at + 1] += h[i];
             if (counting) histogram[at + 2]++;
@@ -354,8 +370,8 @@
             double* h2 = &histogram[o2];
             double* h3 = &histogram[o3];
             int* row = &rows[begin];
-            double* gs = &g[0];
-            double* hs = &h[0];
+            double* gs = &g[begin];
+            double* hs = &h[begin];
             for (int i = 0; i < end - begin; i++) {
                 int at = row[i] * step;
                 double gi = gs[i], hi = hs[i];
@@ -412,20 +428,20 @@
 
     void gather(int[] rows, int begin, int end) {
         for (int i = begin; i < end; i++) {
-            gatheredLabel[i - begin] = label[rows[i]];
-            gatheredWeight[i - begin] = weight[rows[i]];
+            gatheredLabel[i] = label[rows[i]];
+            gatheredWeight[i] = weight[rows[i]];
         }
     }
 
-    void add(int[] bins, int count, double[] histogram) {
-        for (int i = 0; i < count; i++) addRow(i, bins[i] * width, histogram);
+    void add(int[] bins, int begin, int end, double[] histogram) {
+        for (int i = begin; i < end; i++) addRow(i, bins[i] * width, histogram);
     }
 
     void addFeature(Bins bins, int feature, int[] rows, int begin, int end, double[] histogram) {
         Codes codes = bins.codesFor(end - begin);
         int first = feature * codes.featureStep, offset = bins.offset[feature] * width;
-        for (int i = 0; i < end - begin; i++) {
-            int bin = codes.data[rows[begin + i] * codes.rowStep + first] & 255;
+        for (int i = begin; i < end; i++) {
+            int bin = codes.data[rows[i] * codes.rowStep + first] & 255;
             addRow(i, offset + bin * width, histogram);
         }
     }
@@ -662,32 +678,28 @@
 /// A builder can be used for many trees, one after another. Trees that grow at the same time need a
 /// builder each; the bins and the model are only read.
 @Package("eer.ml") class TreeBuilder {
-    private final TreeModel model;
+    /// Trees with less work than this, in rows times features, grow on one thread.
+    private static final int WORTH_SHARING = 20_000;
+    private static final int SHARES = 8;             // subtrees have at most this part of the rows
+
+    final TreeModel model;
     final Bins bins;
-    private final int[] rows;                        // the rows of the tree, grouped by node
-    private final int[] spare;                       // room to reorder them
+    final int[] rows;                                // the rows of the tree, grouped by node
+    final int[] spare;                               // room to reorder them
+    final int[] rowBins;                             // the bin of every row, for a single feature
+    boolean isShared = true;                         // whether several threads may grow a tree
     private int[] begin = new int[16];               // the range of rows of every node
     private int[] end = new int[16];
 
     // the tree that is being grown
-    private RowStats stats;
+    RowStats stats;
+    Rng rng;
+    int[] features;                                  // the features of this tree
+    boolean keepHistograms;
     private Tree tree;
-    private Rng rng;
-    private int[] features;                          // the features of this tree
-    private final ArrayList<int[]> levels = new ArrayList<>();       // and of each of its levels
-    private final ArrayList<Node> waiting = new ArrayList<>();
+    private final ArrayList<int[]> levels = new ArrayList<>();       // the features of its levels
     private final ArrayList<double[]> unused = new ArrayList<>();    // histograms to use again
-    private boolean keepHistograms;
-
-    // the search for the best split of a node
-    private SplitPoint best;
-    private double[] scratch;                        // the histogram of a single feature
-    private final int[] rowBins;                     // the bin of every row of the node
-    private final long[] mask = new long[4];         // one bit for every bin
-    private final int[] usedBins = new int[Bins.MAX];
-    private final boolean[] seen = new boolean[Bins.MAX];
-    private double[] near;                           // the sums on both sides of a border
-    private double[] far;
+    private final ArrayList<Grower> growers = new ArrayList<>();     // to use again
 
     TreeBuilder(TreeModel model, Bins bins) {
         this.model = model;
@@ -701,12 +713,129 @@
     Tree build(RowStats stats, int[] chosen, Rng rng) {
         start(stats, rng);
         System.arraycopy(chosen, 0, rows, 0, chosen.length);
-        Node root = new Node(0, 0, chosen.length, 0, stats.sum(rows, 0, chosen.length));
-        remember(root);
-        if (keepHistograms && canSplit(root)) root.histogram = fill(root);
-        waiting.add(root);
-        while (!waiting.isEmpty()) grow(waiting.remove(waiting.size() - 1));
+        Node root = new Node(0, 0, chosen.length, 0, sumOf(chosen.length));
+        boolean share = isShared && model.rulesAreOwn() && (long) chosen.length * features.length > WORTH_SHARING;
+        Grower grower = takeGrower();
+        grower.start(root);
+        if (share) growTogether(grower, chosen.length / SHARES);
+        else grower.growAll();
+        if (!share) adopt(grower);
+        giveBack(grower);
         return tree;
+    }
+
+    private void start(RowStats stats, Rng rng) {
+        if (this.stats == null || this.stats.width != stats.width) {
+            unused.clear();
+            growers.clear();
+        }
+        this.stats = stats;
+        this.rng = rng;
+        features = model.featuresOfTree(bins.features, rng);
+        levels.clear();
+        levels.add(model.featuresOfLevel(features, rng));
+        keepHistograms = model.featuresPerSplit(levels.get(0).length) * 2 > features.length;
+    }
+
+    /// The sums of the first rows. Any order gives the same, see RowStats.makeSummable.
+    private double[] sumOf(int count) {
+        if (!isShared || count <= rowsAtOnce()) return stats.sum(rows, 0, count);
+        double[] sums = new double[stats.width];
+        Parallel.run(count, rowsAtOnce(), (from, to) -> {
+            double[] part = stats.sum(rows, from, to);
+            synchronized (sums) {
+                for (int k = 0; k < sums.length; k++) sums[k] += part[k];
+            }
+        });
+        return sums;
+    }
+
+    private void adopt(Grower grower) {
+        tree = grower.tree;
+        begin = grower.begin;
+        end = grower.end;
+    }
+
+    /// Grows the top of the tree first, and then all subtrees with few rows at the same time. Joining
+    /// them numbers the nodes in the order in which a single thread makes them, so the tree is the same.
+    private void growTogether(Grower top, int fewRows) {
+        ArrayList<Node> roots = top.growTop(fewRows);
+        Grower[] parts = new Grower[roots.size()];
+        Parallel.run(parts.length, 1, (i, next) -> {
+            Node from = roots.get(i);
+            Node root = new Node(0, from.begin, from.end, from.depth, from.sums);
+            root.histogram = from.histogram;
+            parts[i] = takeGrower();
+            parts[i].startAt(root);
+            parts[i].growAll();
+        });
+        Grower[] partOf = new Grower[top.tree.size];
+        for (int i = 0; i < parts.length; i++) partOf[roots.get(i).id] = parts[i];
+        tree = new Tree(stats.outputs);
+        begin = new int[top.tree.size * 4];
+        end = new int[begin.length];
+        join(top, 0, 0, partOf);
+        for (Grower part : parts) giveBack(part);
+    }
+
+    /// Copies a node and what is below it. All children of the left one come before those of the right.
+    private void join(Grower from, int node, int to, Grower[] partOf) {
+        if (partOf != null && partOf[node] != null) {
+            join(partOf[node], 0, to, null);
+            return;
+        }
+        Tree source = from.tree;
+        if (to >= begin.length) {
+            begin = Arrays.copyOf(begin, begin.length * 2);
+            end = Arrays.copyOf(end, end.length * 2);
+        }
+        begin[to] = from.begin[node];
+        end[to] = from.end[node];
+        tree.cover[to] = source.cover[node];
+        for (int k = 0; k < stats.outputs; k++) {
+            tree.value[to * stats.outputs + k] = source.value[node * stats.outputs + k];
+        }
+        if (source.isLeaf(node)) return;
+        tree.split(to, source.feature[node], source.threshold[node], source.missingLeft[node], source.gain[node]);
+        int child = tree.child[to];
+        join(from, source.child[node], child, partOf);
+        join(from, source.child[node] + 1, child + 1, partOf);
+    }
+
+    // ----- what the growers share -----
+
+    private synchronized Grower takeGrower() {
+        return growers.isEmpty() ? new Grower(this) : growers.remove(growers.size() - 1);
+    }
+
+    private synchronized void giveBack(Grower grower) {
+        growers.add(grower);
+    }
+
+    /// An empty histogram.
+    double[] takeHistogram() {
+        double[] histogram = null;
+        synchronized (this) {
+            if (!unused.isEmpty()) histogram = unused.remove(unused.size() - 1);
+        }
+        if (histogram == null) return new double[bins.total * stats.width];
+        Arrays.fill(histogram, 0);
+        return histogram;
+    }
+
+    synchronized void giveBack(double[] histogram) {
+        unused.add(histogram);
+    }
+
+    /// How many rows of a large node are enough work for a thread.
+    int rowsAtOnce() {
+        return Math.max(4096, bins.rows / 32);
+    }
+
+    /// The features to look at in a level of the tree.
+    synchronized int[] featuresAt(int depth) {
+        while (levels.size() <= depth) levels.add(model.featuresOfLevel(features, rng));
+        return levels.get(depth);
     }
 
     /// The rows of a node are row(firstRow(node)) to row(lastRow(node) - 1), until the next build.
@@ -733,29 +862,87 @@
             end[left + 1] = begin[left + 1];
         }
     }
+}
 
-    // ----- growing -----
+/// How the gain of a split is computed: from g * g / h, from twice as much, like XGBoost, or by any other code.
+@Package("eer.ml") enum GainRule { SQUARES, GINI, XGBOOST, OWN }
 
-    private void start(RowStats stats, Rng rng) {
-        if (this.stats == null || this.stats.width != stats.width) {
-            best = new SplitPoint(stats.width);
-            scratch = new double[Bins.MAX * stats.width];
-            near = new double[stats.width];
-            far = new double[stats.width];
-            unused.clear();
-        }
-        this.stats = stats;
-        this.rng = rng;
+/// Grows a tree or a part of it on one thread. Growers of the same tree own different rows.
+@Package("eer.ml") class Grower {
+    Tree tree;                                       // node 0 is where this part begins
+    int[] begin = new int[16];                       // the range of rows of every node
+    int[] end = new int[16];
+
+    private final TreeBuilder builder;
+    private final TreeModel model;
+    private final Bins bins;
+    private final int[] rows;
+    private final GainRule rule;
+    private final double lambda;
+    private RowStats stats;
+    private final ArrayList<Node> waiting = new ArrayList<>();
+
+    // the search for the best split of a node
+    private final SplitPoint best;
+    private final double[] scratch;                  // the histogram of a single feature
+    private final int[] rowBins;                     // the bin of every row of the node
+    private final long[] mask = new long[4];         // one bit for every bin
+    private final int[] usedBins = new int[Bins.MAX];
+    private final boolean[] seen = new boolean[Bins.MAX];
+    private final double[] near;                     // the sums on both sides of a border
+    private final double[] far;
+    private final double[] nearG = new double[Bins.MAX + 8];         // the same for all borders of a feature
+    private final double[] nearH = new double[Bins.MAX + 8];
+    private final double[] gains = new double[Bins.MAX + 8];
+
+    Grower(TreeBuilder builder) {
+        this.builder = builder;
+        model = builder.model;
+        bins = builder.bins;
+        rows = builder.rows;
+        rowBins = builder.rowBins;
+        rule = model.gainRule();
+        lambda = model instanceof XGBoost ? (float) ((XGBoost) model).lambda : 0;
+        int width = builder.stats.width;
+        best = new SplitPoint(width);
+        scratch = new double[Bins.MAX * width];
+        near = new double[width];
+        far = new double[width];
+    }
+
+    /// Begins with all rows.
+    void start(Node root) {
+        startAt(root);
+        if (builder.keepHistograms && canSplit(root)) root.histogram = fill(root);
+    }
+
+    /// Begins with a node that another grower has prepared.
+    void startAt(Node root) {
+        stats = builder.stats;
         tree = new Tree(stats.outputs);
-        features = model.featuresOfTree(bins.features, rng);
-        levels.clear();
-        levels.add(model.featuresOfLevel(features, rng));
-        keepHistograms = model.featuresPerSplit(levels.get(0).length) * 2 > features.length;
+        remember(root);
+        waiting.add(root);
+    }
+
+    void growAll() {
+        while (!waiting.isEmpty()) grow(waiting.remove(waiting.size() - 1));
+    }
+
+    /// Only splits nodes with more than so many rows. Returns the others, the largest first.
+    ArrayList<Node> growTop(int fewRows) {
+        ArrayList<Node> left = new ArrayList<>();
+        while (!waiting.isEmpty()) {
+            Node node = waiting.remove(waiting.size() - 1);
+            if (node.size() > fewRows) grow(node);
+            else left.add(node);
+        }
+        left.sort((a, b) -> b.size() - a.size());
+        return left;
     }
 
     private void grow(Node node) {
         if (canSplit(node) && findSplit(node)) split(node);
-        else drop(node.histogram);
+        else if (node.histogram != null) builder.giveBack(node.histogram);
     }
 
     private boolean canSplit(Node node) {
@@ -804,18 +991,50 @@
         int first = best.feature * codes.featureStep, bin = best.bin;
         int missingBin = best.missingLeft && bins.missing[best.feature] ? bins.count[best.feature] : -1;
         Arrays.fill(seen, false);
-        int left = node.begin, right = 0;
-        for (int i = node.begin; i < node.end; i++) {
+        int size = builder.rowsAtOnce(), parts = (node.size() - 1) / size + 1;
+        if (!builder.isShared || parts == 1) {
+            int middle = partition(codes, first, bin, missingBin, node.begin, node.end, rows, seen);
+            System.arraycopy(builder.spare, node.begin, rows, middle, node.end - middle);
+            return middle;
+        }
+        // Every thread divides some of the rows. Then both halves are put together in the same order.
+        int[] middles = new int[parts], target = rowBins;
+        boolean[][] seenBy = new boolean[parts][Bins.MAX];
+        Parallel.run(parts, 1, (part, next) -> {
+            int begin = node.begin + part * size, end = Math.min(node.end, begin + size);
+            middles[part] = partition(codes, first, bin, missingBin, begin, end, target, seenBy[part]);
+        });
+        int middle = node.begin;
+        for (int part = 0; part < parts; part++) {
+            int begin = node.begin + part * size;
+            System.arraycopy(target, begin, rows, middle, middles[part] - begin);
+            middle += middles[part] - begin;
+            for (int i = 0; i < Bins.MAX; i++) seen[i] |= seenBy[part][i];
+        }
+        int right = middle;
+        for (int part = 0; part < parts; part++) {
+            int begin = node.begin + part * size, count = Math.min(node.end, begin + size) - middles[part];
+            System.arraycopy(builder.spare, begin, rows, right, count);
+            right += count;
+        }
+        return middle;
+    }
+
+    /// Writes the rows from begin to end - 1 that go left to `lefts` and the others to `spare`, both
+    /// from position begin on. Returns the end of the left ones.
+    private int partition(Codes codes, int first, int bin, int missingBin, int begin, int end, int[] lefts, boolean[] seen) {
+        int[] spare = builder.spare;
+        int left = begin, right = begin;
+        for (int i = begin; i < end; i++) {
             int row = rows[i];
             int code = codes.data[row * codes.rowStep + first] & 255;
             seen[code] = true;
             int goesLeft = ((code - bin - 1) >>> 31) | (code == missingBin ? 1 : 0);    // 1 or 0
-            rows[left] = row;                        // write to both sides, advance only one:
+            lefts[left] = row;                       // write to both sides, advance only one:
             spare[right] = row;                      // that is faster than an unpredictable branch
             left += goesLeft;
             right += 1 - goesLeft;
         }
-        System.arraycopy(spare, 0, rows, left, right);
         return left;
     }
 
@@ -844,48 +1063,53 @@
             for (int i = 0; i < histogram.length; i++) histogram[i] -= small.histogram[i];
             large.histogram = histogram;
             if (!needsHistogram(small)) {
-                drop(small.histogram);
+                builder.giveBack(small.histogram);
                 small.histogram = null;
             }
         } else {
-            drop(histogram);
+            builder.giveBack(histogram);
             if (needsHistogram(small)) small.histogram = fill(small);
         }
     }
 
     private double[] fill(Node node) {
-        double[] histogram;
-        if (unused.isEmpty()) {
-            histogram = new double[bins.total * stats.width];
-        } else {
-            histogram = unused.remove(unused.size() - 1);
-            Arrays.fill(histogram, 0);
+        double[] histogram = builder.takeHistogram();
+        int[] features = builder.features;
+        long work = (long) node.size() * features.length;
+        int size = builder.rowsAtOnce(), parts = (node.size() - 1) / size + 1;
+        if (builder.isShared && parts > 1 && work > 8L * parts * bins.total) {
+            // Every thread takes some rows, which only it has to load, and has a histogram of its own.
+            Parallel.run(node.size(), size, (from, to) -> {
+                double[] part = builder.takeHistogram();
+                stats.gather(rows, node.begin + from, node.begin + to);
+                stats.addFeatures(bins, features, 0, features.length, rows, node.begin + from, node.begin + to, part);
+                synchronized (histogram) {
+                    for (int i = 0; i < part.length; i++) histogram[i] += part[i];
+                }
+                builder.giveBack(part);
+            });
+            return histogram;
         }
         stats.gather(rows, node.begin, node.end);
-        // Threads share the features, so each number is added up by one of them, in the same order.
-        boolean isLarge = (long) node.size() * features.length > 40_000;
+        // Otherwise they share the features.
+        boolean isLarge = work > 40_000;
         Parallel.run(features.length, isLarge ? 4 : features.length, (from, to) -> {
             stats.addFeatures(bins, features, from, to, rows, node.begin, node.end, histogram);
         });
         return histogram;
     }
 
-    private void drop(double[] histogram) {
-        if (histogram != null) unused.add(histogram);
-    }
-
     // ----- finding the best split -----
 
     private boolean findSplit(Node node) {
         best.clear();
-        while (levels.size() <= node.depth) levels.add(model.featuresOfLevel(features, rng));
-        int[] choice = levels.get(node.depth);
+        int[] choice = builder.featuresAt(node.depth);
         int wanted = model.featuresPerSplit(choice.length);
         if (node.histogram == null) stats.gather(rows, node.begin, node.end);
         boolean inRandomOrder = wanted < choice.length || model.shufflesFeatures();
         boolean varies = false;      // features with a single value do not count as tried
         for (int i = 0; i < choice.length && (i < wanted || !varies); i++) {
-            if (inRandomOrder) swap(choice, i, i + rng.nextInt(choice.length - i));
+            if (inRandomOrder) swap(choice, i, i + builder.rng.nextInt(choice.length - i));
             varies |= tryFeature(node, choice[i]);
         }
         return best.feature >= 0 && model.isWorthwhile(best.gain, node.sums, stats.outputs);
@@ -901,7 +1125,7 @@
         }
         int used = listBins(node, feature);
         if (used + missingRows(feature) < 2) return false;
-        stats.add(rowBins, node.size(), scratch);
+        stats.add(rowBins, node.begin, node.end, scratch);
         scan(node, feature, scratch, 0, used);
         clearScratch(feature, used);
         return true;
@@ -927,9 +1151,41 @@
             int at = offset + bins.count[feature] * stats.width;
             System.arraycopy(histogram, at, near, 0, stats.width);
         }
-        if (stats.outputs == 1) passOne(node, feature, histogram, offset, used, up, missingLeft);
+        if (rule != GainRule.OWN && stats.outputs == 1 && !stats.counting) passAtOnce(node, feature, histogram, offset, used, up, missingLeft);
+        else if (stats.outputs == 1) passOne(node, feature, histogram, offset, used, up, missingLeft);
         else passMany(node, feature, histogram, offset, used, up, missingLeft);
     }
+
+    /// Does the same as passOne, but computes the gains of all borders at once. This works for the usual
+    /// rules. There the sums of both sides are exactly those of the node (see RowStats.makeSummable), so
+    /// its score has to be computed only once.
+    private void passAtOnce(Node node, int feature, double[] histogram, int offset, int used,
+                            boolean up, boolean missingLeft) {
+        double g = node.sums[0], h = node.sums[1], sumG = near[0], sumH = near[1];
+        double least = Math.max(model.minChildWeight, Double.MIN_VALUE);             // hessians have to be above 0
+        int first = 0, last = 0;
+        for (; last < used; last++) {
+            int at = offset + usedBins[up ? last : used - 1 - last] * 2;
+            sumG += histogram[at];
+            sumH += histogram[at + 1];
+            if (h - sumH < least) break;
+            if (sumH < least) first = last + 1;
+            nearG[last] = sumG;
+            nearH[last] = sumH;
+        }
+        double factor = rule == GainRule.GINI ? 2 : 1;                               // changes no digit
+        int found = bestBorder(gains, nearG, nearH, first, last - first, g, h, lambda, model.leafScore(g, h) / factor,
+                rule == GainRule.XGBOOST, best.gain / factor);
+        if (found < 0) return;
+        int bin = usedBins[up ? first + found : used - 1 - first - found];
+        double sideG = nearG[first + found], sideH = nearH[first + found];
+        best.set(gains[found] * factor, feature, up ? bin : bin - 1, missingLeft);
+        keep(up ? best.left : best.right, sideG, sideH, 0);
+        keep(up ? best.right : best.left, g - sideG, h - sideH, 0);
+    }
+
+    @Pure @Symbol("eer_tree_best_border") private static native int bestBorder(double[] gains, double[] g, double[] h,
+            int first, int count, double allG, double allH, double lambda, double parent, boolean isXGBoost, double least);
 
     /// Moves bin after bin from the far side to the near side of the border. Going up, the near side
     /// is the left one, going down it is the right one. Missing values stay where they are.
@@ -995,6 +1251,14 @@
     /// Lists the bins that contribute anything to a histogram.
     private int listBins(int feature, double[] histogram, int offset) {
         int used = 0;
+        if (stats.outputs == 1) {
+            for (int bin = 0; bin < bins.count[feature]; bin++) {
+                int at = offset + bin * stats.width;
+                usedBins[used] = bin;                // stays if the next line counts it
+                used += histogram[at] != 0 || histogram[at + 1] != 0 ? 1 : 0;
+            }
+            return used;
+        }
         for (int bin = 0; bin < bins.count[feature]; bin++) {
             int at = offset + bin * stats.width;
             boolean empty = true;
@@ -1011,7 +1275,7 @@
         Arrays.fill(mask, 0);
         for (int i = node.begin; i < node.end; i++) {
             int bin = codes.data[rows[i] * codes.rowStep + first] & 255;
-            rowBins[i - node.begin] = bin;
+            rowBins[i] = bin;
             mask[bin >> 6] |= 1L << (bin & 63);
         }
         int used = 0;
@@ -1071,6 +1335,18 @@
     (double, double) -> double leafValue;             // (g, h) -> what a leaf predicts
 
     // ----- the rules of a tree -----
+
+    /// Whether these rules are all from Eer and draw no random numbers, so that several threads can
+    /// grow the same tree. Code of the user runs on one thread, and lambdas may well count something.
+    boolean rulesAreOwn() {
+        return false;
+    }
+
+    /// Which rule splitGain follows, if it is one that Grower can compute faster. A class with rules of
+    /// its own must not be taken for the one it extends.
+    GainRule gainRule() {
+        return GainRule.OWN;
+    }
 
     /// How much better two leaves are than one. The split with the largest gain is taken; the first
     /// one if there are several. This has to be a pure function, also because a forest calls it from
@@ -1272,6 +1548,12 @@
 
     // ----- rules -----
 
+    GainRule gainRule() {
+        boolean isUsual = gain == null && (getClass() == DecisionTree.class || getClass() == RandomForest.class);
+        if (!isUsual || classes > 0 && !criterion.equals("gini")) return GainRule.OWN;
+        return classes == 2 ? GainRule.GINI : GainRule.SQUARES;
+    }
+
     /// Minus the impurity of a node, times its weight. With more than two classes, for one of them.
     double leafScore(double g, double h) {
         if (classes == 0) return g * g / h;
@@ -1394,6 +1676,7 @@
         Parallel.run(trees, t -> {
             Nullable<TreeBuilder> free = builders.poll();
             TreeBuilder builder = free == null ? new TreeBuilder(this, first.bins) : (TreeBuilder) free;
+            builder.isShared = trees < Parallel.threadCount();       // otherwise all threads have a tree
             Rng rng = new Rng(seed).split(t);
             grown[t] = grow(builder, bootstrap ? drawRows(x.rows, rng) : null, rng);
             builders.add(builder);
@@ -1574,6 +1857,7 @@
             int k = first;
             Nullable<TreeBuilder> free = builders.poll();
             TreeBuilder builder = free == null ? new TreeBuilder(this, bins) : (TreeBuilder) free;
+            builder.isShared = start.length < Parallel.threadCount();
             Rng rng = new Rng(seed).split(grown.size() + k);
             setStats(stats[k], gradients[k], hessians[k], trainingWeight);
             Tree tree = builder.build(stats[k], sampleRows(rng), rng);
@@ -1592,6 +1876,7 @@
     /// One NaN would spoil the whole model, and only a loss of the user can cause it.
     private void checkDerivatives(int round) {
         for (int k = 0; k < start.length; k++) {
+            if (areFinite(gradients[k]) && areFinite(hessians[k])) continue;
             for (int r = 0; r < y.length; r++) {
                 double sum = gradients[k][r] + hessians[k][r];
                 if (Math.abs(sum) < Double.POSITIVE_INFINITY) continue;        // false for NaN, too
@@ -1599,6 +1884,24 @@
                         + ", p = " + raw[k][r] + ") has the derivatives " + gradients[k][r] + " and " + hessians[k][r]);
             }
         }
+    }
+
+    /// Four sums side by side are faster than one test for each number. 0 times NaN or infinity is NaN.
+    private static boolean areFinite(double[] values) {
+        AtomicBoolean fine = new AtomicBoolean(true);
+        Parallel.run(values.length, 16_384, (from, to) -> {
+            double a = 0, b = 0, c = 0, d = 0;
+            int i = from;
+            for (; i + 3 < to; i += 4) {
+                a += values[i] * 0;
+                b += values[i + 1] * 0;
+                c += values[i + 2] * 0;
+                d += values[i + 3] * 0;
+            }
+            for (; i < to; i++) a += values[i] * 0;
+            if (a + b + c + d != 0) fine.set(false);
+        });
+        return fine.get();
     }
 
     private int[] sampleRows(Rng rng) {
@@ -1716,6 +2019,11 @@
 
     // ----- where the boosters differ -----
 
+    boolean rulesAreOwn() {
+        return gain == null && leafValue == null && maxFeatures == 0
+                && (getClass() == XGBoost.class || getClass() == GradientBoost.class);
+    }
+
     /// Writes down the numbers that the next tree is grown on.
     abstract void setStats(GradientStats stats, double[] gradient, double[] hessian, double[] weight);
 
@@ -1780,6 +2088,19 @@
 
     /// The same for the training data. The builder still knows where the rows of the tree ended.
     private void addTree(Tree tree, TreeBuilder builder, double[] raw) {
+        if (usedRows.length == raw.length && subsample >= 1) {      // so every row is in a leaf
+            Parallel.run(tree.size, raw.length < 8192 ? tree.size : 4, (from, to) -> {
+                for (int leaf = from; leaf < to; leaf++) {
+                    if (!tree.isLeaf(leaf)) continue;
+                    double value = tree.value[leaf];
+                    for (int i = builder.firstRow(leaf); i < builder.lastRow(leaf); i++) {
+                        int row = builder.row(i);
+                        raw[row] = add(raw[row], value);
+                    }
+                }
+            });
+            return;
+        }
         boolean[] done = new boolean[raw.length];
         int count = 0;
         for (int leaf = 0; leaf < tree.size; leaf++) {
@@ -1846,6 +2167,10 @@
         stats.target = gradient;
     }
 
+    GainRule gainRule() {
+        return gain == null && getClass() == GradientBoost.class ? GainRule.SQUARES : GainRule.OWN;
+    }
+
     boolean refinesLeaves() {
         return true;
     }
@@ -1876,6 +2201,11 @@
     }
 
     // ----- the rules of a tree -----
+
+    GainRule gainRule() {
+        boolean isUsual = gain == null && leafValue == null && alpha == 0 && getClass() == XGBoost.class;
+        return isUsual ? GainRule.XGBOOST : GainRule.OWN;
+    }
 
     /// The step w that minimises g * w + (h + lambda) * w * w / 2 + alpha * |w|.
     double leafOutput(double g, double h) {
@@ -1958,11 +2288,13 @@
     }
 
     void setStats(GradientStats stats, double[] gradient, double[] hessian, double[] weight) {
-        for (int r = 0; r < weight.length; r++) {
-            float w = hessian[r] < 0 ? 0 : (float) weight[r];      // no use where the loss bends down
-            stats.gradient[r] = (float) gradient[r] * w;
-            stats.hessian[r] = (float) hessian[r] * w;
-        }
+        Parallel.run(weight.length, 8192, (from, to) -> {
+            for (int r = from; r < to; r++) {
+                float w = hessian[r] < 0 ? 0 : (float) weight[r];  // no use where the loss bends down
+                stats.gradient[r] = (float) gradient[r] * w;
+                stats.hessian[r] = (float) hessian[r] * w;
+            }
+        });
         RowStats.makeSummable(stats.gradient);
         RowStats.makeSummable(stats.hessian);
     }

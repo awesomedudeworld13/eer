@@ -184,3 +184,74 @@ void eer_matrix_distances(void *out, const void *a, i32 a_at, const void *b, i32
         }
     }
 }
+
+/* ----- the best border of a tree ----- */
+
+/* For all borders between the bins of a feature, how much better two leaves are than one. g and h are
+ * the sums of the gradients and hessians on one side of each border, and all_g and all_h those of both
+ * sides. This has to round like splitGain and leafScore of XGBoost (which is why there are floats) and
+ * of TreeModel in std/ml_trees.eer. Writes whole vectors, so gains needs room up to a multiple of 8. */
+#define GAIN_KERNELS(NAME, TARGET, BYTES)                                                                  \
+    typedef f64 NAME##_vector __attribute__((vector_size(BYTES), aligned(8), may_alias));                  \
+    typedef f32 NAME##_half __attribute__((vector_size(BYTES / 2)));                                       \
+    typedef i64 NAME##_mask __attribute__((vector_size(BYTES)));                                           \
+    TARGET static inline __attribute__((always_inline)) NAME##_vector NAME##_rounded(NAME##_vector v) {    \
+        return __builtin_convertvector(__builtin_convertvector(v, NAME##_half), NAME##_vector);            \
+    }                                                                                                      \
+    TARGET static inline __attribute__((always_inline)) NAME##_vector NAME##_score(                        \
+        NAME##_vector g, NAME##_vector h, f64 lambda) {                                                    \
+        NAME##_vector size = h + lambda, w = NAME##_rounded(-g / size);                                    \
+        return NAME##_rounded(-(2 * g * w + size * NAME##_rounded(w * w)));                                \
+    }                                                                                                      \
+    TARGET static f64 NAME##_gains(f64 *gains, const f64 *g, const f64 *h, i32 n, f64 all_g, f64 all_h,    \
+                                   f64 lambda, f64 parent, bool is_xgboost) {                              \
+        enum { WIDTH = BYTES / 8 };                                                                        \
+        for (i32 i = 0; i < n; i += WIDTH) {                                                               \
+            NAME##_vector near_g = *(const NAME##_vector *) (g + i), near_h = *(const NAME##_vector *) (h + i); \
+            NAME##_vector far_g = all_g - near_g, far_h = all_h - near_h, gain;                            \
+            if (is_xgboost) {                                                                              \
+                gain = NAME##_score(near_g, near_h, lambda) + NAME##_score(far_g, far_h, lambda);          \
+                gain = NAME##_rounded(NAME##_rounded(gain) - parent);                                      \
+            } else {                                                                                       \
+                gain = near_g * near_g / near_h + far_g * far_g / far_h - parent;                          \
+                gain = (NAME##_vector) ((NAME##_mask) gain & (gain > 0));                                  \
+            }                                                                                              \
+            *(NAME##_vector *) (gains + i) = gain;                                                         \
+        }                                                                                                  \
+        for (i32 i = n; i % 8 != 0; i++) gains[i] = -__builtin_inf();                                     \
+        NAME##_vector best = (NAME##_vector) {} - __builtin_inf(); /* no NaN gets in here */                \
+        for (i32 i = 0; i < n; i += WIDTH) {                                                           \
+            NAME##_vector gain = *(const NAME##_vector *) (gains + i);                                     \
+            NAME##_mask more = gain > best;                                                                \
+            best = (NAME##_vector) (((NAME##_mask) gain & more) | ((NAME##_mask) best & ~more));           \
+        }                                                                                                  \
+        f64 most = best[0];                                                                                \
+        for (i32 i = 1; i < WIDTH; i++) if (best[i] > most) most = best[i];                                \
+        return most;                                                                                       \
+    }
+
+GAIN_KERNELS(gain16, , 16)
+#ifdef __x86_64__
+GAIN_KERNELS(gain32, AVX2, 32)
+GAIN_KERNELS(gain64, AVX512, 64)
+#endif
+
+/* Finds the first one of the best borders. Returns its number, or -1 if none gains more than `least`.
+ * The numbers of border i are at position `first` + i of the arrays, and its gain ends up in gains[i]. */
+i32 eer_tree_best_border(void *gains, const void *g, const void *h, i32 first, i32 n, f64 all_g, f64 all_h,
+                         f64 lambda, f64 parent, bool is_xgboost, f64 least) {
+    f64 *to = EER_DATA(gains);
+    const f64 *from_g = (const f64 *) EER_DATA(g) + first, *from_h = (const f64 *) EER_DATA(h) + first;
+    f64 (*find)(f64 *, const f64 *, const f64 *, i32, f64, f64, f64, f64, bool) = gain16_gains;
+#ifdef __x86_64__
+    const Strip *known = strips();
+    if (known == strips_64) find = gain64_gains;
+    else if (known == strips_32) find = gain32_gains;
+#endif
+    if (n <= 0) return -1;
+    f64 most = find(to, from_g, from_h, n, all_g, all_h, lambda, parent, is_xgboost);
+    if (!(most > least)) return -1;
+    i32 i = 0;
+    while (to[i] != most) i++;
+    return i;
+}

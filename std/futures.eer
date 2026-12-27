@@ -317,6 +317,12 @@
     /// How many threads there are at most, or 0 for as many as the computer has processors.
     static volatile int threads = 0;
 
+    /// Waking a thread takes longer than many a loop. So while loops follow each other closely, the threads
+    /// of the pool stay awake until this time, instead of going to sleep in between.
+    static volatile long awakeUntil = Long.MIN_VALUE;
+    private static final long CLOSE = 500_000;       // nanoseconds
+    private static volatile long lastEnd = Long.MIN_VALUE / 2;
+
     static int threadCount() { return threads > 0 ? threads : Cpu.count(); }
 
     /// Calls `action` with every number from 0 up to `count`, and returns when all calls are done. If one
@@ -336,9 +342,13 @@
             for (int from = 0; from < count; from += Math.min(size, count - from)) action(from, from + Math.min(size, count - from));
             return;
         }
+        long start = System.nanoTime();
+        boolean isClose = start < lastEnd + CLOSE;
         ParallelLoop loop = new ParallelLoop(count, size, action);
         for (int i = 0; i < helpers; i++) ForkJoinPool.commonPool().execute(() -> loop.help());
         loop.finish();
+        lastEnd = System.nanoTime();
+        if (isClose) awakeUntil = lastEnd + CLOSE;
     }
 
     /// The results of `make` for every number from 0 up to `count`, in this order.

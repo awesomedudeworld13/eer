@@ -476,6 +476,9 @@ void eer_matrix_multiply(void *out, i32 out_at, i32 out_row, const void *a, i32 
 void eer_matrix_distances(void *out, const void *a, i32 a_at, const void *b, i32 b_at, i32 n, i32 m, i32 k,
                           const void *limits);
 
+i32 eer_tree_best_border(void *gains, const void *g, const void *h, i32 first, i32 n, f64 all_g, f64 all_h,
+                         f64 lambda, f64 parent, bool is_xgboost, f64 least);
+
 /* bigint.c */
 i32 eer_big_compare(const void *a, const void *b);
 u64 eer_big_add(void *to, const void *a, const void *b);

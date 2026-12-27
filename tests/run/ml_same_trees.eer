@@ -1,0 +1,88 @@
+// The usual rules have a fast way to find the best split, and several threads grow one tree. Both must
+// give exactly the trees of the simple way on one thread. Classes of their own always take that one.
+
+class PlainXGBoost extends XGBoost {}
+class PlainBoost extends GradientBoost {}
+class PlainTree extends DecisionTree {}
+class PlainForest extends RandomForest {}
+
+String describe(Tree[] trees) {
+    string all = "";
+    for (Tree tree : trees) {
+        all += tree.describe(null);
+        for (int i = 0; i < tree.size; i++) all += tree.gain[i] + " " + tree.cover[i] + "\n";
+    }
+    return all;
+}
+String describe(Booster model) { return describe(model.grown.toArray(new Tree[0])); }
+
+Dataset make(int rows, int classes, boolean holes) {
+    Rng rng = new Rng(rows + classes);
+    Matrix x = new Matrix(rows, 9);
+    double[] y = new double[rows];
+    for (int r = 0; r < rows; r++) {
+        for (int c = 0; c < 9; c++) {
+            double v = rng.nextGaussian();
+            x.set(r, c, holes && rng.nextInt(6) == 0 ? Double.NaN : c < 3 ? v : c < 6 ? Math.round(v * 3) : rng.nextInt(2));
+        }
+        double at = x.get(r, 0) * 2 + x.get(r, 3) - x.get(r, 7) * x.get(r, 1);
+        y[r] = Double.isNaN(at) ? rng.nextInt(max(classes, 2)) : at + rng.nextGaussian();
+        if (classes > 0) y[r] = Math.floorMod(Math.round(y[r]), classes);
+    }
+    Dataset made = new Dataset(x, y);
+    return classes > 0 ? made.withClasses() : made;
+}
+
+void main() {
+    for (int classes : new int[]{0, 2, 4}) {
+        for (int rows : new int[]{40, 700, 10000}) {
+            boolean holes = rows != 700;
+            Dataset data = make(rows, classes, holes);
+            int rounds = rows > 1000 ? 2 : 8;
+            List<() -> String> simple = List.of(
+                () -> { var m = new PlainXGBoost(rounds = rounds); m.fit(data); return describe(m); },
+                () -> { var m = new PlainXGBoost(rounds = rounds, maxDepth = 0, lambda = 0.3, minChildWeight = 0, gamma = 0.2); m.fit(data); return describe(m); },
+                () -> { var m = new PlainXGBoost(rounds = rounds, subsample = 0.6, colsampleByLevel = 0.5); m.fit(data); return describe(m); },
+                () -> { var m = new PlainBoost(rounds = rounds, maxDepth = 6); m.fit(data); return describe(m); });
+            List<() -> String> fast = List.of(
+                () -> { var m = new XGBoost(rounds = rounds); m.fit(data); return describe(m); },
+                () -> { var m = new XGBoost(rounds = rounds, maxDepth = 0, lambda = 0.3, minChildWeight = 0, gamma = 0.2); m.fit(data); return describe(m); },
+                () -> { var m = new XGBoost(rounds = rounds, subsample = 0.6, colsampleByLevel = 0.5); m.fit(data); return describe(m); },
+                () -> { var m = new GradientBoost(rounds = rounds, maxDepth = 6); m.fit(data); return describe(m); });
+            string same = "";
+            for (int i = 0; i < simple.size(); i++) {
+                Parallel.threads = 1;
+                String expected = simple.get(i)();
+                for (int threads : new int[]{1, 2, 7}) {
+                    Parallel.threads = threads;
+                    same += expected.equals(fast.get(i)()) ? "." : "X";
+                }
+            }
+            Parallel.threads = 0;
+            if (!holes) {
+                for (String criterion : List.of("gini", "entropy")) {
+                    var a = new PlainTree(criterion = criterion, seed = 3);
+                    var b = new DecisionTree(criterion = criterion, seed = 3);
+                    a.fit(data);
+                    b.fit(data);
+                    same += a.toString().equals(b.toString()) ? "." : "X";
+                    var c = new PlainForest(criterion = criterion, trees = 5);
+                    var d = new RandomForest(criterion = criterion, trees = 5);
+                    c.fit(data);
+                    d.fit(data);
+                    same += describe(c.grown).equals(describe(d.grown)) ? "." : "X";
+                }
+            }
+            print(classes, "classes,", rows, "rows:", same);
+        }
+    }
+
+    // Loops that follow each other closely keep the threads awake. That must not change what they do.
+    long sum = 0;
+    for (int i = 0; i < 2000; i++) {
+        long[] parts = new long[8];
+        Parallel.run(8, 1, (from, to) -> { parts[from] = from; });
+        sum += sum(parts);
+    }
+    print(sum);
+}

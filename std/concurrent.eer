@@ -1431,6 +1431,7 @@
             }
             // The next task often comes at once, and then this is much faster than going to sleep.
             for (int i = 0; i < 1000 && waiting.get() == 0; i++) Cpu.pause();
+            while (waiting.get() == 0 && isCommon && System.nanoTime() < Parallel.awakeUntil) Cpu.pause();
             if (waiting.get() > 0) continue;
             synchronized (this) {
                 // This comes first, so that whoever adds a task now notices.
