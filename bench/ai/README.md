@@ -66,9 +66,9 @@ The score is the share of right answers on the test rows, or R² for housing; la
 ## What this says
 
 - **The scores are the same,** up to the luck of random numbers. Where no luck is involved, as in `KNearest`, `NaiveBayes` and `LinearRegression`, all four digits agree.
-- **Trees and forests are faster in Eer,** usually more than twice as fast. `XGBoost` is as fast as the original or faster on larger data with several classes, and slower on small data: 0.25 s instead of 0.13 s.
+- **Trees and forests are faster in Eer,** usually more than twice as fast. `XGBoost` is as fast as the original or faster on larger data with several classes, and slower on small data: 0.25 s instead of 0.15 s.
 - **`GradientBoost` is not a fair race.** scikit-learn's class of that name tries every value as a border, while Eer groups the values into 256 bins. scikit-learn has a separate, faster class that uses bins, too.
-- **`KNearest` on pictures is slower in Eer:** 1.4 s instead of 1.0 s. scikit-learn's matrix code uses fused multiply-adds, which are faster. Eer does without them, because they would make the last digits depend on the processor.
+- **`KNearest` on pictures is slower in Eer:** 1.4 s instead of 1.0 s, and in an earlier run scikit-learn only took 0.6 s. scikit-learn's matrix code uses fused multiply-adds, which are faster. Eer does without them, because they would make the last digits depend on the processor.
 - **`LogisticRegression` and `NeuralNet` are faster in Eer** on all of this data, most of all on the pictures. `LogisticRegression` also stops later there, at a tolerance ten times smaller.
 - Over all 27 rows of models that take at least 0.1 s, Eer needs 0.47 times as long as Python for training and predicting together (geometric mean), and 0.57 times without `GradientBoost`.
 
