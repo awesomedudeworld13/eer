@@ -1,0 +1,16 @@
+// ICPC, BAPC 2022, C: Crashing Competition Computer
+void main() {
+    int c = input(), save = input(), recover = input();
+    double p = input();
+    var time = new double[c + 1];
+    for (int k = 1; k <= c; k++) {
+        double success = Math.pow(1 - p, k);
+        time[k] = (1 - success) / success / p * (1 + p * recover) + save;
+    }
+    var best = new double[c + 1];
+    for (int i = 1; i <= c; i++) {
+        best[i] = Double.MAX_VALUE;
+        for (int k = 1; k <= i; k++) best[i] = min(best[i], best[i - k] + time[k]);
+    }
+    print(best[c]);
+}

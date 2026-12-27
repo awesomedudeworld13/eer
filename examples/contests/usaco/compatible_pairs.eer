@@ -1,0 +1,35 @@
+// USACO, US Open 2025, Silver 2: Compatible Pairs
+void main() {
+    int n = input(), a = input(), b = input();
+    var cows = new HashMap<int, long>();
+    for (int i = 0; i < n; i++) {
+        int count = input(), id = input();
+        cows[id] = count;
+    }
+    (int, int) -> int partner = (id, sum) -> cows.containsKey(sum - id) && sum - id != id ? sum - id : -1;
+    // The partners form chains. Begin at an end, but not at one that can pair up with itself.
+    var done = new HashSet<int>();
+    long pairs = 0;
+    for (int self = 0; self < 2; self++) {
+        for (int id : cows.keySet()) {
+            int left = partner(id, a), right = a == b ? -1 : partner(id, b);
+            boolean isSelf = 2L * id == a || 2L * id == b;
+            if (left >= 0 && right >= 0 || isSelf && self == 0) continue;
+            for (int at = id; at >= 0 && done.add(at);) {
+                int to = partner(at, a);
+                if (to < 0 || done.contains(to)) to = partner(at, b);
+                if (to >= 0 && !done.contains(to)) {
+                    long p = min(cows[at], cows[to]);
+                    pairs += p;
+                    cows[at] -= p;
+                    cows[to] -= p;
+                } else {
+                    to = -1;
+                }
+                if (2L * at == a || 2L * at == b) pairs += cows[at] / 2;
+                at = to;
+            }
+        }
+    }
+    print(pairs);
+}

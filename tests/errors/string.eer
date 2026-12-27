@@ -8,7 +8,7 @@ void main() {
     t.apend("x");
     String j = "abc";
     j[0] = 'x';
-    char c = j[0];
+    char c = j[0] + j;
     j.insert(0, "x");
     int n = t;
     if (t == null) {}

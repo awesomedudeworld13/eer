@@ -1,0 +1,35 @@
+// UIL Computer Science, State 2025, problem 9
+void main() {
+    int tests = input();
+    while (tests-- > 0) {
+        int n = input(), queries = input();
+        var size = new HashMap<int, long>();
+        var parent = new HashMap<int, int>();
+        var order = new ArrayList<int>();
+        for (int i = 0; i < n; i++) {
+            var fields = new HashMap<String, String>();
+            String line = input();
+            for (String part : line.split(", ")) {
+                String[] pair = part.split(": ", 2);
+                fields[pair[0].replace("\"", "")] = pair[1];
+            }
+            int id = fields["Id"].toInt();
+            size[id] = fields.getOrDefault("size", "0").toLong();
+            parent[id] = fields[fields.containsKey("parentId") ? "parentId" : "parent"].toInt();
+            order.add(id);
+        }
+        var children = new HashMap<int, ArrayList<int>>();
+        for (int id : order) children.computeIfAbsent(parent[id], k -> new ArrayList<int>()).add(id);
+        var total = new HashMap<int, long>();
+        long add(int id) {
+            long all = size[id];
+            if (children.containsKey(id)) for (int c : children[id]) all += add(c);
+            return total[id] = all;
+        }
+        if (children.containsKey(-1)) for (int id : children[-1]) add(id);
+        while (queries-- > 0) {
+            int id = input();
+            print(total[id]);
+        }
+    }
+}

@@ -1,0 +1,25 @@
+// USACO, US Open 2025, Silver 1: Sequence Construction
+void main() {
+    int tests = input();
+    while (tests-- > 0) {
+        int m = input(), k = input();
+        var a = new ArrayList<Integer>();
+        for (int bits = 1; bits <= 16; bits *= 2) if ((k & bits) != 0) a.add((1 << bits) - 1);
+        int rest = m - sum(a);
+        if (rest % 2 != 0 && k % 2 != 0) {
+            a[0] = 2;
+            rest--;
+        } else if (rest % 2 != 0) {
+            a.addAll(List.of(1, 2));
+            rest -= 3;
+        }
+        if (rest < 0) {
+            print(-1);
+            continue;
+        }
+        a.add(rest / 2);
+        a.add(rest / 2);
+        print(a.size());
+        print(String.join(" ", a));
+    }
+}

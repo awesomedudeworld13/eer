@@ -350,7 +350,8 @@ final class String implements Comparable<String>, CharSequence {
     /// Compares without a difference between upper and lower case.
     static final Comparator<String> CASE_INSENSITIVE_ORDER = (a, b) -> a.compareToIgnoreCase(b);
 
-    static String join(CharSequence between, Iterable<? extends CharSequence> parts) {
+    /// Texts, or anything else that has a text: `String.join(", ", numbers)`.
+    static String join(CharSequence between, Iterable<?> parts) {
         String sep = between.toString();
         StringBuilder out = new StringBuilder();
         boolean isFirst = true;
@@ -361,7 +362,7 @@ final class String implements Comparable<String>, CharSequence {
         }
         return out.toString();
     }
-    static String join(CharSequence between, CharSequence... parts) {
+    static <T> String join(CharSequence between, T... parts) {
         String sep = between.toString();
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < parts.length; i++) {
@@ -842,6 +843,31 @@ final class Array<T> {
         T[] copy = new T[this.length];
         System.arraycopy(this, 0, copy, 0, this.length);
         return copy;
+    }
+
+    /// A new array with the result of a function for every element.
+    <R> R[] map((T) -> R change) {
+        R[] all = new R[this.length];
+        for (int i = 0; i < this.length; i++) all[i] = change(this[i]);
+        return all;
+    }
+
+    /// A new array with the elements that pass a test.
+    T[] filter(Predicate<? super T> test) {
+        var kept = new ArrayList<T>();
+        for (T item : this) if (test.test(item)) kept.add(item);
+        T[] all = new T[kept.size()];
+        for (int i = 0; i < all.length; i++) all[i] = kept.get(i);
+        return all;
+    }
+
+    void forEach(Consumer<? super T> use) { for (T item : this) use.accept(item); }
+
+    /// A new list with the same elements. Unlike that of `Arrays.asList`, it can grow.
+    ArrayList<T> toList() {
+        var all = new ArrayList<T>(this.length);
+        for (T item : this) all.add(item);
+        return all;
     }
 
     // Elsewhere, an array of characters is a text.

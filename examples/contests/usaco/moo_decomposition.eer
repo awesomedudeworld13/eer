@@ -1,0 +1,32 @@
+// USACO, US Open 2025, Gold 1: Moo Decomposition
+final int MOD = 1_000_000_007;
+
+long power(long base, long exponent) {
+    long result = 1;
+    for (base %= MOD; exponent > 0; exponent /= 2) {
+        if (exponent % 2 == 1) result = result * base % MOD;
+        base = base * base % MOD;
+    }
+    return result;
+}
+
+void main() {
+    int k = input(), n = input();
+    long copies = input();
+    String text = input();
+    var factorial = new long[n + 1], inverse = new long[n + 1];
+    factorial[0] = 1;
+    for (int i = 1; i <= n; i++) factorial[i] = factorial[i - 1] * i % MOD;
+    inverse[n] = power(factorial[n], MOD - 2);
+    for (int i = n; i > 0; i--) inverse[i - 1] = inverse[i] * i % MOD;
+
+    // From the right, every M takes K of the Os that are left.
+    long ways = 1;
+    int free = 0;
+    for (int i = n - 1; i >= 0; i--) {
+        if (text[i] == 'O') { free++; continue; }
+        ways = ways * factorial[free] % MOD * inverse[k] % MOD * inverse[free - k] % MOD;
+        free -= k;
+    }
+    print(power(ways, copies));
+}

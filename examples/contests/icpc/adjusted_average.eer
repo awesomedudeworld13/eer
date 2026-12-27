@@ -1,0 +1,38 @@
+// ICPC, BAPC 2022, A: Adjusted Average
+long[] x;
+int n;
+
+/// How close `count` of the samples from `from` on can get to a sum.
+long miss(int count, int from, long goal) {
+    long best = Long.MAX_VALUE;
+    if (count == 1) {
+        for (int i = from; i < n; i++) best = min(best, abs(goal - x[i]));
+        return best;
+    }
+    if (count == 2) {
+        int low = from, high = n - 1;
+        while (low < high) {
+            long more = goal - x[low] - x[high];
+            best = min(best, abs(more));
+            if (more > 0) low++; else high--;
+        }
+        return best;
+    }
+    for (int i = from; i <= n - count; i++) best = min(best, miss(count - 1, i + 1, goal - x[i]));
+    return best;
+}
+
+void main() {
+    n = input();
+    int k = input();
+    long wish = input();
+    x = input();
+    sort(x);
+    long total = sum(x);
+    double best = (double) abs(total - wish * n) / n;
+    for (int out = 1; out <= k; out++) {
+        int left = n - out;
+        best = min(best, (double) miss(out, 0, total - wish * left) / left);
+    }
+    print(best);
+}

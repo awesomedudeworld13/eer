@@ -1145,6 +1145,9 @@ impl Parser {
             }
             _ => {}
         }
+        if self.at_local_function() {
+            return self.local_function();
+        }
         if self.at_local_var() {
             let decl = self.local_var()?;
             self.expect_semi();
@@ -1306,6 +1309,44 @@ impl Parser {
         })
     }
 
+    /// `int square(int x) {`
+    fn at_local_function(&mut self) -> bool {
+        (self.prim().is_some() || matches!(self.tok(), Tok::Ident(_)))
+            && self.looks_like(|p| {
+                p.ty()?;
+                p.expect_name("a function name")?;
+                if !p.at(P::LParen) {
+                    return Ok(false);
+                }
+                p.params(false)?;
+                Ok(p.at(P::LBrace))
+            })
+    }
+
+    /// A function inside a function is a variable that holds a lambda:
+    /// `(int) -> int square = (int x) -> { ... };`
+    fn local_function(&mut self) -> PResult<StmtKind> {
+        let ret = self.ty()?;
+        let (name, span) = self.expect_name("a function name")?;
+        let params = self.params(false)?;
+        for p in &params {
+            if p.by_ref || p.variadic || p.default.is_some() {
+                let what = if p.by_ref { "`&`" } else if p.variadic { "`...`" } else { "default values" };
+                let d = Diagnostic::error(p.span, format!("a function inside a function has no {what}"))
+                    .help("move it out of the function, or let it use the variables around it");
+                return self.fail(d);
+            }
+        }
+        let start = self.span();
+        let body = LambdaBody::Block(self.block()?);
+        let types = params.iter().filter_map(|p| p.ty.clone()).collect();
+        let ty = TypeExpr { kind: TypeExprKind::Fn(types, Box::new(ret)), span };
+        let whole = start.to(self.prev_span());
+        let init = self.make(ExprKind::Lambda(Rc::new(Lambda { params, body })), whole);
+        let var = Declarator { name, span, ty: Some(ty), init: Some(init), by_ref: false };
+        Ok(StmtKind::Var(VarDecl { is_final: true, vars: vec![var] }))
+    }
+
     /// `var x`, or the same as `auto x` and `auto& x`.
     fn at_auto(&self) -> bool {
         let is_word = self.at_name("var") || self.at_name("auto");
@@ -1358,7 +1399,7 @@ impl Parser {
             let name = vars[0].name;
             let d = Diagnostic::error(self.span(), "expected `=` or `;` after the variable name")
                 .help(format!("to create an object: `var {name} = new Type(...);`"))
-                .help(format!("to define a local function: `() -> int {name} = () -> {{ ... }};`"));
+                .help(format!("to define a function: `int {name}(int x) {{ ... }}`"));
             return self.fail(d);
         }
         Ok(VarDecl { is_final: mods.is_final, vars })

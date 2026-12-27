@@ -1,0 +1,19 @@
+// ICPC, BAPC 2022, F: Failing Flagship
+double degrees(String wind) {
+    int n = wind.length();
+    if (n == 1) return "NESW".indexOf(wind) * 90;
+    double at = List.of("NE", "SE", "SW", "NW").indexOf(wind.substring(n - 2)) * 90 + 45, step = 22.5;
+    for (int i = n - 3; i >= 0; i--) {
+        double to = degrees("" + wind[i]);
+        if (to == 0 && at > 180) to = 360;
+        at += to > at ? step : -step;
+        step /= 2;
+    }
+    return at;
+}
+
+void main() {
+    String[] winds = input();
+    double turn = abs(degrees(winds[0]) - degrees(winds[1]));
+    print(min(turn, 360 - turn));
+}

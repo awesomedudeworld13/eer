@@ -740,6 +740,7 @@ impl<'a> Checker<'a> {
     // ----- assignment -----
 
     pub(crate) fn assign(&mut self, target: &ast::Expr, value: &ast::Expr, span: Span) -> Expr {
+        let is_unused = std::mem::take(&mut self.is_unused);
         // The value is worked out before a variable counts as assigned: `x = x + 1`.
         let want = match &strip_parens(target).kind {
             Ast::Name(name) => self.find_local(*name).filter(|id| self.is_plain(*id)).map(|id| self.cx().locals[id.0 as usize].ty),
@@ -771,11 +772,21 @@ impl<'a> Checker<'a> {
                 let ty = if self.types.fixed(ty).is_some() { Ty::VOID } else { ty };
                 Expr::new(ExprKind::Assign(Box::new(place), Box::new(value)), ty, span)
             }
-            Place::Operator { object, index, .. } => {
+            Place::Operator { object, index, ty } => {
                 if value.ty.is_error() {
                     return Expr::error(span);
                 }
-                self.set_element(object, index, value, span)
+                if is_unused || !self.can_coerce(&value, ty) {
+                    return self.set_element(object, index, value, span);
+                }
+                // `return known[n] = sum;`
+                let mut stmts = Vec::new();
+                let (object, index) = self.once_element(object, index, &mut stmts);
+                let value = self.coerce(value, ty);
+                let value = self.once_into(value, &mut stmts);
+                let set = self.set_element(object, index, value.clone(), span);
+                stmts.push(Stmt { kind: StmtKind::Expr(set), span });
+                Expr::new(ExprKind::Block(stmts, Box::new(value)), ty, span)
             }
         }
     }
@@ -859,11 +870,7 @@ impl<'a> Checker<'a> {
         let place = match place {
             Place::At(place) => Place::At(self.once_place(place, &mut stmts)),
             Place::Operator { object, index, ty } => {
-                let object = match object.is_place(&self.types) && self.types.is_struct(object.ty) {
-                    true => self.once_place(object, &mut stmts),
-                    false => self.once_into(object, &mut stmts),
-                };
-                let index = index.into_iter().map(|i| self.once_into(i, &mut stmts)).collect();
+                let (object, index) = self.once_element(object, index, &mut stmts);
                 Place::Operator { object, index, ty }
             }
             other => other,
@@ -900,6 +907,15 @@ impl<'a> Checker<'a> {
         stmts.push(Stmt { kind: StmtKind::Expr(set), span });
         let value = if old && before.ty != ty { self.coerce(before, ty) } else if old { before } else { result };
         Expr::new(ExprKind::Block(stmts, Box::new(value)), ty, span)
+    }
+
+    /// Works out the parts of `object[index]` only once.
+    fn once_element(&mut self, object: Expr, index: Vec<Expr>, stmts: &mut Vec<Stmt>) -> (Expr, Vec<Expr>) {
+        let object = match object.is_place(&self.types) && self.types.is_struct(object.ty) {
+            true => self.once_place(object, stmts),
+            false => self.once_into(object, stmts),
+        };
+        (object, index.into_iter().map(|i| self.once_into(i, stmts)).collect())
     }
 
     /// Whether something is a `Map` in code that is not Java's.

@@ -1,0 +1,33 @@
+// UIL Computer Science, State 2025, problem 12
+struct Spot { double x, y; }
+
+double turn(Spot a, Spot b, Spot c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
+
+void main() {
+    int tests = input();
+    while (tests-- > 0) {
+        int n = input();
+        var spots = new Spot[n];
+        for (auto& s : spots) s = new Spot(input(), input());
+        sort(spots, (a, b) -> a.x != b.x ? a.x - b.x : a.y - b.y);
+        // The two spots are on the hull: one half forwards, one half backwards.
+        var hull = new ArrayList<Spot>();
+        for (int half = 0; half < 2; half++) {
+            int start = hull.size();
+            for (auto s : spots) {
+                while (hull.size() - start > 1 && turn(hull[hull.size() - 2], hull[hull.size() - 1], s) <= 0) hull.removeLast();
+                hull.add(s);
+            }
+            hull.removeLast();
+            reverse(spots);
+        }
+        double best = 0;
+        int h = hull.size();
+        for (int i = 0, far = 1 % h; i < h; i++) {
+            auto a = hull[i], b = hull[(i + 1) % h];
+            while (turn(a, b, hull[(far + 1) % h]) > turn(a, b, hull[far])) far = (far + 1) % h;
+            for (auto p : List.of(a, b)) best = max(best, hypot(p.x - hull[far].x, p.y - hull[far].y));
+        }
+        printf("%.4f\n", best);
+    }
+}

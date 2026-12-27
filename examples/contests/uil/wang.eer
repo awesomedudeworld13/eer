@@ -1,0 +1,45 @@
+// UIL Computer Science, State 2025, problem 11
+void main() {
+    int tests = input();
+    while (tests-- > 0) {
+        int n = input(), relations = input();
+        String[] names = input();
+        var number = new HashMap<String, int>();
+        for (int i = 0; i < n; i++) number[names[i]] = i;
+        var friends = new ArrayList<int>[n];
+        for (auto& f : friends) f = new ArrayList<int>();
+        for (int i = 0; i < relations; i++) {
+            String[] pair = input();
+            friends[number[pair[0]]].add(number[pair[1]]);
+        }
+        // Tarjan: a group is complete where nobody leads back to someone earlier.
+        var found = new int[n], low = new int[n];
+        var isOpen = new boolean[n];
+        var path = new Stack<int>();
+        var groups = new ArrayList<TreeSet<String>>();
+        int time = 0;
+        void visit(int at) {
+            found[at] = low[at] = ++time;
+            path.push(at);
+            isOpen[at] = true;
+            for (int to : friends[at]) {
+                if (found[to] == 0) visit(to);
+                if (isOpen[to]) low[at] = min(low[at], low[to]);
+            }
+            if (low[at] < found[at]) return;
+            var group = new TreeSet<String>();
+            int last;
+            do {
+                last = path.pop();
+                isOpen[last] = false;
+                group.add(names[last]);
+            } while (last != at);
+            groups.add(group);
+        }
+        for (int i = 0; i < n; i++) if (found[i] == 0) visit(i);
+        var texts = groups.map(g -> new Pair(g.size(), "{" + String.join(", ", g) + "}"));
+        sort(texts, Comparator.comparing((Pair p) -> -p.size()).thenComparing(p -> p.text()));
+        print(String.join(", ", texts.map(p -> p.text())));
+    }
+}
+record Pair(int size, String text) {}

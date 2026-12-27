@@ -1,0 +1,24 @@
+// UIL Computer Science, State 2025, problem 5
+void main() {
+    int tests = input();
+    while (tests-- > 0) {
+        int n = input(), capacity = input();
+        int[] values = input(), weights = input();
+        // best[i][c]: the most value of the first i items, with this much room
+        var best = new int[n + 1][capacity + 1];
+        for (int i = 1; i <= n; i++) {
+            int v = values[i - 1], w = weights[i - 1];
+            for (int c = 0; c <= capacity; c++) {
+                best[i][c] = w <= c ? max(best[i - 1][c], best[i - 1][c - w] + v) : best[i - 1][c];
+            }
+        }
+        // The judges only take an item if there is no way without it.
+        var chosen = new TreeSet<Integer>();
+        for (int i = n, c = capacity; i > 0; i--) {
+            if (best[i][c] == best[i - 1][c]) continue;
+            chosen.add(i);
+            c -= weights[i - 1];
+        }
+        print(best[n][capacity] + ": " + (chosen.isEmpty() ? "None" : String.join(" ", chosen)));
+    }
+}

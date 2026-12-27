@@ -1,0 +1,35 @@
+// ICPC, BAPC 2022, G: Grinding Gravel
+void main() {
+    int n = input(), k = input();
+    int[] weights = input();
+    var count = new int[k];
+    for (int w : weights) count[w % k]++;
+
+    // Stones that fit together by themselves save a cut. Alone and in pairs is always best.
+    int groups = count[0];
+    count[0] = 0;
+    for (int a = 1, b = k - 1; a <= b; a++, b--) {
+        int pairs = a == b ? count[a] / 2 : min(count[a], count[b]);
+        groups += pairs;
+        count[a] -= pairs;
+        count[b] -= pairs;
+    }
+
+    // What is left has at most four different sizes. Take the stones away one by one.
+    var known = new HashMap<List<int>, int>();
+    int most(ArrayList<int> left) {
+        if (known.containsKey(left)) return known[left];
+        int sum = 0, best = 0;
+        for (int size = 1; size < k; size++) {
+            if (left[size] == 0) continue;
+            sum += size * left[size];
+            left[size]--;
+            best = max(best, most(left));
+            left[size]++;
+        }
+        if (sum > 0 && sum % k == 0) best++;
+        known[new ArrayList<>(left)] = best;
+        return best;
+    }
+    print(sum(weights) / k - groups - most(count.toList()));
+}

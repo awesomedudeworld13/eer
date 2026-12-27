@@ -1,0 +1,28 @@
+// ICPC, BAPC 2022, I: Imperfect Imperial Units
+record Unit(String name, double factor) {}
+
+void main() {
+    int n = input(), queries = input();
+    var graph = new HashMap<String, ArrayList<Unit>>();
+    for (int i = 0; i < n; i++) {
+        String[] w = input();                   // 1 foot = 12 inch
+        double factor = w[3].toDouble();
+        graph.computeIfAbsent(w[1], k -> new ArrayList<>()).add(new Unit(w[4], factor));
+        graph.computeIfAbsent(w[4], k -> new ArrayList<>()).add(new Unit(w[1], 1 / factor));
+    }
+    var group = new HashMap<String, Integer>();
+    var size = new HashMap<String, Double>();
+    void walk(String unit, int number, double factor) {
+        if (group.containsKey(unit)) return;
+        group[unit] = number;
+        size[unit] = factor;
+        for (var to : graph[unit]) walk(to.name(), number, factor * to.factor());
+    }
+    for (String unit : graph.keySet()) walk(unit, group.size(), 1);
+
+    while (queries-- > 0) {
+        String[] w = input();                   // 42 yard to inch
+        if (group[w[1]] != group[w[3]]) print("impossible");
+        else print(w[0].toDouble() * (size[w[3]] / size[w[1]]));
+    }
+}

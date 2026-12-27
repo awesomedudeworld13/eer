@@ -1,0 +1,58 @@
+// ICPC, BAPC 2022, H: House Numbering
+record Street(int u, int v, int houses) {
+    int other(int from) { return from == u ? v : u; }
+}
+
+void main() {
+    int n = input();
+    var streets = new Street[n];
+    var at = new ArrayList<Integer>[n + 1];
+    for (int i = 1; i <= n; i++) at[i] = new ArrayList<>();
+    for (int i = 0; i < n; i++) {
+        streets[i] = new Street(input(), input(), input());
+        at[streets[i].u()].add(i);
+        at[streets[i].v()].add(i);
+    }
+
+    // There are as many streets as intersections, so one starts at every intersection.
+    // For those outside of the ring, there is only one choice.
+    var start = new int[n];
+    var degree = at.map(a -> a == null ? 0 : a.size());
+    var ends = new ArrayDeque<Integer>();
+    for (int i = 1; i <= n; i++) if (degree[i] == 1) ends.add(i);
+    while (!ends.isEmpty()) {
+        int i = ends.poll();
+        for (int s : at[i]) {
+            if (start[s] != 0) continue;
+            start[s] = i;
+            int to = streets[s].other(i);
+            if (--degree[to] == 1) ends.add(to);
+        }
+    }
+
+    boolean works() {
+        for (int i = 1; i <= n; i++) {
+            var numbers = new HashSet<Integer>();
+            for (int s : at[i]) if (!numbers.add(start[s] == i ? 1 : streets[s].houses())) return false;
+        }
+        return true;
+    }
+
+    var ring = IntStream.range(0, n).filter(s -> start[s] == 0).boxed().toList();
+    for (int way = 0; way < 2; way++) {
+        for (int s : ring) start[s] = 0;
+        int first = ring[0], here = way == 0 ? streets[first].u() : streets[first].v();
+        for (int s = first; s >= 0;) {
+            start[s] = here;
+            here = streets[s].other(here);
+            int next = -1;
+            for (int t : at[here]) if (start[t] == 0) next = t;
+            s = next;
+        }
+        if (works()) {
+            for (int s : start) print(s);
+            return;
+        }
+    }
+    print("impossible");
+}

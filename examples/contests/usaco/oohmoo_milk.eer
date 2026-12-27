@@ -1,0 +1,39 @@
+// USACO, US Open 2025, Gold 3: OohMoo Milk
+final int MOD = 1_000_000_007;
+
+long square(long x) { return x % MOD * (x % MOD) % MOD; }
+
+void main() {
+    int n = input(), days = input(), a = input(), b = input();
+    int[] milk = input();
+    sort(milk, (x, y) -> y - x);
+    // Each day, the bottles from b to a - 1 get one unit. Those that catch up with the ones
+    // before share it: the bottles from `from` to `to` differ by at most one.
+    int from = max(b - 1, 0), to = b - 1;
+    long sum = b > 0 ? milk[b - 1] : 0, day = 0;
+    while (b > 0) {
+        long size = to - from + 1, gain = to - b + 1;
+        long below = Long.MAX_VALUE, above = Long.MAX_VALUE;
+        if (to + 1 < a) below = max(0L, Math.floorDiv(sum - size * (milk[to + 1] + day + 1), size - gain) + 1);
+        if (from > 0) {
+            long missing = size * (milk[from - 1] - 1L) - sum;
+            if (missing < 0) above = 0; else if (gain > 0) above = missing / gain + 1;
+        }
+        long wait = min(min(below, above), days - day);
+        day += wait;
+        sum += wait * gain;
+        if (wait == below && to + 1 < a) sum += milk[++to] + day;
+        else if (wait == above && from > 0) sum += milk[--from];
+        else break;
+    }
+    long profit = 0;
+    for (int i = 0; i < n; i++) {
+        if (i < from || i >= a) profit += square(milk[i]);
+        else if (i > to) profit += square(milk[i] + (long) days);
+    }
+    if (b > 0) {
+        long size = to - from + 1, more = sum % size;
+        profit += square(sum / size) * (size - more) % MOD + square(sum / size + 1) * more % MOD;
+    }
+    print(profit % MOD);
+}

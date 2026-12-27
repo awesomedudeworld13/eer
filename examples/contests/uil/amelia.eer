@@ -1,0 +1,22 @@
+// UIL Computer Science, State 2025, problem 2
+record Student(String first, String last, int came, int classes, int e1, int e2, int e3, int quizzes) {}
+
+void main() {
+    int tests = input();
+    while (tests-- > 0) {
+        int n = input();
+        var students = new ArrayList<Student>();
+        for (int i = 0; i < n; i++) {
+            String[] w = input();
+            int[] x = Arrays.copyOfRange(w, 2, 8).map(t -> t.toInt());
+            students.add(new Student(w[0], w[1], x[0], x[1], x[2], x[3], x[4], x[5]));
+        }
+        sort(students, Comparator.comparing((Student s) -> -(double) s.came() / s.classes())
+            .thenComparing(s -> s.e1() - s.e3())
+            .thenComparing(s -> -s.quizzes())
+            .thenComparing(s -> s.last())
+            .thenComparing(s -> s.first()));
+        for (auto s : students) printf("%s %s %.2f\n", s.first(), s.last(), (s.e1() + s.e2() + s.e3()) / 3.0);
+        print("*".repeat(10));
+    }
+}

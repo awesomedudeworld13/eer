@@ -1,0 +1,9 @@
+3 4 1
+Sun 0 0 0
+Earth 100 0 0
+Mars 100 150 20
+Venus -60 30 5
+Sun Mars
+Sun Mars 260
+Venus Earth 170
+Sun Mars 120

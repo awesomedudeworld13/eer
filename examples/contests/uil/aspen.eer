@@ -1,0 +1,6 @@
+// UIL Computer Science, State 2025, problem 1
+void main() {
+    String s = "2025 UIL State Championships!";
+    int n = s.length();
+    for (int i = 0; i <= n; i++) print(s.substring(n - i) + s.substring(0, n - i));
+}

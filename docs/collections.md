@@ -35,6 +35,24 @@ void main() {
 
 `sort` works on lists and arrays, and never takes more than about n log n steps, whatever the input is. Numbers are sorted like in C++'s `std::sort`: quicksort, which changes to heapsort if it goes badly. Everything else is sorted by merging, so items that are equal keep their order.
 
+## Arrays
+
+Arrays have `map`, `filter`, `forEach` and `toList`, without a stream in between:
+
+```java
+void main() {
+    int[] a = {3, 1, 2};
+    double[] halves = a.map(x -> x / 2.0);
+    print(halves, a.filter(x -> x > 1));                    // [1.5, 0.5, 1.0] [3, 2]
+    print(String.join(" ", a.map(x -> x * x)));             // 9 1 4
+    var list = a.toList();                                  // an ArrayList, which can grow
+    list.add(9);
+    print(list);                                            // [3, 1, 2, 9]
+}
+```
+
+`String.join` takes lists and arrays of anything, not only of text.
+
 ## Count
 
 In a map, `++`, `--`, `+=` and `-=` start at 0, or at an empty text:

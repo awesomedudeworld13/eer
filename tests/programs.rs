@@ -5,7 +5,8 @@
 //! - `tests/tables/*.eer`: where the garbage collector finds references is in `*.expected`.
 //! - `tests/java/**/*.java`: valid Java programs; `*.out` holds what the real Java printed.
 //!   `tests/java/pending.txt` lists the ones that Eer cannot run yet.
-//! - `docs/*.md`, `examples/*.eer`: these programs only have to run without an error.
+//! - `docs/*.md`, `examples/**/*.eer`: these programs only have to run without an error. If there
+//!   is an `*.expected`, they have to print that.
 //!
 //! `EER_BLESS=1 cargo test` writes the expected files anew. `EER_TEST=text` runs only the
 //! programs whose path contains that text. `EER_CC=gcc` tests with another C compiler.
@@ -517,10 +518,15 @@ fn guides_and_examples() {
     }
     let reports = for_all(&programs, |file| {
         let code = std::fs::read_to_string(file).unwrap();
-        // Such a server would run forever.
+        // Such a server would run forever. The judge that some programs talk to is not here.
         let is_endless = code.contains(" serve(") || code.contains("WebServer(") && !code.contains(".stop()");
-        let output = eer(&[if is_endless { "check" } else { "run" }], file);
-        (output.code != Some(0)).then(|| format!("{}\n{}{}", file.display(), output.stdout, output.stderr))
+        let only_check = is_endless || code.contains("(asks the judge while it runs)");
+        let output = eer(&[if only_check { "check" } else { "run" }], file);
+        if output.code != Some(0) {
+            return Some(format!("{}\n{}{}", file.display(), output.stdout, output.stderr));
+        }
+        let want = std::fs::read_to_string(file.with_extension("expected")).unwrap_or(output.stdout.clone());
+        (want != output.stdout).then(|| format!("{}: {}", relative(file), difference(&want, &output.stdout)))
     });
     assert!(reports.is_empty(), "\n{}", reports.join("\n"));
 }

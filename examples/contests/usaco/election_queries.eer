@@ -1,0 +1,44 @@
+// USACO, US Open 2025, Gold 2: Election Queries
+void main() {
+    int n = input(), queries = input();
+    int[] vote = input();
+    var votes = new int[n + 1];
+    var groups = new TreeMap<int, TreeSet<int>>();      // the cows with this many votes
+
+    void change(int cow, int by) {
+        if (votes[cow] > 0) {
+            var group = groups[votes[cow]];
+            group.remove(cow);
+            if (group.isEmpty()) groups.remove(votes[cow]);
+        }
+        votes[cow] += by;
+        if (votes[cow] > 0) groups.computeIfAbsent(votes[cow], c -> new TreeSet<int>()).add(cow);
+    }
+
+    for (int v : vote) change(v, 1);
+    var counts = new int[n + 1], lowest = new int[n + 1], highest = new int[n + 1];
+    while (queries-- > 0) {
+        int i = input(), x = input();
+        change(vote[i - 1], -1);
+        change(x, 1);
+        vote[i - 1] = x;
+
+        int size = 0;
+        for (var e : groups.entrySet()) {
+            counts[size] = e.getKey();
+            lowest[size] = e.getValue().first();
+            highest[size++] = e.getValue().last();
+        }
+        // Two cows can win together if their votes are at least those of any other.
+        int best = 0, low = n + 1, high = 0, other = size;
+        for (int k = 0; k < size; k++) {
+            while (other > 0 && counts[other - 1] + counts[k] >= counts[size - 1]) {
+                other--;
+                low = min(low, lowest[other]);
+                high = max(high, highest[other]);
+            }
+            best = max(best, max(high - lowest[k], highest[k] - low));
+        }
+        print(best);
+    }
+}

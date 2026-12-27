@@ -1,0 +1,26 @@
+// ICPC, BAPC 2022, J: Jagged Skyline (asks the judge while it runs)
+boolean isBuilding(int x, long y) {
+    print("?", x, y);
+    String answer = input();
+    return answer == "building";
+}
+
+void main() {
+    int w = input();
+    long h = input();
+    var columns = IntStream.rangeClosed(1, w).toArray();
+    shuffle(columns);                           // so that the best one rarely changes
+    long best = 0;
+    int where = 1;
+    for (int x : columns) {
+        if (best == h || !isBuilding(x, best + 1)) continue;
+        long low = best + 1, high = h;
+        while (low < high) {
+            long middle = high - (high - low) / 2;
+            if (isBuilding(x, middle)) low = middle; else high = middle - 1;
+        }
+        best = low;
+        where = x;
+    }
+    print("!", where, best);
+}

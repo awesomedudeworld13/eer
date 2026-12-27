@@ -1,0 +1,17 @@
+<T extends CharSequence> int c1(Iterable<T> x) { return 1; }
+int c2(List<? extends CharSequence> x) { return 1; }
+int c3(List<? super CharSequence> x) { return 1; }
+class A {} class B extends A {}
+int c4(List<? extends A> x) { return 1; }
+int c5(List<? super B> x) { return 1; }
+void main() {
+    var a = new ArrayList<Integer>(List.of(1, 2));
+    c1(a);
+    c2(a);
+    c3(a);
+    c4(a);
+    c5(a);
+    c5(new ArrayList<A>());
+    c4(new ArrayList<B>());
+    List<? extends CharSequence> l = a;
+}

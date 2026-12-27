@@ -977,7 +977,7 @@ impl<'a> Checker<'a> {
         }
         self.relate(&c.sig.relations, &mut bounds);
         let known = known(&bounds);
-        if !self.within_bounds(c.id, &known) {
+        if !self.within_bounds(c.id, &known) || self.misfit(&c.sig, &known).is_some() {
             return None;
         }
         for (a, ty) in pairs {
@@ -1120,6 +1120,39 @@ impl<'a> Checker<'a> {
         rank(a) <= rank(b)
     }
 
+    /// Lambdas turn into each other, and so do `string` and `String`.
+    fn turns_into(&mut self, from: Ty, to: Ty) -> bool {
+        let is_text = |t: Ty| t == Ty::STRING || self.is_string(self.types.unboxed(t).unwrap_or(t));
+        if is_text(from) && is_text(to) {
+            return true;
+        }
+        let function = |c: &mut Self, t: Ty| c.types.class_of(t).and_then(|c2| c.function_of(c2)).is_some();
+        function(self, from) && function(self, to) && {
+            let any = Expr { ty: from, ..Expr::error(Span::default()) };
+            self.can_coerce(&any, to)
+        }
+    }
+
+    /// The first type that does not fit the wildcard which it stands for, such as `Integer` for
+    /// `? extends CharSequence`.
+    fn misfit(&mut self, sig: &Sig, known: &[Option<Ty>]) -> Option<(Ty, Relation)> {
+        let is_clear = |c: &Self, t: Ty| !(t.is_error() || c.types.is_open(t) || c.types.is_any(t));
+        for param in sig.declared..known.len() {
+            let Some(ty) = known[param] else { continue };
+            let plain = Relation { param, is_super: false, of: sig.fallbacks[param] };
+            let r = sig.relations.iter().find(|r| r.param == param).copied().unwrap_or(plain);
+            let of = self.subst(r.of, known);
+            if !is_clear(self, ty) || !is_clear(self, of) {
+                continue;
+            }
+            let (inner, outer) = if r.is_super { (of, ty) } else { (ty, of) };
+            if !self.is_within(inner, outer) && !self.turns_into(inner, outer) {
+                return Some((ty, Relation { of, ..r }));
+            }
+        }
+        None
+    }
+
     // ----- finishing a call -----
 
     /// Replaces the types that are still being worked out: with what is known about them, or
@@ -1227,6 +1260,12 @@ impl<'a> Checker<'a> {
         let ast = self.template(c.id).ast.clone();
         if ast.type_params.iter().any(|p| !p.bounds.is_empty()) && !self.sources.is_std(span) {
             self.bound_checks.push(resolve::BoundCheck::Func(c.id, type_args.clone(), span));
+        }
+        if let Some((ty, r)) = self.misfit(&c.sig, &all) {
+            let (ty, of) = (self.show(ty), self.show(r.of));
+            let word = if r.is_super { "super" } else { "extends" };
+            self.error(span, format!("`{ty}` does not fit `? {word} {of}`"));
+            return None;
         }
         let ret = self.subst(ret, &all);
 

@@ -188,6 +188,8 @@ unsafe {
 | Timers | `new Timer().schedule(new TimerTask() { public void run() { ... } }, 500)` | `after(500, () -> ...)`, `every(1000, () -> ...)` ([more](docs/threads.md#later-or-again-and-again)) |
 | Rounding, Base64 | `Math.round(x * 100) / 100.0`, `Base64.getEncoder().encodeToString(bytes)` | `round(x, 2)`, `Base64.encode(bytes)` |
 | Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
+| Functions inside functions | Not possible | `int twice(int x) { return 2 * x; }` in the middle of another one; it sees the variables around it |
+| Formatted output | `System.out.printf("%.2f\n", x)` | `printf("%.2f\n", x)` |
 | Captured variables | Must never change | Can change |
 | Exceptions | Many must be declared with `throws` | None have to be |
 | Changing a variable of the caller | Not possible | `void swap(int& a, int& b)`, and `for (auto& x : list) x *= 2;` ([more](docs/references.md)) |
@@ -247,3 +249,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 27. [An extension for VS Code](editors/vscode/README.md): colors, mistakes while you type, and a Run button
 - [x] 28. Suggestions, explanations and help with calls while you type
 - [x] 29. [A debugger](docs/debugger.md): breakpoints with conditions, single steps, and all variables, also in lambdas and threads
+- [x] 30. [Contest problems](examples/contests/README.md): 34 from USACO, ICPC and UIL, with times and how each was checked

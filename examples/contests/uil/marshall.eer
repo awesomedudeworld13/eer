@@ -1,0 +1,14 @@
+// UIL Computer Science, State 2025, problem 8
+void main() {
+    int tests = input();
+    while (tests-- > 0) {
+        int n = input(), limit = input(), least = input();
+        int length = 0, best = 0;
+        for (int i = 0; i < n; i++) {
+            int volume = input();
+            length = volume <= limit ? length + 1 : 0;
+            best = max(best, length);
+        }
+        print(best >= least ? best : -1);
+    }
+}

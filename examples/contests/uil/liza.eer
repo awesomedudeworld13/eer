@@ -1,0 +1,40 @@
+// UIL Computer Science, State 2025, problem 7
+record Item(String name, int price) {}          // in half cents, so that nothing is ever rounded
+
+void main() {
+    List<Item> items(String text) {
+        return List.of(text.split(", ")).map(t -> new Item(
+            t.substring(0, t.lastIndexOf(' ')), (int) round(t.substring(t.lastIndexOf(' ') + 1).toDouble() * 200)));
+    }
+    var cups = items("Small Yogurt Cup 3, Medium Yogurt Cup 5, Large Yogurt Cup 7");
+    var concretes = items("Small Concrete 4, Large Concrete 6");
+    var flavors = items("Vanilla 0, Chocolate 0.25, Strawberry 0.35, Banana 0.7, Cake Batter 1, Brownie Batter 1.25");
+    var toppings = items("Cheesecake Bites 2.5, Gummy Bears 1, Chocolate Chips 0.5, Caramel 0.6, Sprinkles 0.1, Boba 2, M&Ms 1.2, Hot Fudge 1.4");
+    sort(toppings, t -> t.name());
+
+    var orders = new TreeMap<int, TreeSet<String>>();
+    void offer(String text, int price) { orders.computeIfAbsent(price, k -> new TreeSet<String>()).add(text); }
+    for (auto f : flavors) {
+        offer(f.name() + " Shake", 1100 + f.price());
+        for (auto c : concretes) {
+            for (auto t : toppings) offer(f.name() + " " + c.name() + " with " + t.name(), c.price() + f.price() + t.price() / 2);
+        }
+        for (auto c : cups) {
+            void add(String text, int price, int from, int count) {
+                offer(text, price);
+                if (count == 3) return;
+                for (int i = from; i < toppings.size(); i++) {
+                    String more = text + (count == 0 ? " with " : " and ") + toppings[i].name();
+                    add(more, price + toppings[i].price(), i + 1, count + 1);
+                }
+            }
+            add(f.name() + " " + c.name(), c.price() + f.price(), 0, 0);
+        }
+    }
+    int tests = input();
+    while (tests-- > 0) {
+        double money = input();
+        auto best = orders.floorEntry((int) round(money * 200));
+        print(best == null ? "Nothing" : String.join(", ", best.getValue()));
+    }
+}

@@ -1,0 +1,9 @@
+// ICPC, BAPC 2022, E: Equalising Audio
+void main() {
+    int n = input();
+    double wish = input();
+    double[] a = input();
+    double power = sum(a.map(x -> x * x)) / n;
+    double factor = power == 0 ? 0 : sqrt(wish / power);
+    print(String.join(" ", a.map(x -> x * factor)));
+}

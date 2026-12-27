@@ -35,6 +35,8 @@ void main() {
 }
 ```
 
+`s[i]` reads a character of either; only a `string` can also change it.
+
 `a + b` always gives a `String`, and `var s = "abc";` makes one too.
 
 A `string` also has all methods of `String`. Those change nothing and give a new text, so store the result: `s = s.replace("a", "b");`. These do change it:

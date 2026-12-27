@@ -1,0 +1,44 @@
+// UIL Computer Science, State 2025, problem 6
+record Station(String name, double x, double y, double z) {}
+record Way(int to, double length) {}
+
+void main() {
+    int tests = input(), n = input(), blocks = input();
+    var stations = new Station[n];
+    var number = new HashMap<String, int>();
+    for (int i = 0; i < n; i++) {
+        String[] w = input();
+        stations[i] = new Station(w[0], w[1].toDouble(), w[2].toDouble(), w[3].toDouble());
+        number[w[0]] = i;
+    }
+    var blocked = new boolean[n][n];
+    for (int i = 0; i < blocks; i++) {
+        String[] w = input();
+        int a = number[w[0]], b = number[w[1]];
+        blocked[a][b] = blocked[b][a] = true;
+    }
+    double distance(int a, int b) {
+        auto p = stations[a], q = stations[b];
+        return sqrt(pow(p.x() - q.x(), 2) + pow(p.y() - q.y(), 2) + pow(p.z() - q.z(), 2));
+    }
+    while (tests-- > 0) {
+        String[] w = input();
+        int from = number[w[0]], to = number[w[1]], fuel = w[2].toInt();
+        var far = new double[n];
+        Arrays.fill(far, Double.MAX_VALUE);
+        far[from] = 0;
+        var queue = new PriorityQueue<Way>(p -> p.length());
+        queue.add(new Way(from, 0));
+        while (!queue.isEmpty()) {
+            auto at = queue.poll();
+            if (at.length() > far[at.to()]) continue;
+            for (int i = 0; i < n; i++) {
+                double d = at.length() + distance(at.to(), i);
+                if (blocked[at.to()][i] || d >= far[i]) continue;
+                far[i] = d;
+                queue.add(new Way(i, d));
+            }
+        }
+        if (far[to] > fuel) print("Stuck in the Slow Zone."); else printf("%,.2f\n", far[to]);
+    }
+}

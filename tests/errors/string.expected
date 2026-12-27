@@ -32,19 +32,19 @@ error: `string` has no method `apend`
   |       ^^^^^
   = help: did you mean `append`?
 
-error: `String` has no elements to take with `[ ]`
+error: the elements of `String` cannot be changed with `[ ]`
   --> tests/errors/string.eer:10:5
    |
 10 |     j[0] = 'x';
-   |     ^^^^
-   = help: write `text.charAt(i)`, or make it a `string`, which can also be changed
+   |     ^^^^^^^^^^
+   = help: a `String` never changes; make it a `string`, which can
 
-error: `String` has no elements to take with `[ ]`
+error: cannot use `String` as `char`
   --> tests/errors/string.eer:11:14
    |
-11 |     char c = j[0];
-   |              ^^^^
-   = help: write `text.charAt(i)`, or make it a `string`, which can also be changed
+11 |     char c = j[0] + j;
+   |              ^^^^^^^^ expected `char`, found `String`
+   = help: to read a number from text, write `text.toDouble()`
 
 error: `String` has no method `insert`
   --> tests/errors/string.eer:12:7

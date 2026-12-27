@@ -1,0 +1,38 @@
+// UIL Computer Science, State 2025, problem 4
+int minutes(String time) { return time.substring(0, 2).toInt() * 60 + time.substring(3).toInt(); }
+
+void main() {
+    final int DAY = 24 * 60;
+    int days = input();
+    while (days-- > 0) {
+        int people = input();
+        var free = new int[DAY];                // how many people can at this minute
+        for (int p = 0; p < people; p++) {
+            string text = "";
+            for (String line = input(); ; line = input()) {
+                text += line;
+                if (line.contains("}")) break;
+            }
+            auto m = Pattern.compile("([+-])(\\d\\d:\\d\\d)").matcher(text);
+            m.find();
+            int zone = minutes(m.group(2)) * (m.group(1) == "+" ? 1 : -1);
+            var can = new boolean[DAY];
+            m = Pattern.compile("\\(\"(.{5})\", *\"(.{5})\"\\)").matcher(text);
+            while (m.find()) {
+                int from = minutes(m.group(1)), to = minutes(m.group(2));
+                if (to <= from) to += DAY;
+                for (int t = from; t < to; t++) can[Math.floorMod(t - zone, DAY)] = true;
+            }
+            for (int t = 0; t < DAY; t++) if (can[t]) free[t]++;
+        }
+        int start = -1;
+        for (int t = 0; t < DAY && start < 0; t++) {
+            boolean fits = true;
+            for (int k = 0; k < 60; k++) if (free[(t + k) % DAY] < people) { fits = false; break; }
+            if (fits) start = t;
+        }
+        if (start < 0) { print("The fries are in the bag."); continue; }
+        int end = (start + 60) % DAY;
+        printf("%02d:%02d-%02d:%02d\n", start / 60, start % 60, end / 60, end % 60);
+    }
+}

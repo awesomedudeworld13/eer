@@ -1,0 +1,18 @@
+// UIL Computer Science, State 2025, problem 3
+void main() {
+    int tests = input();
+    while (tests-- > 0) {
+        String[] head = input();
+        int n = head[0].toInt(), goal = head[1].toInt();
+        int light = switch (head[2]) { case "UV" -> 1; case "LED" -> 2; default -> 3; };
+        var mass = new double[n], growth = new double[n];
+        for (int i = 0; i < n; i++) {
+            double[] row = input();
+            mass[i] = row[0];
+            growth[i] = row[light];
+        }
+        int day = 0;
+        for (; sum(mass) < goal; day++) for (int i = 0; i < n; i++) mass[i] *= growth[i];
+        print(day);
+    }
+}

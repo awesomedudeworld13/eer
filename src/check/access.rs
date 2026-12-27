@@ -385,14 +385,10 @@ impl<'a> Checker<'a> {
             return self.place_or_error(index, |c, index| c.pointer_element(object, index, span));
         }
         let shown = self.show(object.ty);
-        let getters = self.operators_on(object.ty, "operator[]");
+        let getters = self.operators_on(object.ty, self.getter(object.ty));
         if getters.is_empty() {
             index.iter().for_each(|i| drop(self.expr(i, None)));
-            let mut d = Diagnostic::error(span, format!("`{shown}` has no elements to take with `[ ]`"));
-            if object.ty == Ty::STRING {
-                d = d.help("write `text.charAt(i)`, or make it a `string`, which can also be changed");
-            }
-            self.report(d);
+            self.error(span, format!("`{shown}` has no elements to take with `[ ]`"));
             return Place::Error;
         }
         let mut sigs: Vec<_> = getters.into_iter().map(|m| self.signature(m)).collect();
@@ -424,7 +420,12 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn get_element(&mut self, object: Expr, index: Vec<Expr>, span: Span) -> Expr {
-        self.call_operator("operator[]", object, index, span)
+        self.call_operator(self.getter(object.ty), object, index, span)
+    }
+
+    /// What `x[i]` calls. For a `String`, it is `charAt`, which loops know how to make fast.
+    fn getter(&self, ty: Ty) -> &'static str {
+        if ty == Ty::STRING { "charAt" } else { "operator[]" }
     }
 
     pub(crate) fn set_element(&mut self, mut object: Expr, mut index: Vec<Expr>, value: Expr, span: Span) -> Expr {
@@ -446,7 +447,11 @@ impl<'a> Checker<'a> {
         }
         let Some(m) = found.into_iter().next() else {
             let shown = self.show(object.ty);
-            self.error(span, format!("the elements of `{shown}` cannot be changed with `[ ]`"));
+            let mut d = Diagnostic::error(span, format!("the elements of `{shown}` cannot be changed with `[ ]`"));
+            if object.ty == Ty::STRING {
+                d = d.help("a `String` never changes; make it a `string`, which can");
+            }
+            self.report(d);
             return Expr::error(span);
         };
         let sig = self.signature(m);

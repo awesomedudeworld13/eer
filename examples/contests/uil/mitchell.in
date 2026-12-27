@@ -1,0 +1,10 @@
+1
+5 3
+"Id": 0, "type": directory, "name": root, "parentId": -1
+"Id": 1, "type": file, "name": notes.txt, "size": 120, "parentId": 0
+"Id": 2, "type": directory, "name": pictures, "parentId": 0
+"Id": 3, "type": file, "name": cat.png, "size": 900, "parentId": 2
+"Id": 4, "type": directory, "name": empty, "parentId": 2
+0
+2
+4
