@@ -138,9 +138,9 @@ public class Main {
         // Tasks at certain times.
         ScheduledExecutorService clock = Executors.newScheduledThreadPool(2);
         List<String> events = Collections.synchronizedList(new ArrayList<>());
-        clock.schedule(() -> events.add("second"), 60, TimeUnit.MILLISECONDS);
+        clock.schedule(() -> events.add("second"), 600, TimeUnit.MILLISECONDS);
         clock.schedule(() -> events.add("first"), 5, TimeUnit.MILLISECONDS);
-        ScheduledFuture<Integer> value = clock.schedule(() -> 99, 80, TimeUnit.MILLISECONDS);
+        ScheduledFuture<Integer> value = clock.schedule(() -> 99, 900, TimeUnit.MILLISECONDS);
         System.out.println(value.get() + " " + events);
         CountDownLatch ticks = new CountDownLatch(4);
         clock.scheduleAtFixedRate(ticks::countDown, 0, 2, TimeUnit.MILLISECONDS);

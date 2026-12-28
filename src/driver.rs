@@ -298,6 +298,12 @@ impl Changed {
     }
 }
 
+/// A path for messages and traces, which show it in the same way everywhere.
+pub fn shown(path: &Path) -> String {
+    let text = path.display().to_string();
+    if cfg!(windows) { text.replace('\\', "/") } else { text }
+}
+
 /// The full path of a file, which does not have to be there.
 pub fn full_path(path: &Path) -> PathBuf {
     let full = path.canonicalize().unwrap_or_else(|_| {
@@ -387,9 +393,7 @@ impl Files {
         if class.is_some_and(|c| !text.contains(c.as_str())) {
             return Ok(None);
         }
-        // Messages and traces show paths in the same way everywhere.
-        let name = file.display().to_string();
-        let id = self.sources.add(if cfg!(windows) { name.replace('\\', "/") } else { name }, text, false);
+        let id = self.sources.add(shown(file), text, false);
         let before = self.diags.len();
         let tokens = self.lex(id);
         let names = Mentioned::of(&tokens);
@@ -448,11 +452,11 @@ impl Files {
         let names: Vec<&str> = import.path.iter().map(|s| s.as_str()).collect();
         let error = if names.last() == Some(&"*") {
             let path = root.join(names[..names.len() - 1].join("/"));
-            Diagnostic::error(import.span, format!("there is no folder `{}`", path.display()))
+            Diagnostic::error(import.span, format!("there is no folder `{}`", shown(&path)))
                 .help("`import a.b.*;` loads all files in the folder `a/b`")
         } else {
             let path = root.join(names.join("/")).with_extension("eer");
-            Diagnostic::error(import.span, format!("there is no file `{}`", path.display()))
+            Diagnostic::error(import.span, format!("there is no file `{}`", shown(&path)))
                 .help("`import a.b;` loads `a/b.eer`, seen from this file or from the main file")
         };
         self.diags.push(error);

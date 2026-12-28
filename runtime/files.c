@@ -13,30 +13,59 @@ static EerString *text_from_c(const char *text) { return eer_string_checked(text
 #include <direct.h>
 
 /* Files have names in UTF-16, and lines end as the program wants it. */
-#define O_CLOEXEC (O_BINARY | O_NOINHERIT)
 #define USE_PATH(result, path, call) __extension__({ \
         wchar_t *p = os_wide((const char *) (path)->data); \
         result r_ = call; \
         free(p); \
         r_; \
     })
-#define open(path, flags, mode) USE_PATH(int, path, _wopen(p, flags, _S_IREAD | _S_IWRITE))
 #define stat_path(path, out) USE_PATH(int, path, _wstat64(p, out))
 #define mkdir(path, mode) USE_PATH(int, path, _wmkdir(p))
 #define FileInfo struct _stat64
 #define path_text(s) (s)
 
+/* What went wrong, as an error code of C. */
+static int last_error(void) {
+    switch (GetLastError()) {
+    case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: case ERROR_BAD_PATHNAME: case ERROR_BAD_NETPATH: return ENOENT;
+    case ERROR_FILE_EXISTS: case ERROR_ALREADY_EXISTS: return EEXIST;
+    case ERROR_DIR_NOT_EMPTY: return ENOTEMPTY;
+    case ERROR_DIRECTORY: return ENOTDIR;
+    case ERROR_TOO_MANY_OPEN_FILES: return EMFILE;
+    case ERROR_DISK_FULL: return ENOSPC;
+    case ERROR_INVALID_NAME: return EINVAL;
+    default: return EACCES;
+    }
+}
+
 static int remove_path(EerString *path) {
-    return USE_PATH(int, path, _wremove(p) && (errno != EACCES || _wrmdir(p)) ? -1 : 0);
+    bool done = USE_PATH(bool, path, GetFileAttributesW(p) & FILE_ATTRIBUTE_DIRECTORY
+        && GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES ? RemoveDirectoryW(p) : DeleteFileW(p));
+    if (!done) errno = last_error();
+    return done ? 0 : -1;
+}
+
+/* Like `_wopen`, but a file that is open can be deleted and renamed, as on other systems. */
+static int open_file(EerString *path, i32 how) {
+    static const DWORD access[] = {GENERIC_READ, GENERIC_WRITE, FILE_APPEND_DATA | SYNCHRONIZE, GENERIC_WRITE};
+    static const DWORD start[] = {OPEN_EXISTING, CREATE_ALWAYS, OPEN_ALWAYS, CREATE_NEW};
+    HANDLE file = USE_PATH(HANDLE, path, CreateFileW(p, access[how], FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        NULL, start[how], FILE_ATTRIBUTE_NORMAL, NULL));
+    if (file == INVALID_HANDLE_VALUE) {
+        errno = last_error();
+        return -1;
+    }
+    int number = _open_osfhandle((intptr_t) file, _O_BINARY | _O_NOINHERIT | (how == 0 ? _O_RDONLY : how == 2 ? _O_APPEND : 0));
+    if (number < 0) CloseHandle(file);
+    return number;
 }
 
 /* Unlike `rename`, this replaces a file that has the new name. */
 static int rename_path(EerString *from, EerString *to) {
     wchar_t *target = os_wide((const char *) to->data);
     bool done = USE_PATH(bool, from, MoveFileExW(p, target, MOVEFILE_REPLACE_EXISTING));
-    DWORD error = GetLastError();
+    if (!done) errno = last_error();
     free(target);
-    if (!done) errno = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? ENOENT : EACCES;
     return done ? 0 : -1;
 }
 
@@ -74,11 +103,17 @@ static const char *path_text(const EerString *s) { return (const char *) s->data
 #define current_folder getcwd
 #endif
 
-i32 eer_Disk_open(EerString *path, i32 how) {
+#ifndef _WIN32
+static int open_file(EerString *path, i32 how) {
     static const int flags[] = {
         O_RDONLY, O_WRONLY | O_CREAT | O_TRUNC, O_WRONLY | O_CREAT | O_APPEND, O_WRONLY | O_CREAT | O_EXCL
     };
-    int file = open(path_text(path), flags[how] | O_CLOEXEC, 0666);
+    return open(path_text(path), flags[how] | O_CLOEXEC, 0666);
+}
+#endif
+
+i32 eer_Disk_open(EerString *path, i32 how) {
+    int file = open_file(path, how);
     return file < 0 ? -errno : file;
 }
 

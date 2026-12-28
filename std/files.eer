@@ -79,7 +79,7 @@ final class Disk {
         boolean isShare = false;
         if (Disk.isWindows()) {
             path = path.replace('\\', '/');
-            isShare = path.startsWith("//");
+            isShare = path.startsWith("//") && first.length() > 1;
         }
         path = path.replaceAll("/+", "/");
         if (isShare) path = "/" + path;

@@ -5,7 +5,7 @@
 
 use crate::check::{self, Ask, Question};
 use crate::diag::{place, quoted};
-use crate::driver::{full_path, read_changed, Changed, ENDINGS};
+use crate::driver::{self, full_path, read_changed, Changed, ENDINGS};
 use crate::editor::{Kind, Request};
 use crate::lexer::{self, Tok};
 use crate::source::{SourceMap, Span};
@@ -298,13 +298,13 @@ pub fn answer(file: &Path, text: String, request: &Request, root: Option<&Path>)
             let ending = d.file.extension().unwrap_or_default();
             let to = d.file.with_file_name(new).with_extension(ending);
             if to.exists() && *new != name {
-                return refuse(format!("there is already a file `{}`", short(&to.to_string_lossy())));
+                return refuse(format!("there is already a file `{}`", short(&driver::shown(&to))));
             }
             let shown = PathBuf::from(&files[&*d.file].0);
             let new_shown = shown.with_file_name(new).with_extension(ending);
             moves.push(format!(
                 "{{\"from\":{},\"to\":{}}}",
-                quoted(&shown.to_string_lossy()), quoted(&new_shown.to_string_lossy())
+                quoted(&driver::shown(&shown)), quoted(&driver::shown(&new_shown))
             ));
             after.names.push(((*d.file).clone(), to));
         }
