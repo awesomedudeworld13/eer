@@ -11,6 +11,8 @@ Eer is a Java-like programming language that compiles to native code. If you kno
 
 ## Install
 
+On Linux, with an x86-64 or ARM64 processor, or in WSL:
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/awesomedudeworld13/eer/main/install.sh | sh
 ```
@@ -21,9 +23,25 @@ As long as this repository is private, GitHub asks who you are. Then use [`gh`](
 gh api repos/awesomedudeworld13/eer/contents/install.sh -H "Accept: application/vnd.github.raw" | sh
 ```
 
-This puts `eer` into `~/.local/bin`; no administrator rights are needed. The same command brings it up to date later. Eer runs on Linux, with x86-64 or ARM64 processors, and in [WSL](https://learn.microsoft.com/windows/wsl/install) on Windows. It needs clang or gcc; if there is none, the installer says how to get one.
+This puts `eer` into `~/.local/bin`. It needs clang or gcc; if there is none, the installer says how to get one.
 
-To build Eer yourself, get [Rust](https://rustup.rs), clone the repository, and run `./install.sh` in it.
+On Windows 10 or 11, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/awesomedudeworld13/eer/main/install.ps1 | iex
+```
+
+Or, as long as this repository is private:
+
+```powershell
+winget install GitHub.cli          # then open a new terminal
+gh auth login
+gh api repos/awesomedudeworld13/eer/contents/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
+```
+
+This puts Eer into `%LOCALAPPDATA%\Eer`, together with the C compiler that it needs ([llvm-mingw](https://github.com/mstorsjo/llvm-mingw), a download of 190 MB). Programs made with `eer build` run on any Windows 10 or 11, without Eer. What does not work on Windows yet: `fetch` and other web requests, the web server, and the debugger.
+
+No administrator rights are needed on either system, and the same command brings Eer up to date later. To build it yourself, get [Rust](https://rustup.rs) and clone the repository. Then run `./install.sh` in it, or on Windows `cargo build --release`.
 
 Now put this into `hello.eer`, and run `eer hello.eer`:
 
@@ -44,7 +62,7 @@ code --install-extension eer.vsix
 
 ### Other commands
 
-`eer build` makes an executable, `eer check` only looks for mistakes, and `eer emit-c` shows the generated C. To remove Eer, delete `~/.local/bin/eer` and `~/.cache/eer`.
+`eer build` makes an executable, `eer check` only looks for mistakes, and `eer emit-c` shows the generated C. To remove Eer, delete `~/.local/bin/eer` and `~/.cache/eer`, or on Windows `%LOCALAPPDATA%\Eer`.
 
 ## What it looks like
 
@@ -258,3 +276,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 35. Predicting many rows at once: `XGBoost` answers about three times as fast, forests up to twice as fast
 - [x] 36. CSV files are read by several threads, about seven times as fast, and faster than with pandas
 - [x] 37. `input.readFile("data.txt")`: then `input()` reads a file, as fast as `cin` in C++
+- [ ] 38. [Windows](#install): programs, all of the standard library and the machine learning classes work; web requests, the web server and the debugger come next

@@ -58,6 +58,15 @@ jobs:
         run: |
           export EER_CC="$LOCALAPPDATA\\Eer\\llvm\\bin\\clang.exe"
           cargo test --release
+      - name: Test the extension for VS Code
+        shell: bash
+        if: success() || failure()
+        run: |
+          export EER="$LOCALAPPDATA\\Eer\\bin\\eer.exe"
+          npm ci --no-audit --no-fund
+          node test/colors.js
+          node test/start.js
+        working-directory: editors/vscode
       - uses: actions/upload-artifact@v4
         with:
           name: windows

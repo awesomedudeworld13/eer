@@ -74,8 +74,8 @@ compiler_hint() {
 main() {
     case $(uname -s) in
         Linux) ;;
-        Darwin) fail "Eer only runs on Linux so far, not on macOS" ;;
-        *) fail "Eer only runs on Linux so far; on Windows, use it inside WSL (https://learn.microsoft.com/windows/wsl/install)" ;;
+        Darwin) fail "Eer runs on Linux and Windows so far, not on macOS" ;;
+        *) fail "this is for Linux; on Windows, use install.ps1" ;;
     esac
     case $(uname -m) in
         x86_64 | amd64) machine=x86_64 ;;

@@ -120,6 +120,7 @@ class Adapter {
     }
 
     async checkVersion() {
+        if (process.platform === 'win32') throw new Error('The debugger does not work on Windows yet. Ctrl+F5 runs the program.');
         const { error, text } = await new Promise(done => execFile(this.eer, ['debug'], { timeout: 10000 }, (error, out, text) => done({ error, text })));
         if (error?.code === 'ENOENT') throw new Error('The program `eer` was not found. The setting "eer.path" can say where it is.');
         if (!/--socket/.test(text)) throw new Error('This `eer` is too old for the debugger. Please install the current one.');

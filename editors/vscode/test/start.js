@@ -22,7 +22,7 @@ async function main() {
     const user = fs.mkdtempSync(path.join(os.tmpdir(), 'eer-user-'));
     fs.mkdirSync(path.join(user, 'User'));
     fs.writeFileSync(path.join(user, 'User/settings.json'),
-        JSON.stringify({ 'eer.path': process.env.EER || path.join(root, 'target/release/eer'), 'telemetry.telemetryLevel': 'off' }));
+        JSON.stringify({ 'eer.path': process.env.EER || path.join(root, process.platform === 'win32' ? 'target/release/eer.exe' : 'target/release/eer'), 'telemetry.telemetryLevel': 'off' }));
     try {
         await runTests({
             vscodeExecutablePath: process.env.VSCODE,

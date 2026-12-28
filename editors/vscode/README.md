@@ -9,13 +9,13 @@
 - **Debugger**: click to the left of a line to set a breakpoint, and press F5 or the 🐞 button. Step through the program, look at your variables, and change numbers while it waits. A right click gives a breakpoint a condition such as `i == 100`, or a message such as `total is {total}` to print instead of stopping. [More about it](https://github.com/awesomedudeworld13/eer/blob/main/docs/debugger.md).
 - **Short forms** such as `main`, `fori`, `train`, `fetch` and `serve`, which turn into code when you press Tab.
 
-It needs the program `eer`; see [how to install it](https://github.com/awesomedudeworld13/eer#install). On Windows, open your folder [in WSL](https://code.visualstudio.com/docs/remote/wsl), because Eer runs on Linux.
+It needs the program `eer`; see [how to install it](https://github.com/awesomedudeworld13/eer#install). It runs on Linux and Windows; only the debugger does not work on Windows yet, except [in WSL](https://code.visualstudio.com/docs/remote/wsl).
 
 ## Settings
 
 | | |
 |---|---|
-| `eer.path` | Where the program `eer` is, if it is neither on the PATH nor in `~/.local/bin` |
+| `eer.path` | Where the program `eer` is, if it is neither on the PATH nor where the installer puts it |
 | `eer.checkWhileTyping` | Turn it off to look for mistakes only when you save |
 
 ## Working on this extension

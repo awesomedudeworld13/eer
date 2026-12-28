@@ -71,9 +71,10 @@ function setting(name) {
 /// VS Code may have been started before the installer changed the PATH.
 function program() {
     const wanted = setting('path') || 'eer';
-    const usual = path.join(os.homedir(), '.local', 'bin', 'eer');
+    const isWindows = process.platform === 'win32', file = isWindows ? 'eer.exe' : 'eer';
+    const usual = isWindows ? path.join(process.env.LOCALAPPDATA || os.homedir(), 'Eer', 'bin', file) : path.join(os.homedir(), '.local', 'bin', file);
     if (wanted !== 'eer' || !fs.existsSync(usual)) return wanted;
-    const isOnPath = (process.env.PATH || '').split(path.delimiter).some(p => p && fs.existsSync(path.join(p, 'eer')));
+    const isOnPath = (process.env.PATH || '').split(path.delimiter).some(p => p && fs.existsSync(path.join(p, file)));
     return isOnPath ? wanted : usual;
 }
 
