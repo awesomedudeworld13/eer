@@ -1,0 +1,63 @@
+// A large CSV file is read by several threads, each of which takes a part of the lines.
+
+String show(Dataset d) {
+    long h = 7;
+    for (double v : d.x.data) h = h * 31 + Double.doubleToRawLongBits(v);
+    for (double v : d.y) h = h * 31 + Double.doubleToRawLongBits(v);
+    return d.x.rows + " rows, " + d.x.cols + " columns, " + h + " " + d.classNames + " " + Arrays.toString(d.categories[4]);
+}
+
+void main() {
+    int rows = 4000;
+    // Numbers, a text only far down, many different texts, quotes with a line break, few texts, the target.
+    String[] few = {"red", "a \"b\", c", "two\nlines", "", "ä"};
+    for (boolean quoted : new boolean[]{false, true}) {
+        var csv = new StringBuilder("n,late,many,exact,few,y\n");
+        double[] n = new double[rows], exact = new double[rows];
+        var rng = new Rng(3);
+        for (int r = 0; r < rows; r++) {
+            n[r] = rng.nextInt(2000) / 8.0 - 100;
+            exact[r] = rng.nextGaussian();
+            csv.append(n[r]).append(r == 3100 ? ",none," : "," + r % 9 + ",").append("t" + r * 7 % 1000).append(", ").append(exact[r]).append(" ,");
+            String word = few[quoted ? r % 5 : r % 2 * 4];
+            csv.append(quoted ? "\"" + word.replace("\"", "\"\"") + "\"" : word).append(r % 3 == 0 ? ",yes" : ",no");
+            csv.append(r % 50 == 0 ? "\r\n\r\n" : "\n");
+        }
+        String text = csv.toString();
+        String first = null;
+        for (int size : new int[]{1 << 30, 1 << 15, 700, 1}) {
+            CsvReader.partSize = size;
+            Dataset d = Dataset.parse(text, target = "y");
+            String now = show(d);
+            if (first == null) {
+                first = now;
+                print(now);
+            }
+            int wrong = now.equals(first) ? 0 : 1;
+            for (int r = 0; r < rows; r++) {
+                if (d.x.get(r, 0) != n[r] || d.x.get(r, 3) != exact[r]) wrong++;
+                if (!d.categories[1][(int) d.x.get(r, 1)].equals(r == 3100 ? "none" : "" + r % 9)) wrong++;
+                if (!d.categories[2][(int) d.x.get(r, 2)].equals("t" + r * 7 % 1000)) wrong++;
+                if (d.y[r] != (r % 3 == 0 ? 1 : 0)) wrong++;
+            }
+            print(size, "bytes for a thread:", wrong, "wrong");
+            // The first mistake is reported, whichever thread finds one first.
+            int at = text.indexOf("\n", text.length() / 2) + 1, later = text.indexOf("\n", text.length() / 4 * 3) + 1;
+            try {
+                Dataset.parse(text.substring(0, at) + "1,2\n" + text.substring(at, later) + "3\n" + text.substring(later));
+            } catch (IllegalArgumentException e) {
+                print(e.getMessage());
+            }
+        }
+    }
+
+    // The same from a file, with and without a line break at the end.
+    CsvReader.partSize = 4;
+    String path = "/tmp/eer-ml-csv-" + System.nanoTime() + ".csv";
+    for (String text : List.of("a,b\n1,2\n3,x", "a,b\n1,2\n3,x\n", "\uFEFFa,b\r1,2\r\r3,x\r", "a\n", "a,b\n,\n")) {
+        writeFile(path, text);
+        Dataset d = Dataset.load(path);
+        print(d.x, d.featureNames, Arrays.deepToString(d.categories));
+    }
+    deleteFile(path);
+}

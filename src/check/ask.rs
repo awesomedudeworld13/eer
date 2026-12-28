@@ -111,7 +111,7 @@ const CODE_WORDS: &str = "break case catch continue do else false final finally 
 
 /// Classes and methods of the standard library that only it uses.
 const INTERNAL: &str = "AbstractEntry ActionTask Activation AnyFuture AnyTree ArraySource BackWalk BadRequest Bins Both \
-    CartModel ClassStats Clocks Codes CollectionSource Connection CopyWalk CsvColumn CsvReader Disk DistinctSource \
+    CartModel ClassStats Clocks Codes CollectionSource Connection CopyWalk CsvReader Disk DistinctSource \
     Division DropWhileSource Eigen Failure FilterSource FixedCollection FixedEntry FixedList FixedMap FixedSet \
     FixedWalk FlatSource Fn0 Fn1 Fn2 Fn3 FormulaLoss Globals GradientStats Holder HttpText Inspector IteratorSource JoinSource \
     JsonParser JsonReader JsonScanner Layer Lbfgs LineSource LinearSolver ListPlaces ListSource ListWalk LockCondition \

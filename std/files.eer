@@ -138,21 +138,29 @@ final class Disk {
     }
 
     static byte[] readAllBytes(Path path) { return readAllBytes(path.toString()); }
-    static byte[] readAllBytes(String path) {
+    static byte[] readAllBytes(String path) { return readWithRoom(path, 0); }
+    /// Leaves room for some more bytes at the end, for those who would have to copy everything otherwise.
+    static byte[] readWithRoom(String path, int room) {
         int file = Disk.check(Disk.open(path, Disk.READ), path);
-        byte[] bytes = new byte[(int) Math.min(Math.max(Disk.size(path), 0) + 1, Integer.MAX_VALUE - 8)];
+        byte[] bytes = new byte[(int) Math.min(Math.max(Disk.size(path), 0) + room, Integer.MAX_VALUE - 8)];
+        byte[] more = new byte[4096];                // for files that are larger than they say
         int size = 0;
         try {
             while (true) {
-                int count = Disk.check(Disk.read(file, bytes, size, bytes.length - size), path);
+                boolean isFull = size == bytes.length;
+                int count = Disk.check(isFull ? Disk.read(file, more, 0, more.length)
+                        : Disk.read(file, bytes, size, bytes.length - size), path);
                 if (count == 0) break;
+                if (isFull) {
+                    bytes = Arrays.copyOf(bytes, Arrays.larger(size, size + count));
+                    System.arraycopy(more, 0, bytes, size, count);
+                }
                 size += count;
-                if (size == bytes.length) bytes = Arrays.copyOf(bytes, Arrays.larger(size, size + 1));
             }
         } finally {
             Disk.close(file);
         }
-        return Arrays.copyOf(bytes, size);
+        return bytes.length == size + room ? bytes : Arrays.copyOf(bytes, size + room);
     }
     static String readString(Path path) { return readString(path.toString()); }
     static String readString(String path) { return new String(readAllBytes(path)); }

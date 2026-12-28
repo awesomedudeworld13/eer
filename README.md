@@ -255,3 +255,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 33. Matrix math with the vectors of the processor
 - [x] 34. Several threads for a single tree: `XGBoost` keeps up with the original on small data, too, and all models together take 0.50 times as long as those of Python
 - [x] 35. Predicting many rows at once: `XGBoost` answers about three times as fast, forests up to twice as fast
+- [x] 36. CSV files are read by several threads, about seven times as fast, and faster than with pandas
