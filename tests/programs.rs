@@ -107,7 +107,10 @@ fn difference(expected: &str, actual: &str) -> String {
     let (e, a): (Vec<&str>, Vec<&str>) = (expected.lines().collect(), actual.lines().collect());
     let line = (0..e.len().max(a.len())).find(|&i| e.get(i) != a.get(i)).unwrap_or(0);
     let show = |l: &[&str]| l.get(line).map_or("(nothing)".to_string(), |s| s.to_string());
-    format!("line {}:\n    expected: {}\n    actual:   {}", line + 1, show(&e), show(&a))
+    // What an error says is in the lines after this one.
+    let rest: String = a.iter().skip(line + 1).take(3).map(|l| format!("\n              {l}")).collect();
+    let rest = if show(&a) == "--- stderr" { rest } else { String::new() };
+    format!("line {}:\n    expected: {}\n    actual:   {}{rest}", line + 1, show(&e), show(&a))
 }
 
 /// Compares what `test` returns for each file with the file next to it.
