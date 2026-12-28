@@ -530,7 +530,8 @@
     /// The features in the given order and with the given codes for texts. Two files usually need
     /// this, because each of them numbers the texts it contains. Unknown texts count as missing.
     Matrix featuresFor(String[] names, String[][] texts) {
-        if (names == featureNames && texts == categories) return x;
+        boolean isSame = names == featureNames && texts == categories;
+        if (isSame || Arrays.equals(names, featureNames) && Arrays.deepEquals(texts, categories)) return x;
         Matrix matched = new Matrix(rows(), names.length);
         for (int i = 0; i < names.length; i++) {
             int from = find(featureNames, names[i]);

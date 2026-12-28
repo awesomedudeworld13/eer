@@ -1,0 +1,60 @@
+// Many rows go down the trees together, a single row on its own. Both must end in the same leaves,
+// also with missing and infinite values, and for trees of any depth.
+
+long hash(double[] values) {
+    long all = 7;
+    for (double v : values) all = all * 31 + Double.doubleToRawLongBits(v);
+    return all;
+}
+
+double[] ask(Model model, Matrix x, int classes) {
+    return classes == 0 ? model.predict(x) : model.predictProba(x).data;
+}
+
+void main() {
+    Rng rng = new Rng(11);
+    Matrix x = new Matrix(1200, 6);
+    for (int i = 0; i < x.data.length; i++) {
+        double v = Math.round(rng.nextGaussian() * 40) / 8.0;
+        x.data[i] = i % 6 > 3 || rng.nextInt(7) > 0 ? v : Double.NaN;
+    }
+    Matrix asked = new Matrix(1111, 6);
+    double[] odd = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, -0.0, 1e300};
+    for (int i = 0; i < asked.data.length; i++) {
+        asked.data[i] = rng.nextInt(5) == 0 ? odd[rng.nextInt(5)] : Math.round(rng.nextGaussian() * 40) / 8.0;
+    }
+    for (int classes : new int[]{0, 2, 3}) {
+        double[] y = new double[x.rows];
+        for (int r = 0; r < y.length; r++) {
+            double at = x.get(r, 4) + 2 * x.get(r, 5) + rng.nextGaussian() * 3;
+            y[r] = classes == 0 ? at : Math.floorMod(Math.round(at), classes);
+        }
+        Model[] models = {
+            new XGBoost(rounds = 12), new XGBoost(rounds = 3, maxDepth = 0, minChildWeight = 0), new XGBoost(rounds = 5, maxDepth = 1),
+            new XGBoost(rounds = 2, gamma = 1e9), new GradientBoost(rounds = 8, maxDepth = 9), new RandomForest(trees = 9),
+            new DecisionTree(), new DecisionTree(maxDepth = 8)};
+        string same = "";
+        for (Model model : models) {
+            model.fit(x, y, classes);
+            double[] all = ask(model, asked, classes);
+            int width = all.length / asked.rows, wrong = 0;
+            for (int r = 0; r < asked.rows; r++) {
+                double[] one = ask(model, asked.selectRows(new int[]{r}), classes);
+                if (hash(one) != hash(Arrays.copyOfRange(all, r * width, (r + 1) * width))) wrong++;
+            }
+            for (int rows : new int[]{0, 7, 8, 9, 600}) {
+                double[] some = ask(model, asked.selectRows(Rng.range(rows)), classes);
+                if (hash(some) != hash(Arrays.copyOf(all, rows * width))) wrong++;
+            }
+            same += wrong == 0 ? "." : "X";
+        }
+        print(classes, "classes:", same);
+    }
+
+    // A dataset with the same columns is used as it is, one with another order is not.
+    var a = Dataset.parse("p,q,y\n1,5,1\n2,6,2\n3,9,3\n4,1,4\n", target = "y");
+    var b = Dataset.parse("q,p,y\n5,1,1\n6,2,2\n9,3,3\n1,4,4\n", target = "y");
+    var tree = new DecisionTree();
+    tree.fit(a);
+    print(tree.predict(a), tree.predict(b), tree.score(b));
+}

@@ -667,6 +667,165 @@
     }
 }
 
+/// A node of FlatTrees. Leaves are their own children, so a row that has arrived stays where it is.
+@Package("eer.ml") struct FlatNode {
+    double threshold;            // larger values go to the right child, which is child + 1
+    int child;                   // the left child
+    int feature;                 // twice the feature, plus 1 if missing values go right
+}
+
+/// Trees in a form that is made for predicting many rows. In a Tree, a row branches at every node, and
+/// processors lose much time whenever they guess wrong where it goes. Here many rows go down a tree
+/// together, level by level, and compute their next node without any branch.
+@Package("eer.ml") class FlatTrees {
+    private static final int FEW_LEVELS = 8;
+    private final List<Tree> trees;
+    private final FlatNode[] nodes;
+    private final int[] start;                       // where the nodes of every tree begin
+    private final int[] depth;                       // how many levels of splits every tree has
+    private final Matrix x;
+
+    private FlatTrees(List<Tree> trees, Matrix x) {
+        this.trees = trees;
+        this.x = x;
+        start = new int[trees.size()];
+        depth = new int[trees.size()];
+        int count = 0;
+        for (int t = 0; t < start.length; t++) {
+            start[t] = count;
+            count = Math.addExact(count, trees.get(t).size);
+        }
+        nodes = new FlatNode[count];
+        Parallel.run(start.length, 16, (from, to) -> {
+            for (int t = from; t < to; t++) depth[t] = flatten(trees.get(t), start[t]);
+        });
+    }
+
+    /// Returns the depth of the tree.
+    private int flatten(Tree tree, int start) {
+        int[] level = new int[tree.size];
+        int depth = 0;
+        for (int i = 0; i < tree.size; i++) {
+            auto& node = nodes[start + i];
+            int child = tree.child[i];
+            if (child == 0) {
+                node.threshold = Double.POSITIVE_INFINITY;
+                node.child = i;
+                continue;
+            }
+            // From here on nothing is checked any more.
+            if (child <= i || child >= tree.size - 1) throw new IllegalStateException("a tree is damaged");
+            node.threshold = tree.threshold[i];
+            node.child = child;
+            node.feature = Objects.checkIndex(tree.feature[i], x.cols) * 2 + (tree.missingLeft[i] ? 0 : 1);
+            level[child] = level[child + 1] = level[i] + 1;
+            depth = Math.max(depth, level[i] + 1);
+        }
+        return depth;
+    }
+
+    /// Calls `use(tree, from, to, leaves)` for all trees and all rows, where leaves[i] is the leaf in which
+    /// row from + i of x ends. Different rows are for different threads, and the trees come in their order.
+    static void forEach(List<Tree> trees, Matrix x, (int, int, int, int[]) -> void use) {
+        // For a few rows, making the flat trees would take longer than they save.
+        boolean worthIt = x.cols > 0 && x.rows >= 8;
+        if (worthIt) {
+            long nodes = 0;
+            for (Tree tree : trees) nodes += tree.size;
+            worthIt = 8L * x.rows * trees.size() > nodes;
+        }
+        Nullable<FlatTrees> flat = worthIt ? new FlatTrees(trees, x) : null;
+        // These rows stay in the cache for all trees.
+        int size = Math.clamp(32_768 / Math.max(1, x.cols), 16, 512);
+        Parallel.run(x.rows, size, (from, to) -> {
+            int[] leaves = new int[to - from], moving = new int[to - from];
+            // Without missing values, every step is less work. Looking for them pays off with a few trees.
+            boolean complete = flat != null && trees.size() * 4 > x.cols && isComplete(x, from, to);
+            for (int t = 0; t < trees.size(); t++) {
+                if (flat != null) {
+                    ((FlatTrees) flat).findLeaves(t, from, to, complete, leaves, moving);
+                } else {
+                    Tree tree = trees.get(t);
+                    for (int r = from; r < to; r++) leaves[r - from] = tree.leafOf(x, r);
+                }
+                use(t, from, to, leaves);
+            }
+        });
+    }
+
+    private static boolean isComplete(Matrix x, int from, int to) {
+        double sum = 0;                              // 0 times NaN or infinity is NaN
+        for (int r = from; r < to; r++) {
+            double a = 0, b = 0, c = 0, d = 0;
+            int i = r * x.cols, end = i + x.cols;
+            for (; i + 3 < end; i += 4) {
+                a += x.data[i] * 0;
+                b += x.data[i + 1] * 0;
+                c += x.data[i + 2] * 0;
+                d += x.data[i + 3] * 0;
+            }
+            for (; i < end; i++) a += x.data[i] * 0;
+            sum += a + b + c + d;
+        }
+        return sum == 0;
+    }
+
+    private void findLeaves(int t, int from, int to, boolean complete, int[] leaves, int[] moving) {
+        int count = to - from, cols = x.cols;
+        Arrays.fill(leaves, 0, count, 0);
+        if (depth[t] == 0) return;
+        unsafe {
+            FlatNode* tree = &nodes[start[t]];
+            double* rows = &x.data[from * cols];
+            int* at = &leaves[0];
+            if (depth[t] <= FEW_LEVELS) {
+                int levels = depth[t];
+                if (complete) {
+                    // All rows begin at the root.
+                    double threshold = tree.threshold;
+                    double* column = rows + (tree.feature >> 1);
+                    for (int i = 0; i < count; i++) at[i] = tree.child + (column[(long) i * cols] > threshold ? 1 : 0);
+                    for (int level = 1; level < levels; level++) {
+                        double* row = rows;
+                        for (int i = 0; i < count; i++) {
+                            FlatNode* node = tree + at[i];
+                            at[i] = node.child + (row[node.feature >> 1] > node.threshold ? 1 : 0);
+                            row += cols;
+                        }
+                    }
+                    return;
+                }
+                for (int level = 0; level < levels; level++) {
+                    double* row = rows;
+                    for (int i = 0; i < count; i++) {
+                        FlatNode* node = tree + at[i];
+                        double v = row[node.feature >> 1];
+                        at[i] = node.child + ((v > node.threshold ? 1 : 0) | ((v != v ? 1 : 0) & node.feature));
+                        row += cols;
+                    }
+                }
+                return;
+            }
+            // In a deep tree, most rows arrive long before the last one. Only the others go on.
+            int* going = &moving[0];
+            for (int i = 0; i < count; i++) going[i] = i;
+            while (count > 0) {
+                int left = 0;
+                for (int k = 0; k < count; k++) {
+                    int i = going[k];
+                    FlatNode* node = tree + at[i];
+                    double v = rows[(long) i * cols + (node.feature >> 1)];
+                    int next = node.child + ((v > node.threshold ? 1 : 0) | ((v != v ? 1 : 0) & node.feature));
+                    going[left] = i;
+                    left += next != at[i] ? 1 : 0;
+                    at[i] = next;
+                }
+                count = left;
+            }
+        }
+    }
+}
+
 /// Grows a tree from the root down; every tree model shares this builder. The rules come from the
 /// TreeModel: when to split, how much a split gains, what a leaf predicts.
 ///
@@ -1601,9 +1760,12 @@
     }
 
     private void addTrees(Matrix x, double[] sums) {
-        Parallel.run(x.rows, 512, (from, to) -> {        // these rows stay in the cache for all trees
-            for (Tree tree : grown) {
-                for (int r = from; r < to; r++) addLeaf(tree, x, r, sums);
+        FlatTrees.forEach(Arrays.asList(grown), x, (t, from, to, leaves) -> {
+            Tree tree = grown[t];
+            int outputs = tree.outputs;
+            for (int r = from; r < to; r++) {
+                int leaf = leaves[r - from] * outputs;
+                for (int k = 0; k < outputs; k++) sums[r * outputs + k] += tree.value[leaf + k];
             }
         });
     }
@@ -1865,7 +2027,7 @@
             setLeaves(tree, builder, k, rate);
             trees[k] = tree;
             addTree(tree, builder, raw[k]);
-            if (validRaw != null) Parallel.run(validX.rows, 4096, (from, to) -> addTree(tree, validX, from, to, validRaw[k]));
+            if (validRaw != null) addTrees(List.of(tree), validX, new double[][]{validRaw[k]});
             builders.add(builder);
         });
         for (auto tree : trees) grown.add(tree);
@@ -2076,14 +2238,23 @@
     double[][] predictRaw(Matrix x) {
         checkFeatures(x);
         double[][] raw = startingAt(start, x.rows);
-        Parallel.run(x.rows, 512, (from, to) -> {        // these rows stay in the cache for all trees
-            for (int t = 0; t < grown.size(); t++) addTree(grown.get(t), x, from, to, raw[t % raw.length]);
-        });
+        addTrees(grown, x, raw);
         return raw;
     }
 
-    private void addTree(Tree tree, Matrix x, int from, int to, double[] raw) {
-        for (int r = from; r < to; r++) raw[r] = add(raw[r], tree.value[tree.leafOf(x, r)]);
+    private void addTrees(List<Tree> trees, Matrix x, double[][] raw) {
+        if (x.rows == 1) {                           // somebody may be waiting for this one
+            for (int t = 0; t < trees.size(); t++) {
+                Tree tree = trees.get(t);
+                double[] sums = raw[t % raw.length];
+                sums[0] = add(sums[0], tree.value[tree.leafOf(x, 0)]);
+            }
+            return;
+        }
+        FlatTrees.forEach(trees, x, (t, from, to, leaves) -> {
+            double[] values = trees.get(t).value, sums = raw[t % raw.length];
+            for (int r = from; r < to; r++) sums[r] = add(sums[r], values[leaves[r - from]]);
+        });
     }
 
     /// The same for the training data. The builder still knows where the rows of the tree ended.
