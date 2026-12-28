@@ -14,6 +14,10 @@ void fails(() -> void job) {
 }
 
 void main() {
+    // One connection serves many requests. Later there are several, and Windows takes any of them.
+    int before = fromJson(fetch(server + "/count")), after = fromJson(fetch(server + "/count"));
+    print(before, after);
+
     print("--- getting");
     print(fetch(server + "/hello").text().strip());
     Response r = fetch(server + "/players");
@@ -98,9 +102,6 @@ void main() {
 
     print("--- many at once");
     print(multithread(200, i -> fetch(server + "/echo", body = "n" + i).text().split("n").length).stream().mapToInt(n -> n).sum());
-    // One connection serves many requests.
-    int before = fromJson(fetch(server + "/count")), after = fromJson(fetch(server + "/count"));
-    print(after == before + 1);
     AtomicInteger good = new AtomicInteger();
     List<Thread> threads = new ArrayList<>();
     for (int t = 0; t < 8; t++) {

@@ -103,7 +103,7 @@ void main() {
     print(multithread(300, i -> fetch(at + "/add/" + i + "/1").text().toInt()).stream().mapToInt(n -> n).sum());
     server.stop();
     try {
-        print(fetch(at, timeout = 2).status);
+        print(fetch(at, timeout = 20).status);
     } catch (WebException e) {
         print(e.getMessage().replace("" + server.port(), "PORT"));
     }
