@@ -39,7 +39,7 @@ gh auth login
 gh api repos/awesomedudeworld13/eer/contents/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
 ```
 
-This puts Eer into `%LOCALAPPDATA%\Eer`, together with the C compiler that it needs ([llvm-mingw](https://github.com/mstorsjo/llvm-mingw), a download of 190 MB). Programs made with `eer build` run on any Windows 10 or 11, without Eer. What does not work on Windows yet: the debugger.
+This puts Eer into `%LOCALAPPDATA%\Eer`, together with the C compiler that it needs ([llvm-mingw](https://github.com/mstorsjo/llvm-mingw), a download of 190 MB). Programs made with `eer build` run on any Windows 10 or 11, without Eer.
 
 No administrator rights are needed on either system, and the same command brings Eer up to date later. To build it yourself, get [Rust](https://rustup.rs) and clone the repository. Then run `./install.sh` in it, or on Windows `cargo build --release`.
 
@@ -276,4 +276,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 35. Predicting many rows at once: `XGBoost` answers about three times as fast, forests up to twice as fast
 - [x] 36. CSV files are read by several threads, about seven times as fast, and faster than with pandas
 - [x] 37. `input.readFile("data.txt")`: then `input()` reads a file, as fast as `cin` in C++
-- [ ] 38. [Windows](#install): all of the standard library works, with web requests, the web server and the machine learning classes; the debugger comes next
+- [x] 38. [Windows](#install): everything works as on Linux, without WSL

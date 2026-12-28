@@ -119,18 +119,18 @@ void eer_Sockets_finish(i32 s) { net.shutdown((SOCKET) s, SD_SEND); }
 /* What the driver of the sockets understands. */
 #define DRIVER_POLL 0x12024
 enum {CAN_READ = 0x01, CAN_SEND = 0x04, HAS_ENDED = 0x08, IS_BROKEN = 0x10, IS_CLOSED = 0x20, CAN_ACCEPT = 0x80};
-typedef struct Question {
+typedef struct DriverPoll {
     LARGE_INTEGER timeout;
     ULONG count, exclusive;
     HANDLE socket;
     ULONG events;
     LONG status;
-} Question;
+} DriverPoll;
 
 /* A question that the driver has not answered yet. */
 typedef struct Watch {
     IO_STATUS_BLOCK state;
-    Question question;
+    DriverPoll question;
     i32 socket;
     bool once;
 } Watch;
@@ -192,7 +192,7 @@ static bool ask(Poller *p, Watch *w) {
     w->question.timeout.QuadPart = INT64_MAX;
     w->question.count = 1;
     w->question.status = 0;
-    Question *q = &w->question;
+    DriverPoll *q = &w->question;
     LONG status = net.NtDeviceIoControlFile(p->driver, NULL, NULL, w, &w->state, DRIVER_POLL, q, sizeof *q, q, sizeof *q);
     return status >= 0; /* also if the answer is there already: it comes to the port, too */
 }

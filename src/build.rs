@@ -320,23 +320,27 @@ fn compile(command: &mut Command) -> Result<(), String> {
     ))
 }
 
-/// Connects to the editor that watches a program.
+/// The connection to the editor that watches a program.
 #[cfg(unix)]
-pub fn connect(path: &Path) -> std::io::Result<std::os::unix::net::UnixStream> {
-    std::os::unix::net::UnixStream::connect(path)
-}
+pub type Connection = std::os::unix::net::UnixStream;
+#[cfg(windows)]
+pub type Connection = std::fs::File;
 
-#[cfg(not(unix))]
-pub fn connect(_: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::other("the debugger does not work on Windows yet"))
+/// On Windows, the path is that of a pipe: `\\.\pipe\name`.
+pub fn connect(path: &Path) -> std::io::Result<Connection> {
+    #[cfg(unix)]
+    return Connection::connect(path);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000; // see `transfer` in runtime/debug.c
+        Connection::options().read(true).write(true).custom_flags(FILE_FLAG_OVERLAPPED).open(path)
+    }
 }
-
-#[cfg(not(unix))]
-pub fn pass_on(_: ()) {}
 
 /// Lets the program that runs next talk to the debugger.
 #[cfg(unix)]
-pub fn pass_on(connection: std::os::unix::net::UnixStream) {
+pub fn pass_on(connection: Connection) {
     use std::os::fd::IntoRawFd;
     extern "C" {
         fn dup(fd: i32) -> i32;
@@ -345,6 +349,24 @@ pub fn pass_on(connection: std::os::unix::net::UnixStream) {
     let copy = unsafe { dup(connection.into_raw_fd()) };
     std::env::set_var("EER_DEBUGGER", copy.to_string());
 }
+
+/// The same for Windows. This program goes on, so it has to close the connection as soon as the other one
+/// has it; otherwise the editor would not notice the end.
+#[cfg(windows)]
+pub fn pass_on(connection: Connection) {
+    use std::os::windows::io::AsRawHandle;
+    extern "system" {
+        fn SetHandleInformation(handle: *mut std::ffi::c_void, mask: u32, flags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    let handle = connection.as_raw_handle();
+    unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) };
+    std::env::set_var("EER_DEBUGGER", (handle as usize).to_string());
+    *PASSED_ON.lock().unwrap() = Some(connection);
+}
+
+#[cfg(windows)]
+static PASSED_ON: std::sync::Mutex<Option<Connection>> = std::sync::Mutex::new(None);
 
 /// Runs a program and passes on its exit code.
 pub fn execute(binary: &Path, args: &[String]) -> ExitCode {
@@ -358,8 +380,11 @@ pub fn execute(binary: &Path, args: &[String]) -> ExitCode {
         eprintln!("error: cannot run `{}`: {e}", binary.display());
         ExitCode::FAILURE
     }
-    #[cfg(not(unix))]
-    match command.status() {
+    #[cfg(windows)]
+    match command.spawn().and_then(|mut program| {
+        PASSED_ON.lock().unwrap().take();
+        program.wait()
+    }) {
         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
         Err(e) => {
             eprintln!("error: cannot run `{}`: {e}", binary.display());

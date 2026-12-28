@@ -160,7 +160,6 @@ const steps = {
         assert.strictEqual(fs.readFileSync(at('ran.txt').fsPath, 'utf8'), 'Rex!');
     },
     async 'debugging'(at) {
-        if (process.platform === 'win32') return; // not there yet
         const d = await vscode.workspace.openTextDocument(at('main.eer'));
         await vscode.window.showTextDocument(d);
         // In a class of another file.

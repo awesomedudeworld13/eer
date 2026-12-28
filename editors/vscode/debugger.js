@@ -1,6 +1,7 @@
 // Lets VS Code debug programs. The program itself knows its statements and variables (see runtime/debug.c);
 // this file translates between it and the Debug Adapter Protocol.
 const { execFile } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
 const os = require('os');
@@ -10,6 +11,9 @@ const filters = [
     { filter: 'uncaught', label: 'Uncaught Exceptions', description: 'Stops where an exception is thrown that nothing catches', default: true },
     { filter: 'all', label: 'All Exceptions', description: 'Stops wherever an exception is thrown', default: false },
 ];
+
+/// Windows does not tell `C:` from `c:`.
+const sameFile = file => process.platform === 'win32' ? file.toLowerCase() : file;
 
 class Adapter {
     /// `send` passes a message to VS Code. `eer` is the path of the compiler.
@@ -88,8 +92,13 @@ class Adapter {
         this.program = program;
         this.cwd = cwd;
         this.noDebug = noDebug;
-        this.folder = fs.mkdtempSync(path.join(os.tmpdir(), 'eer-debug-')); // only this user can open it
-        const address = path.join(this.folder, 'socket');
+        let address;
+        if (process.platform === 'win32') {
+            address = `\\\\.\\pipe\\eer-debug-${crypto.randomUUID()}`;
+        } else {
+            this.folder = fs.mkdtempSync(path.join(os.tmpdir(), 'eer-debug-')); // only this user can open it
+            address = path.join(this.folder, 'socket');
+        }
         const connected = new Promise((done, fail) => {
             this.server = net.createServer(done);
             this.server.on('error', fail);
@@ -120,7 +129,6 @@ class Adapter {
     }
 
     async checkVersion() {
-        if (process.platform === 'win32') throw new Error('The debugger does not work on Windows yet. Ctrl+F5 runs the program.');
         const { error, text } = await new Promise(done => execFile(this.eer, ['debug'], { timeout: 10000 }, (error, out, text) => done({ error, text })));
         if (error?.code === 'ENOENT') throw new Error('The program `eer` was not found. The setting "eer.path" can say where it is.');
         if (!/--socket/.test(text)) throw new Error('This `eer` is too old for the debugger. Please install the current one.');
@@ -170,7 +178,7 @@ class Adapter {
 
     /// Whether the program should stop at a breakpoint: a condition has to hold, and some only write a message.
     async wants(frame) {
-        const b = this.breakpoints.get(this.fileOf(frame))?.get(frame.line);
+        const b = this.breakpoints.get(sameFile(this.fileOf(frame)))?.get(frame.line);
         if (!b) return true;
         try {
             if (b.condition && (await this.evaluate(b.condition, frame.ref)).value !== true) return false;
@@ -261,7 +269,7 @@ const requests = {
         const all = new Map();
         const wanted = this.noDebug ? [] : breakpoints;
         const { lines } = await this.command('break', source.path, ...wanted.map(b => b.line));
-        this.breakpoints.set(path.resolve(source.path), all);
+        this.breakpoints.set(sameFile(path.resolve(source.path)), all);
         return {
             breakpoints: breakpoints.map((b, i) => {
                 if (!lines[i]) return { verified: false, message: 'No code of the running program comes after this line' };

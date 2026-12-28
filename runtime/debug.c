@@ -7,7 +7,10 @@
 #ifdef EER_DEBUG
 
 #include "stack.h"
+#include <stdarg.h>
+#ifndef _WIN32
 #include <sys/uio.h>
+#endif
 
 /* These are written in Eer, see the class `Inspector`. */
 i32 eer_debug_kind(void *object);
@@ -24,83 +27,196 @@ typedef struct DebugThread {
     EerFrame **frames;
 } DebugThread;
 
-enum { GO, PAUSE, INTO, OVER, OUT };
+/* ----- what the systems do differently ----- */
+
+#ifdef _WIN32
+
+typedef HANDLE DebugSocket; /* a pipe with two directions */
+typedef SRWLOCK DebugLock;
+typedef CONDITION_VARIABLE DebugSignal;
+#define DEBUG_LOCK SRWLOCK_INIT
+#define DEBUG_SIGNAL CONDITION_VARIABLE_INIT
+#define lock_debug() AcquireSRWLockExclusive(&debug.lock)
+#define unlock_debug() ReleaseSRWLockExclusive(&debug.lock)
+#define wait_for_change() SleepConditionVariableSRW(&debug.changed, &debug.lock, INFINITE, 0)
+#define tell_change() WakeAllConditionVariable(&debug.changed)
+
+/* Reads or writes some bytes. Returns how many, or -1. One thread writes while another waits for a
+ * command, which is only possible with pipes that work in the background. */
+static i64 transfer(DebugSocket s, void *bytes, size_t size, bool writes) {
+    OVERLAPPED o = {.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL)};
+    DWORD n = 0;
+    BOOL ok = writes ? WriteFile(s, bytes, (DWORD) size, NULL, &o) : ReadFile(s, bytes, (DWORD) size, NULL, &o);
+    if (ok || GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(s, &o, &n, TRUE);
+    CloseHandle(o.hEvent);
+    return ok ? n : -1;
+}
+
+static bool can_copy(void *to, const void *from, size_t size) {
+    SIZE_T n;
+    return ReadProcessMemory(GetCurrentProcess(), from, to, size, &n) && n == size;
+}
+
+static char *strsep(char **rest, const char *ends) {
+    char *start = *rest;
+    if (!start) return NULL;
+    char *end = start + strcspn(start, ends);
+    *rest = *end ? end + 1 : NULL;
+    *end = 0;
+    return start;
+}
+
+/* `c:\a\b.eer` is the same as `C:/a/b.eer`. */
+static bool is_same_file(const char *a, const char *b) {
+    for (;; a++, b++) {
+        char x = *a == '\\' ? '/' : *a, y = *b == '\\' ? '/' : *b;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y) return false;
+        if (!x) return true;
+    }
+}
+
+#else
+
+typedef int DebugSocket;
+typedef pthread_mutex_t DebugLock;
+typedef pthread_cond_t DebugSignal;
+#define DEBUG_LOCK PTHREAD_MUTEX_INITIALIZER
+#define DEBUG_SIGNAL PTHREAD_COND_INITIALIZER
+#define lock_debug() pthread_mutex_lock(&debug.lock)
+#define unlock_debug() pthread_mutex_unlock(&debug.lock)
+#define wait_for_change() pthread_cond_wait(&debug.changed, &debug.lock)
+#define tell_change() pthread_cond_broadcast(&debug.changed)
+
+/* Reads or writes some bytes. Returns how many, or -1. */
+static i64 transfer(DebugSocket s, void *bytes, size_t size, bool writes) {
+    ssize_t n;
+    do n = writes ? send(s, bytes, size, MSG_NOSIGNAL) : recv(s, bytes, size, 0);
+    while (n < 0 && errno == EINTR);
+    return n;
+}
+
+static bool can_copy(void *to, const void *from, size_t size) {
+    struct iovec there = {to, size}, here = {(void *) from, size};
+    return process_vm_readv(getpid(), &there, 1, &here, 1, 0) == (ssize_t) size;
+}
+
+static bool is_same_file(const char *a, const char *b) { return strcmp(a, b) == 0; }
+
+#endif
+
+/* ----- state ----- */
+
+enum { GO, PAUSE, STEP_INTO, STEP_OVER, STEP_OUT };
 
 static struct {
-    int socket; /* 0 without a debugger */
-    FILE *in;
-    pthread_mutex_t lock;
-    pthread_cond_t changed;
+    DebugSocket socket; /* 0 without a debugger */
+    DebugLock lock;
+    DebugSignal changed;
     DebugThread *threads;
     i32 last_id;
     bool is_stopped;
     i32 action;           /* what to do next: `GO` or how to stop again */
     i32 last_action;      /* the same before the program stopped */
-    i32 thread;           /* the one that INTO, OVER and OUT are about */
+    i32 thread;           /* the one that STEP_INTO, STEP_OVER and STEP_OUT are about */
     u32 depth;            /* where that started */
     const EerCode *code;
     i32 line;
     bool stops_at_throw, stops_uncaught;
     char *command;        /* the next one for the thread that has stopped */
-} debug = {.lock = PTHREAD_MUTEX_INITIALIZER, .changed = PTHREAD_COND_INITIALIZER};
+} debug = {.lock = DEBUG_LOCK, .changed = DEBUG_SIGNAL};
 
 static _Thread_local DebugThread *debug_thread;
 /* This thread works out something for the debugger, so nothing stops it. */
 static _Thread_local bool is_asking;
 
-/* All of the places in the program with code, collected by the linker. */
+/* All of the places in the program with code, collected by the linker. There can be gaps between them. */
+#ifdef _WIN32
+/* The linker sorts the parts of a section by what comes after the `$`. */
+static const EerCode *const first_code __attribute__((used, section(".eer$a")));
+static const EerCode *const last_code __attribute__((used, section(".eer$z")));
+#define FIRST_CODE (&first_code)
+#define LAST_CODE (&last_code)
+#else
 extern const EerCode *const __start_eer_code[], *const __stop_eer_code[];
+#define FIRST_CODE __start_eer_code
+#define LAST_CODE __stop_eer_code
+#endif
+/* `c` becomes each one of a file. */
+#define FOR_CODE(c, name) for (const EerCode *const *at_##c = FIRST_CODE, *c; at_##c < LAST_CODE; at_##c++) \
+    if ((c = __atomic_load_n(at_##c, __ATOMIC_RELAXED)) && is_same_file(c->file, name))
 
 /* ----- answers ----- */
 
-typedef struct Message {
-    char *text;
-    size_t size;
-    FILE *out;
-} Message;
+/* Text that grows. */
+typedef struct Words {
+    char *data;
+    size_t size, room;
+} Words;
 
-static void begin_message(Message *a) {
-    a->text = NULL;
-    a->out = open_memstream(&a->text, &a->size);
-    if (!a->out) _exit(1);
-}
-
-static void send_message(Message *a) {
-    fputc('\n', a->out);
-    fclose(a->out);
-    for (size_t sent = 0; sent < a->size;) {
-        ssize_t n = send(debug.socket, a->text + sent, a->size - sent, MSG_NOSIGNAL);
-        if (n < 0 && errno != EINTR) break;
-        if (n > 0) sent += (size_t) n;
+static void put_bytes(Words *t, const char *bytes, size_t size) {
+    if (t->size + size + 1 > t->room) {
+        t->room = (t->size + size + 1) * 2;
+        t->data = realloc(t->data, t->room);
+        if (!t->data) _exit(1);
     }
-    free(a->text);
+    memcpy(t->data + t->size, bytes, size);
+    t->data[t->size += size] = 0;
+}
+static void put_char(Words *t, char c) { put_bytes(t, &c, 1); }
+
+/* Only for short text: names go through `put_words`. */
+static __attribute__((format(printf, 2, 3))) void add_words(Words *t, const char *format, ...) {
+    char some[400];
+    va_list list;
+    va_start(list, format);
+    int n = vsnprintf(some, sizeof some, format, list);
+    va_end(list);
+    put_bytes(t, some, n < (int) sizeof some ? (size_t) n : sizeof some - 1);
 }
 
-static void put_json(FILE *out, const char *text, size_t size) {
-    fputc('"', out);
+/* Sends a line and forgets it. */
+static void send_message(Words *t) {
+    put_char(t, '\n');
+    for (size_t sent = 0; sent < t->size;) {
+        i64 n = transfer(debug.socket, t->data + sent, t->size - sent, true);
+        if (n <= 0) break;
+        sent += (size_t) n;
+    }
+    free(t->data);
+}
+
+static void put_json(Words *out, const char *text, size_t size) {
+    put_char(out, '"');
     for (size_t i = 0; i < size; i++) {
         u8 c = (u8) text[i];
-        if (c == '"' || c == '\\') fprintf(out, "\\%c", c);
-        else if (c < 32) fprintf(out, "\\u%04x", c);
-        else fputc(c, out);
+        if (c == '"' || c == '\\') add_words(out, "\\%c", c);
+        else if (c < 32) add_words(out, "\\u%04x", c);
+        else put_char(out, c);
     }
-    fputc('"', out);
+    put_char(out, '"');
 }
-static void put_words(FILE *out, const char *text) { put_json(out, text, strlen(text)); }
+static void put_words(Words *out, const char *text) { put_json(out, text, strlen(text)); }
 
 /* ----- threads ----- */
 
+#ifdef _WIN32
+static DWORD debug_key;
+#else
 static pthread_key_t debug_key;
+#endif
 
+/* The system calls this at the end of a thread. */
 static void forget_thread(void *t) {
-    pthread_mutex_lock(&debug.lock);
+    lock_debug();
     for (DebugThread **p = &debug.threads; *p; p = &(*p)->next) {
         if (*p == t) {
             *p = (*p)->next;
             break;
         }
     }
-    pthread_mutex_unlock(&debug.lock);
+    unlock_debug();
     free(t);
 }
 
@@ -109,14 +225,18 @@ void eer_debug_new_thread(void) {
     DebugThread *t = calloc(1, sizeof *t);
     if (!t) return;
     t->frames = &eer_frames;
-    pthread_mutex_lock(&debug.lock);
+    lock_debug();
     t->id = ++debug.last_id;
     DebugThread **end = &debug.threads;
     while (*end) end = &(*end)->next;
     *end = t;
-    pthread_mutex_unlock(&debug.lock);
+    unlock_debug();
     debug_thread = t;
+#ifdef _WIN32
+    FlsSetValue(debug_key, t);
+#else
     pthread_setspecific(debug_key, t);
+#endif
 }
 
 static DebugThread *thread_with(i32 id) {
@@ -150,8 +270,7 @@ static bool is_readable(const void *p, size_t size) {
     if (!p) return false;
     for (size_t at = 0; at < size; at += sizeof bytes) {
         size_t n = size - at < sizeof bytes ? size - at : sizeof bytes;
-        struct iovec to = {bytes, n}, from = {(char *) p + at, n};
-        if (process_vm_readv(getpid(), &to, 1, &from, 1, 0) != (ssize_t) n) return false;
+        if (!can_copy(bytes, (const char *) p + at, n)) return false;
     }
     return true;
 }
@@ -181,7 +300,7 @@ static __attribute__((noinline)) void ask_object(void *object, Question *q, i32 
 /* The class `Inspector` tells these kinds of objects apart. */
 enum { ORDINARY, PLAIN, LIST, MAP };
 
-static void put_string(FILE *out, const EerString *s, bool quoted) {
+static void put_string(Words *out, const EerString *s, bool quoted) {
     /* As much as anybody reads. */
     i32 size = eer_string_size(s), most = 1000;
     bool is_cut = size > most;
@@ -189,31 +308,27 @@ static void put_string(FILE *out, const EerString *s, bool quoted) {
         size = most;
         while (size && (s->data[size] & 0xC0) == 0x80) size--;
     }
-    char *text = NULL;
-    size_t length = 0;
-    FILE *t = open_memstream(&text, &length);
-    if (!t) _exit(1);
-    if (quoted) fputc('"', t);
+    Words made = {0}, *t = &made;
+    if (quoted) put_char(t, '"');
     for (i32 i = 0; i < size; i++) {
         u8 c = s->data[i];
-        if (quoted && c == '\n') fputs("\\n", t);
-        else if (quoted && c == '\t') fputs("\\t", t);
-        else if (quoted && (c == '"' || c == '\\')) fprintf(t, "\\%c", c);
-        else fputc(c, t);
+        if (quoted && c == '\n') add_words(t, "\\n");
+        else if (quoted && c == '\t') add_words(t, "\\t");
+        else if (quoted && (c == '"' || c == '\\')) add_words(t, "\\%c", c);
+        else put_char(t, c);
     }
-    if (is_cut) fputs("...", t);
-    if (quoted) fputc('"', t);
-    fclose(t);
-    put_json(out, text, length);
-    free(text);
+    if (is_cut) add_words(t, "...");
+    if (quoted) put_char(t, '"');
+    put_json(out, made.data ? made.data : "", made.size);
+    free(made.data);
 }
 
-static void put_members(FILE *out, i32 view, i32 named, i32 indexed) {
-    fprintf(out, ",\"ref\":%d,\"named\":%d,\"indexed\":%d", view, named, indexed);
+static void put_members(Words *out, i32 view, i32 named, i32 indexed) {
+    add_words(out, ",\"ref\":%d,\"named\":%d,\"indexed\":%d", view, named, indexed);
 }
 
 /* Adds the type and the text of a value, and how to ask for its parts. */
-static void put_value(FILE *out, const EerShape *shape, void *place) {
+static void put_value(Words *out, const EerShape *shape, void *place) {
     const char *type = shape->name;
     char text[64];
     i32 n = -1;
@@ -250,17 +365,17 @@ static void put_value(FILE *out, const EerShape *shape, void *place) {
     case EER_SHAPE_POINTER: {
         void *to = *(void **) place;
         n = snprintf(text, sizeof text, "%p", to);
-        fprintf(out, ",\"type\":");
+        add_words(out, ",\"type\":");
         put_words(out, type);
-        fprintf(out, ",\"value\":");
+        add_words(out, ",\"value\":");
         put_json(out, text, (size_t) n);
         if (is_readable(to, shape->elem->size)) put_members(out, new_view(VALUE, shape, place), 1, 0);
         return;
     }
     case EER_SHAPE_FIXED:
-        fprintf(out, ",\"type\":");
+        add_words(out, ",\"type\":");
         put_words(out, type);
-        fprintf(out, ",\"value\":");
+        add_words(out, ",\"value\":");
         put_words(out, type);
         put_members(out, new_view(VALUE, shape, place), 0, (i32) shape->count);
         return;
@@ -269,10 +384,10 @@ static void put_value(FILE *out, const EerShape *shape, void *place) {
             put_value(out, shape->elem, (char *) place + shape->count);
             return;
         }
-        fprintf(out, ",\"type\":");
+        add_words(out, ",\"type\":");
         put_words(out, type);
-        fprintf(out, ",\"value\":");
-        /* Text that can change is a struct with an object that has the characters. */
+        add_words(out, ",\"value\":");
+        /* Words that can change is a struct with an object that has the characters. */
         if (strcmp(type, "string") == 0) {
             void *object = *(void **) place;
             Question q = {0};
@@ -291,9 +406,9 @@ static void put_value(FILE *out, const EerShape *shape, void *place) {
             break;
         }
         const EerType *own = EER_TYPE(object);
-        fprintf(out, ",\"type\":");
+        add_words(out, ",\"type\":");
         put_words(out, own->name);
-        fprintf(out, ",\"value\":");
+        add_words(out, ",\"value\":");
         if (own == &eer_string_type) {
             put_string(out, object, true);
             return;
@@ -302,10 +417,12 @@ static void put_value(FILE *out, const EerShape *shape, void *place) {
         if (own->elem_size) {
             /* `int[3]` for an `int[]`, and `int[3][]` for an `int[][]` */
             i32 at = (i32) strcspn(own->name, "[");
-            char *shown = NULL;
-            if (asprintf(&shown, "%.*s[%d]%s", at, own->name, EER_LENGTH(object), own->name + at + 2) < 0) _exit(1);
-            put_words(out, shown);
-            free(shown);
+            Words shown = {0};
+            put_bytes(&shown, own->name, (size_t) at);
+            add_words(&shown, "[%d]", EER_LENGTH(object));
+            put_bytes(&shown, own->name + at + 2, strlen(own->name + at + 2));
+            put_words(out, shown.data);
+            free(shown.data);
             put_members(out, new_view(VALUE, inside, object), 0, EER_LENGTH(object));
             return;
         }
@@ -324,9 +441,9 @@ static void put_value(FILE *out, const EerShape *shape, void *place) {
         return;
     }
     }
-    fprintf(out, ",\"type\":");
+    add_words(out, ",\"type\":");
     put_words(out, type);
-    fprintf(out, ",\"value\":");
+    add_words(out, ",\"value\":");
     put_json(out, text, (size_t) n);
 }
 
@@ -334,7 +451,7 @@ static void put_value(FILE *out, const EerShape *shape, void *place) {
 
 /* Goes through what is inside of something. `visit` gets the name and the place of each value. */
 typedef struct Visit {
-    FILE *out;
+    Words *out;
     i32 count;
     const char *wanted; /* only this one, to change it */
     const EerShape *shape;
@@ -349,10 +466,10 @@ static void visit(Visit *v, const char *name, const EerShape *shape, void *place
         }
         return;
     }
-    fprintf(v->out, "%s{\"name\":", v->count++ ? "," : "");
+    add_words(v->out, "%s{\"name\":", v->count++ ? "," : "");
     put_words(v->out, name);
     put_value(v->out, shape, place);
-    fputc('}', v->out);
+    put_char(v->out, '}');
 }
 
 /* Where a variable is that lambdas may share. */
@@ -493,71 +610,66 @@ static bool change(const EerShape *shape, void *place, const char *text) {
 
 /* `break file line ...`: these are the breakpoints in this file from now on. Lines without code move
  * down to the next one that has some. */
-static void set_breaks(FILE *out, char *arguments) {
+static void set_breaks(Words *out, char *arguments) {
     char *file = strsep(&arguments, "\t"), *word;
-    const EerCode *const *end = __stop_eer_code;
-    for (const EerCode *const *c = __start_eer_code; c < end; c++) {
-        if (strcmp((*c)->file, file) == 0) memset((*c)->breaks, 0, (*c)->step_count);
-    }
-    fprintf(out, ",\"lines\":[");
+    FOR_CODE(c, file) memset(c->breaks, 0, c->step_count);
+    add_words(out, ",\"lines\":[");
     for (bool first = true; (word = strsep(&arguments, "\t")); first = false) {
         i32 wanted = atoi(word), line = 0;
-        for (const EerCode *const *c = __start_eer_code; c < end; c++) {
-            if (strcmp((*c)->file, file) != 0) continue;
-            for (u32 i = 0; i < (*c)->step_count; i++) {
-                i32 at = (*c)->steps[i].line;
+        FOR_CODE(c, file) {
+            for (u32 i = 0; i < c->step_count; i++) {
+                i32 at = c->steps[i].line;
                 if (at >= wanted && (!line || at < line)) line = at;
             }
         }
-        for (const EerCode *const *c = __start_eer_code; line && c < end; c++) {
-            if (strcmp((*c)->file, file) != 0) continue;
+        if (line) FOR_CODE(c, file) {
             /* The head of a `for` loop has several steps; the first one is enough. */
-            for (u32 i = 0; i < (*c)->step_count; i++) {
-                if ((*c)->steps[i].line == line) {
-                    (*c)->breaks[i] = 1;
+            for (u32 i = 0; i < c->step_count; i++) {
+                if (c->steps[i].line == line) {
+                    c->breaks[i] = 1;
                     break;
                 }
             }
         }
-        fprintf(out, "%s%d", first ? "" : ",", line);
+        add_words(out, "%s%d", first ? "" : ",", line);
     }
-    fputc(']', out);
+    put_char(out, ']');
 }
 
-static void put_threads(FILE *out) {
-    fprintf(out, ",\"threads\":[");
+static void put_threads(Words *out) {
+    add_words(out, ",\"threads\":[");
     for (DebugThread *t = debug.threads; t; t = t->next) {
-        fprintf(out, "%s{\"id\":%d,\"name\":\"%s %d\"}", t == debug.threads ? "" : ",", t->id, t->id == 1 ? "main" : "Thread", t->id);
+        add_words(out, "%s{\"id\":%d,\"name\":\"%s %d\"}", t == debug.threads ? "" : ",", t->id, t->id == 1 ? "main" : "Thread", t->id);
     }
-    fputc(']', out);
+    put_char(out, ']');
 }
 
 /* `stack thread from count` */
-static void put_stack(FILE *out, i32 thread, i32 from, i32 count) {
+static void put_stack(Words *out, i32 thread, i32 from, i32 count) {
     DebugThread *t = thread_with(thread);
-    fprintf(out, ",\"frames\":[");
+    add_words(out, ",\"frames\":[");
     i32 total = 0;
     bool first = true;
     for (EerFrame *f = t ? __atomic_load_n(t->frames, __ATOMIC_ACQUIRE) : NULL; f; f = f->caller) {
         if (!f->code->step_count) continue;
         if (total >= from && total - from < count) {
             EerPosition at = f->code->steps[f->step];
-            fprintf(out, "%s{\"name\":", first ? "" : ",");
+            add_words(out, "%s{\"name\":", first ? "" : ",");
             put_words(out, f->code->name);
-            fprintf(out, ",\"file\":");
+            add_words(out, ",\"file\":");
             put_words(out, f->code->file);
-            fprintf(out, ",\"line\":%d,\"column\":%d,\"ref\":%d}", at.line, at.column, new_view(FRAME, NULL, f));
+            add_words(out, ",\"line\":%d,\"column\":%d,\"ref\":%d}", at.line, at.column, new_view(FRAME, NULL, f));
             first = false;
         }
         total++;
     }
-    fprintf(out, "],\"total\":%d,\"globals\":%d", total, eer_debug_global_count ? new_view(GLOBALS, NULL, NULL) : 0);
+    add_words(out, "],\"total\":%d,\"globals\":%d", total, eer_debug_global_count ? new_view(GLOBALS, NULL, NULL) : 0);
 }
 
 static void go_on(void) {
     debug.is_stopped = false;
     eer_debug_mode = debug.action != GO;
-    pthread_cond_broadcast(&debug.changed);
+    tell_change();
 }
 
 static void change_action(i32 action, i32 thread) {
@@ -571,7 +683,7 @@ static void change_action(i32 action, i32 thread) {
     go_on();
 }
 
-static void unknown_command(FILE *out) { fprintf(out, ",\"error\":\"this is not possible now\""); }
+static void unknown_command(Words *out) { add_words(out, ",\"error\":\"this is not possible now\""); }
 
 /* Does what a command says. Those that look at values need a program that has stopped, and are carried
  * out by the thread that has. Returns true for `run`. */
@@ -579,10 +691,9 @@ static bool carry_out(char *line, bool can_look) {
     char *rest = line, *id = strsep(&rest, "\t"), *name = strsep(&rest, "\t");
     if (!name) return false;
     if (!rest) rest = "";
-    Message a;
-    begin_message(&a);
-    FILE *out = a.out;
-    fprintf(out, "{\"id\":%d", atoi(id));
+    Words a = {0};
+    Words *out = &a;
+    add_words(out, "{\"id\":%d", atoi(id));
     bool runs = false;
     if (strcmp(name, "break") == 0) {
         set_breaks(out, rest);
@@ -607,7 +718,7 @@ static bool carry_out(char *line, bool can_look) {
         debug.action = debug.last_action == PAUSE ? GO : debug.last_action;
         go_on();
     } else if (strcmp(name, "into") == 0 || strcmp(name, "over") == 0 || strcmp(name, "out") == 0) {
-        change_action(name[0] == 'i' ? INTO : name[1] == 'v' ? OVER : OUT, atoi(rest));
+        change_action(name[0] == 'i' ? STEP_INTO : name[1] == 'v' ? STEP_OVER : STEP_OUT, atoi(rest));
     } else if (strcmp(name, "stack") == 0) {
         i32 thread = 0, from = 0, count = 0;
         sscanf(rest, "%d\t%d\t%d", &thread, &from, &count);
@@ -615,13 +726,13 @@ static bool carry_out(char *line, bool can_look) {
     } else if (strcmp(name, "values") == 0) {
         i32 view = 0, from = 0, count = 0;
         sscanf(rest, "%d\t%d\t%d", &view, &from, &count);
-        fprintf(out, ",\"values\":[");
+        add_words(out, ",\"values\":[");
         Visit v = {.out = out};
         if (view > 0 && view <= view_count) {
             View h = views[view - 1];
             visit_view(&v, &h, from, count > 0 && count < 1000 ? count : 1000);
         }
-        fputc(']', out);
+        put_char(out, ']');
     } else if (strcmp(name, "change") == 0) {
         i32 view = atoi(strsep(&rest, "\t"));
         Visit v = {.wanted = rest ? strsep(&rest, "\t") : ""};
@@ -631,40 +742,55 @@ static bool carry_out(char *line, bool can_look) {
             visit_view(&v, &h, index, 1);
         }
         if (v.place && rest && change(v.shape, v.place, rest)) put_value(out, v.shape, v.place);
-        else fprintf(out, ",\"error\":\"this value cannot be changed to that\"");
+        else add_words(out, ",\"error\":\"this value cannot be changed to that\"");
     } else {
         unknown_command(out);
     }
-    fputc('}', out);
+    put_char(out, '}');
     send_message(&a);
     return runs;
 }
 
+/* Returns the next line, for `free`. Only one thread at a time does this. */
 static char *read_command(void) {
-    char *line = NULL;
-    size_t space = 0;
-    ssize_t n = getline(&line, &space, debug.in);
-    if (n <= 0) _exit(1); /* the debugger has gone */
-    if (line[n - 1] == '\n') line[n - 1] = 0;
-    return line;
+    static Words come; /* and not read yet */
+    for (size_t searched = 0;;) {
+        char *end = come.size > searched ? memchr(come.data + searched, '\n', come.size - searched) : NULL;
+        if (end) {
+            Words line = {0};
+            put_bytes(&line, come.data, (size_t) (end - come.data));
+            come.size -= (size_t) (end + 1 - come.data);
+            memmove(come.data, end + 1, come.size);
+            return line.data;
+        }
+        searched = come.size;
+        char part[4096];
+        i64 n = transfer(debug.socket, part, sizeof part, false);
+        if (n <= 0) _exit(1); /* the debugger has gone */
+        put_bytes(&come, part, (size_t) n);
+    }
 }
 
+#ifdef _WIN32
+static DWORD WINAPI read_commands(void *unused) {
+#else
 static void *read_commands(void *unused) {
+#endif
     (void) unused;
     for (;;) {
         char *line = read_command();
-        pthread_mutex_lock(&debug.lock);
-        while (debug.is_stopped && debug.command) pthread_cond_wait(&debug.changed, &debug.lock);
+        lock_debug();
+        while (debug.is_stopped && debug.command) wait_for_change();
         if (debug.is_stopped) {
             debug.command = line;
-            pthread_cond_broadcast(&debug.changed);
+            tell_change();
         } else {
             carry_out(line, false);
             free(line);
         }
-        pthread_mutex_unlock(&debug.lock);
+        unlock_debug();
     }
-    return NULL;
+    return 0;
 }
 
 /* ----- stopping ----- */
@@ -675,104 +801,113 @@ static void stay(const char *reason, bool in_any_case, void *exception) {
     debug.is_stopped = true;
     debug.last_action = debug.action;
     eer_debug_mode = 1;
-    Message a;
-    begin_message(&a);
-    fprintf(a.out, "{\"event\":\"stopped\",\"reason\":\"%s\",\"thread\":%d,\"inAnyCase\":%s", reason, debug_thread->id, in_any_case ? "true" : "false");
+    Words a = {0};
+    add_words(&a, "{\"event\":\"stopped\",\"reason\":\"%s\",\"thread\":%d,\"inAnyCase\":%s", reason, debug_thread->id, in_any_case ? "true" : "false");
     if (exception) {
-        fprintf(a.out, ",\"exception\":{\"name\":\"\"");
-        put_value(a.out, &object_shape, &exception);
-        fputc('}', a.out);
+        add_words(&a, ",\"exception\":{\"name\":\"\"");
+        put_value(&a, &object_shape, &exception);
+        put_char(&a, '}');
     }
-    fputc('}', a.out);
+    put_char(&a, '}');
     send_message(&a);
     while (debug.is_stopped) {
         if (!debug.command) {
-            pthread_cond_wait(&debug.changed, &debug.lock);
+            wait_for_change();
             continue;
         }
         char *line = debug.command;
         carry_out(line, true);
         free(line);
         debug.command = NULL;
-        pthread_cond_broadcast(&debug.changed);
+        tell_change();
     }
     memset(views, 0, (size_t) view_count * sizeof *views);
     view_count = 0;
 }
 
 static void wait_for_others(void) {
-    while (debug.is_stopped) pthread_cond_wait(&debug.changed, &debug.lock);
+    while (debug.is_stopped) wait_for_change();
 }
 
 void eer_debug_wait(void) {
     if (is_asking || !debug.socket) return;
-    pthread_mutex_lock(&debug.lock);
+    lock_debug();
     wait_for_others();
-    pthread_mutex_unlock(&debug.lock);
+    unlock_debug();
 }
 
 void eer_debug_stop(const EerFrame *frame) {
     if (is_asking || !debug.socket || !debug_thread) return;
-    pthread_mutex_lock(&debug.lock);
+    lock_debug();
     wait_for_others();
     const EerCode *code = frame->code;
     bool is_mine = debug.thread == debug_thread->id;
     bool is_elsewhere = code->steps[frame->step].line != debug.line || code != debug.code;
     const char *reason = NULL;
     if (debug.action == PAUSE) reason = "pause";
-    else if (is_mine && debug.action == INTO && (is_elsewhere || frame->depth != debug.depth)) reason = "step";
-    else if (is_mine && debug.action == OVER && (frame->depth < debug.depth || (frame->depth == debug.depth && is_elsewhere))) reason = "step";
-    else if (is_mine && debug.action == OUT && frame->depth < debug.depth) reason = "step";
+    else if (is_mine && debug.action == STEP_INTO && (is_elsewhere || frame->depth != debug.depth)) reason = "step";
+    else if (is_mine && debug.action == STEP_OVER && (frame->depth < debug.depth || (frame->depth == debug.depth && is_elsewhere))) reason = "step";
+    else if (is_mine && debug.action == STEP_OUT && frame->depth < debug.depth) reason = "step";
     bool in_any_case = reason != NULL;
     if (code->breaks[frame->step]) reason = "breakpoint";
     if (reason) stay(reason, in_any_case, NULL);
-    pthread_mutex_unlock(&debug.lock);
+    unlock_debug();
 }
 
 /* Something is thrown. */
 static void debug_throw(void *exception, bool is_caught) {
     if (is_asking || !debug.socket || !debug_thread) return;
     if (!(debug.stops_at_throw || (!is_caught && debug.stops_uncaught)) || !eer_frames) return;
-    pthread_mutex_lock(&debug.lock);
+    lock_debug();
     wait_for_others();
     stay("exception", true, exception);
-    pthread_mutex_unlock(&debug.lock);
+    unlock_debug();
 }
 
 static void debug_exit(i32 code) {
     if (!debug.socket) return;
-    Message a;
-    begin_message(&a);
-    fprintf(a.out, "{\"event\":\"exited\",\"code\":%d}", code);
+    Words a = {0};
+    add_words(&a, "{\"event\":\"exited\",\"code\":%d}", code);
     send_message(&a);
 }
 
-/* Waits for the first breakpoints. EER_DEBUGGER is the number of an open socket. */
+/* Waits for the first breakpoints. EER_DEBUGGER is the number of an open socket or pipe. It is not meant
+ * for programs that this one starts. */
 static void start_debugger(void) {
     const char *number = getenv("EER_DEBUGGER");
     if (!number) return;
+#ifdef _WIN32
+    debug.socket = (HANDLE) (uintptr_t) strtoull(number, NULL, 10);
+    _putenv("EER_DEBUGGER=");
+    SetHandleInformation(debug.socket, HANDLE_FLAG_INHERIT, 0);
+    debug_key = FlsAlloc(forget_thread);
+#else
     debug.socket = atoi(number);
-    unsetenv("EER_DEBUGGER"); /* it is not meant for programs that this one starts */
+    unsetenv("EER_DEBUGGER");
     fcntl(debug.socket, F_SETFD, FD_CLOEXEC);
-    debug.in = fdopen(debug.socket, "r");
-    if (!debug.in) _exit(1);
     pthread_key_create(&debug_key, forget_thread);
+#endif
     eer_gc_add_roots(views, views + MOST_VIEWS);
-    Message a;
-    begin_message(&a);
-    fprintf(a.out, "{\"event\":\"ready\",\"process\":%d}", (int) getpid());
+    Words a = {0};
+    add_words(&a, "{\"event\":\"ready\",\"process\":%d}", (int) getpid());
     send_message(&a);
     for (bool runs = false; !runs;) {
         char *line = read_command();
         runs = carry_out(line, false);
         free(line);
     }
+#ifdef _WIN32
+    HANDLE reader = CreateThread(NULL, 0, read_commands, NULL, 0, NULL);
+    if (!reader) _exit(1);
+    CloseHandle(reader);
+#else
     sigset_t all, before;
     sigfillset(&all);
     pthread_sigmask(SIG_SETMASK, &all, &before);
     pthread_t reader;
     if (pthread_create(&reader, NULL, read_commands, NULL)) _exit(1);
     pthread_sigmask(SIG_SETMASK, &before, NULL);
+#endif
 }
 
 #endif

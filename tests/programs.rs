@@ -12,7 +12,6 @@
 //! `EER_BLESS=1 cargo test` writes the expected files anew. `EER_TEST=text` runs only the
 //! programs whose path contains that text. `EER_CC=gcc` tests with another C compiler.
 
-#[cfg(unix)]
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -23,6 +22,8 @@ use std::sync::Mutex;
 mod server;
 #[path = "support/raw.rs"]
 mod raw;
+#[path = "support/editor.rs"]
+mod editor;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -486,7 +487,6 @@ fn uses_of_names() {
 
 /// Steps through programs like an editor does, and looks at all variables on the way. They still
 /// have to print the same.
-#[cfg(unix)]
 #[test]
 fn debugger() {
     let names = ["classes", "generics", "structs", "exceptions", "multithread", "references", "string", "matrix"];
@@ -498,16 +498,13 @@ fn debugger() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-#[cfg(unix)]
 fn debug(file: &Path) -> Result<(), String> {
     use std::io::{BufRead, BufReader, Write};
     let name = file.file_stem().unwrap().to_str().unwrap();
-    let place = std::env::temp_dir().join(format!("eer-debug-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_file(&place);
-    let listener = std::os::unix::net::UnixListener::bind(&place).unwrap();
+    let listener = editor::Listener::new(&format!("eer-debug-{}-{name}", std::process::id()));
     let mut child = Command::new(env!("CARGO_BIN_EXE_eer"))
         .args(["debug", "--socket"])
-        .arg(&place)
+        .arg(&listener.place)
         .arg(file)
         .env("EER_CACHE", root().join("target/eer-test-cache"))
         .stdin(Stdio::null())
@@ -519,9 +516,7 @@ fn debug(file: &Path) -> Result<(), String> {
         let mut text = String::new();
         stdout.read_to_string(&mut text).map(|_| text)
     });
-    let (mut socket, _) = listener.accept().unwrap();
-    let _ = std::fs::remove_file(&place);
-    socket.set_read_timeout(Some(std::time::Duration::from_secs(60))).unwrap();
+    let mut socket = listener.accept();
     let mut lines = BufReader::new(socket.try_clone().unwrap()).lines();
     let mut next = || lines.next().unwrap_or(Ok(String::new())).map_err(|e| e.to_string());
     if !next()?.contains("\"ready\"") {

@@ -58,6 +58,13 @@ typedef struct EerCode {
     u8 *breaks; /* 1 for steps with a breakpoint */
 } EerCode;
 
+/* Where the program lists each of them, so that the debugger finds all. */
+#ifdef _WIN32
+#define EER_CODE_SECTION ".eer$m"
+#else
+#define EER_CODE_SECTION "eer_code"
+#endif
+
 extern const EerGlobal eer_debug_globals[]; /* in the compiled program */
 extern const i32 eer_debug_global_count;
 

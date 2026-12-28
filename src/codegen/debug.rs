@@ -138,7 +138,7 @@ impl FnGen<'_, '_> {
             steps.all.len(),
             steps.shown.len()
         ));
-        self.emit("static const EerCode *const listed __attribute__((used, section(\"eer_code\"))) = &code;");
+        self.emit("static const EerCode *const listed __attribute__((used, section(EER_CODE_SECTION))) = &code;");
         self.emit(format!("void *const places[] = {{{addresses}}};"));
         self.emit("EerFrame frame __attribute__((cleanup(eer_leave))) = {.code = &code, .places = places};");
         self.emit("eer_enter(&frame);");

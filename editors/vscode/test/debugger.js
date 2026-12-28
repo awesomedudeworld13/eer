@@ -249,7 +249,7 @@ async function main() {
             console.log(`ok: ${name}`);
         }
     } finally {
-        fs.rmSync(folder, { recursive: true, force: true });
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
         clearTimeout(limit);
     }
 }

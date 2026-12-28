@@ -38,4 +38,4 @@ The same expressions work in the Watch panel: variables, fields, elements, `size
 
 ## For other editors
 
-`eer debug --socket <path> <file> [arguments]` connects to a Unix socket at which the editor listens, and then runs the program. Commands and answers are lines of text; the beginning of [`runtime/debug.c`](../runtime/debug.c) describes them, and [`debugger.js`](../editors/vscode/debugger.js) translates them for the Debug Adapter Protocol. It does not depend on VS Code.
+`eer debug --socket <path> <file> [arguments]` connects to a Unix socket (on Windows, a named pipe like `\\.\pipe\name`) at which the editor listens, and then runs the program. Commands and answers are lines of text; the beginning of [`runtime/debug.c`](../runtime/debug.c) describes them, and [`debugger.js`](../editors/vscode/debugger.js) translates them for the Debug Adapter Protocol. It does not depend on VS Code.
