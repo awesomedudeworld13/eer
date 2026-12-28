@@ -14,6 +14,8 @@ static struct {
     HTTP_FUNCTIONS(X)
 #undef X
     HRESULT (WINAPI *UrlCombineW)(const WCHAR *, const WCHAR *, WCHAR *, DWORD *, DWORD);
+    /* Only since 2020. Without the flag that says so, the texts are plain bytes. */
+    DWORD (WINAPI *WinHttpAddRequestHeadersEx)(HINTERNET, DWORD, ULONGLONG, ULONGLONG, DWORD, const char *const [2]);
     HMODULE library;
     HINTERNET session; /* keeps the connections, for the next request to the same server; NULL if it does not work */
 } http;
@@ -89,6 +91,7 @@ static BOOL CALLBACK load_http(INIT_ONCE *once, void *unused, void **result) {
     HTTP_FUNCTIONS(X)
 #undef X
     http.UrlCombineW = (__typeof__(http.UrlCombineW)) (void *) GetProcAddress(shell, "UrlCombineW");
+    http.WinHttpAddRequestHeadersEx = (__typeof__(http.WinHttpAddRequestHeadersEx)) (void *) GetProcAddress(library, "WinHttpAddRequestHeadersEx");
     if (http.UrlCombineW) open_session();
     return TRUE;
 }
@@ -99,6 +102,8 @@ typedef struct Call {
     HANDLE done, closed;
     DWORD error, count;
     DWORD unsafe;  /* what is wrong with the certificate */
+    bool is_new;   /* the connection was made for this request */
+    bool has_answer;
     ULONGLONG end; /* when the time is over */
 } Call;
 
@@ -109,6 +114,9 @@ static void CALLBACK on_event(HINTERNET handle, DWORD_PTR context, DWORD event, 
         case WINHTTP_CALLBACK_STATUS_SECURE_FAILURE:
             c->unsafe = *(DWORD *) info;
             return;
+        case WINHTTP_CALLBACK_STATUS_CONNECTED_TO_SERVER:
+            c->is_new = true;
+            return;
         case WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING: /* the last one */
             SetEvent(c->closed);
             return;
@@ -118,8 +126,10 @@ static void CALLBACK on_event(HINTERNET handle, DWORD_PTR context, DWORD event, 
         case WINHTTP_CALLBACK_STATUS_READ_COMPLETE:
             c->count = size;
             break;
-        case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
         case WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE:
+            c->has_answer = true;
+            break;
+        case WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE:
             break;
         default:
             return;
@@ -235,32 +245,48 @@ static i32 read_address(Address *a, const char *url) {
 
 /* ----- requests ----- */
 
-static bool add_header(HINTERNET request, const char *line, size_t size) {
-    WCHAR *wide = to_wide(line, (int) size);
+/* The line ends with 0. */
+static bool add_header(HINTERNET request, char *line, size_t size) {
     bool is_empty = size && line[size - 1] == ':'; /* to replace it by nothing would take it away */
-    bool is_good = wide && http.WinHttpAddRequestHeaders(request, wide, (DWORD) -1,
-        WINHTTP_ADDREQ_FLAG_ADD | (is_empty ? 0 : WINHTTP_ADDREQ_FLAG_REPLACE));
+    DWORD how = WINHTTP_ADDREQ_FLAG_ADD | (is_empty ? 0 : WINHTTP_ADDREQ_FLAG_REPLACE);
+    /* The usual function does not send an `ö` as it is. */
+    bool is_plain = true;
+    for (size_t i = 0; i < size; i++) is_plain &= (unsigned char) line[i] < 0x80;
+    char *colon = strchr(line, ':');
+    if (!is_plain && colon && http.WinHttpAddRequestHeadersEx) {
+        *colon = 0;
+        const char *header[2] = {line, colon + 1 + strspn(colon + 1, " ")};
+        DWORD error = http.WinHttpAddRequestHeadersEx(request, how, 0, 0, 1, header);
+        *colon = ':';
+        if (!error) return true;
+    }
+    WCHAR *wide = to_wide(line, (int) size);
+    bool is_good = wide && http.WinHttpAddRequestHeaders(request, wide, (DWORD) -1, how);
     free(wide);
     return is_good;
 }
 
-static bool begins(const char *line, const char *name) { return !_strnicmp(line, name, strlen(name)); }
+/* An empty one ends with `;`, see Web.request. */
+static bool is_header(const char *line, const char *name) {
+    size_t size = strlen(name);
+    return !_strnicmp(line, name, size) && (line[size] == ':' || line[size] == ';');
+}
 
 /* `is_elsewhere`: another server sent us here. It is not to know what was meant for that one. */
 static bool add_headers(HINTERNET request, const char *lines, const Bytes *login, bool is_elsewhere) {
     bool has_login = false;
     for (const char *line = lines, *end; (end = strchr(line, '\n')); line = end + 1) {
-        bool is_login = begins(line, "Authorization:");
-        if (is_elsewhere && (is_login || begins(line, "Cookie:"))) continue;
+        bool is_login = is_header(line, "Authorization");
+        if (is_elsewhere && (is_login || is_header(line, "Cookie"))) continue;
         has_login |= is_login;
         /* WinHTTP sends the body at once, and says itself how long it is. */
-        if (begins(line, "Transfer-Encoding:") || begins(line, "Content-Length:") || begins(line, "Expect:")) continue;
+        if (is_header(line, "Transfer-Encoding") || is_header(line, "Content-Length") || is_header(line, "Expect")) continue;
         size_t size = (size_t) (end - line);
         char *copy = malloc(size + 1);
         if (!copy) return false;
         memcpy(copy, line, size);
         copy[size] = 0;
-        if (size && copy[size - 1] == ';' && !memchr(copy, ':', size)) copy[size - 1] = ':'; /* an empty one, see Web.request */
+        if (size && copy[size - 1] == ';' && !memchr(copy, ':', size)) copy[size - 1] = ':';
         bool is_good = add_header(request, copy, size);
         free(copy);
         if (!is_good) return false;
@@ -346,10 +372,10 @@ static void run_request(Answer *a, const char *url, const char *method, const ch
     if (*url && !strstr(url, "://")) add_text(&now, "http://");
     if (!c.done || !c.closed || !add_bytes(&now, url, strlen(url) + 1)) a->error = NO_MEMORY;
     Address first = {0}, address = {0};
-    for (int turn = 0; !a->error; turn++) {
+    for (int turn = 0, tries = 0; !a->error; turn++) {
         free_address(&address);
         if ((a->error = read_address(&address, now.data))) break;
-        if (turn == 0) read_address(&first, now.data);
+        if (!first.host) read_address(&first, now.data);
         bool is_elsewhere = address.is_safe != first.is_safe || address.port != first.port || !first.host || _wcsicmp(address.host, first.host);
         WCHAR *verb = to_wide(method, -1), *next = NULL;
         HINTERNET server = http.WinHttpConnect(http.session, address.host, (INTERNET_PORT) address.port, 0);
@@ -369,7 +395,7 @@ static void run_request(Answer *a, const char *url, const char *method, const ch
             if (!add_headers(request, headers, &address.login, is_elsewhere)) error = GetLastError();
             else if (!http.WinHttpSetOption(request, WINHTTP_OPTION_CONTEXT_VALUE, &context, sizeof context)
                 || http.WinHttpSetStatusCallback(request, on_event, WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS
-                    | WINHTTP_CALLBACK_FLAG_SECURE_FAILURE | WINHTTP_CALLBACK_FLAG_HANDLES, 0) == WINHTTP_INVALID_STATUS_CALLBACK) error = GetLastError();
+                    | WINHTTP_CALLBACK_FLAG_SECURE_FAILURE | WINHTTP_CALLBACK_FLAG_CONNECT_TO_SERVER | WINHTTP_CALLBACK_FLAG_HANDLES, 0) == WINHTTP_INVALID_STATUS_CALLBACK) error = GetLastError();
             else {
                 error = exchange(a, &c, request, body, !strcmp(method, "HEAD"), &next);
                 http.WinHttpCloseHandle(request);
@@ -382,7 +408,11 @@ static void run_request(Answer *a, const char *url, const char *method, const ch
         }
         if (server) http.WinHttpCloseHandle(server);
         free(verb);
-        if (error) fail(a, error, c.unsafe);
+        /* The server may have closed a connection that was kept for later. Then it has not seen the request. */
+        bool was_closed = (error == ERROR_WINHTTP_CONNECTION_ERROR || error == ERROR_WINHTTP_INVALID_SERVER_RESPONSE) && !c.is_new && !c.has_answer;
+        c.is_new = c.has_answer = false;
+        if (was_closed && tries++ < 1000) turn--;
+        else if (error) fail(a, error, c.unsafe);
         else if (next && !a->error) {
             if (turn == MOST_REDIRECTS) a->error = IN_A_CIRCLE;
             WCHAR *from = to_wide(now.data, -1), *to = malloc(65536 * sizeof *to);
