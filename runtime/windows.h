@@ -8,6 +8,9 @@
 #endif
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
+/* The headers only declare what this version has: Windows 10. */
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
 /* The runtime has other uses for these names. */
 #define CHAR_INFO WindowsCharInfo
 #define GROUP WindowsGroup
