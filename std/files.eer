@@ -28,6 +28,15 @@ final class Disk {
     }
     static native String reason(int error);
     static native String current();
+    static native boolean isWindows();
+    /// Where files for a short time belong.
+    static String temporary() {
+        if (!isWindows()) return "/tmp";
+        String folder = System.getenv("TEMP");
+        return folder == null ? "." : folder.replace('\\', '/');
+    }
+    /// Fills an array with bytes that nobody can guess.
+    static native void random(byte[] bytes);
 
     static int check(int result, String path) {
         if (result >= 0) return result;
@@ -54,7 +63,7 @@ final class Disk {
 
 // ----- paths -----
 
-/// Where a file is.
+/// Where a file is. On Windows, too, the names are shown with `/` between them.
 @Package("java.nio.file") final class Path implements Comparable<Path> {
     private final String path;
     private Path(String path) { this.path = path; }
@@ -66,31 +75,61 @@ final class Disk {
             if (all.length() > 0) all.append('/');
             all.append(part);
         }
-        String path = all.toString().replaceAll("/+", "/");
-        if (path.length() > 1 && path.endsWith("/")) path = path.substring(0, path.length() - 1);
+        String path = all.toString();
+        boolean isShare = false;
+        if (Disk.isWindows()) {
+            path = path.replace('\\', '/');
+            isShare = path.startsWith("//");
+        }
+        path = path.replaceAll("/+", "/");
+        if (isShare) path = "/" + path;
+        if (path.endsWith("/") && path.length() > rootOf(path)) path = path.substring(0, path.length() - 1);
         return new Path(path);
     }
 
-    boolean isAbsolute() { return path.startsWith("/"); }
+    /// How long the part is that says where all names begin: `/`, or on Windows also `C:/` or `//server/share`.
+    private static int rootOf(String path) {
+        if (Disk.isWindows()) {
+            if (path.length() > 2 && path.charAt(1) == ':' && path.charAt(2) == '/') return 3;
+            if (path.startsWith("//")) {
+                int share = path.indexOf('/', 2), end = share < 0 ? -1 : path.indexOf('/', share + 1);
+                return end < 0 ? path.length() : end + 1;
+            }
+        }
+        return path.startsWith("/") ? 1 : 0;
+    }
+    private int root() { return rootOf(path); }
+    private boolean isRoot() { return isAbsolute() && root() == path.length(); }
+    /// The names after the root.
+    private String[] names() { return isRoot() ? new String[0] : path.substring(root()).split("/"); }
+
+    boolean isAbsolute() { return root() > 0; }
     Path resolve(Path other) { return other.isAbsolute() || path.isEmpty() ? other : other.path.isEmpty() ? this : of(path, other.path); }
     Path resolve(String other) { return resolve(of(other)); }
     Path resolveSibling(String other) {
         Path parent = getParent();
         return parent == null ? of(other) : parent.resolve(other);
     }
-    Path getFileName() { return path.equals("/") ? null : new Path(path.substring(path.lastIndexOf('/') + 1)); }
+    Path getFileName() { return isRoot() ? null : new Path(path.substring(Math.max(path.lastIndexOf('/') + 1, root()))); }
     Path getParent() {
         int end = path.lastIndexOf('/');
-        if (end < 0 || path.equals("/")) return null;
-        return new Path(end == 0 ? "/" : path.substring(0, end));
+        if (end < 0 || isRoot()) return null;
+        return new Path(path.substring(0, Math.max(end, root())));
     }
-    Path toAbsolutePath() { return isAbsolute() ? this : of(Disk.current(), path); }
+    Path toAbsolutePath() {
+        // On Windows, `/` belongs to a drive.
+        if (Disk.isWindows() && root() == 1) return of(Disk.current().substring(0, 2) + path);
+        return isAbsolute() ? this : of(Disk.current(), path);
+    }
     /// Without `.` and `..` where possible.
     /// The way from this path to another one.
     Path relativize(Path other) {
         if (isAbsolute() != other.isAbsolute()) throw new IllegalArgumentException("'other' is different type of Path");
+        if (!path.substring(0, root()).equalsIgnoreCase(other.path.substring(0, other.root()))) {
+            throw new IllegalArgumentException("'other' has different root");
+        }
         if (equals(other)) return new Path("");
-        String[] from = path.isEmpty() ? new String[0] : path.split("/"), to = other.path.split("/");
+        String[] from = path.isEmpty() ? new String[0] : names(), to = other.names();
         int same = 0;
         while (same < from.length && same < to.length && from[same].equals(to[same])) same++;
         List<String> parts = new ArrayList<>();
@@ -100,16 +139,22 @@ final class Disk {
     }
     Path normalize() {
         List<String> parts = new ArrayList<>();
-        for (String part : path.split("/")) {
+        for (String part : names()) {
             if (part.isEmpty() || part.equals(".")) continue;
             if (part.equals("..") && !parts.isEmpty() && !parts.getLast().equals("..")) parts.removeLast();
             else if (!part.equals("..") || !isAbsolute()) parts.add(part);
         }
-        return new Path((isAbsolute() ? "/" : "") + String.join("/", parts));
+        return new Path(path.substring(0, root()) + String.join("/", parts));
     }
-    int getNameCount() { return path.equals("/") ? 0 : path.split("/").length - (isAbsolute() ? 1 : 0); }
-    boolean startsWith(String other) { return path.equals(other) || path.startsWith(other.endsWith("/") ? other : other + "/"); }
-    boolean endsWith(String other) { return path.equals(other) || path.endsWith("/" + other); }
+    int getNameCount() { return names().length; }
+    boolean startsWith(String other) {
+        String start = of(other).path;
+        return path.equals(start) || path.startsWith(start.endsWith("/") ? start : start + "/");
+    }
+    boolean endsWith(String other) {
+        String end = of(other).path;
+        return path.equals(end) || path.endsWith("/" + end);
+    }
     File toFile() { return new File(path); }
 
     int compareTo(Path other) { return path.compareTo(other.path); }
@@ -266,7 +311,7 @@ final class Disk {
     static long mismatch(Path a, Path b) { return Arrays.mismatch(readAllBytes(a), readAllBytes(b)); }
 
     /// A new, empty file for a short time. The program has to delete it.
-    static Path createTempFile(String start, String end) { return createTempFile(Path.of("/tmp"), start, end); }
+    static Path createTempFile(String start, String end) { return createTempFile(Path.of(Disk.temporary()), start, end); }
     static Path createTempFile(Path folder, String start, String end) {
         while (true) {
             try {
@@ -276,7 +321,7 @@ final class Disk {
             }
         }
     }
-    static Path createTempDirectory(String start) { return createTempDirectory(Path.of("/tmp"), start); }
+    static Path createTempDirectory(String start) { return createTempDirectory(Path.of(Disk.temporary()), start); }
     static Path createTempDirectory(Path folder, String start) {
         while (true) {
             try {

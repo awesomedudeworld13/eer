@@ -10,7 +10,6 @@ use crate::lexer::{self, Kw, Tok, Token};
 use crate::{ast, codegen, parser};
 use std::collections::{HashMap, HashSet};
 use std::io::{IsTerminal, Read, Write};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -137,7 +136,7 @@ impl Command {
         // If the program cannot be compiled, the editor learns that from the end of the connection.
         let mut connection = None;
         if let Some(path) = &self.socket {
-            match UnixStream::connect(path) {
+            match build::connect(path) {
                 Ok(stream) => connection = Some(stream),
                 Err(e) => return fail(&format!("cannot connect to `{}`: {e}", path.display())),
             }
@@ -176,10 +175,14 @@ impl Command {
             }
             return build::execute(&binary, &self.args);
         }
-        let output = self.output.unwrap_or_else(|| {
+        let mut output = self.output.unwrap_or_else(|| {
             let stem = self.file.file_stem().unwrap_or(self.file.as_os_str());
             PathBuf::from(stem)
         });
+        // Windows only runs files with this ending.
+        if binary.extension().is_some_and(|e| e == "exe") && output.extension().is_none_or(|e| e != "exe") {
+            output.as_mut_os_string().push(".exe");
+        }
         match std::fs::copy(&binary, &output) {
             Ok(_) => ExitCode::SUCCESS,
             Err(e) => fail(&format!("cannot write `{}`: {e}", output.display())),
@@ -379,7 +382,9 @@ impl Files {
         if class.is_some_and(|c| !text.contains(c.as_str())) {
             return Ok(None);
         }
-        let id = self.sources.add(file.display().to_string(), text, false);
+        // Messages and traces show paths in the same way everywhere.
+        let name = file.display().to_string();
+        let id = self.sources.add(if cfg!(windows) { name.replace('\\', "/") } else { name }, text, false);
         let before = self.diags.len();
         let tokens = self.lex(id);
         let names = Mentioned::of(&tokens);

@@ -13,15 +13,62 @@
 
 #ifdef EER_HAS_TRACES
 
-#include <elf.h>
-#include <fcntl.h>
 #include <stdatomic.h>
 #include <string.h>
+#ifdef _WIN32
+#include "windows.h"
+#else
+#include <elf.h>
+#include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 /* ----- return addresses ----- */
+
+#ifdef _WIN32
+
+/* Here the frame pointer leads nowhere. But every function has an entry in a table that says how to
+ * get back to its caller. */
+static void leave_function(CONTEXT *c) {
+    DWORD64 base, frame;
+    void *handler;
+    RUNTIME_FUNCTION *f = RtlLookupFunctionEntry(c->Rip, &base, NULL);
+    if (f) {
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c->Rip, f, c, &handler, &frame, NULL);
+        return;
+    }
+    /* It stores nothing on the stack. */
+    c->Rip = *(DWORD64 *) c->Rsp;
+    c->Rsp += 8;
+}
+
+i32 eer_trace_from(const void *context, void **out, i32 max, const void *stack_low, const void *stack_high) {
+    CONTEXT c = *(const CONTEXT *) context;
+    i32 n = 0;
+    while (n < max && c.Rip && c.Rsp >= (uintptr_t) stack_low && c.Rsp < (uintptr_t) stack_high) {
+        out[n++] = (void *) c.Rip;
+        leave_function(&c);
+    }
+    return n;
+}
+
+_Thread_local const void *eer_trace_start;
+
+__attribute__((noinline)) i32 eer_trace_capture(void **out, i32 max, const void *stack_low, const void *stack_high) {
+    CONTEXT here;
+    const CONTEXT *start = eer_trace_start;
+    eer_trace_start = NULL;
+    if (!start) {
+        RtlCaptureContext(&here);
+        leave_function(&here);
+        start = &here;
+    }
+    return eer_trace_from(start, out, max, stack_low, stack_high);
+}
+
+#else
 
 /* The frame pointer points to a pair: the frame pointer of the caller and the return address. */
 EER_INLINE i32 follow_frames(const void *frame, void **out, i32 max, const void *stack_low, const void *stack_high) {
@@ -43,6 +90,8 @@ __attribute__((noinline)) i32 eer_trace_capture(void **out, i32 max, const void 
 i32 eer_trace_follow(const void *frame, void **out, i32 max, const void *stack_low, const void *stack_high) {
     return follow_frames(frame, out, max, stack_low, stack_high);
 }
+
+#endif
 
 /* ----- reading ----- */
 
@@ -103,7 +152,41 @@ static const char *dwarf_text_at(DwarfBytes section, u64 offset) {
 
 /* ----- the program's file ----- */
 
+#ifndef _WIN32
 extern const Elf64_Ehdr __ehdr_start __attribute__((visibility("hidden"))); /* the start of the program in memory */
+
+static const u8 *map_file(u64 *size) {
+    int f = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+    struct stat info = {0};
+    fstat(f, &info);
+    *size = (u64) info.st_size;
+    /* If one of these failed, the size is 0, and so this fails as well. */
+    const u8 *file = mmap(NULL, (size_t) info.st_size, PROT_READ, MAP_PRIVATE, f, 0);
+    close(f);
+    return file == MAP_FAILED ? NULL : file;
+}
+
+static void unmap_file(const u8 *file, u64 size) { munmap((void *) file, (size_t) size); }
+#else
+extern const IMAGE_DOS_HEADER __ImageBase; /* the start of the program in memory */
+
+static const u8 *map_file(u64 *size) {
+    static WCHAR name[1 << 15]; /* several threads would write the same */
+    if (!GetModuleFileNameW(NULL, name, 1 << 15)) return NULL;
+    HANDLE f = CreateFileW(name, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return NULL;
+    LARGE_INTEGER length = {0};
+    GetFileSizeEx(f, &length);
+    *size = (u64) length.QuadPart;
+    HANDLE mapping = CreateFileMappingW(f, NULL, PAGE_READONLY, 0, 0, NULL);
+    const u8 *file = mapping ? MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0) : NULL;
+    if (mapping) CloseHandle(mapping);
+    CloseHandle(f);
+    return file;
+}
+
+static void unmap_file(const u8 *file, u64 size) { UnmapViewOfFile(file); }
+#endif
 
 /* The file is mapped when it is first needed, and stays, because places point to the names in it. */
 static DwarfBytes own_file(void) {
@@ -111,28 +194,26 @@ static DwarfBytes own_file(void) {
     static _Atomic u64 mapped_size;
     const u8 *file = atomic_load(&mapped);
     if (!file) {
-        int f = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
-        struct stat info = {0};
-        fstat(f, &info);
-        /* If one of these failed, the size is 0, and so this fails as well. */
-        const u8 *new = mmap(NULL, (size_t) info.st_size, PROT_READ, MAP_PRIVATE, f, 0);
-        close(f);
-        if (new == MAP_FAILED) return (DwarfBytes) {0};
-        atomic_store(&mapped_size, (u64) info.st_size);
+        u64 size = 0;
+        const u8 *new = map_file(&size);
+        if (!new) return (DwarfBytes) {0};
+        atomic_store(&mapped_size, size);
         if (atomic_compare_exchange_strong(&mapped, &file, new)) file = new;
-        else munmap((void *) new, (size_t) info.st_size); /* another thread was faster */
+        else unmap_file(new, size); /* another thread was faster */
     }
     return (DwarfBytes) {file, file + atomic_load(&mapped_size)};
 }
 
+#ifndef _WIN32
 /* How far the program was moved from the addresses that its file mentions. */
-static u64 load_offset(void) {
+static u64 load_offset(DwarfBytes file) {
     const Elf64_Phdr *part = (const Elf64_Phdr *) ((const char *) &__ehdr_start + __ehdr_start.e_phoff);
     for (i32 i = 0; i < __ehdr_start.e_phnum; i++) {
         if (part[i].p_type == PT_LOAD && part[i].p_offset == 0) return (u64) &__ehdr_start - part[i].p_vaddr;
     }
     return 0;
 }
+#endif
 
 typedef struct DwarfSections {
     DwarfBytes lines;             /* .debug_line */
@@ -152,9 +233,65 @@ static bool copy_from(DwarfBytes file, u64 offset, void *out, size_t size) {
     return true;
 }
 
+static DwarfBytes part_of_file(DwarfBytes file, u64 offset, u64 size) {
+    dwarf_take(&file, offset);
+    return dwarf_take(&file, size);
+}
+
+static void name_section(DwarfSections *found, const char *name, DwarfBytes content) {
+    if (strcmp(name, ".debug_line") == 0) found->lines = content;
+    else if (strcmp(name, ".debug_line_str") == 0) found->line_texts = content;
+    else if (strcmp(name, ".debug_str") == 0) found->texts = content;
+    else if (strcmp(name, ".debug_info") == 0) found->nodes = content;
+    else if (strcmp(name, ".debug_abbrev") == 0) found->shapes = content;
+    else if (strcmp(name, ".debug_ranges") == 0) found->ranges = content;
+}
+
+#ifdef _WIN32
+
+/* Programs for Windows begin with one header for DOS and another for Windows, before the list of the
+ * sections. After them comes a table of symbols, and then all names with more than 8 characters. */
+static bool read_headers(DwarfBytes file, IMAGE_NT_HEADERS64 *out, u64 *sections) {
+    IMAGE_DOS_HEADER dos;
+    if (!copy_from(file, 0, &dos, sizeof dos) || !copy_from(file, (u64) dos.e_lfanew, out, sizeof *out)) return false;
+    *sections = (u64) dos.e_lfanew + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) + out->FileHeader.SizeOfOptionalHeader;
+    return true;
+}
+
+static u64 load_offset(DwarfBytes file) {
+    IMAGE_NT_HEADERS64 all;
+    u64 sections;
+    /* Windows changes this number in memory, but not in the file. */
+    return read_headers(file, &all, &sections) ? (u64) &__ImageBase - all.OptionalHeader.ImageBase : 0;
+}
+
+static DwarfSections find_sections(DwarfBytes file) {
+    DwarfBytes none = {file.end, file.end};
+    DwarfSections found = {none, none, none, none, none, none, none, none};
+    IMAGE_NT_HEADERS64 all;
+    IMAGE_SECTION_HEADER header;
+    u64 at;
+    if (!read_headers(file, &all, &at)) return found;
+    u64 size = (u64) all.FileHeader.NumberOfSymbols * sizeof(IMAGE_SYMBOL), symbols = all.FileHeader.PointerToSymbolTable;
+    if (symbols) {
+        found.symbols = part_of_file(file, symbols, size);
+        found.symbol_names = part_of_file(file, symbols + size, (u64) (file.end - file.at) - symbols - size);
+    }
+    for (u32 i = 0; i < all.FileHeader.NumberOfSections; i++) {
+        if (!copy_from(file, at + i * sizeof header, &header, sizeof header)) break;
+        char name[9] = {0};
+        memcpy(name, header.Name, 8);
+        const char *full = name[0] == '/' ? dwarf_text_at(found.symbol_names, strtoul(name + 1, NULL, 10)) : name;
+        u32 used = header.Misc.VirtualSize < header.SizeOfRawData ? header.Misc.VirtualSize : header.SizeOfRawData;
+        if (full) name_section(&found, full, part_of_file(file, header.PointerToRawData, used));
+    }
+    return found;
+}
+
+#else
+
 static DwarfBytes section_content(DwarfBytes file, const Elf64_Shdr *header) {
-    dwarf_take(&file, header->sh_offset);
-    return dwarf_take(&file, header->sh_size);
+    return part_of_file(file, header->sh_offset, header->sh_size);
 }
 
 static DwarfSections find_sections(DwarfBytes file) {
@@ -176,15 +313,12 @@ static DwarfSections find_sections(DwarfBytes file) {
         }
         const char *name = dwarf_text_at(names, header.sh_name);
         if (!name || header.sh_flags & SHF_COMPRESSED) continue;
-        if (strcmp(name, ".debug_line") == 0) found.lines = section_content(file, &header);
-        else if (strcmp(name, ".debug_line_str") == 0) found.line_texts = section_content(file, &header);
-        else if (strcmp(name, ".debug_str") == 0) found.texts = section_content(file, &header);
-        else if (strcmp(name, ".debug_info") == 0) found.nodes = section_content(file, &header);
-        else if (strcmp(name, ".debug_abbrev") == 0) found.shapes = section_content(file, &header);
-        else if (strcmp(name, ".debug_ranges") == 0) found.ranges = section_content(file, &header);
+        name_section(&found, name, section_content(file, &header));
     }
     return found;
 }
+
+#endif
 
 /* ----- units ----- */
 
@@ -570,6 +704,28 @@ static void search_nodes(const DwarfSections *s, u64 offset, void *const *addres
 }
 
 /* Gives each place the name of the function whose code it is in, according to the linker. */
+#ifdef _WIN32
+static void find_functions(const DwarfSections *s, u64 offset, void *const *addresses, i32 count, EerPlaces *out) {
+    /* The symbols only say where a function begins, so the last one before the address is right. */
+    const char *start = (const char *) &__ImageBase;
+    const IMAGE_NT_HEADERS64 *all = (const IMAGE_NT_HEADERS64 *) (start + __ImageBase.e_lfanew);
+    const IMAGE_SECTION_HEADER *sections = IMAGE_FIRST_SECTION(all);
+    u64 nearest[count];
+    memset(nearest, 0, sizeof nearest);
+    IMAGE_SYMBOL symbol;
+    for (u64 at = 0; copy_from(s->symbols, at, &symbol, sizeof symbol); at += (1 + symbol.NumberOfAuxSymbols) * sizeof symbol) {
+        if (!ISFCN(symbol.Type) || symbol.SectionNumber < 1 || symbol.SectionNumber > all->FileHeader.NumberOfSections) continue;
+        u64 address = (u64) start + sections[symbol.SectionNumber - 1].VirtualAddress + symbol.Value;
+        for (i32 i = 0; i < count; i++) {
+            if (address > call_address(addresses[i], 0) || address <= nearest[i] || !out[i][0].file) continue;
+            nearest[i] = address;
+            /* Short names are in the table itself. The file stays in memory, so they can be used there. */
+            const char *name = symbol.N.Name.Short ? (const char *) s->symbols.at + at : dwarf_text_at(s->symbol_names, symbol.N.Name.Long);
+            out[i][0].function = name;
+        }
+    }
+}
+#else
 static void find_functions(const DwarfSections *s, u64 offset, void *const *addresses, i32 count, EerPlaces *out) {
     Elf64_Sym symbol;
     for (u64 at = 0; copy_from(s->symbols, at, &symbol, sizeof symbol); at += sizeof symbol) {
@@ -580,6 +736,7 @@ static void find_functions(const DwarfSections *s, u64 offset, void *const *addr
         }
     }
 }
+#endif
 
 static void find_in_sections(const DwarfSections *s, u64 offset, void *const *addresses, i32 count, EerPlaces *out) {
     DwarfUnit u = {.sections = s};
@@ -593,10 +750,12 @@ static void find_in_sections(const DwarfSections *s, u64 offset, void *const *ad
 void eer_trace_find(void *const *addresses, i32 count, EerPlaces *out) {
     memset(out, 0, (size_t) count * sizeof *out);
     DwarfBytes file = own_file();
+#ifndef _WIN32
     /* The file could belong to a different program, such as the loader that runs this one. */
     if ((u64) (file.end - file.at) < sizeof __ehdr_start || memcmp(file.at, &__ehdr_start, sizeof __ehdr_start) != 0) return;
+#endif
     DwarfSections sections = find_sections(file);
-    find_in_sections(&sections, load_offset(), addresses, count, out);
+    find_in_sections(&sections, load_offset(file), addresses, count, out);
 }
 
 #else

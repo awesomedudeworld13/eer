@@ -13,10 +13,12 @@
 #include "stack.h"
 #include <errno.h>
 #include <limits.h>
+#include <time.h>
+#ifndef _WIN32
 #include <linux/futex.h>
 #include <sched.h>
 #include <sys/syscall.h>
-#include <time.h>
+#endif
 
 typedef struct Peer {
     _Atomic u32 signal;
@@ -76,11 +78,15 @@ static _Atomic u32 running; /* threads that the program waits for at the end */
 
 #define FOREVER INT64_MAX
 
+#ifdef _WIN32
+#define now_ns os_nanos
+#else
 static i64 now_ns(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return t.tv_sec * 1000000000ll + t.tv_nsec;
 }
+#endif
 
 static i64 deadline(i64 ns) {
     i64 end;
@@ -88,14 +94,33 @@ static i64 deadline(i64 ns) {
 }
 
 /* Sleeps unless `*word` has another value by now. Can also return early for no reason. */
+#ifdef _WIN32
+static void sleep_on(_Atomic u32 *word, u32 value, i64 until) {
+    DWORD ms = INFINITE;
+    if (until != FOREVER) {
+        /* Otherwise Windows looks at the clock only 64 times a second. */
+        static _Atomic bool is_exact;
+        if (!atomic_exchange(&is_exact, true)) timeBeginPeriod(1);
+        i64 left = (until - now_ns() + 999999) / 1000000;
+        if (left <= 0) return;
+        ms = left < INT32_MAX ? (DWORD) left : INT32_MAX;
+    }
+    WaitOnAddress((void *) word, &value, sizeof value, ms);
+}
+
+static void wake_all(_Atomic u32 *word) { WakeByAddressAll((void *) word); }
+#else
 static void sleep_on(_Atomic u32 *word, u32 value, i64 until) {
     struct timespec t = {until / 1000000000, until % 1000000000};
     syscall(SYS_futex, word, FUTEX_WAIT_BITSET_PRIVATE, value, until == FOREVER ? NULL : &t, NULL, FUTEX_BITSET_MATCH_ANY);
 }
 
+static void wake_all(_Atomic u32 *word) { syscall(SYS_futex, word, FUTEX_WAKE_PRIVATE, INT_MAX, NULL, NULL, 0); }
+#endif
+
 static void wake(_Atomic u32 *word) {
     atomic_fetch_add(word, 1);
-    syscall(SYS_futex, word, FUTEX_WAKE_PRIVATE, INT_MAX, NULL, NULL, 0);
+    wake_all(word);
 }
 
 static bool take_interrupt(void) {
@@ -497,9 +522,7 @@ static __attribute__((noinline)) void run_thread(void *p) {
     run_object(h);
     eer_gc_unregister_thread();
     free_peer(peer);
-    if (!is_daemon && atomic_fetch_sub(&running, 1) == 1) {
-        syscall(SYS_futex, &running, FUTEX_WAKE_PRIVATE, INT_MAX, NULL, NULL, 0);
-    }
+    if (!is_daemon && atomic_fetch_sub(&running, 1) == 1) wake_all(&running);
 }
 
 #define THREAD_STACK ((size_t) 16 << 20)
@@ -520,7 +543,11 @@ i64 eer_Thread_begin(void *thread, bool is_daemon, i64 stack) {
         free_peer(h.peer);
         return 0;
     }
+#ifdef _WIN32
+    CloseHandle(handle);
+#else
     pthread_detach(handle);
+#endif
     i64 number = (i64) h.peer;
     /* The collector finds the object here until the new thread has it. */
     while (!atomic_load(&h.is_taken)) sleep_on(&h.is_taken, 0, FOREVER);
@@ -580,4 +607,8 @@ void eer_Thread_park(i64 ns) {
     atomic_store(&peer->has_permit, false);
 }
 
+#ifdef _WIN32
+void eer_Thread_yield(void) { SwitchToThread(); }
+#else
 void eer_Thread_yield(void) { sched_yield(); }
+#endif

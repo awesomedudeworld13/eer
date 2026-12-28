@@ -24,18 +24,22 @@
 #include "memory.h"
 #include "stack.h"
 #include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#ifdef _WIN32
+#include "windows.h"
+#else
 #include <linux/futex.h>
 #include <pthread.h>
 #include <sched.h>
 #include <signal.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <ucontext.h>
-#include <unistd.h>
+#endif
 
 #define KB ((size_t) 1 << 10)
 #define MB ((size_t) 1 << 20)
@@ -43,10 +47,13 @@
 
 /* ----- the operating system ----- */
 
-/* Only this part and the signal handler need changes for systems other than Linux. */
+/* Only this part and the one that stops threads depend on it. For Windows, see windows.h. */
+
+#define HUGE_PAGE (2 * MB)
+
+#ifndef _WIN32
 
 #define STOP_SIGNAL SIGPWR /* rarely used for anything else */
-#define HUGE_PAGE (2 * MB)
 
 /* Reserves a range of addresses that cannot be used yet. Returns 0 if that would take more than half
  * of the addresses that are left; there may be a limit, and others need some too. */
@@ -108,6 +115,30 @@ static u32 os_processors(void) {
     cpu_set_t set;
     return sched_getaffinity(0, sizeof set, &set) == 0 ? (u32) CPU_COUNT(&set) : 1;
 }
+
+/* A gate is where the collector and its helpers wait for each other, while other threads stand still. */
+#define make_gates() ((void) 0)
+#define gate_wait(gate, p, value) os_wait(p, value)
+#define gate_wake(gate, p, threads) os_wake(p, (int) (threads))
+
+#else
+
+/* Windows stops a thread anywhere, even where it has locked something that `os_wake` needs, too. So a
+ * gate is an object of the system, which nobody can lock. */
+enum { GATE_STOPPED, GATE_TURN, GATE_INSIDE, GATES };
+static HANDLE gates[GATES];
+
+static void make_gates(void) {
+    for (int i = 0; i < GATES; i++) gates[i] = CreateSemaphoreW(NULL, 0, LONG_MAX, NULL);
+}
+
+static void gate_wait_at(int gate, _Atomic u32 *p, u32 value) {
+    if (atomic_load(p) == value) WaitForSingleObject(gates[gate], INFINITE);
+}
+#define gate_wait(gate, p, value) gate_wait_at(gate, p, value)
+#define gate_wake(gate, p, threads) ((threads) ? (void) ReleaseSemaphore(gates[gate], (LONG) (threads), NULL) : (void) 0)
+
+#endif
 
 /* ----- the heap ----- */
 
@@ -267,7 +298,14 @@ typedef struct Cursor {
 
 typedef struct Thread {
     struct Thread *next, **link; /* `link` is NULL unless the thread is registered */
+#ifdef _WIN32
+    HANDLE handle;
+    bool is_suspended;
+    CONTEXT *context; /* its registers */
+    char *registers_start, *registers_end;
+#else
     pid_t id;
+#endif
     void *stack_top;
     /* These are set while the thread stands still. */
     void *stack_end;
@@ -292,9 +330,11 @@ static void stand_still(void *stack_end, Range registers) {
     if (now % 2 == 0 || !self.link) return; /* the signal came from somewhere else */
     self.stack_end = stack_end;
     self.registers = registers;
-    if (atomic_fetch_add(&stopped, 1) + 2 == thread_count) os_wake(&stopped, 1);
+    if (atomic_fetch_add(&stopped, 1) + 2 == thread_count) gate_wake(GATE_STOPPED, &stopped, 1);
     while (atomic_load(&turn) == now) os_wait(&turn, now);
 }
+
+#ifndef _WIN32
 
 /* This runs on a stack of its own if the thread has one for signals (`sigaltstack`), because its usual
  * stack may be full. The system has just put all registers there, above the frame of this function,
@@ -312,6 +352,51 @@ static void on_stop_signal(int signal, siginfo_t *info, void *context) {
     }
     errno = e;
 }
+
+static bool stop_thread(Thread *t) { return syscall(SYS_tgkill, getpid(), t->id, STOP_SIGNAL), false; }
+static void continue_thread(Thread *t) { (void) t; }
+
+#else
+
+#define CONTEXT_PARTS (CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_FLOATING_POINT | CONTEXT_XSTATE)
+#define VECTOR_PARTS 0xE4 /* the parts of vector registers that a CONTEXT itself has no room for */
+
+/* While references are copied, some can be in vector registers and nowhere else. */
+static void make_registers(Thread *t) {
+    DWORD size = 0;
+    InitializeContext(NULL, CONTEXT_PARTS, NULL, &size);
+    if (size < sizeof(CONTEXT) + 16) size = sizeof(CONTEXT) + 16;
+    t->registers_start = calloc(1, size);
+    if (!t->registers_start) abort();
+    t->registers_end = t->registers_start + size;
+    if (InitializeContext(t->registers_start, CONTEXT_PARTS, &t->context, &size)) SetXStateFeaturesMask(t->context, VECTOR_PARTS);
+    else {
+        t->context = (CONTEXT *) (((uintptr_t) t->registers_start + 15) & ~(uintptr_t) 15);
+        t->context->ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_FLOATING_POINT;
+    }
+}
+
+/* Returns whether the thread stands still already. If it is busy, it will do so on its own. */
+static bool stop_thread(Thread *t) {
+    SuspendThread(t->handle);
+    if (!GetThreadContext(t->handle, t->context)) abort(); /* before this returns, the thread may still run */
+    t->is_suspended = !t->busy;
+    if (t->is_suspended) {
+        t->stack_end = (void *) t->context->Rsp;
+        t->registers = (Range) {t->registers_start, t->registers_end};
+        return true;
+    }
+    t->stop_later = true;
+    ResumeThread(t->handle);
+    return false;
+}
+
+static void continue_thread(Thread *t) {
+    if (t->is_suspended) ResumeThread(t->handle);
+    t->is_suspended = false;
+}
+
+#endif
 
 /* Calls a function that uses its `__builtin_frame_address(0)` as the end of the stack. All registers
  * that may still matter to the callers are on the stack above it by then. */
@@ -352,23 +437,30 @@ static void stop_world(void) {
     atomic_store(&stopped, 0);
     atomic_fetch_add(&turn, 1);
     for (Thread *t = threads; t; t = t->next)
-        if (t != &self) syscall(SYS_tgkill, getpid(), t->id, STOP_SIGNAL);
-    for (u32 n; (n = atomic_load(&stopped)) + 1 < thread_count;) os_wait(&stopped, n);
+        if (t != &self && stop_thread(t)) atomic_fetch_add(&stopped, 1);
+    for (u32 n; (n = atomic_load(&stopped)) + 1 < thread_count;) gate_wait(GATE_STOPPED, &stopped, n);
 }
 
 static void start_world(void) {
     atomic_fetch_add(&turn, 1);
+    for (Thread *t = threads; t; t = t->next) continue_thread(t);
     os_wake(&turn, INT32_MAX);
     end_busy();
 }
 
 void eer_gc_register_thread(void *stack_top) {
+    eer_stack_probe();
+#ifdef _WIN32
+    HANDLE process = GetCurrentProcess();
+    if (!DuplicateHandle(process, GetCurrentThread(), process, &self.handle, 0, FALSE, DUPLICATE_SAME_ACCESS)) abort();
+    make_registers(&self);
+#else
     sigset_t set;
     sigemptyset(&set);
     sigaddset(&set, STOP_SIGNAL);
     pthread_sigmask(SIG_UNBLOCK, &set, NULL);
-    eer_stack_probe();
     self.id = (pid_t) syscall(SYS_gettid);
+#endif
     self.stack_top = stack_top;
     self.bump = eer_bump;
     lock(&heap.lock);
@@ -387,6 +479,10 @@ void eer_gc_unregister_thread(void) {
     if (self.next) self.next->link = self.link;
     thread_count--;
     unlock(&heap.lock);
+#ifdef _WIN32
+    CloseHandle(self.handle);
+    free(self.registers_start);
+#endif
     memset(&self, 0, sizeof self);
     memset(eer_bump, 0, sizeof eer_bump);
 }
@@ -405,20 +501,24 @@ static struct {
     _Atomic u32 inside; /* how many helpers are at work, plus OPEN while others may join them */
 } helpers;
 
+#ifdef _WIN32
+static DWORD WINAPI help(void *worker) {
+#else
 static void *help(void *worker) {
+#endif
     for (u32 turn = 0;;) {
         u32 now = atomic_load(&helpers.turn), n = atomic_load(&helpers.inside);
         if (now == turn) {
-            os_wait(&helpers.turn, turn);
+            gate_wait(GATE_TURN, &helpers.turn, turn);
             continue;
         }
         turn = now;
         while ((n & OPEN) && !atomic_compare_exchange_weak(&helpers.inside, &n, n + 1)) {}
         if (!(n & OPEN)) continue; /* too late */
         helpers.task((u32) (uintptr_t) worker);
-        if (atomic_fetch_sub(&helpers.inside, 1) == 1) os_wake(&helpers.inside, 1);
+        if (atomic_fetch_sub(&helpers.inside, 1) == 1) gate_wake(GATE_INSIDE, &helpers.inside, 1);
     }
-    return NULL;
+    return 0;
 }
 
 /* Works on something, along with all helpers that show up before it is done. */
@@ -426,10 +526,10 @@ static void run_together(void (*task)(u32 worker)) {
     helpers.task = task;
     atomic_store(&helpers.inside, OPEN);
     atomic_fetch_add(&helpers.turn, 1);
-    os_wake(&helpers.turn, INT32_MAX);
+    gate_wake(GATE_TURN, &helpers.turn, helpers.count);
     task(0);
     atomic_fetch_and(&helpers.inside, ~OPEN);
-    for (u32 n; (n = atomic_load(&helpers.inside)) > 0;) os_wait(&helpers.inside, n);
+    for (u32 n; (n = atomic_load(&helpers.inside)) > 0;) gate_wait(GATE_INSIDE, &helpers.inside, n);
 }
 
 /* ----- marking ----- */
@@ -842,18 +942,30 @@ static bool new_marker(Marker *m) {
     return true;
 }
 
-static void start_helpers(void) {
+#ifdef _WIN32
+static bool start_helper(u32 number) {
+    HANDLE t = CreateThread(NULL, 0, help, (void *) (uintptr_t) number, 0, NULL);
+    return t && CloseHandle(t);
+}
+#else
+static bool start_helper(u32 number) {
     sigset_t all, old;
     sigfillset(&all);
     pthread_sigmask(SIG_SETMASK, &all, &old);
+    pthread_t t;
+    bool is_started = pthread_create(&t, NULL, help, (void *) (uintptr_t) number) == 0;
+    if (is_started) pthread_detach(t);
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
+    return is_started;
+}
+#endif
+
+static void start_helpers(void) {
     while (helpers.count + 1 < max_workers) {
-        pthread_t t;
-        if (!new_marker(&marker[helpers.count + 1]) || pthread_create(&t, NULL, help, (void *) (uintptr_t) (helpers.count + 1))) break;
-        pthread_detach(t);
+        if (!new_marker(&marker[helpers.count + 1]) || !start_helper(helpers.count + 1)) break;
         helpers.count++;
     }
     max_workers = helpers.count + 1;
-    pthread_sigmask(SIG_SETMASK, &old, NULL);
 }
 
 static NOINLINE void collect_now(void) {
@@ -1184,7 +1296,10 @@ void eer_gc_init(void) {
     if (!extend(1) || !new_marker(&marker[0])) eer_throw_out_of_memory();
     last_end = os_now();
 
+    make_gates();
+#ifndef _WIN32
     struct sigaction action = {.sa_sigaction = on_stop_signal, .sa_flags = SA_RESTART | SA_SIGINFO | SA_ONSTACK};
     sigfillset(&action.sa_mask);
     sigaction(STOP_SIGNAL, &action, NULL);
+#endif
 }

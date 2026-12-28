@@ -2195,12 +2195,12 @@ final class System {
         return switch (name) {
             case "line.separator" -> "\n";
             case "file.separator" -> "/";
-            case "path.separator" -> ":";
-            case "java.io.tmpdir" -> "/tmp";
+            case "path.separator" -> Disk.isWindows() ? ";" : ":";
+            case "java.io.tmpdir" -> Disk.temporary();
             case "user.dir" -> Disk.current();
-            case "user.home" -> getenv("HOME");
-            case "user.name" -> getenv("USER");
-            case "os.name" -> "Linux";
+            case "user.home" -> Disk.isWindows() ? getenv("USERPROFILE").replace('\\', '/') : getenv("HOME");
+            case "user.name" -> getenv(Disk.isWindows() ? "USERNAME" : "USER");
+            case "os.name" -> Disk.isWindows() ? "Windows" : "Linux";
             default -> null;
         };
     }

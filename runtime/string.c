@@ -167,6 +167,20 @@ EerString *eer_concat(const EerPart *parts, i32 n) {
     return s;
 }
 
+#ifdef _WIN32
+#include <io.h>
+#define flockfile _lock_file
+#define fwrite_unlocked fwrite
+#define putc_unlocked putc
+/* There are no buffers that end with a line, so what goes to a terminal is written here. */
+static void funlockfile(FILE *f) {
+    static int is_shown = -1;
+    if (is_shown < 0) is_shown = _isatty(1) != 0;
+    if (is_shown && f == stdout) fflush(f);
+    _unlock_file(f);
+}
+#endif
+
 void eer_print(const EerPart *parts, i32 n, const EerString *sep, const EerString *end) {
     eer_stack_probe(); /* an exception while the output is locked would do harm */
     flockfile(stdout);
@@ -201,7 +215,7 @@ void eer_write_text(i32 file, const EerString *s, bool line) {
 void eer_write_long(i32 file, i64 v, bool line) { write_part(file, (EerPart) EER_PART_LONG(v), line); }
 void eer_write_double(i32 file, f64 v, bool line) { write_part(file, (EerPart) EER_PART_DOUBLE(v), line); }
 void eer_flush(i32 file) { fflush(file == 2 ? stderr : stdout); }
-bool eer_is_terminal(i32 file) { return isatty(file); }
+bool eer_is_terminal(i32 file) { return isatty(file) != 0; }
 
 /* ----- characters and parts of a string ----- */
 

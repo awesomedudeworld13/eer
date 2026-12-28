@@ -7,7 +7,13 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <signal.h>
+#ifdef _WIN32
+#include "windows.h"
+#include <shellapi.h>
+#else
 #include <sys/socket.h>
+#define copy_values memmove
+#endif
 #include "memory.c"
 #include "number.c"
 #include "bigint.c"
@@ -23,8 +29,12 @@
 #include "files.c"
 #include "hardware.c"
 #include "threads.c"
+#ifdef _WIN32
+#include "windows_web.c"
+#else
 #include "web.c"
 #include "sockets.c"
+#endif
 
 /* ----- objects and arrays ----- */
 
@@ -65,7 +75,7 @@ void eer_Array_copy(void *from, i32 at, void *to, i32 to_at, i32 count) {
         }
         return;
     }
-    memmove((char *) EER_DATA(to) + (size_t) to_at * size,
+    copy_values((char *) EER_DATA(to) + (size_t) to_at * size,
         (const char *) EER_DATA(from) + (size_t) at * size, (size_t) count * size);
     if (EER_UNLIKELY(a->share != NULL)) a->share((char *) EER_DATA(to) + (size_t) to_at * size, count);
 }
@@ -96,10 +106,30 @@ static __attribute__((noinline)) void run_program(void *p) {
     eer_wait_for_threads();
 }
 
+#ifdef _WIN32
+/* Text is UTF-8 everywhere in the program. */
+static void prepare_text(int *count, char ***args) {
+    wchar_t **wide = CommandLineToArgvW(GetCommandLineW(), count);
+    char **narrow = calloc((size_t) *count + 1, sizeof *narrow);
+    for (int i = 0; i < *count; i++) narrow[i] = os_narrow(wide[i]);
+    *args = narrow;
+    SetConsoleOutputCP(CP_UTF8);
+    for (int file = 0; file < 3; file++) _setmode(file, O_BINARY);
+}
+#endif
+
 int main(int count, char **args) {
+#ifdef _WIN32
+    prepare_text(&count, &args);
+#endif
     static char buffer[1 << 16];
     /* On a terminal every line shows at once; otherwise text is written in larger pieces. */
+#ifdef _WIN32
+    /* Here _IOLBF means the same as _IOFBF, see `eer_write_text`. */
+    setvbuf(stdout, buffer, _IOFBF, sizeof buffer);
+#else
     setvbuf(stdout, buffer, isatty(1) ? _IOLBF : _IOFBF, sizeof buffer);
+#endif
     eer_gc_init();
 #ifdef EER_DEBUG
     start_debugger();

@@ -8,6 +8,9 @@
 #if defined(__linux__) && defined(__LP64__) && (defined(__x86_64__) || defined(__AARCH64EL__))
 #define EER_HAS_TRACES
 #endif
+#if defined(_WIN32) && defined(__x86_64__)
+#define EER_HAS_TRACES
+#endif
 
 /* Stores the return addresses of the calling functions, innermost first, and returns how many.
  * `stack_low` and `stack_high` are the bounds of this thread's stack. */
@@ -15,6 +18,14 @@ i32 eer_trace_capture(void **out, i32 max, const void *stack_low, const void *st
 
 /* The same, but starts with the function that has the given frame pointer. */
 i32 eer_trace_follow(const void *frame, void **out, i32 max, const void *stack_low, const void *stack_high);
+
+#ifdef _WIN32
+/* The same, but starts with the registers in a CONTEXT, whose place comes first. */
+i32 eer_trace_from(const void *context, void **out, i32 max, const void *stack_low, const void *stack_high);
+
+/* If this is set, the next trace of the thread starts with these registers. */
+extern _Thread_local const void *eer_trace_start;
+#endif
 
 typedef struct EerPlace {
     const char *file;      /* without its directory; NULL if the place is unknown */

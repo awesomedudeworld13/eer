@@ -3,7 +3,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Debug, Hash)]
@@ -52,6 +52,9 @@ const RUNTIME: &[(&str, &str)] = &[
     ("unicode.c", include_str!("../runtime/unicode.c")),
     ("unicode_data.h", include_str!("../runtime/unicode_data.h")),
     ("web.c", include_str!("../runtime/web.c")),
+    ("windows.c", include_str!("../runtime/windows.c")),
+    ("windows.h", include_str!("../runtime/windows.h")),
+    ("windows_web.c", include_str!("../runtime/windows_web.c")),
 ];
 
 fn hash(value: impl Hash) -> String {
@@ -64,15 +67,20 @@ fn hash(value: impl Hash) -> String {
 pub fn binary(code: &str, options: &Options) -> Result<PathBuf, String> {
     let cc = compiler()?;
     let cache = cache_dir()?;
-    let mut flags = flags(options);
+    let for_windows = makes_windows_programs(&cc);
+    let mut flags = flags(options, for_windows);
     if !is_clang(&cc) {
         // Otherwise gcc makes one out of equal functions or calls, and two out of one function,
         // and traces show that.
         let more = ["-fno-ipa-icf", "-fno-tree-tail-merge", "-fno-crossjumping", "-fno-partial-inlining"];
         flags.extend(more.map(String::from));
+        if for_windows {
+            // On Windows, gcc believes that the stack is aligned for vectors of 32 bytes, but it is not.
+            flags.push("-Wa,-muse-unaligned-vector-move".into());
+        }
     }
     let runtime_key = hash((RUNTIME, &cc, &flags));
-    let binary = cache.join(format!("{}.bin", hash((code, &runtime_key))));
+    let binary = cache.join(format!("{}.{}", hash((code, &runtime_key)), if for_windows { "exe" } else { "bin" }));
     if binary.exists() {
         return Ok(binary);
     }
@@ -112,7 +120,12 @@ pub fn binary(code: &str, options: &Options) -> Result<PathBuf, String> {
         // The code starts with the libraries that it needs.
         let comments = code.lines().take_while(|l| l.starts_with("// "));
         c.args(comments.filter_map(|l| l.strip_prefix("// library: ")).map(|l| format!("-l{l}")));
-        compile(c.args(["-pthread", "-lm", "-ldl", "-o"]).arg(out))
+        match for_windows {
+            // Without -static, programs would need some libraries of the C compiler to run.
+            true => c.args(["-static", "-lsynchronization", "-lwinmm", "-lshell32"]),
+            false => c.args(["-pthread", "-lm", "-ldl"]),
+        };
+        compile(c.arg("-o").arg(out))
     });
     for object in &objects {
         let _ = std::fs::remove_file(object);
@@ -140,7 +153,7 @@ fn in_parallel(count: usize, job: impl Fn(usize) -> Result<(), String> + Sync) -
     })
 }
 
-fn flags(options: &Options) -> Vec<String> {
+fn flags(options: &Options, for_windows: bool) -> Vec<String> {
     let mut flags: Vec<String> = [
         "-std=gnu11",
         "-w",
@@ -148,11 +161,8 @@ fn flags(options: &Options) -> Vec<String> {
         // this version of the debug information.
         "-g1",
         "-gdwarf-4",
-        "-fno-omit-frame-pointer",
         // A call at the end of a function stays a call, so endless recursion is noticed.
         "-fno-optimize-sibling-calls",
-        // Large variables cannot jump over the guard at the end of the stack.
-        "-fstack-clash-protection",
         // Whole numbers wrap around, and floating point follows the source exactly.
         "-fwrapv",
         "-ffp-contract=off",
@@ -163,10 +173,16 @@ fn flags(options: &Options) -> Vec<String> {
         "-fno-finite-loops",
         "-fno-math-errno",
         "-fno-trapping-math",
-        "-pthread",
     ]
     .map(String::from)
     .to_vec();
+    let more: &[&str] = match for_windows {
+        // Stack traces find the caller of a function in these tables.
+        true => &["-fasynchronous-unwind-tables", "-fomit-frame-pointer"],
+        // Large variables cannot jump over the guard at the end of the stack. On Windows, they never do.
+        false => &["-fno-omit-frame-pointer", "-fstack-clash-protection", "-pthread"],
+    };
+    flags.extend(more.iter().map(|f| f.to_string()));
     flags.push(format!("-O{}", options.level));
     if options.debug {
         flags.push("-DEER_DEBUG".into());
@@ -206,8 +222,14 @@ fn how_to_install() -> &'static str {
     ways.iter().find(|w| std::path::Path::new(w.0).exists()).map_or("Install one", |w| w.1)
 }
 
+/// Whether the programs of this C compiler are for Windows. It may run on another system.
+fn makes_windows_programs(cc: &str) -> bool {
+    let name = Path::new(cc).file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    cfg!(windows) || name.contains("mingw") || name.contains("windows")
+}
+
 fn is_clang(cc: &str) -> bool {
-    let macros = Command::new(cc).args(["-dM", "-E", "-xc", "/dev/null"]).output();
+    let macros = Command::new(cc).args(["-dM", "-E", "-xc", "-"]).stdin(Stdio::null()).output();
     macros.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("__clang__"))
 }
 
@@ -215,6 +237,7 @@ fn cache_dir() -> Result<PathBuf, String> {
     let var = |name| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
     let dir = var("EER_CACHE")
         .or_else(|| var("XDG_CACHE_HOME").map(|d| d.join("eer")))
+        .or_else(|| var("LOCALAPPDATA").filter(|_| cfg!(windows)).map(|d| d.join("eer").join("cache")))
         .or_else(|| var("HOME").map(|d| d.join(".cache/eer")))
         .unwrap_or_else(|| std::env::temp_dir().join("eer-cache"));
     std::fs::create_dir_all(&dir).map_err(|e| cannot_write(&dir, e))?;
@@ -267,7 +290,22 @@ fn compile(command: &mut Command) -> Result<(), String> {
     ))
 }
 
+/// Connects to the editor that watches a program.
+#[cfg(unix)]
+pub fn connect(path: &Path) -> std::io::Result<std::os::unix::net::UnixStream> {
+    std::os::unix::net::UnixStream::connect(path)
+}
+
+#[cfg(not(unix))]
+pub fn connect(_: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::other("the debugger does not work on Windows yet"))
+}
+
+#[cfg(not(unix))]
+pub fn pass_on(_: ()) {}
+
 /// Lets the program that runs next talk to the debugger.
+#[cfg(unix)]
 pub fn pass_on(connection: std::os::unix::net::UnixStream) {
     use std::os::fd::IntoRawFd;
     extern "C" {
@@ -292,7 +330,7 @@ pub fn execute(binary: &Path, args: &[String]) -> ExitCode {
     }
     #[cfg(not(unix))]
     match command.status() {
-        Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
         Err(e) => {
             eprintln!("error: cannot run `{}`: {e}", binary.display());
             ExitCode::FAILURE

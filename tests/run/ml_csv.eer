@@ -17,7 +17,7 @@ void main() {
         var rng = new Rng(3);
         for (int r = 0; r < rows; r++) {
             n[r] = rng.nextInt(2000) / 8.0 - 100;
-            exact[r] = rng.nextGaussian();
+            exact[r] = 6 * rng.nextDouble() - 3;
             csv.append(n[r]).append(r == 3100 ? ",none," : "," + r % 9 + ",").append("t" + r * 7 % 1000).append(", ").append(exact[r]).append(" ,");
             String word = few[quoted ? r % 5 : r % 2 * 4];
             csv.append(quoted ? "\"" + word.replace("\"", "\"\"") + "\"" : word).append(r % 3 == 0 ? ",yes" : ",no");
@@ -53,7 +53,7 @@ void main() {
 
     // The same from a file, with and without a line break at the end.
     CsvReader.partSize = 4;
-    String path = "/tmp/eer-ml-csv-" + System.nanoTime() + ".csv";
+    String path = System.getProperty("java.io.tmpdir") + "/eer-ml-csv-" + System.nanoTime() + ".csv";
     for (String text : List.of("a,b\n1,2\n3,x", "a,b\n1,2\n3,x\n", "\uFEFFa,b\r1,2\r\r3,x\r", "a\n", "a,b\n,\n")) {
         writeFile(path, text);
         Dataset d = Dataset.load(path);

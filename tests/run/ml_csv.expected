@@ -1,4 +1,4 @@
-4000 rows, 5 columns, -7555106939167097310 [no, yes] [red, ä]
+4000 rows, 5 columns, 8759552201489481369 [no, yes] [red, ä]
 1073741824 bytes for a thread: 0 wrong
 record 2043 has 2 cells, the header has 6
 32768 bytes for a thread: 0 wrong
@@ -7,7 +7,7 @@ record 2043 has 2 cells, the header has 6
 record 2043 has 2 cells, the header has 6
 1 bytes for a thread: 0 wrong
 record 2043 has 2 cells, the header has 6
-4000 rows, 5 columns, 3757935324787588642 [no, yes] [a "b", c, red, two
+4000 rows, 5 columns, 1625850391734615705 [no, yes] [a "b", c, red, two
 lines, ä]
 1073741824 bytes for a thread: 0 wrong
 record 2043 has 2 cells, the header has 6

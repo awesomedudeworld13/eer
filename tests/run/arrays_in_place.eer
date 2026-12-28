@@ -53,7 +53,7 @@ struct Registers {
 
 struct tm_like { int parts[9]; long offset; byte* zone; }
 @Symbol("strlen") native unsafe ulong length(byte* text);
-@Symbol("gmtime_r") native unsafe void* split(long* time, tm_like* result);
+@Symbol("memcpy") native unsafe void* split(tm_like* result, int* values, long size);
 
 int counter = 0;
 int next() { return counter++; }
@@ -131,9 +131,9 @@ void main() {
         int* p = &table[0][0];
         p[3] = 44;
         print(table[1][1]);
-        long time = 86400L * 365;
+        int time[9] = {0, 0, 0, 1, 0, 71, 5, 0, 0};
         tm_like t = new tm_like();
-        split(&time, &t);
+        split(&t, &time[0], 9 * sizeof(int));
         print(t.parts[5], t.parts[7], t.parts.clone());
         Registers* r = (Registers*) Memory.allocate(sizeof(Registers));
         for (int i = 0; i < r.data.length; i++) r.data[i] = (uint) (i * i);

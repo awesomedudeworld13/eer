@@ -6,7 +6,73 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+static EerString *text_from_c(const char *text) { return eer_string_checked(text, (i32) strlen(text)); }
+
+#ifdef _WIN32
+#include <io.h>
+#include <direct.h>
+
+/* Files have names in UTF-16, and lines end as the program wants it. */
+#define O_CLOEXEC (O_BINARY | O_NOINHERIT)
+#define USE_PATH(result, path, call) __extension__({ \
+        wchar_t *p = os_wide((const char *) (path)->data); \
+        result r_ = call; \
+        free(p); \
+        r_; \
+    })
+#define open(path, flags, mode) USE_PATH(int, path, _wopen(p, flags, _S_IREAD | _S_IWRITE))
+#define stat_path(path, out) USE_PATH(int, path, _wstat64(p, out))
+#define mkdir(path, mode) USE_PATH(int, path, _wmkdir(p))
+#define FileInfo struct _stat64
+#define path_text(s) (s)
+
+static int remove_path(EerString *path) {
+    return USE_PATH(int, path, _wremove(p) && (errno != EACCES || _wrmdir(p)) ? -1 : 0);
+}
+
+/* Unlike `rename`, this replaces a file that has the new name. */
+static int rename_path(EerString *from, EerString *to) {
+    wchar_t *target = os_wide((const char *) to->data);
+    bool done = USE_PATH(bool, from, MoveFileExW(p, target, MOVEFILE_REPLACE_EXISTING));
+    DWORD error = GetLastError();
+    free(target);
+    if (!done) errno = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? ENOENT : EACCES;
+    return done ? 0 : -1;
+}
+
+#define DIR _WDIR
+#define dirent _wdirent
+#define opendir(path) USE_PATH(_WDIR *, path, _wopendir(p))
+#define readdir _wreaddir
+#define closedir _wclosedir
+#define IS_NAME(entry, text) (!wcscmp((entry)->d_name, L##text))
+static EerString *entry_name(const struct dirent *e) {
+    char *name = os_narrow(e->d_name);
+    EerString *text = text_from_c(name ? name : "");
+    free(name);
+    return text;
+}
+
+/* With `/`, which Windows understands as well. */
+static char *current_folder(char *text, size_t size) {
+    wchar_t *wide = _wgetcwd(NULL, 0);
+    char *narrow = wide ? os_narrow(wide) : NULL;
+    bool fits = narrow && strlen(narrow) < size;
+    if (fits) for (char *c = strcpy(text, narrow); *c; c++) if (*c == '\\') *c = '/';
+    free(wide);
+    free(narrow);
+    return fits ? text : NULL;
+}
+#else
 static const char *path_text(const EerString *s) { return (const char *) s->data; }
+#define FileInfo struct stat
+#define stat_path stat
+#define remove_path(path) remove(path_text(path))
+#define rename_path(from, to) rename(path_text(from), path_text(to))
+#define IS_NAME(entry, text) (!strcmp((entry)->d_name, text))
+#define entry_name(entry) text_from_c((entry)->d_name)
+#define current_folder getcwd
+#endif
 
 i32 eer_Disk_open(EerString *path, i32 how) {
     static const int flags[] = {
@@ -16,7 +82,60 @@ i32 eer_Disk_open(EerString *path, i32 how) {
     return file < 0 ? -errno : file;
 }
 
+#ifdef _WIN32
+#include <ntsecapi.h>
+
+bool eer_Disk_isWindows(void) { return true; }
+
+void eer_Disk_random(void *bytes) {
+    if (!RtlGenRandom(EER_DATA(bytes), (ULONG) EER_LENGTH(bytes))) abort();
+}
+
+/* What is typed on a console can have any characters only if it is read as UTF-16. */
+static i32 read_console(HANDLE console, char *to, i32 count) {
+    static char text[4096];
+    static i32 at, size;
+    static SRWLOCK lock = SRWLOCK_INIT;
+    AcquireSRWLockExclusive(&lock);
+    if (at == size) {
+        wchar_t wide[1024];
+        DWORD n = 0;
+        at = size = 0;
+        bool ok = ReadConsoleW(console, wide, 1023, &n, NULL);
+        if (ok && n && IS_HIGH_SURROGATE(wide[n - 1])) {
+            DWORD more = 0;
+            ok = ReadConsoleW(console, wide + n, 1, &more, NULL);
+            n += more;
+        }
+        /* Ctrl+Z at the start of a line is the end of the input. */
+        if (ok && n && wide[0] != 26) size = WideCharToMultiByte(CP_UTF8, 0, wide, (int) n, text, sizeof text, NULL, NULL);
+    }
+    i32 n = count < size - at ? count : size - at;
+    memcpy(to, text + at, (size_t) n);
+    at += n;
+    ReleaseSRWLockExclusive(&lock);
+    return n;
+}
+#else
+#include <sys/random.h>
+
+bool eer_Disk_isWindows(void) { return false; }
+
+void eer_Disk_random(void *bytes) {
+    for (i32 at = 0, size = EER_LENGTH(bytes); at < size;) {
+        ssize_t n = getrandom((char *) EER_DATA(bytes) + at, (size_t) (size - at), 0);
+        if (n > 0) at += (i32) n;
+        else if (errno != EINTR) abort();
+    }
+}
+#endif
+
 i32 eer_Disk_read(i32 file, void *bytes, i32 from, i32 count) {
+#ifdef _WIN32
+    DWORD mode;
+    HANDLE console = file == 0 ? GetStdHandle(STD_INPUT_HANDLE) : NULL;
+    if (file == 0 && GetConsoleMode(console, &mode)) return read_console(console, (char *) EER_DATA(bytes) + from, count);
+#endif
     ssize_t n;
     do n = read(file, (char *) EER_DATA(bytes) + from, (size_t) count);
     while (n < 0 && errno == EINTR);
@@ -38,24 +157,22 @@ i32 eer_Disk_write(i32 file, void *bytes, i32 from, i32 count) {
 i32 eer_Disk_close(i32 file) { return close(file) ? -errno : 0; }
 
 i32 eer_Disk_kind(EerString *path) {
-    struct stat s;
-    if (stat(path_text(path), &s)) return 0;
+    FileInfo s;
+    if (stat_path(path_text(path), &s)) return 0;
     return S_ISREG(s.st_mode) ? 1 : S_ISDIR(s.st_mode) ? 2 : 3;
 }
 i64 eer_Disk_size(EerString *path) {
-    struct stat s;
-    return stat(path_text(path), &s) ? -errno : s.st_size;
+    FileInfo s;
+    return stat_path(path_text(path), &s) ? -errno : s.st_size;
 }
 i64 eer_Disk_modified(EerString *path) {
-    struct stat s;
-    return stat(path_text(path), &s) ? 0 : s.st_mtime * 1000ll;
+    FileInfo s;
+    return stat_path(path_text(path), &s) ? 0 : s.st_mtime * 1000ll;
 }
 
-i32 eer_Disk_remove(EerString *path) { return remove(path_text(path)) ? -errno : 0; }
+i32 eer_Disk_remove(EerString *path) { return remove_path(path) ? -errno : 0; }
 i32 eer_Disk_makeDirectory(EerString *path) { return mkdir(path_text(path), 0777) ? -errno : 0; }
-i32 eer_Disk_rename(EerString *from, EerString *to) { return rename(path_text(from), path_text(to)) ? -errno : 0; }
-
-static EerString *text_from_c(const char *text) { return eer_string_checked(text, (i32) strlen(text)); }
+i32 eer_Disk_rename(EerString *from, EerString *to) { return rename_path(from, to) ? -errno : 0; }
 
 /* Puts the names in a directory into an array, as far as it has room, and counts them. */
 i32 eer_Disk_list(EerString *path, void *names) {
@@ -63,8 +180,8 @@ i32 eer_Disk_list(EerString *path, void *names) {
     if (!dir) return -errno;
     i32 count = 0, room = EER_LENGTH(names);
     for (struct dirent *e; (e = readdir(dir));) {
-        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
-        if (count < room) EER_AT(ref, names, count) = text_from_c(e->d_name);
+        if (IS_NAME(e, ".") || IS_NAME(e, "..")) continue;
+        if (count < room) EER_AT(ref, names, count) = entry_name(e);
         count++;
     }
     closedir(dir);
@@ -75,5 +192,5 @@ EerString *eer_Disk_reason(i32 error) { return text_from_c(strerror(-error)); }
 
 EerString *eer_Disk_current(void) {
     char text[4096];
-    return text_from_c(getcwd(text, sizeof text) ? text : ".");
+    return text_from_c(current_folder(text, sizeof text) ? text : ".");
 }

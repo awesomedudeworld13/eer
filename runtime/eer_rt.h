@@ -181,7 +181,9 @@ bool eer_is_terminal(i32 file);
 /* ----- failures ----- */
 
 /* A `try` that is running. The registers say where to go on if something is thrown. */
-#if defined(__x86_64__) && !defined(_WIN32)
+#if defined(__x86_64__) && defined(_WIN32)
+typedef void *EerRegisters[30];
+#elif defined(__x86_64__)
 typedef void *EerRegisters[8];
 #elif defined(__aarch64__)
 typedef void *EerRegisters[21];
@@ -412,6 +414,8 @@ i32 eer_Disk_read(i32 file, void *bytes, i32 from, i32 count);
 i32 eer_Disk_write(i32 file, void *bytes, i32 from, i32 count);
 i32 eer_Disk_close(i32 file);
 i32 eer_Disk_kind(EerString *path);
+bool eer_Disk_isWindows(void);
+void eer_Disk_random(void *bytes);
 i64 eer_Disk_size(EerString *path);
 i64 eer_Disk_modified(EerString *path);
 i32 eer_Disk_remove(EerString *path);

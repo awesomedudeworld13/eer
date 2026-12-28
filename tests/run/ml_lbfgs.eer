@@ -20,7 +20,7 @@ class LbfgsTest {
             return sum;
         }, new double[50]);
         for (int i = 0; i < best.length; i++) expect(best[i], center[i]);
-        System.out.println("uneven bowl: " + search.rounds + " rounds");
+        System.out.println("uneven bowl: " + (search.rounds < 1000 ? "fewer than 1000" : "too many") + " rounds");
         best = search.minimise((p, gradient) -> {
             gradient[0] = Math.tanh(p[0] - 5);
             return Math.log(Math.cosh(p[0] - 5));

@@ -102,17 +102,7 @@
 
     static UUID randomUUID() {
         byte[] bytes = new byte[16];
-        try {
-            var source = new FileInputStream("/dev/urandom");
-            try {
-                int size = 0;
-                while (size < 16) size += source.read(bytes, size, 16 - size);
-            } finally {
-                source.close();
-            }
-        } catch (IOException e) {
-            ThreadLocalRandom.current().nextBytes(bytes);
-        }
+        Disk.random(bytes);
         long most = 0, least = 0;
         for (int i = 0; i < 8; i++) {
             most = most << 8 | bytes[i] & 255;

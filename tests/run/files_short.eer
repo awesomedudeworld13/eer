@@ -1,6 +1,6 @@
 // Files with one call each.
 void main() {
-    String dir = "/tmp/eer-files-short-" + System.nanoTime();
+    String dir = System.getProperty("java.io.tmpdir") + "/eer-files-short-" + System.nanoTime();
     Files.createDirectories(Path.of(dir));
     String notes = dir + "/notes.txt";
     print(fileExists(notes));
