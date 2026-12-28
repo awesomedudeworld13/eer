@@ -8,7 +8,7 @@ const { runTests } = require('@vscode/test-electron');
 
 async function main() {
     const root = path.join(__dirname, '../../..');
-    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'eer code ')); // with spaces
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), process.platform === 'win32' ? 'eer-code-' : 'eer code ')); // with spaces, but not on Windows, where runTests cannot pass them on
     const files = {
         'main.eer': 'void main() {\n    var dog = new Dog("Rex");\n    print(dog.speak());\n    writeFile("ran.txt", dog.speak());\n}\n',
         'Dog.eer': 'class Dog {\n    String name;\n    Dog(String name) { this.name = name; }\n    String speak() { return name + "!"; }\n}\n',

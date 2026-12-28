@@ -185,7 +185,7 @@ const steps = {
         const ended = new Promise(done => vscode.tasks.onDidEndTaskProcess(e => done(e.exitCode)));
         await vscode.commands.executeCommand('eer.build');
         assert.strictEqual(await ended, 0);
-        assert(fs.existsSync(at('main').fsPath));
+        assert(fs.existsSync(at(process.platform === 'win32' ? 'main.exe' : 'main').fsPath));
     },
 };
 

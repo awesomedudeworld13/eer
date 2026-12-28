@@ -243,6 +243,18 @@ static void unlock(_Atomic u32 *l) {
     if (atomic_exchange(l, 0) == 2) os_wake(l, 1);
 }
 
+/* The same for the time while other threads stand still. For the reason above `gates`, this must not
+ * use `os_wait` and `os_wake` on Windows. These locks are only held for a moment, so trying is enough. */
+#ifdef _WIN32
+static void lock_inside(_Atomic u32 *l) {
+    for (u32 tries = 0; atomic_exchange(l, 1) != 0; tries++) os_pause(tries);
+}
+static void unlock_inside(_Atomic u32 *l) { atomic_store(l, 0); }
+#else
+#define lock_inside lock
+#define unlock_inside unlock
+#endif
+
 /* ----- checks ----- */
 
 /* With -DEER_GC_DEBUG, free memory is filled with a pattern, and the collector checks its own work.
@@ -561,7 +573,7 @@ static struct {
 
 static void share_work(Marker *m) {
     if (atomic_load(&shared.count) > 0) return;
-    lock(&shared.lock);
+    lock_inside(&shared.lock);
     if (shared.count == 0) { /* still */
         size_t n = (size_t) (m->top - m->bottom) / 2, max = sizeof shared.entry / sizeof *shared.entry;
         if (n > max) n = max;
@@ -570,7 +582,7 @@ static void share_work(Marker *m) {
         m->bottom += n;
         shared.count = (u32) n;
     }
-    unlock(&shared.lock);
+    unlock_inside(&shared.lock);
 }
 
 /* Waits until there is something to do. Returns false if nobody has any work left. */
@@ -579,13 +591,13 @@ static bool get_work(Marker *m) {
     atomic_fetch_add(&shared.idle, 1);
     for (u32 tries = 0;; tries++) {
         if (atomic_load(&shared.count) > 0) {
-            lock(&shared.lock);
+            lock_inside(&shared.lock);
             u32 count = shared.count, idle = shared.idle, n = (count + idle - 1) / idle;
             memcpy(m->top, &shared.entry[count - n], n * sizeof *shared.entry);
             m->top += n;
             shared.count = count - n;
             if (n > 0) shared.idle--;
-            unlock(&shared.lock);
+            unlock_inside(&shared.lock);
             if (n > 0) return true;
         }
         if (atomic_load(&shared.idle) == atomic_load(&shared.markers) && atomic_load(&shared.count) == 0) return false;
