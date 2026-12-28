@@ -47,6 +47,8 @@ void main() {
     print(fetch(server + "/echo", method = "delete").text());
     print(fetch(server + "/echo", body = "x", method = "PUT", headers = Map.of("X-Key", "secret", "X-None", "")).text());
     print(fetch(server + "/echo", body = "x", method = "GET").text());
+    print(fetch(server + "/echo", headers = Map.of("X-Key", "schön", "Expect", "", "Accept", "text/plain")).text());
+    print(fetch(server.replace("//", "//me:secret@") + "/echo").url.replace(server, "SERVER"), fetch(server + "/schön").status);
     print(fetch(server + "/players", new Player("Cy")).status);
     Player sent = fromJson(fetch(server + "/players", new Player("Cy", 9)));
     print(sent);

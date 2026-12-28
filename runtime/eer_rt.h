@@ -443,6 +443,7 @@ i32 eer_Sockets_read(i32 s, void *bytes, i32 from, i32 count);
 i32 eer_Sockets_write(i32 s, void *bytes, i32 from, i32 count);
 bool eer_Sockets_isLater(i32 error);
 void eer_Sockets_finish(i32 s);
+void eer_Sockets_close(i32 s);
 i32 eer_Sockets_poller(void);
 i32 eer_Sockets_bell(void);
 void eer_Sockets_ring(i32 bell);

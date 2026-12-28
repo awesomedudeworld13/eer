@@ -9,6 +9,8 @@ final class Sockets {
     static native boolean isLater(int error);
     /// Says that nothing more will be written.
     static native void finish(int socket);
+    /// Also closes a poller and a bell.
+    static native void close(int socket);
     static native int poller();
     static native int bell();
     static native void ring(int bell);
@@ -582,10 +584,12 @@ final class Connection {
         if (routes.isEmpty()) throw new IllegalStateException("the server has no answers yet; add one with get(\"/\", request -> ...)");
         int socket = Sockets.listen(host, wantedPort);
         if (socket < 0) {
-            String why = Disk.reason(socket);
-            if (why.equals("Address already in use")) why = "another program uses it already";
-            if (why.equals("Permission denied")) why = "ports below 1024 are only for administrators";
-            if (why.equals("Cannot assign requested address")) why = "this computer has no such address";
+            String why = switch (Disk.reason(socket)) {
+                case "Address already in use" -> "another program uses it already";
+                case "Permission denied" -> Disk.isWindows() ? "another program or Windows itself has reserved it" : "ports below 1024 are only for administrators";
+                case "Cannot assign requested address" -> "this computer has no such address";
+                default -> Disk.reason(socket);
+            };
             throw new WebException("cannot serve on port " + wantedPort + " of " + host + ": " + why);
         }
         realPort = Sockets.port(socket);
@@ -668,9 +672,9 @@ final class Connection {
             synchronized (connections) {
                 for (Connection c : new ArrayList<>(connections.values())) close(c);
             }
-            Disk.close(this.listener);
-            Disk.close(poller);
-            Disk.close(this.bell);
+            Sockets.close(this.listener);
+            Sockets.close(poller);
+            Sockets.close(this.bell);
             this.listener = -1;
         }
     }
@@ -692,7 +696,7 @@ final class Connection {
 
     private void close(Connection c) {
         connections.remove(c.socket);
-        Disk.close(c.socket);
+        Sockets.close(c.socket);
     }
 
     private void clean() {

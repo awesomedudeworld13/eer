@@ -69,6 +69,9 @@ bool eer_Sockets_isLater(i32 error) { return error == -EAGAIN || error == -EWOUL
 
 void eer_Sockets_finish(i32 s) { shutdown(s, SHUT_WR); }
 
+/* Also for what `poller` and `bell` return. */
+void eer_Sockets_close(i32 s) { close(s); }
+
 /* ----- waiting for many at once ----- */
 
 i32 eer_Sockets_poller(void) {

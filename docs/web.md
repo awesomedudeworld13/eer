@@ -95,4 +95,6 @@ print(sizes);
 
 ## What it needs
 
-Encryption is done by [libcurl](https://curl.se/libcurl/), which nearly every Linux computer has. It is loaded when the first request is made. Without it, `fetch` says how to install it, and everything else works as before. The usual variables `https_proxy` and `no_proxy` count here, too.
+On Windows, nothing: the system itself makes the requests. It also knows which certificates to trust, and uses the proxy of its settings, unless `https_proxy` or `http_proxy` is set.
+
+On Linux, encryption is done by [libcurl](https://curl.se/libcurl/), which nearly every Linux computer has. It is loaded when the first request is made. Without it, `fetch` says how to install it, and everything else works as before. The usual variables `https_proxy` and `no_proxy` count here, too.

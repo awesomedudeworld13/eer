@@ -58,7 +58,7 @@ final class Web {
         String server = url.replaceFirst("^[a-zA-Z]+://", "").split("[/?#]", 2)[0].replaceFirst("^.*@", "");
         if (error == 1 && url.matches("(?i)https?://.+")) return server + ": it sends us to an address that is not on the web";
         return switch (error) {
-            case -1 -> "web requests need libcurl, which this computer does not have; on Debian or Ubuntu: apt install libcurl4";
+            case -1 -> Disk.isWindows() ? "this Windows lacks winhttp.dll, which web requests need" : "web requests need libcurl, which this computer does not have; on Debian or Ubuntu: apt install libcurl4";
             case 1, 3 -> "\"" + url + "\" is no address like https://example.com/page";
             case 6 -> "there is no server called " + server;
             case 7 -> "cannot connect to " + server;

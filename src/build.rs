@@ -55,6 +55,7 @@ const RUNTIME: &[(&str, &str)] = &[
     ("windows.c", include_str!("../runtime/windows.c")),
     ("windows.h", include_str!("../runtime/windows.h")),
     ("windows_web.c", include_str!("../runtime/windows_web.c")),
+    ("windows_sockets.c", include_str!("../runtime/windows_sockets.c")),
 ];
 
 fn hash(value: impl Hash) -> String {

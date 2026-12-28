@@ -1,14 +1,48 @@
 /* Web requests: class Web of the standard library.
  *
- * libcurl does the work, because encryption is nothing to write again. It is only loaded when a program
+ * `run_request` does the work: with libcurl here, and in windows_web.c with what Windows has. */
+#include "internal.h"
+#include <limits.h>
+#include <stdlib.h>
+
+typedef struct Bytes {
+    char *data;
+    size_t size, room;
+} Bytes;
+
+typedef struct Answer {
+    Bytes parts[4]; /* the body, the headers, the final address, and what went wrong */
+    i32 error;      /* 0, a number of libcurl, or -1 without the library */
+    i32 status;
+#ifdef _WIN32
+    char *reading;  /* where the next part of the body goes */
+#endif
+} Answer;
+
+static bool add_bytes(Bytes *to, const char *from, size_t count) {
+    if (count > (size_t) INT_MAX - 64 - to->size) return false; /* no array could hold it */
+    if (to->size + count > to->room) {
+        size_t room = to->room * 2 > to->size + count ? to->room * 2 : to->size + count + 256;
+        char *data = realloc(to->data, room);
+        if (!data) return false;
+        to->data = data;
+        to->room = room;
+    }
+    memcpy(to->data + to->size, from, count);
+    to->size += count;
+    return true;
+}
+
+#ifdef _WIN32
+#include "windows_web.c"
+#else
+
+/* libcurl does the work, because encryption is nothing to write again. It is only loaded when a program
  * asks for a page, so others do not need it, and compiling needs no header files. That is why its
  * constants are repeated here; they never change. */
-#include "internal.h"
 #include <dlfcn.h>
-#include <limits.h>
 #include <pthread.h>
 #include <signal.h>
-#include <stdlib.h>
 
 enum {
     CURL_WRITEDATA = 10001, CURL_URL = 10002, CURL_ERRORBUFFER = 10010, CURL_POSTFIELDS = 10015,
@@ -76,31 +110,6 @@ static void give_handle(void *handle) {
 
 /* ----- requests ----- */
 
-typedef struct Bytes {
-    char *data;
-    size_t size, room;
-} Bytes;
-
-typedef struct Answer {
-    Bytes parts[4]; /* the body, the headers, the final address, and what went wrong */
-    i32 error;      /* 0, a number of libcurl, or -1 without the library */
-    i32 status;
-} Answer;
-
-static bool add_bytes(Bytes *to, const char *from, size_t count) {
-    if (count > (size_t) INT_MAX - 64 - to->size) return false; /* no array could hold it */
-    if (to->size + count > to->room) {
-        size_t room = to->room * 2 > to->size + count ? to->room * 2 : to->size + count + 256;
-        char *data = realloc(to->data, room);
-        if (!data) return false;
-        to->data = data;
-        to->room = room;
-    }
-    memcpy(to->data + to->size, from, count);
-    to->size += count;
-    return true;
-}
-
 static size_t on_body(char *data, size_t one, size_t count, void *answer) {
     return add_bytes(&((Answer *) answer)->parts[0], data, one * count) ? one * count : 0;
 }
@@ -140,6 +149,12 @@ static int perform_quietly(void *c) {
 }
 
 static void run_request(Answer *a, const char *url, const char *method, const char *headers, const void *body, i32 timeout) {
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, load_curl);
+    if (!curl.is_there) {
+        a->error = -1;
+        return;
+    }
     void *c = take_handle();
     if (!c) {
         a->error = CURL_NO_MEMORY;
@@ -191,17 +206,15 @@ static void run_request(Answer *a, const char *url, const char *method, const ch
     curl.free_all(list);
 }
 
+#endif
+
+/* ----- for class Web ----- */
+
 /* Returns an `Answer`, which has to be given to `free`. */
 i64 eer_Web_send(EerString *url, EerString *method, EerString *headers, void *body, bool has_body, i32 timeout) {
-    static pthread_once_t once = PTHREAD_ONCE_INIT;
-    pthread_once(&once, load_curl);
     Answer *a = calloc(1, sizeof *a);
     if (!a) return 0;
-    if (curl.is_there) {
-        run_request(a, (const char *) url->data, (const char *) method->data, (const char *) headers->data, has_body ? body : NULL, timeout);
-    } else {
-        a->error = -1;
-    }
+    run_request(a, (const char *) url->data, (const char *) method->data, (const char *) headers->data, has_body ? body : NULL, timeout);
     return (i64) (intptr_t) a;
 }
 

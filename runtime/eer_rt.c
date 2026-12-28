@@ -29,10 +29,10 @@
 #include "files.c"
 #include "hardware.c"
 #include "threads.c"
-#ifdef _WIN32
-#include "windows_web.c"
-#else
 #include "web.c"
+#ifdef _WIN32
+#include "windows_sockets.c"
+#else
 #include "sockets.c"
 #endif
 

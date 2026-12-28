@@ -23,6 +23,8 @@ POST /echo [] ["content-type: application/x-www-form-urlencoded"] a=1
 DELETE /echo [] [] 
 PUT /echo [] ["content-type: text/plain; charset=utf-8", "x-key: secret", "x-none: "] x
 GET /echo [] ["content-type: text/plain; charset=utf-8"] x
+GET /echo [] ["x-key: schön"] 
+SERVER/echo 404
 201
 Player[name=Cy, score=9]
 --- the answer

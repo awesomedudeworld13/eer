@@ -223,7 +223,14 @@ i32 eer_Disk_list(EerString *path, void *names) {
     return count;
 }
 
-EerString *eer_Disk_reason(i32 error) { return text_from_c(strerror(-error)); }
+EerString *eer_Disk_reason(i32 error) {
+#ifdef _WIN32
+    /* Its C library has no words for these, or others. */
+    if (error == -EADDRINUSE) return text_from_c("Address already in use");
+    if (error == -EADDRNOTAVAIL) return text_from_c("Cannot assign requested address");
+#endif
+    return text_from_c(strerror(-error));
+}
 
 EerString *eer_Disk_current(void) {
     char text[4096];

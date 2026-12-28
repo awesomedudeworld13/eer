@@ -21,7 +21,6 @@ use std::sync::Mutex;
 
 #[path = "support/server.rs"]
 mod server;
-#[cfg(unix)]
 #[path = "support/raw.rs"]
 mod raw;
 
@@ -149,18 +148,10 @@ fn transcript(file: &Path) -> String {
 
 #[test]
 fn programs() {
-    let mut files = files(&root().join("tests/run"), "eer");
-    files.retain(|f| !uses_web(&std::fs::read_to_string(f).unwrap()));
-    check_all(files, transcript);
-}
-
-/// Whether a program needs what does not work on Windows yet.
-fn uses_web(code: &str) -> bool {
-    cfg!(windows) && ["fetch(", "HttpClient", "WebServer(", "WebRequest(", "serve(", "download("].iter().any(|w| code.contains(w))
+    check_all(files(&root().join("tests/run"), "eer"), transcript);
 }
 
 /// A web server has to put up with everything.
-#[cfg(unix)]
 #[test]
 fn raw_requests() {
     raw::check(&root());
@@ -719,7 +710,7 @@ fn guides_and_examples() {
         let code = std::fs::read_to_string(file).unwrap();
         // Such a server would run forever. The judge that some programs talk to is not here.
         let is_endless = code.contains(" serve(") || code.contains("WebServer(") && !code.contains(".stop()");
-        let only_check = is_endless || uses_web(&code) || code.contains("(asks the judge while it runs)");
+        let only_check = is_endless || code.contains("(asks the judge while it runs)");
         let output = eer(&[if only_check { "check" } else { "run" }], file);
         if output.code != Some(0) {
             return Some(format!("{}\n{}{}", file.display(), output.stdout, output.stderr));
