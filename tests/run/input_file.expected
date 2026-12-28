@@ -1,0 +1,22 @@
+Typed: 3 numbers
+1 60
+-7 ünï　wörd 2.5
+[1, 2, 3] [1.5, 2.0]
+still here
+3 numbers
+[10 20	30]
+[]
+[  -7 ünï　wörd 2.5]
+[1, 2,3]
+[1.5 2]
+[last 😀 line]
+...-a has ended, but expected a whole number
+5 4
+expected a whole number but got "four" in line 2 of ...-b
+expected a whole number but got "9999999999" in line 3 of ...-b
+-9223372036854775808 [1, 2]
+expected whole numbers but got "1 2 x" in line 5 of ...-b
+java.io.FileNotFoundException: no/such/file (No such file or directory)
+42 end
+true 0 null
+3

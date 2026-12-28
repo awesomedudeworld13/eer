@@ -1,73 +1,240 @@
 // What `input()` reads: the compiler picks the method that gives the type that is needed.
 
-final class Input {
-    @Separate private static final Reader in = new InputStreamReader(System.in);
-    /// The next character, -1 at the end, or -2 if it was not read yet.
-    @Separate private static int ahead = -2;
+/// Where `input()` reads from. At first, that is what the user types.
+@Package("eer") final class input {
+    /// From now on, `input()` reads this file, from its start. It asks no questions then.
+    static void readFile(String path) { Input.open(path); }
+    static void readFile(Path path) { Input.open(path.toString()); }
+    /// From now on, `input()` reads what the user types again.
+    static void readKeyboard() { Input.open(null); }
+}
 
-    @Symbol("eer_is_terminal") private static native boolean isTerminal(int file);
+/// The bytes that were read, but not used yet.
+final class InputBytes {
+    private final InputStream in;
+    /// The file, or `null` for the keyboard.
+    final String path;
+    private byte[] bytes = new byte[1 << 16];
+    private int at, end;
+    /// The line in which the last word or line began.
+    int line = 1;
+    private int linesBefore;
+    /// How many bytes the character has that `peek` returned.
+    private int size;
+    private boolean hasEnded;
 
-    private static int peek() {
-        if (ahead == -2) ahead = in.read();
-        return ahead;
+    InputBytes(InputStream in, String path) {
+        this.in = in;
+        this.path = path;
+        // Some editors on Windows put this in front of a text.
+        if (path != null && peek(0) == 0xFEFF) next();
     }
-    private static int next() {
-        int c = peek();
-        if (c >= 0) ahead = -2;
+
+    /// Makes sure that there are `count` bytes, unless the input ends before that.
+    private boolean fill(int count) {
+        while (end - at < count) {
+            if (hasEnded) return false;
+            if (at > 0) {
+                System.arraycopy(bytes, at, bytes, 0, end - at);
+                end -= at;
+                at = 0;
+            }
+            if (end == bytes.length) bytes = Arrays.copyOf(bytes, end * 2);
+            int more = in.read(bytes, end, bytes.length - end);
+            if (more <= 0) {
+                close();
+                return false;
+            }
+            end += more;
+        }
+        return true;
+    }
+    void close() {
+        if (path == null) return;      // someone at the keyboard can go on after an end
+        hasEnded = true;
+        in.close();
+    }
+
+    private static boolean isSpace(int c) {
+        return c < 128 ? c == ' ' || c >= 9 && c <= 13 || c >= 28 && c <= 31 : Character.isWhitespace(c);
+    }
+    /// The character that begins `skipped` bytes later, or -1 at the end.
+    private int peek(int skipped) {
+        if (!fill(skipped + 1)) return -1;
+        int first = bytes[at + skipped];
+        size = 1;
+        if (first >= 0) return first;
+        first &= 255;
+        int count = first >= 0xF0 ? 4 : first >= 0xE0 ? 3 : first >= 0xC0 ? 2 : 1;
+        fill(skipped + count);
+        count = Math.min(count, end - at - skipped);
+        String c = new String(bytes, at + skipped, count);
+        if (c.length() > 1) return 0xFFFD;
+        size = count;
+        return c.charAt(0);
+    }
+    /// The next character, or -1 at the end.
+    int next() {
+        int c = peek(0);
+        if (c == '\n') linesBefore++;
+        if (c >= 0) at += size;
         return c;
+    }
+    void skipSpaces() {
+        while (isSpace(peek(0))) next();
+        line = linesBefore + 1;
+    }
+    /// Skips what separates words within a line, and then the end of the line. If a word was the last
+    /// one of its line, the next line comes next, so reading a number and then a line gives what one expects.
+    void finishWord() {
+        while (true) {
+            int c = peek(0);
+            if (!isSpace(c)) return;
+            next();
+            if (c == '\n') return;
+        }
     }
 
     /// The rest of the line, or `null` at the end.
-    private static String line() {
-        if (peek() < 0) return null;
-        var text = new StringBuilder();
-        while (peek() >= 0 && peek() != '\n') text.append((char) next());
-        next();
-        int size = text.length();
-        if (size > 0 && text.charAt(size - 1) == '\r') text.setLength(size - 1);
-        return text.toString();
+    String line() {
+        if (!fill(1)) return null;
+        line = linesBefore + 1;
+        int count = 0;
+        while (true) {
+            while (at + count < end && bytes[at + count] != '\n') count++;
+            if (at + count < end || !fill(count + 1)) break;
+        }
+        int length = count > 0 && bytes[at + count - 1] == '\r' ? count - 1 : count;
+        String text = new String(bytes, at, length);
+        at += count;
+        if (at < end) next();
+        return text;
     }
-    /// Skips what separates words within a line.
-    private static void skipBlanks() {
-        while (peek() >= 0 && peek() != '\n' && Character.isWhitespace((char) peek())) next();
-    }
-    /// The next word, or `null` at the end. If it was the last one of its line, the next line
-    /// comes next, so reading a number and then a line gives what one expects.
-    private static String word() {
-        while (peek() >= 0 && Character.isWhitespace((char) peek())) next();
-        if (peek() < 0) return null;
-        var text = new StringBuilder();
-        while (peek() >= 0 && !Character.isWhitespace((char) peek())) text.append((char) next());
-        skipBlanks();
-        if (peek() == '\n') next();
-        return text.toString();
+    /// The next word, or `null` at the end.
+    String word() {
+        skipSpaces();
+        if (!fill(1)) return null;
+        int count = 0;
+        while (true) {
+            while (at + count < end && bytes[at + count] > ' ') count++;
+            int c = peek(count);
+            if (c < 0 || isSpace(c)) break;
+            count += size;
+        }
+        String text = new String(bytes, at, count);
+        at += count;
+        finishWord();
+        return text;
     }
 
-    private static void ask(String prompt) { if (!prompt.isEmpty()) System.out.print(prompt); }
+    /// The last result of `takeNumber`.
+    long number;
+    /// Reads a whole number if one comes next that is written in the usual way and is between `low` and
+    /// `high`. This does nothing that `word` cannot do, but it is several times as fast.
+    boolean takeNumber(long low, long high) {
+        skipSpaces();
+        int i = numberEnd(at);
+        if (i < 0 || !isSpace(bytes[i]) || number < low || number > high) return false;
+        at = i;
+        finishWord();
+        return true;
+    }
+    /// Works out the number that starts at this index, and returns where it ends, or -1 if it is
+    /// anything unusual, or not all of it has been read yet.
+    private int numberEnd(int i) {
+        boolean isNegative = i < end && bytes[i] == '-';
+        if (isNegative) i++;
+        int first = i;
+        long n = 0;
+        while (i < end && bytes[i] >= '0' && bytes[i] <= '9') n = n * 10 + (bytes[i++] - '0');
+        if (i == end || i == first || i - first > 18 || bytes[i] < 0) return -1;
+        number = isNegative ? -n : n;
+        return i;
+    }
+    /// The same for a whole line of numbers. The result is `null` if there is anything else in it.
+    long[] takeNumbers(long low, long high) {
+        if (!fill(1)) return null;
+        long[] all = new long[16];
+        int count = 0, i = at;
+        while (true) {
+            while (i < end && (bytes[i] == ' ' || bytes[i] == '\t' || bytes[i] == '\r' || bytes[i] == ',' && count > 0)) i++;
+            if (i == end) return null;
+            if (bytes[i] == '\n') break;
+            i = numberEnd(i);
+            if (i < 0 || number < low || number > high) return null;
+            if (bytes[i] > ' ' && bytes[i] != ',') return null;
+            if (count == all.length) all = Arrays.copyOf(all, count * 2);
+            all[count++] = number;
+        }
+        at = i;
+        line = linesBefore + 1;
+        next();
+        return Arrays.copyOf(all, count);
+    }
+}
+
+final class Input {
+    @Separate private static final InputBytes keyboard = new InputBytes(System.in, null);
+    @Separate private static InputBytes in = keyboard;
+
+    @Symbol("eer_is_terminal") private static native boolean isTerminal(int file);
+
+    static synchronized void open(String path) {
+        InputBytes next = path == null ? keyboard : new InputBytes(new FileInputStream(path), path);
+        in.close();
+        in = next;
+    }
+
+    private static void ask(String prompt) { if (in.path == null && !prompt.isEmpty()) System.out.print(prompt); }
 
     /// Reads a value. Who types nonsense is asked again; a file with nonsense is an error.
     private static synchronized <T> T read(String prompt, String what, () -> String take, (String) -> T parse, () -> T atEnd) {
-        ask(prompt);
         while (true) {
             String text = take();
             if (text == null) return atEnd();
             try {
                 return parse(text);
             } catch (NumberFormatException e) {
-                if (!isTerminal(0)) throw new InputMismatchException("expected " + what + " but got \"" + text + "\"");
+                if (in.path != null || !isTerminal(0)) {
+                    String where = in.path == null ? "" : " in line " + in.line + " of " + in.path;
+                    throw new InputMismatchException("expected " + what + " but got \"" + text + "\"" + where);
+                }
                 System.out.println("Please enter " + what + ".");
                 ask(prompt);
             }
         }
     }
-    private static <T> T value(String prompt, String what, (String) -> T parse) ->
-        read(prompt, what, () -> word(), parse, () -> { throw new NoSuchElementException("the input has ended, but expected " + what); });
-    private static <T> T orNull(String prompt, String what, (String) -> T parse) -> read(prompt, what, () -> word(), parse, () -> null);
+    private static String ended() -> (in.path == null ? "the input" : in.path) + " has ended, but expected ";
+    private static <T> T needed(String prompt, String what, (String) -> T parse) ->
+        read(prompt, what, () -> in.word(), parse, () -> { throw new NoSuchElementException(ended() + what); });
+    private static <T> T value(String prompt, String what, (String) -> T parse) {
+        ask(prompt);
+        return needed(prompt, what, parse);
+    }
+    private static <T> T orNull(String prompt, String what, (String) -> T parse) {
+        ask(prompt);
+        return read(prompt, what, () -> in.word(), parse, () -> null);
+    }
+    /// The same as `split("[\\s,]+")`, but faster.
+    private static ArrayList<String> split(String text) {
+        var words = new ArrayList<String>();
+        int start = 0, length = text.length();
+        for (int i = 0; i < length; i++) {
+            char c = text.charAt(i);
+            if (c != ' ' && c != ',' && (c < 9 || c > 13)) continue;
+            words.add(text.substring(start, i));
+            while (i + 1 < length && ((c = text.charAt(i + 1)) == ' ' || c == ',' || c >= 9 && c <= 13)) i++;
+            start = i + 1;
+        }
+        if (start < length) words.add(text.substring(start));
+        else if (words.size() == 1 && words.get(0).isEmpty()) words.clear();     // only commas
+        return words;
+    }
     private static <T> T[] row(String prompt, String what, (String) -> T parse) {
-        return read(prompt, what, () -> line(), text -> {
-            String[] words = text.isBlank() ? new String[0] : text.strip().split("[\\s,]+");
-            T[] row = new T[words.length];
-            for (int i = 0; i < row.length; i++) row[i] = parse(words[i]);
+        return read(prompt, what, () -> in.line(), text -> {
+            var words = split(text.strip());
+            T[] row = new T[words.size()];
+            for (int i = 0; i < row.length; i++) row[i] = parse(words.get(i));
             return row;
         }, () -> null);
     }
@@ -80,10 +247,24 @@ final class Input {
         };
     }
 
-    static String readLine(String prompt = "") -> read(prompt, "text", () -> line(), text -> text, () -> null);
-    static String nextWord(String prompt) -> read(prompt, "text", () -> word(), text -> text, () -> null);
-    static int readInt(String prompt = "") -> value(prompt, "a whole number", s -> Integer.parseInt(s));
-    static long readLong(String prompt = "") -> value(prompt, "a whole number", s -> Long.parseLong(s));
+    static synchronized String readLine(String prompt = "") {
+        ask(prompt);
+        return in.line();
+    }
+    static synchronized String nextWord(String prompt) {
+        ask(prompt);
+        return in.word();
+    }
+    static synchronized int readInt(String prompt = "") {
+        ask(prompt);
+        if (in.takeNumber(Integer.MIN_VALUE, Integer.MAX_VALUE)) return (int) in.number;
+        return needed(prompt, "a whole number", s -> Integer.parseInt(s));
+    }
+    static synchronized long readLong(String prompt = "") {
+        ask(prompt);
+        if (in.takeNumber(Long.MIN_VALUE, Long.MAX_VALUE)) return in.number;
+        return needed(prompt, "a whole number", s -> Long.parseLong(s));
+    }
     static bigint readBigInt(String prompt = "") -> value(prompt, "a whole number", s -> new bigint(s));
     static double readDouble(String prompt = "") -> value(prompt, "a number", s -> Double.parseDouble(s));
     static decimal readDecimal(String prompt = "") -> value(prompt, "a number", s -> new decimal(s));
@@ -91,12 +272,11 @@ final class Input {
     /// The next character that is no space. Others may follow it directly.
     static synchronized char readChar(String prompt = "") {
         ask(prompt);
-        while (peek() >= 0 && Character.isWhitespace((char) peek())) next();
-        if (peek() < 0) throw new NoSuchElementException("the input has ended, but expected a character");
-        char c = (char) next();
-        skipBlanks();
-        if (peek() == '\n') next();
-        return c;
+        in.skipSpaces();
+        int c = in.next();
+        if (c < 0) throw new NoSuchElementException(ended() + "a character");
+        in.finishWord();
+        return (char) c;
     }
 
     // These give `null` at the end: `while ((n = input()) != null)`.
@@ -107,8 +287,25 @@ final class Input {
     static Decimal readDecimalOrNull(String prompt = "") -> orNull(prompt, "a number", s -> (Decimal) new decimal(s));
 
     // A whole line of them, with spaces or commas between.
-    static int[] readInts(String prompt = "") -> row(prompt, "whole numbers", s -> Integer.parseInt(s));
-    static long[] readLongs(String prompt = "") -> row(prompt, "whole numbers", s -> Long.parseLong(s));
-    static double[] readDoubles(String prompt = "") -> row(prompt, "numbers", s -> Double.parseDouble(s));
-    static String[] readWords(String prompt = "") -> row(prompt, "words", s -> s);
+    static synchronized int[] readInts(String prompt = "") {
+        ask(prompt);
+        long[] all = in.takeNumbers(Integer.MIN_VALUE, Integer.MAX_VALUE);
+        if (all == null) return row(prompt, "whole numbers", s -> Integer.parseInt(s));
+        int[] row = new int[all.length];
+        for (int i = 0; i < row.length; i++) row[i] = (int) all[i];
+        return row;
+    }
+    static synchronized long[] readLongs(String prompt = "") {
+        ask(prompt);
+        long[] all = in.takeNumbers(Long.MIN_VALUE, Long.MAX_VALUE);
+        return all != null ? all : row(prompt, "whole numbers", s -> Long.parseLong(s));
+    }
+    static synchronized double[] readDoubles(String prompt = "") {
+        ask(prompt);
+        return row(prompt, "numbers", s -> Double.parseDouble(s));
+    }
+    static synchronized String[] readWords(String prompt = "") {
+        ask(prompt);
+        return row(prompt, "words", s -> s);
+    }
 }

@@ -1,0 +1,63 @@
+// `input()` can read from a file instead of the keyboard, and go back.
+void main() {
+    String dir = System.getProperty("java.io.tmpdir") + "/eer-input-" + System.nanoTime();
+    writeFile(dir + "-a", "\uFEFF3 numbers\r\n10 20\t30\n\n  -7 ünï　wörd 2.5\n1, 2,3\n1.5 2\nlast 😀 line");
+    writeFile(dir + "-b", "5\n4 four\n9999999999 -9223372036854775808\n1 2\n1 2 x");
+
+    int typed = input("Typed: ");
+    input.readFile(dir + "-a");
+    int count = input("nobody sees this question ");
+    print(count, inputWord());
+    int[] row = input();
+    print(typed, sum(row));
+    int n = input();
+    String word = input();
+    print(n, word);
+    int[] list = input();
+    double[] sizes = input();
+    print(list, sizes);
+
+    // Files can take turns with the keyboard, which goes on where it was.
+    input.readKeyboard();
+    String more = input();
+    print(more);
+    input.readFile(Path.of(dir + "-a"));
+    char c = input();
+    print(c, (String) input());
+    String line;
+    while ((line = input()) != null) print("[" + line + "]");
+    try { int none = input(); } catch (NoSuchElementException e) { print(e.getMessage().replace(dir, "...")); }
+
+    input.readFile(dir + "-b");
+    int a = input(), b = input();
+    print(a, b);
+    try { int wrong = input(); } catch (InputMismatchException e) { print(e.getMessage().replace(dir, "...")); }
+    try { int large = input(); } catch (InputMismatchException e) { print(e.getMessage().replace(dir, "...")); }
+    long least = input();
+    long[] pair = input();
+    print(least, pair);
+    try { long[] wrong = input(); } catch (InputMismatchException e) { print(e.getMessage().replace(dir, "...")); }
+    try { input.readFile("no/such/file"); } catch (IOException e) { print(e); }
+    input.readKeyboard();
+    print((int) input() + 1, inputWord());
+
+    // Longer than what is read at once, in each way.
+    var text = new StringBuilder();
+    long total = 0;
+    for (int i = 0; i < 40_000; i++) {
+        text.append(i * 7919L % 1000003).append(i % 11 == 0 ? "\n" : i % 3 == 0 ? " ä" + i + " " : " word ");
+        total += i * 7919L % 1000003;
+    }
+    writeFile(dir + "-a", text);
+    input.readFile(dir + "-a");
+    long found = 0;
+    int bad = 0;
+    for (int i = 0; i < 40_000; i++) {
+        found += (int) input();
+        if (i % 11 != 0 && !inputWord().equals(i % 3 == 0 ? "ä" + i : "word")) bad++;
+    }
+    print(found == total, bad, (Integer) input());
+    int input = 3;                      // the name is free for anything else
+    print(input);
+    for (String end : List.of("-a", "-b")) deleteFile(dir + end);
+}

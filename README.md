@@ -83,6 +83,7 @@ class Dog extends Animal {
 int age = input("How old are you? ");           // asks again if it is no number
 String name = input("And your name? ");         // a whole line
 double[] sizes = input("Three sizes: ");        // "1.5 2 3" on one line
+input.readFile("data.txt");                    // from now on, all of this comes from a file
 ```
 
 Machine learning needs no imports or packages:
@@ -256,3 +257,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 34. Several threads for a single tree: `XGBoost` keeps up with the original on small data, too, and all models together take 0.50 times as long as those of Python
 - [x] 35. Predicting many rows at once: `XGBoost` answers about three times as fast, forests up to twice as fast
 - [x] 36. CSV files are read by several threads, about seven times as fast, and faster than with pandas
+- [x] 37. `input.readFile("data.txt")`: then `input()` reads a file, as fast as `cin` in C++
