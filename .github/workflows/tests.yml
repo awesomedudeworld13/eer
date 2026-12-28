@@ -28,6 +28,41 @@ jobs:
       - uses: actions/checkout@v5
       - run: cargo test --release
 
+  # Installs Eer as a user would, and runs all programs with the C compiler that comes with it.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - run: git config --global core.symlinks true
+      - uses: actions/checkout@v5
+      - name: Build
+        shell: bash
+        run: |
+          export EER_COMMIT=$(git rev-parse --short HEAD)
+          export RUSTFLAGS="-C target-feature=+crt-static"
+          cargo build --release --target x86_64-pc-windows-msvc
+          mkdir dist
+          cp target/x86_64-pc-windows-msvc/release/eer.exe dist/eer-x86_64-windows.exe
+          cd dist && sha256sum -t eer-x86_64-windows.exe | tee eer-x86_64-windows.exe.sha256
+      - name: Install
+        shell: powershell
+        run: |
+          $env:EER_URL = "$PWD\dist"
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Once more, to bring it up to date.
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          exit $LASTEXITCODE
+      - name: Test
+        shell: bash
+        run: |
+          export EER_CC="$LOCALAPPDATA\\Eer\\llvm\\bin\\clang.exe"
+          cargo test --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist
+
   # The extension for VS Code, in a real one.
   editor:
     runs-on: ubuntu-24.04
@@ -46,7 +81,7 @@ jobs:
           path: editors/vscode/eer.vsix
 
   release:
-    needs: [test, editor]
+    needs: [test, windows, editor]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -76,6 +111,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: eer.vsix
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows
           path: dist
       - name: Publish
         run: |

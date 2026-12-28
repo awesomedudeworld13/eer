@@ -198,10 +198,26 @@ fn compiler() -> Result<String, String> {
     if let Ok(cc) = std::env::var("EER_CC") {
         return Ok(cc);
     }
-    let found = ["clang", "gcc", "cc"].into_iter().find(|cc| {
-        Command::new(cc).arg("--version").output().is_ok_and(|o| o.status.success())
+    let mut names = ["clang", "gcc", "cc"].map(String::from).to_vec();
+    if let Some(own) = own_compiler() {
+        names.insert(0, own);
+    }
+    let found = names.into_iter().find(|cc| {
+        // On Windows, there are also compilers that make programs for the C library of Microsoft.
+        // The runtime needs the other one, MinGW.
+        let question = if cfg!(windows) { "-dumpmachine" } else { "--version" };
+        let fits = |answer: &[u8]| {
+            let answer = String::from_utf8_lossy(answer);
+            !cfg!(windows) || answer.starts_with("x86_64") && (answer.contains("mingw") || answer.contains("windows-gnu"))
+        };
+        Command::new(cc).arg(question).output().is_ok_and(|o| o.status.success() && fits(&o.stdout))
     });
-    found.map(String::from).ok_or_else(|| {
+    found.ok_or_else(|| {
+        if cfg!(windows) {
+            return "Eer needs a C compiler of the kind MinGW, but found none.\n\
+                    Run install.ps1 again, which gets one, or set EER_CC to the path of yours."
+                .into();
+        }
         format!(
             "Eer needs a C compiler, but found neither clang nor gcc.\n\
              {}, or set EER_CC to the path of yours.",
@@ -210,8 +226,18 @@ fn compiler() -> Result<String, String> {
     })
 }
 
+/// The C compiler that install.ps1 has put next to the folder of `eer.exe`.
+fn own_compiler() -> Option<String> {
+    let folder = std::env::current_exe().ok()?.parent()?.parent()?.join("llvm");
+    let path = folder.join("bin").join("clang.exe");
+    (cfg!(windows) && path.exists()).then(|| path.to_string_lossy().into_owned())
+}
+
 /// How to get a complete C compiler on this computer.
 fn how_to_install() -> &'static str {
+    if cfg!(windows) {
+        return "Run install.ps1 again to get a complete one";
+    }
     let ways = [
         ("/usr/bin/apt-get", "Install one with `sudo apt install clang`"),
         ("/usr/bin/dnf", "Install one with `sudo dnf install clang`"),
@@ -229,6 +255,9 @@ fn makes_windows_programs(cc: &str) -> bool {
 }
 
 fn is_clang(cc: &str) -> bool {
+    if Path::new(cc).file_stem().is_some_and(|n| n == "clang") {
+        return true;
+    }
     let macros = Command::new(cc).args(["-dM", "-E", "-xc", "-"]).stdin(Stdio::null()).output();
     macros.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("__clang__"))
 }
@@ -263,7 +292,7 @@ fn into_place(path: &Path, make: impl FnOnce(&Path) -> Result<(), String>) -> Re
         match std::fs::rename(&temp, path) {
             Ok(()) => return Ok(()),
             // Another compiler was faster, and made the same.
-            Err(_) if path.is_dir() => {}
+            Err(_) if path.is_dir() || cfg!(windows) && path.exists() => {}
             Err(e) => result = Err(cannot_write(path, e)),
         }
     }

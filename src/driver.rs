@@ -300,11 +300,16 @@ impl Changed {
 
 /// The full path of a file, which does not have to be there.
 pub fn full_path(path: &Path) -> PathBuf {
-    path.canonicalize().unwrap_or_else(|_| {
+    let full = path.canonicalize().unwrap_or_else(|_| {
         let folder = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
         let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_path_buf());
         folder.join(path.file_name().unwrap_or_default())
-    })
+    });
+    // Windows returns `\\?\C:\folder`, but no other program writes it like that.
+    match full.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(short) if short.get(1..2) == Some(":") => PathBuf::from(short),
+        _ => full,
+    }
 }
 
 /// Finds out for an editor what it wants to know about a program that may be full of mistakes.

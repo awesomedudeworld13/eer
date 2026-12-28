@@ -12,6 +12,7 @@
 //! `EER_BLESS=1 cargo test` writes the expected files anew. `EER_TEST=text` runs only the
 //! programs whose path contains that text. `EER_CC=gcc` tests with another C compiler.
 
+#[cfg(unix)]
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -20,6 +21,7 @@ use std::sync::Mutex;
 
 #[path = "support/server.rs"]
 mod server;
+#[cfg(unix)]
 #[path = "support/raw.rs"]
 mod raw;
 
@@ -97,7 +99,7 @@ fn for_all<T: Sync>(files: &[T], test: impl Fn(&T) -> Option<String> + Sync) -> 
 }
 
 fn relative(file: &Path) -> String {
-    file.strip_prefix(root()).unwrap().display().to_string()
+    file.strip_prefix(root()).unwrap().display().to_string().replace('\\', "/")
 }
 
 /// The first lines that differ, for a message that shows the problem at a glance.
@@ -147,10 +149,18 @@ fn transcript(file: &Path) -> String {
 
 #[test]
 fn programs() {
-    check_all(files(&root().join("tests/run"), "eer"), transcript);
+    let mut files = files(&root().join("tests/run"), "eer");
+    files.retain(|f| !uses_web(&std::fs::read_to_string(f).unwrap()));
+    check_all(files, transcript);
+}
+
+/// Whether a program needs what does not work on Windows yet.
+fn uses_web(code: &str) -> bool {
+    cfg!(windows) && ["fetch(", "HttpClient", "WebServer(", "WebRequest(", "serve(", "download("].iter().any(|w| code.contains(w))
 }
 
 /// A web server has to put up with everything.
+#[cfg(unix)]
 #[test]
 fn raw_requests() {
     raw::check(&root());
@@ -485,6 +495,7 @@ fn uses_of_names() {
 
 /// Steps through programs like an editor does, and looks at all variables on the way. They still
 /// have to print the same.
+#[cfg(unix)]
 #[test]
 fn debugger() {
     let names = ["classes", "generics", "structs", "exceptions", "multithread", "references", "string", "matrix"];
@@ -496,6 +507,7 @@ fn debugger() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+#[cfg(unix)]
 fn debug(file: &Path) -> Result<(), String> {
     use std::io::{BufRead, BufReader, Write};
     let name = file.file_stem().unwrap().to_str().unwrap();
@@ -613,7 +625,7 @@ fn java() {
     let pending = std::fs::read_to_string(&list).unwrap_or_default();
     let is_pending = |name: &str| pending.lines().any(|line| line == name);
     let files = files(&folder, "java");
-    let name_of = |file: &Path| file.strip_prefix(&folder).unwrap().display().to_string();
+    let name_of = |file: &Path| file.strip_prefix(&folder).unwrap().display().to_string().replace('\\', "/");
     let run = |file: &Path| {
         let want = std::fs::read_to_string(file.with_extension("out")).unwrap_or_default();
         let got = eer(&["run"], file);
@@ -688,7 +700,10 @@ fn guides_and_examples() {
     let dir = root().join("target/guides");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(root().join("tests"), dir.join("tests")).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_dir(root().join("tests"), dir.join("tests")).unwrap();
     for guide in files(&root().join("docs"), "md") {
         let name = guide.file_stem().unwrap().to_string_lossy();
         for (i, code) in code_blocks(&std::fs::read_to_string(&guide).unwrap()).iter().enumerate() {
@@ -704,7 +719,7 @@ fn guides_and_examples() {
         let code = std::fs::read_to_string(file).unwrap();
         // Such a server would run forever. The judge that some programs talk to is not here.
         let is_endless = code.contains(" serve(") || code.contains("WebServer(") && !code.contains(".stop()");
-        let only_check = is_endless || code.contains("(asks the judge while it runs)");
+        let only_check = is_endless || uses_web(&code) || code.contains("(asks the judge while it runs)");
         let output = eer(&[if only_check { "check" } else { "run" }], file);
         if output.code != Some(0) {
             return Some(format!("{}\n{}{}", file.display(), output.stdout, output.stderr));

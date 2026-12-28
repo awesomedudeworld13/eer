@@ -1,0 +1,2 @@
+# Windows, too, gets the lines as they are: the tests compare every byte.
+* -text
