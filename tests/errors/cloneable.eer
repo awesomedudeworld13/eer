@@ -1,0 +1,8 @@
+class Dog implements Cloneable { int age; }
+
+void main() {
+    var dog = new Dog();
+    var other = dog.clone();
+    List<Integer> list = List.of(1);
+    var copy = list.clone();
+}

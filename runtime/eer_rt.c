@@ -41,6 +41,15 @@
 EerString *eer_Object_className(const void *o) { return eer_string_from(EER_TYPE(o)->name); }
 EerString *eer_Object_packageName(const void *o) { return eer_string_from(EER_TYPE(o)->package); }
 
+/* Only for objects of a fixed size, not for arrays and text. */
+void *eer_Object_copy(const void *o) {
+    const EerType *type = EER_TYPE(o);
+    char *copy = eer_new(type, type->size);
+    copy_values(copy + sizeof type, (const char *) o + sizeof type, type->size - sizeof type);
+    if (type->share) type->share(copy, 1);
+    return copy;
+}
+
 void *eer_make_array(const EerType *type, i32 length) {
     if (EER_UNLIKELY(length < 0)) eer_fail_size(length);
     return eer_new_array(type, length);

@@ -213,7 +213,7 @@ impl<'a> Checker<'a> {
             return;
         }
         // Every object has these, so they are hardly ever news.
-        let is_usual = matches!(name, "equals" | "hashCode" | "getClass" | "notify" | "notifyAll" | "wait");
+        let is_usual = matches!(name, "equals" | "hashCode" | "clone" | "getClass" | "notify" | "notifyAll" | "wait");
         let rank = if is_usual && kind == "method" { 8 } else { rank };
         let mut detail = self.describe(id);
         let mut doc = self.function_doc(id);

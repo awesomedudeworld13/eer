@@ -252,7 +252,7 @@ impl<'a> Gen<'a> {
         }
     }
 
-    fn mark_text(&self, ty: Ty, place: &str, depth: usize, out: &mut String) {
+    pub(super) fn mark_text(&self, ty: Ty, place: &str, depth: usize, out: &mut String) {
         match *self.program.types.kind(ty) {
             _ if !self.has_text(ty) => {}
             TyKind::Struct(c) if Some(c) == self.program.string => {

@@ -1,0 +1,110 @@
+// `super.clone()` copies an object of whatever class it is, field by field.
+
+struct Pair { int a; string text; }
+
+class Animal implements Cloneable {
+    String name;
+    string notes = "new";
+    int[] weights = {1, 2};
+    int inPlace[3];
+    Pair pair = new Pair(1, "p");
+    Animal friend;
+    Animal(String name) { this.name = name; print("made", name); }
+    Animal clone() { return super.clone(); }
+    String toString() {
+        return getClass().getSimpleName() + " " + name + " " + notes + " " + Arrays.toString(weights) + " " + inPlace[1] + " " + pair.a + pair.text;
+    }
+}
+
+class Dog extends Animal {
+    long age = 3;
+    () -> long next = () -> ++age;
+    Dog(String name) { super(name); }
+    String toString() { return super.toString() + " " + age; }
+}
+
+class Deep extends Animal {
+    List<Integer> all = new ArrayList<>(List.of(1));
+    Deep() { super("deep"); }
+    Deep clone() {
+        var copy = (Deep) super.clone();
+        copy.all = new ArrayList<>(all);
+        return copy;
+    }
+}
+
+class Stack<T> implements Cloneable {
+    class Node implements Cloneable {
+        T value;
+        Node next;
+        Node(T value, Node next) { this.value = value; this.next = next; }
+        int size() { return count; }
+        Node copy() { var made = super.clone(); if (next != null) made.next = next.copy(); return made; }
+    }
+    Node first;
+    int count;
+    Stack<T> push(T value) { first = new Node(value, first); count++; return this; }
+    @Override public Stack<T> clone() {
+        try {
+            Stack<T> made = (Stack<T>) super.clone();
+            if (first != null) made.first = first.copy();
+            return made;
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError(e);
+        }
+    }
+}
+
+class Plain {
+    int x = 1;
+    Object copy() { return super.clone(); }
+    static Plain twin(Plain p) { return (Plain) p.clone(); }
+}
+
+record Point(int x, int[] y) implements Cloneable { Point copy() { return super.clone(); } }
+
+int clone(int a) { return 2 * a; }
+
+class User { int f() { return clone(4); } }
+
+void main() {
+    Animal dog = new Dog("rex");
+    dog.notes += "!";
+    dog.inPlace[1] = 7;
+    dog.friend = dog;
+    Animal copy = dog.clone();
+    copy.notes += "?";
+    copy.pair.text += "q";
+    copy.name = "max";
+    copy.weights[0] = 9;
+    copy.inPlace[1] = 8;
+    dog.notes += ".";
+    print(dog);
+    print(copy);
+    print(copy != dog, copy instanceof Dog, copy.friend == dog, copy.equals(dog));
+
+    var deep = new Deep();
+    var other = deep.clone();
+    other.all.add(2);
+    print(deep.all, other.all);
+
+    var stack = new Stack<String>().push("a").push("b");
+    var second = stack.clone().push("c");
+    second.first.next.value = "x";
+    print(stack.first.value, stack.count, second.first.next.value, second.count, second.first.next.size());
+
+    try { new Plain().copy(); } catch (CloneNotSupportedException e) { print(e); }
+    try { Plain.twin(new Plain()); } catch (CloneNotSupportedException e) { print("again", e.getMessage()); }
+    var p = new Point(1, new int[] {2});
+    print(p.copy().x(), p.copy().y() == p.y());
+    print(clone(3), new User().f(), new int[] {1, 2}.clone().length, new ArrayList<>(List.of(1)).clone());
+
+    // Many, so that the collector runs in between.
+    Animal[] herd = new Animal[2000];
+    for (int round = 0; round < 50; round++) {
+        for (int i = 0; i < herd.length; i++) { herd[i] = copy.clone(); herd[i].notes += i; herd[i].weights = new int[] {i}; }
+    }
+    long sum = 0;
+    for (int i = 0; i < herd.length; i++) sum += herd[i].weights[0] + herd[i].notes.length();
+    print(sum, copy.notes);
+}

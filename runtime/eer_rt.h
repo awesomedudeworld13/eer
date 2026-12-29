@@ -54,7 +54,7 @@ typedef struct EerType {
     u32 size;        /* bytes of the fixed part, with the pointer to the type */
     u32 elem_size;   /* arrays: bytes per element */
     u8 kind;
-    void (*share)(void *elements, i64 n); /* arrays: called for copies of elements that have a `string` */
+    void (*share)(void *elements, i64 n); /* called for copies of elements, or of an object, that have a `string` */
     u32 elem_test;   /* arrays: elements must have this bit of `is`, counted from 1; 0 if all fit */
     u32 ref_count;   /* length of `refs` */
     const u32 *refs; /* offsets in the object or, for arrays, in one element */
@@ -317,6 +317,7 @@ EER_INLINE u64 eer_f64_to_u64(f64 x) {
 
 EerString *eer_Object_className(const void *o);
 EerString *eer_Object_packageName(const void *o);
+void *eer_Object_copy(const void *o);
 EER_INLINE i32 eer_Object_identity(const void *o) {
     u64 a = (u64) (uintptr_t) o >> 3;
     return (i32) ((a * 0x9E3779B97F4A7C15ull) >> 33);

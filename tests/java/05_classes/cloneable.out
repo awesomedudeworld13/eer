@@ -1,0 +1,5 @@
+circle[0.0, 0.0]3.14 circle2[0.0, 5.0]314.16 Circle false
+group[0.0, 0.0]40.84 group2[0.0, 5.0]31.42 Group false
+[[1, 2], [3, 4]]0[[9, 2], [3, 4]]1
+cannot copy it
+true false

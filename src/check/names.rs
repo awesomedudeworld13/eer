@@ -287,7 +287,7 @@ impl<'a> Checker<'a> {
         let mut level = self.env.class;
         while let Some(c) = level {
             let found = self.methods_named(c, name);
-            if !found.is_empty() {
+            if !found.is_empty() && !self.is_basic_copy(&found) {
                 let object = if self.is_before_super() && level == self.env.class {
                     None
                 } else {
@@ -297,14 +297,28 @@ impl<'a> Checker<'a> {
             }
             level = self.class(c).outer;
         }
-        Methods { found: self.find_functions(name), object: None }
+        let mut found = self.find_functions(name);
+        let mut object = None;
+        if let (true, Some(c)) = (found.is_empty() && name.as_str() == "clone", self.env.class) {
+            found = self.methods_named(c, name);
+            object = if self.is_before_super() { None } else { self.enclosing(c, span) };
+        }
+        Methods { found, object }
+    }
+
+    /// Whether this is only the `clone()` that every object has. It must not get in the way of a
+    /// function of the program.
+    fn is_basic_copy(&self, found: &[TemplateId]) -> bool {
+        let of_object = |m: &TemplateId| self.template(*m).owner == Some(ClassId::OBJECT);
+        matches!(found, [m] if self.template(*m).ast.name.as_str() == "clone" && of_object(m))
     }
 
     /// Whether one of the classes around this code has a method with this name.
     pub(crate) fn has_method(&mut self, name: Sym) -> bool {
         let mut level = self.env.class;
         while let Some(c) = level {
-            if !self.methods_named(c, name).is_empty() {
+            let found = self.methods_named(c, name);
+            if !found.is_empty() && !self.is_basic_copy(&found) {
                 return true;
             }
             level = self.class(c).outer;

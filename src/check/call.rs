@@ -421,6 +421,17 @@ impl<'a> Checker<'a> {
             self.no_object(name, at);
             return Expr::error(span);
         };
+        let is_copy = owner == Some(ClassId::OBJECT) && name.as_str() == "clone";
+        if is_copy && parent.is_none() && !self.may_copy(object.ty) {
+            let shown = self.show(object.ty);
+            let mut d = Diagnostic::error(at, format!("`{shown}` has no `clone()` that can be used here"));
+            if self.class_for(object.ty).is_some_and(|c| !self.sources.is_std(self.class(c).span)) {
+                let text = format!("{shown} clone() {{ return super.clone(); }}");
+                d = d.help(format!("the class can implement `Cloneable` and have its own: `{text}`"));
+            }
+            self.report(d);
+            return Expr::error(span);
+        }
         let callee = match parent {
             None => {
                 if self.class(owner.unwrap()).has_any {
@@ -442,8 +453,27 @@ impl<'a> Checker<'a> {
             }
         };
         let owner = self.template(m.id).owner.unwrap();
+        let own = object.ty;
         let object = self.receiver(object, owner);
-        self.finish_call(callee, Some(object), m, span)
+        let result = self.finish_call(callee, Some(object), m, span);
+        // The copy has the class of the object, so nobody has to cast it.
+        if is_copy && owner == ClassId::OBJECT && self.types.is_ref(own) {
+            return Expr::new(ExprKind::Downcast(Box::new(result)), own, span);
+        }
+        result
+    }
+
+    /// Only the code of a class can use the `clone` that all objects have, and only for its own objects.
+    fn may_copy(&mut self, ty: Ty) -> bool {
+        let Some(c) = self.class_for(ty) else { return false };
+        let mut level = self.env.class;
+        while let Some(own) = level {
+            if own == c || self.is_subclass(c, own) {
+                return true;
+            }
+            level = self.class(own).outer;
+        }
+        false
     }
 
     /// The sum of `int`s is a `long`, unless an `int` is needed; that of `long`s can be a `bigint`.

@@ -177,7 +177,15 @@ impl<'a> Gen<'a> {
                 }
             };
             let refs = self.refs("OBJECT", &s, &members);
-            let parts = self.class_parts(c);
+            let mut parts = self.class_parts(c);
+            if members.iter().any(|(_, ty)| self.has_text(*ty)) {
+                let mut marks = String::new();
+                for (member, ty) in &members {
+                    self.mark_text(*ty, &format!("(*({s}*) object).{member}"), 0, &mut marks);
+                }
+                let _ = writeln!(out, "static void share_{name}(void *object, i64 n) {{\n    (void) n;\n{marks}}}");
+                parts = format!(", .share = share_{name}{parts}");
+            }
             let shown = names::c_string(class.name.as_bytes());
             let package = names::c_string(class.package.as_bytes());
             let _ = writeln!(

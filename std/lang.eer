@@ -11,6 +11,14 @@ class Object {
 
     final Class getClass() { return new Class<Object>(packageName(), className()); }
 
+    /// A new object with the same fields, if the class is `Cloneable`. Lists and other objects in it
+    /// are the same ones. To let others call it, a class has its own: `Dog clone() { return super.clone(); }`.
+    protected Object clone() throws CloneNotSupportedException {
+        if (!(this instanceof Cloneable)) throw new CloneNotSupportedException(getClass().getName());
+        return $copy();
+    }
+    @Symbol("eer_Object_copy") private final native Object $copy();
+
     @Pure final native String className();
     @Pure final native String packageName();
     /// Writes all fields as JSON. The compiler adds this to the classes of a program that uses JSON.
@@ -909,6 +917,9 @@ abstract class Enum<T> implements Comparable<T> {
         throw new IllegalArgumentException("No enum constant " + type.getCanonicalName() + "." + name);
     }
 }
+
+/// Allows `super.clone()`, which copies an object field by field.
+interface Cloneable {}
 
 interface Comparable<T> {
     int compareTo(T other);
