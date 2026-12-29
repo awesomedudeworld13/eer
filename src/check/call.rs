@@ -542,6 +542,9 @@ impl<'a> Checker<'a> {
                 };
                 !is_function && args.iter().any(|a| self.takes_exactly(a, param, env))
             }
+            Inner { outer, args, .. } => {
+                self.takes_exactly(outer, param, env) || args.iter().any(|a| self.takes_exactly(a, param, env))
+            }
             Array(of) => self.takes_exactly(of, param, env),
             Wildcard(Some(of), false) => self.takes_exactly(of, param, env),
             _ => false,

@@ -1,0 +1,15 @@
+class Tree<T> {
+    class Node { T value; }
+    static class Count { int n; }
+    Node root = new Node();
+}
+
+void main() {
+    var numbers = new Tree<Integer>();
+    Tree<String>.Node wrong = numbers.root;
+    Tree.Node open = numbers.root;
+    Tree<Integer>.Count count = null;
+    Tree<Integer>.Leaf leaf = null;
+    Tree<Integer>.Node<String> twice = null;
+    Tree<Missing>.Node missing = null;
+}

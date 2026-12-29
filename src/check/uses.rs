@@ -104,10 +104,17 @@ impl<'a> Checker<'a> {
 
     fn note_types(&mut self, types: &[ast::TypeExpr]) {
         for t in types {
-            if let ast::TypeExprKind::Named { path, args } = &t.kind {
-                // Only the names before the type arguments.
-                self.note_type(path, t.span);
-                self.note_types(args);
+            match &t.kind {
+                ast::TypeExprKind::Named { path, args } => {
+                    // Only the names before the type arguments.
+                    self.note_type(path, t.span);
+                    self.note_types(args);
+                }
+                ast::TypeExprKind::Inner { outer, args, .. } => {
+                    self.note_types(std::slice::from_ref(outer));
+                    self.note_types(args);
+                }
+                _ => {}
             }
         }
     }

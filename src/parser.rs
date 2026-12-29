@@ -1001,13 +1001,7 @@ impl Parser {
                     let span = start.to(self.prev_span());
                     return Ok(TypeExpr { kind: TypeExprKind::Diamond { path }, span });
                 }
-                loop {
-                    args.push(self.type_arg()?);
-                    if !self.eat(P::Comma) {
-                        break;
-                    }
-                }
-                self.expect(P::Gt)?;
+                args = self.type_args()?;
                 break;
             }
             if self.at(P::Dot) && matches!(self.tok_at(1), Tok::Ident(_)) {
@@ -1017,8 +1011,30 @@ impl Parser {
             }
             break;
         }
+        let has_args = !args.is_empty();
         let span = start.to(self.prev_span());
-        Ok(TypeExpr { kind: TypeExprKind::Named { path, args }, span })
+        let mut ty = TypeExpr { kind: TypeExprKind::Named { path, args }, span };
+        while has_args && self.at(P::Dot) && matches!(self.tok_at(1), Tok::Ident(_)) {
+            self.bump();
+            let (name, name_span) = self.expect_name("a type")?;
+            let mut args = Vec::new();
+            if self.eat(P::Lt) {
+                args = self.type_args()?;
+            }
+            let span = start.to(self.prev_span());
+            ty = TypeExpr { kind: TypeExprKind::Inner { outer: Box::new(ty), name, name_span, args }, span };
+        }
+        Ok(ty)
+    }
+
+    /// The rest of `<int, String>` after the `<`.
+    fn type_args(&mut self) -> PResult<Vec<TypeExpr>> {
+        let mut args = vec![self.type_arg()?];
+        while self.eat(P::Comma) {
+            args.push(self.type_arg()?);
+        }
+        self.expect(P::Gt)?;
+        Ok(args)
     }
 
     fn type_arg(&mut self) -> PResult<TypeExpr> {

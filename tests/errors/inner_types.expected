@@ -1,0 +1,40 @@
+error: cannot use `Tree<Integer>.Node` as `Tree<String>.Node`
+ --> tests/errors/inner_types.eer:9:31
+  |
+9 |     Tree<String>.Node wrong = numbers.root;
+  |                               ^^^^^^^^^^^^ expected `Tree<String>.Node`, found `Tree<Integer>.Node`
+  = help: write the type as `Tree<Integer>.Node`
+
+error: cannot use `Tree<Integer>.Node` as `Tree.Node`
+  --> tests/errors/inner_types.eer:10:22
+   |
+10 |     Tree.Node open = numbers.root;
+   |                      ^^^^^^^^^^^^ expected `Tree.Node`, found `Tree<Integer>.Node`
+   = help: write the type as `Tree<Integer>.Node`
+
+error: `Count` does not belong to a certain `Tree<Integer>`
+  --> tests/errors/inner_types.eer:11:5
+   |
+11 |     Tree<Integer>.Count count = null;
+   |     ^^^^^^^^^^^^^^^^^^^
+   = help: write `Tree.Count`, without the type arguments in front of it
+
+error: `Tree<Integer>` has no class `Leaf` inside
+  --> tests/errors/inner_types.eer:12:19
+   |
+12 |     Tree<Integer>.Leaf leaf = null;
+   |                   ^^^^
+
+error: `Tree.Node` takes no type arguments, but got 1
+  --> tests/errors/inner_types.eer:13:5
+   |
+13 |     Tree<Integer>.Node<String> twice = null;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: there is no type `Missing`
+  --> tests/errors/inner_types.eer:14:10
+   |
+14 |     Tree<Missing>.Node missing = null;
+   |          ^^^^^^^
+
+6 errors

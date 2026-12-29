@@ -291,6 +291,12 @@ impl<'a> Checker<'a> {
                             return self.report(d);
                         }
                         d = d.help(format!("the types between `<` and `>` must be equal: `{x}` is not `{y}`"));
+                    } else if same != b && self.class_template(b).is_inner && self.class(b).outer != self.class(same).outer {
+                        // `Tree.Node`, which leaves out what the tree is made of.
+                        let have = self.show(self.class(same).ty);
+                        if have != t {
+                            d = d.help(format!("write the type as `{have}`"));
+                        }
                     }
                 }
             }

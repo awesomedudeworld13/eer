@@ -1068,7 +1068,7 @@ impl<'a> Checker<'a> {
             return name.to_string();
         }
         match self.types.kind(t) {
-            TyKind::Class(c) | TyKind::Struct(c) => self.class(*c).name.clone(),
+            TyKind::Class(c) | TyKind::Struct(c) => self.show_class(*c),
             TyKind::Boxed(s) if self.big_number(*s) == Some(Big::Int) => "BigInt".into(),
             TyKind::Boxed(s) if self.big_number(*s) == Some(Big::Decimal) => "Decimal".into(),
             TyKind::Boxed(s) if self.types.is_struct(*s) => format!("Nullable<{}>", self.show(*s)),
@@ -1089,6 +1089,19 @@ impl<'a> Checker<'a> {
             }
             _ => "?".into(),
         }
+    }
+
+    /// The name of a class, for people: `Tree<Integer>.Node`.
+    fn show_class(&self, c: ClassId) -> String {
+        let class = self.class(c);
+        if let (Some(outer), true) = (class.outer, self.class_template(c).is_inner) {
+            let is_generic = !self.class(outer).args.is_empty();
+            let own = class.name.strip_prefix(&self.class_template(outer).name).filter(|n| n.starts_with('.'));
+            if let (Some(own), true) = (own, is_generic) {
+                return self.show_class(outer) + own;
+            }
+        }
+        class.name.clone()
     }
 
     pub fn show_all(&self, types: &[Ty]) -> String {

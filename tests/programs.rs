@@ -311,6 +311,8 @@ fn suggestions_for_editors() {
 
 /// Programs in which one thing is marked as `[name]`, wherever it is meant.
 const NAMES: &[&str] = &[
+    "class Tree<T> { class [Node] { T v; } [Node] root; } void main() { Tree<Integer>.[Node] n = new Tree<Integer>().new [Node](); print(n.v); }",
+    "class [Tree]<T> { class Node { T v; } } void main() { [Tree]<[Tree]<Integer>.Node>.Node n = null; print(n); }",
     // Variables, also in lambdas, references and loops. Others can have the same name.
     "void main() { int [n] = 1; Runnable r = () -> print([n]); { int m = [n]; } r.run(); } void f(int n) { print(n); }",
     "void main() { int n = 1; { print(n); } } void f(int [n]) { Fn: for (;;) { print([n]); break Fn; } }",

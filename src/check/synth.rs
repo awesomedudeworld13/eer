@@ -342,6 +342,10 @@ fn same_type(a: &TypeExpr, b: &TypeExpr) -> bool {
         (TypeExprKind::Named { path: p, args: a }, TypeExprKind::Named { path: q, args: b }) => {
             p.last() == q.last() && all(a, b)
         }
+        (
+            TypeExprKind::Inner { outer: o, name: n, args: a, .. },
+            TypeExprKind::Inner { outer: p, name: m, args: b, .. },
+        ) => n == m && same_type(o, p) && all(a, b),
         (TypeExprKind::Array(a), TypeExprKind::Array(b)) => same_type(a, b),
         (TypeExprKind::Ptr(a, v), TypeExprKind::Ptr(b, w)) => v == w && same_type(a, b),
         (TypeExprKind::Fn(a, r), TypeExprKind::Fn(b, s)) => all(a, b) && same_type(r, s),

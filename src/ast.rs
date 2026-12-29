@@ -237,6 +237,8 @@ pub enum TypeExprKind {
     Prim(Prim),
     /// `Point`, `List<int>`, `Map.Entry<K, V>`
     Named { path: Vec<Sym>, args: Vec<TypeExpr> },
+    /// `Tree<int>.Node`: a class whose objects belong to one of the class before the dot.
+    Inner { outer: Box<TypeExpr>, name: Sym, name_span: Span, args: Vec<TypeExpr> },
     /// `new ArrayList<>()`: the type arguments come from the context.
     Diamond { path: Vec<Sym> },
     /// `int[]`

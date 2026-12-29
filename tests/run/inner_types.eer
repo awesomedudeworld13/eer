@@ -1,0 +1,82 @@
+// The type of an inner class can say which type arguments the class around it has.
+
+class Tree<T extends Comparable<T>> {
+    class Node {
+        T value;
+        Node left, right;
+        Node(T value) { this.value = value; }
+        class Mark<M> {
+            M mark;
+            Mark(M mark) { this.mark = mark; }
+            public String toString() { return mark + "@" + value; }
+        }
+    }
+    static class Count { int n = 3; }
+
+    Node root;
+
+    void add(T value) {
+        if (root == null) { root = new Node(value); return; }
+        Tree<T>.Node at = root;
+        while (true) {
+            Node next = value.compareTo(at.value) < 0 ? at.left : at.right;
+            if (next == null) break;
+            at = next;
+        }
+        if (value.compareTo(at.value) < 0) at.left = new Node(value); else at.right = new Node(value);
+    }
+}
+
+int sum(Tree<Integer>.Node n) { return n == null ? 0 : n.value + sum(n.left) + sum(n.right); }
+
+int depth(Tree<?>.Node n) { return n == null ? 0 : 1 + Math.max(depth(n.left), depth(n.right)); }
+
+<T extends Comparable<T>> List<T> inOrder(Tree<T>.Node n) {
+    var list = new ArrayList<T>();
+    walk(n, v -> list.add(v));
+    return list;
+}
+
+<T extends Comparable<T>> void walk(Tree<T>.Node n, (T) -> void use) {
+    if (n == null) return;
+    walk(n.left, use);
+    use(n.value);
+    walk(n.right, use);
+}
+
+class Named extends Tree<String> {
+    Tree<String>.Node first() { return root; }
+}
+
+void main() {
+    Tree<Integer> t = new Tree<>();
+    for (int i : new int[] {5, 2, 8, 1, 9, 10}) t.add(i);
+    Tree<Integer>.Node n = t.root;
+    print(n.value + 1, sum(n), depth(n), inOrder(n));
+
+    Tree<Integer>.Node made = t.new Node(9);
+    Tree<Integer>.Node.Mark<String> mark = made.new Mark<String>("m");
+    print(mark, mark.mark.length());
+
+    // In lists, arrays, functions, casts, patterns and loops.
+    Deque<Tree<Integer>.Node> queue = new ArrayDeque<>();
+    queue.add(n);
+    while (!queue.isEmpty()) {
+        Tree<Integer>.Node top = queue.poll();
+        System.out.print(top.value + " ");
+        for (Tree<Integer>.Node next : Arrays.asList(top.left, top.right)) if (next != null) queue.add(next);
+    }
+    print();
+    Tree<Integer>.Node[] all = {n, made};
+    print(all.length, all[1].value);
+    (Tree<Integer>.Node) -> int value = x -> x.value;
+    print(value(made));
+    Object o = made;
+    print(((Tree<Integer>.Node) o).value);
+    if (o instanceof Tree<Integer>.Node found) print("found", found.value);
+
+    var names = new Named();
+    names.add("b");
+    names.add("a");
+    print(names.first().left.value, inOrder(names.root), new Tree.Count().n);
+}

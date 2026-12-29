@@ -622,7 +622,7 @@ impl<'a> Checker<'a> {
     // ----- explanations -----
 
     /// Whether the question is what the name at `at` means, and nothing smaller is known.
-    fn is_asked(&self, at: Span) -> bool {
+    pub(crate) fn is_asked(&self, at: Span) -> bool {
         self.ask.as_ref().is_some_and(|a| {
             let is_better = a.explanation.as_ref().is_none_or(|e| at.hi - at.lo <= e.at.hi - e.at.lo);
             a.question == Question::Explain && a.covers(at) && is_better

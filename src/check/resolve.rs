@@ -164,6 +164,34 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            TypeExprKind::Inner { outer, name, name_span, args } => {
+                let around = self.resolve_type(outer);
+                if around.is_error() {
+                    return around;
+                }
+                let args = args.iter().map(|a| self.type_arg(a)).collect();
+                let class = self.types.class_of(around);
+                let Some(TypeName::Class(id, outer)) = class.and_then(|c| self.nested_type(c, *name)) else {
+                    let shown = self.show(around);
+                    self.error(*name_span, format!("`{shown}` has no class `{name}` inside"));
+                    return Ty::ERROR;
+                };
+                let template = &self.class_templates[id.0 as usize];
+                let (is_inner, full_name, declared) = (template.is_inner, template.name.clone(), template.ast.name_span);
+                self.note_use(*name_span, declared);
+                if self.is_asked(*name_span) {
+                    self.explain_class(id, *name_span);
+                }
+                if !is_inner {
+                    let shown = self.show(around);
+                    self.report(
+                        Diagnostic::error(t.span, format!("`{name}` does not belong to a certain `{shown}`"))
+                            .help(format!("write `{full_name}`, without the type arguments in front of it")),
+                    );
+                    return Ty::ERROR;
+                }
+                self.class_type(id, outer, args, t.span)
+            }
             TypeExprKind::Diamond { path } => {
                 match self.find_type(path) {
                     Some(_) => self.error(t.span, "`<>` is only allowed after `new`"),
@@ -454,10 +482,25 @@ impl<'a> Checker<'a> {
             return self.class(c).ty;
         }
         let c = self.instantiate(id, outer, args);
-        if ast.type_params.iter().any(|p| !p.bounds.is_empty()) && !self.sources.is_std(span) {
+        let is_open = self.class(c).args.contains(&Ty::OBJECT) && self.in_raw_class();
+        if ast.type_params.iter().any(|p| !p.bounds.is_empty()) && !self.sources.is_std(span) && !is_open {
             self.bound_checks.push(BoundCheck::Class(c, span));
         }
         self.class(c).ty
+    }
+
+    /// Whether this is part of a generic class without type arguments. There, `Object` stands for
+    /// type parameters like `K extends Comparable<K>`, which it does not fit.
+    fn in_raw_class(&self) -> bool {
+        let mut level = self.env.class;
+        while let Some(c) = level {
+            let template = self.class_template(c);
+            if template.raw == c && !template.ast.type_params.is_empty() {
+                return true;
+            }
+            level = self.class(c).outer;
+        }
+        false
     }
 
     /// The class with ordinary type arguments instead of wildcards, for creating an object.
@@ -786,6 +829,9 @@ fn mentions(t: &TypeExpr, params: &[TypeParam]) -> bool {
     match &t.kind {
         TypeExprKind::Named { path, args } => {
             params.iter().any(|p| path[0] == p.name) || args.iter().any(|a| mentions(a, params))
+        }
+        TypeExprKind::Inner { outer, args, .. } => {
+            mentions(outer, params) || args.iter().any(|a| mentions(a, params))
         }
         TypeExprKind::Array(t) | TypeExprKind::Ptr(t, _) => mentions(t, params),
         TypeExprKind::Fn(args, ret) => mentions(ret, params) || args.iter().any(|a| mentions(a, params)),
