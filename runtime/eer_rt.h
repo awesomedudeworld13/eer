@@ -478,6 +478,10 @@ i32 eer_Formatter_writeDecimal(void *to, i32 at, const void *spec, bool negative
 /* matrix.c */
 void eer_matrix_multiply(void *out, i32 out_at, i32 out_row, const void *a, i32 a_at, i32 a_row, i32 a_column,
                          const void *b, i32 b_at, i32 b_row, i32 n, i32 k, i32 m);
+i32 eer_matrix_next_below(const void *numbers, i32 at, i32 end, f64 limit);
+void eer_matrix_halve(void *small, void *squares, const void *from, i32 first, i32 rows, i32 at, i32 k, bool in_strips);
+void eer_matrix_near(void *distances, const void *a, i32 a_first, const void *small_a, const void *squares_a, const void *b,
+                     i32 b_first, const void *small_b, const void *squares_b, i32 n, i32 m, i32 k, const void *limits);
 void eer_matrix_distances(void *out, const void *a, i32 a_at, const void *b, i32 b_at, i32 n, i32 m, i32 k,
                           const void *limits);
 

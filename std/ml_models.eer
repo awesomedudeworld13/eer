@@ -545,9 +545,13 @@
     /// Several rows look at the same part of the known rows, which then stays in the cache.
     private void forEachRow(Matrix x, (int, int[], double[]) -> void use) {
         checkFeatures(x);
-        int part = Math.clamp(32_768 / Math.max(1, x.cols), 16, 1024);
+        int part = Math.clamp(32_768 / Math.max(1, x.cols) / 32 * 32, 32, 1024);
+        // With few features or few rows, there is less to save than it takes to prepare them.
+        boolean looks = distance == null && x.cols >= 8 && x.rows >= 32 && known.rows > part && HalfRows.fits(known) && HalfRows.fits(x);
+        HalfRows others = looks ? new HalfRows(known, 0, known.rows, inStrips = true) : null;
         Parallel.run(x.rows, distance == null ? 32 : Math.max(1, x.rows), (from, to) -> {
             int count = to - from;
+            HalfRows own = looks ? new HalfRows(x, from, count) : null;
             var searches = new Neighbours[count];
             for (int i = 0; i < count; i++) searches[i] = new Neighbours(k);
             double[] limits = new double[count], found = new double[count * part];
@@ -555,7 +559,9 @@
                 int size = Math.min(known.rows - first, part);
                 if (distance == null) {
                     for (int i = 0; i < count; i++) limits[i] = searches[i].limit;
-                    Matrix.distances(found, x.data, from * x.cols, known.data, first * x.cols, count, size, x.cols, limits);
+                    // Before there are k rows, nothing is too far away.
+                    if (looks && first >= k) own.distances(found, others, first, size, limits);
+                    else Matrix.distances(found, x.data, from * x.cols, known.data, first * x.cols, count, size, x.cols, limits);
                 } else {
                     for (int i = 0; i < count; i++) {
                         double[] row = x.row(from + i);
@@ -619,10 +625,12 @@
     /// Looks at the distances of `count` rows, the first of which is row number `first`. Of equal ones,
     /// the first counts.
     void addAll(int first, double[] distances, int at, int count) {
-        for (int i = 0; i < count; i++) {
-            if (found < nearest.length || distances[at + i] < limit) add(first + i, distances[at + i]);
-        }
+        Objects.checkFromIndexSize(at, count, distances.length);
+        int i = at, end = at + count;
+        for (; i < end && found < nearest.length; i++) add(first + i - at, distances[i]);
+        for (; (i = nextBelow(distances, i, end, limit)) < end; i++) add(first + i - at, distances[i]);
     }
+    @Pure @Symbol("eer_matrix_next_below") private static native int nextBelow(double[] of, int at, int end, double limit);
 
     private void add(int r, double d) {
         int k = nearest.length;

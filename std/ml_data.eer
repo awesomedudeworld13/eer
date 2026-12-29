@@ -1579,3 +1579,49 @@
         file.item("scale", scale);
     }
 }
+
+/// Rows prepared for a quick look at their distances, with numbers of half the size. Most rows are so far away
+/// that this is enough to see it. All distances that matter are then worked out as `Matrix.distances` does.
+@Package("eer.ml") final class HalfRows {
+    private static final int STRIP = 32;    // LOOK_WIDTH in runtime/matrix.c
+
+    private final Matrix of;
+    private final int first, rows;
+    private final boolean inStrips;
+    private final float[] small;
+    private final double[] squares;
+
+    /// Whether so many rows fit into an array.
+    static boolean fits(Matrix m) { return (m.rows + STRIP - 1L) * m.cols < Integer.MAX_VALUE - 64; }
+
+    /// Those from number `first` on. The ones to which distances are wanted come `inStrips`.
+    HalfRows(Matrix of, int first, int rows, boolean inStrips = false) {
+        Objects.checkFromIndexSize(first, rows, of.rows);
+        this.of = of;
+        this.first = first;
+        this.rows = rows;
+        this.inStrips = inStrips;
+        small = new float[(inStrips ? (rows + STRIP - 1) / STRIP * STRIP : rows) * of.cols];
+        squares = new double[rows];
+        // Whole strips, so that no two threads write to the same one.
+        Parallel.run((rows + STRIP - 1) / STRIP, inStrips ? 32 : Math.max(1, rows), (from, to) -> {
+            int at = from * STRIP;
+            halve(small, squares, of.data, first, Math.min(rows, to * STRIP) - at, at, of.cols, inStrips);
+        });
+    }
+
+    /// The squared distances to the `count` rows of `others` from `from` on, which is a multiple of 32: in
+    /// out[own row * count + other row]. Those above the limit of the own row only tell that they are above it.
+    void distances(double[] out, HalfRows others, int from, int count, double[] limits) {
+        if (rows == 0 || count == 0) return;
+        Objects.checkFromIndexSize(from, count, others.rows);
+        if (inStrips || !others.inStrips || others.first != 0 || from % STRIP != 0 || of.cols != others.of.cols
+                || limits.length < rows || out.length < (long) rows * count) throw new IllegalArgumentException();
+        near(out, of.data, first, small, squares, others.of.data, from, others.small, others.squares, rows, count, of.cols, limits);
+    }
+
+    @Pure @Symbol("eer_matrix_halve") private static native void halve(float[] small, double[] squares, double[] from, int first,
+            int rows, int at, int k, boolean inStrips);
+    @Pure @Symbol("eer_matrix_near") private static native void near(double[] out, double[] a, int aFirst, float[] smallA,
+            double[] squaresA, double[] b, int bFirst, float[] smallB, double[] squaresB, int n, int m, int k, double[] limits);
+}
