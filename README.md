@@ -200,7 +200,7 @@ unsafe {
 | Random numbers | `new Random().nextInt(6) + 1` | `random(1, 6)` ([more](docs/numbers.md#random-numbers)) |
 | All processors | `ExecutorService`, `parallelStream()` | `multithread(images, i -> resize(i));` ([more](docs/threads.md)) |
 | Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
-| Sorting | `list.sort(Comparator.comparing(p -> p.age()))` | `sort(list, p -> p.age())` ([more](docs/collections.md)) |
+| Sorting | `list.sort(Comparator.comparing(p -> p.age()))` | `list.sort(p -> p.age())` or `sort(list, p -> p.age())`; `list.sort()` for the usual order ([more](docs/collections.md)) |
 | Counting | `map.merge(word, 1, Integer::sum)` | `map[word]++` |
 | Everyday functions | `Math.max(a, b)`, `Arrays.stream(a).sum()` | `max(a, b)`, `sum(a)` |
 | Dates | `LocalDate.now()`, `a.isBefore(b)`, `LocalDate.parse(s, DateTimeFormatter.ofPattern("dd.MM.yyyy"))` | `today()`, `a < b`, `LocalDate.parse(s, "dd.MM.yyyy")` ([more](docs/dates.md)) |

@@ -45,6 +45,8 @@
     static Timer every(long milliseconds, () -> void action) { return Timer.later(milliseconds, milliseconds, action); }
 
     // ----- lists and arrays -----
+    // They can also stand after the list: `items.sort()` means `sort(items)`, unless its class has such a
+    // method itself. The names are in AFTER_DOT in src/check/call.rs.
     // `max(a, b)`, `sqrt(x)` and everything else in `Math` can be called without `Math.`, too.
 
     /// Sorts a list or an array. The time is never worse than n log n, and what is equal keeps its order.
@@ -53,6 +55,58 @@
     /// Sorts by a value: `sort(people, p -> p.age)`, or by comparing two: `sort(people, (a, b) -> b.age - a.age)`.
     static <T> void sort(T[] items, Comparator<? super T> order) { Arrays.sort(items, order); }
     static <T> void sort(List<T> items, Comparator<? super T> order) { items.sort(order); }
+
+    /// A sorted copy: `for (String name : names.sorted())`. That of a set or another collection is a list.
+    static <T extends Comparable<? super T>> T[] sorted(T[] items) { T[] all = items.clone(); Arrays.sort(all); return all; }
+    static <T> T[] sorted(T[] items, Comparator<? super T> order) { T[] all = items.clone(); Arrays.sort(all, order); return all; }
+    static <T extends Comparable<? super T>> ArrayList<T> sorted(Collection<T> items) {
+        var all = new ArrayList<T>(items);
+        all.sort(null);
+        return all;
+    }
+    static <T> ArrayList<T> sorted(Collection<T> items, Comparator<? super T> order) {
+        var all = new ArrayList<T>(items);
+        all.sort(order);
+        return all;
+    }
+
+    /// Exchanges the items at two places.
+    static <T> void swap(T[] items, int i, int j) {
+        T item = items[i];
+        items[i] = items[j];
+        items[j] = item;
+    }
+    static <T> void swap(List<T> items, int i, int j) { items.set(i, items.set(j, items.get(i))); }
+
+    /// Puts the same value everywhere, also in all rows of a grid.
+    static <T> void fill(T[] items, T value) { Arrays.fill(items, value); }
+    static <T> void fill(T[][] rows, T value) { for (T[] row : rows) Arrays.fill(row, value); }
+    static <T> void fill(List<T> items, T value) { Collections.fill(items, value); }
+
+    /// How many items pass a test: `count(ages, a -> a > 17)`, or are equal to a value: `count(letters, 'e')`.
+    static <T> int count(T[] items, Predicate<? super T> test) {
+        int count = 0;
+        for (T item : items) if (test.test(item)) count++;
+        return count;
+    }
+    static <T> int count(Collection<T> items, Predicate<? super T> test) {
+        int count = 0;
+        for (T item : items) if (test.test(item)) count++;
+        return count;
+    }
+    static <T> int count(T[] items, T value) { return count(items, x -> Objects.equals(x, value)); }
+    static <T> int count(Collection<T> items, T value) { return count(items, x -> Objects.equals(x, value)); }
+
+    /// All items as one text: `join(names, ", ")`.
+    static <T> String join(T[] items, CharSequence between = "") { return String.join(between, items); }
+    static String join(Iterable<?> items, CharSequence between = "") { return String.join(between, items); }
+
+    /// Where a value is for the first time, or -1.
+    static <T> int indexOf(T[] items, T value) {
+        for (int i = 0; i < items.length; i++) if (Objects.equals(items[i], value)) return i;
+        return -1;
+    }
+    static <T> boolean contains(T[] items, T value) { return indexOf(items, value) >= 0; }
 
     static <T> void reverse(T[] items) {
         for (int i = 0, j = items.length - 1; i < j; i++, j--) {
@@ -109,6 +163,18 @@
         if ((int) sum != sum) throw new ArithmeticException("the sum " + sum + " does not fit an int; use a long for it");
         return (int) sum;
     }
+
+    /// The greatest number that divides both, which is never negative.
+    static int gcd(int a, int b) { return Math.toIntExact(gcd((long) a, (long) b)); }
+    static long gcd(long a, long b) {
+        while (b != 0) { long rest = a % b; a = b; b = rest; }
+        return Math.absExact(a);
+    }
+    static bigint gcd(bigint a, bigint b) { return a.gcd(b); }
+    /// The smallest positive number that both divide, or 0 if one of them is 0. One that does not fit is an error.
+    static int lcm(int a, int b) { return Math.toIntExact(lcm((long) a, (long) b)); }
+    static long lcm(long a, long b) { return a == 0 || b == 0 ? 0 : Math.absExact(Math.multiplyExact(a / gcd(a, b), b)); }
+    static bigint lcm(bigint a, bigint b) { return a == 0 || b == 0 ? 0 : (a / a.gcd(b) * b).abs(); }
 
     /// The largest or smallest item. An empty list or array is an error.
     static <T extends Comparable<? super T>> T max(T[] items) { return best(items, (a, b) -> a.compareTo(b) > 0); }

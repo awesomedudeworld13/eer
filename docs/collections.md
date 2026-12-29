@@ -33,7 +33,7 @@ void main() {
 }
 ```
 
-`sort` works on lists and arrays, and never takes more than about n log n steps, whatever the input is. Numbers are sorted like in C++'s `std::sort`: quicksort, which changes to heapsort if it goes badly. Everything else is sorted by merging, so items that are equal keep their order.
+`sort` works on lists and arrays, also written as `people.sort(p -> p.age())`, and never takes more than about n log n steps, whatever the input is. Numbers are sorted like in C++'s `std::sort`: quicksort, which changes to heapsort if it goes badly. Everything else is sorted by merging, so items that are equal keep their order.
 
 ## Arrays
 
@@ -51,7 +51,7 @@ void main() {
 }
 ```
 
-`String.join` takes lists and arrays of anything, not only of text.
+`String.join` and `join` take lists and arrays of anything, not only of text.
 
 ## Lists that never change
 
@@ -93,10 +93,34 @@ void main() {
     var words = List.of("sun", "moon", "star");
     print(words.map(w -> w.length()));                      // [3, 4, 4]
     print(words.filter(w -> w.length() > 3));               // [moon, star]
+    print(count(words, w -> w.length() == 4));              // 2, how many pass the test
+    print(join(words, ", "), indexOf(numbers, 2));          // sun, moon, star 2
     print(max(2, 5), sqrt(16), abs(-3), round(2.6));        // 5 4.0 3 3
     print(max(2, 5, 3), min(4, 1.5, 3, 8));                 // 5 1.5
 }
 ```
+
+All of these can also stand after the list or the array, whichever you find easier to read. The names are `sort`, `sorted`, `reverse`, `shuffle`, `swap`, `fill`, `sum`, `max`, `min`, `count`, `join`, `indexOf` and `contains`:
+
+```java
+void main() {
+    int[] a = {3, 1, 2};
+    a.sort();
+    a.swap(0, 2);
+    print(a, a.sum(), a.max(), a.contains(2));      // [3, 2, 1] 6 3 true
+
+    var names = new HashSet<String>(List.of("Cy", "Al", "Bo"));
+    for (String name : names.sorted()) print(name); // Al, Bo, Cy; sorted() makes a copy
+    print(names.sorted().join(" < "));              // Al < Bo < Cy
+
+    int[][] distance = new int[3][3];
+    distance.fill(-1);                              // in all rows
+    print(gcd(12, 18), lcm(4, 6));                  // 6 12
+    print("stressed".reversed());                   // desserts
+}
+```
+
+If a class has a method of that name itself, the call means that one.
 
 `sum` never gives a wrong number. The sum of `int`s is a `long`, where it always fits. If you need another type, the variable decides, as with `input()`:
 

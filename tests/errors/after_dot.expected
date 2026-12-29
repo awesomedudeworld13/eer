@@ -1,0 +1,45 @@
+error: no `sort` takes these arguments: (ArrayList<Point>)
+ --> tests/errors/after_dot.eer:5:5
+  |
+5 |     points.sort();
+  |     ^^^^^^^^^^^^^
+  = help: there is `void sort(T[] items)`
+  = help: there is `void sort(List<T> items)`
+  = help: there is `void sort(T[] items, Comparator<? super T> order)`
+  = help: there is `void sort(List<T> items, Comparator<? super T> order)`
+
+error: no `swap` takes 2 arguments like these
+ --> tests/errors/after_dot.eer:7:5
+  |
+7 |     a.swap(1);
+  |     ^^^^^^^^^
+  = help: there is `void swap(T[] items, int i, int j)`
+  = help: there is `void swap(List<T> items, int i, int j)`
+
+error: `int[]` has no method `length`
+ --> tests/errors/after_dot.eer:8:7
+  |
+8 |     a.length();
+  |       ^^^^^^
+  = help: the length of an array is a field: `array.length`
+
+error: `int[]` has no method `average`
+ --> tests/errors/after_dot.eer:9:7
+  |
+9 |     a.average();
+  |       ^^^^^^^
+
+error: `String` has no method `sort`
+  --> tests/errors/after_dot.eer:10:12
+   |
+10 |     "text".sort();
+   |            ^^^^
+
+error: there is no function called `nextInt`
+  --> tests/errors/after_dot.eer:11:13
+   |
+11 |     int n = nextInt();
+   |             ^^^^^^^
+   = help: did you mean `input`?
+
+6 errors

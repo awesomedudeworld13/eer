@@ -359,6 +359,9 @@ final class String implements Comparable<String>, CharSequence {
     static final Comparator<String> CASE_INSENSITIVE_ORDER = (a, b) -> a.compareToIgnoreCase(b);
 
     /// Texts, or anything else that has a text: `String.join(", ", numbers)`.
+    /// The text from its end to its beginning.
+    String reversed() { return new StringBuilder(this).reverse().toString(); }
+
     static String join(CharSequence between, Iterable<?> parts) {
         String sep = between.toString();
         StringBuilder out = new StringBuilder();

@@ -64,6 +64,11 @@ enum Rule {
     Any,
 }
 
+/// The functions of `Globals` for a list or an array that can also be written after it.
+pub(crate) const AFTER_DOT: &[&str] = &[
+    "sort", "sorted", "reverse", "shuffle", "swap", "fill", "sum", "max", "min", "count", "join", "indexOf", "contains",
+];
+
 impl<'a> Checker<'a> {
     pub(crate) fn call(
         &mut self,
@@ -294,6 +299,18 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         };
         let found = self.methods_named(c, name);
+        // `list.sort()`, for which Java wants `null` as the order.
+        let needs_more = name.as_str() == "sort" && args.is_empty() && !found.iter().any(|m| self.takes(*m, 0));
+        if found.is_empty() || needs_more {
+            if self.may_stand_after(c, name) {
+                let all = self.global_functions(name);
+                return self.with_hidden(object, |s, object| {
+                    let first = Arg { name: None, value: object };
+                    let args: Vec<Arg> = std::iter::once(first).chain(args.iter().cloned()).collect();
+                    s.call_method(&all, None, None, Call { args: &args, ..call })
+                });
+            }
+        }
         if !found.is_empty() {
             // The methods without a result are the ones that change the text.
             if self.may_be_string(object.ty) && self.signature(found[0]).ret == Ty::VOID {
@@ -323,6 +340,15 @@ impl<'a> Checker<'a> {
         self.check_anyway(args);
         self.unknown_method(c, name, at, &shown);
         Expr::error(span)
+    }
+
+    /// Whether `items.name()` can mean `name(items)`.
+    pub(crate) fn may_stand_after(&mut self, c: ClassId, name: Sym) -> bool {
+        if !AFTER_DOT.contains(&name.as_str()) || self.files[self.env.file].is_java {
+            return false;
+        }
+        let collection = self.files[STD].classes[&Sym::new("Collection")];
+        self.types.elem(self.class(c).ty).is_some() || self.super_instance(c, collection).is_some()
     }
 
     /// True for functions and for objects with an `operator()`.
@@ -362,7 +388,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The methods of `Globals` with this name, which can be called from anywhere.
-    fn global_functions(&mut self, name: Sym) -> Vec<TemplateId> {
+    pub(crate) fn global_functions(&mut self, name: Sym) -> Vec<TemplateId> {
         let holder = self.special.globals.expect("part of the standard library");
         let holder = self.class_templates[holder.0 as usize].raw;
         let mut found = self.methods_named(holder, name);

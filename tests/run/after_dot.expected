@@ -1,0 +1,21 @@
+[1, 2, 3, 3] [1, 2, 3] [apple, fig, pear]
+[3, 3, 2, 1] [3, 2, 1] [fig, pear, apple]
+[20, 30, 40] [40, 30, 20] [apple, fig, pear] [fig, pear, apple] 1
+apple
+fig
+pear
+[a, b] 3 b=2
+[3, 2, 1] [3, 2, 3, 1]
+[1, 2, 3] [1, 2, 3, 3]
+6 3 1 9 3 apple
+6 9223372036854775808 55 Ann
+2 2 1 0
+1 2 3 fig, pear, apple 1233 x-y
+0 -1 true false true
+[[-1, -1, -1], [7, 7, 7]] [0, 0, 0, 0]
+6 2 0 34359738368 12 0 4 12
+integer overflow
+true olléh
+sorted by hand
+my own 300 0
+5 1

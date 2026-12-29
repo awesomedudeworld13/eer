@@ -1,0 +1,12 @@
+record Point(int x) {}
+
+void main() {
+    var points = new ArrayList<Point>();
+    points.sort();
+    int[] a = {1};
+    a.swap(1);
+    a.length();
+    a.average();
+    "text".sort();
+    int n = nextInt();
+}

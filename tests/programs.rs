@@ -240,7 +240,8 @@ fn suggestions_for_editors() {
     };
     // The code, what has to be suggested, and what must not be.
     let cases = [
-        ("players.|", "add stream sort", "print dog score"),
+        ("players.|", "add stream sort sorted reverse join", "print dog score"),
+        ("numbers.|", "sort swap sum length map", "print add"),
         ("players.|\n    dog = null;", "add stream", "print"),
         ("players.stream()\n        .fil|\n        .toList();", "filter map", "add"),
         ("players.sort((a, b) -> a.|)", "score name", "sort"),

@@ -288,6 +288,22 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `sort` and other functions that can stand after a list or an array.
+    fn suggest_after_dot(&mut self, c: ClassId) {
+        let is_array = self.types.elem(self.class(c).ty).is_some();
+        for name in super::call::AFTER_DOT.iter().map(|n| Sym::new(n)) {
+            if !self.may_stand_after(c, name) || (name.as_str() != "sort" && !self.methods_named(c, name).is_empty()) {
+                continue;
+            }
+            for m in self.global_functions(name) {
+                let first = self.signature(m).params.first().copied();
+                if first.is_some_and(|t| self.types.elem(t).is_some() == is_array) {
+                    self.suggest_function(m, "method", 1);
+                }
+            }
+        }
+    }
+
     fn suggest_class(&mut self, name: Sym, id: ClassTemplateId, rank: u8) {
         let is_new = matches!(self.ask, Some(Ask { question: Question::Suggest { is_new: true, .. }, .. }));
         let t = &self.class_templates[id.0 as usize];
@@ -509,6 +525,7 @@ impl<'a> Checker<'a> {
                     self.suggest_variable("length", "field", Ty::INT, "How many elements the array has.".into(), 0);
                 }
                 self.suggest_members(c, true, false, 1);
+                self.suggest_after_dot(c);
                 if self.may_be_string(value.ty) {
                     self.suggest_members(ClassId::STRING, true, false, 1);
                 }
