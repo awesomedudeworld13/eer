@@ -9,4 +9,7 @@ void main() {
     a.average();
     "text".sort();
     int n = nextInt();
+    int count = 0;
+    count(3);
+    int max = max(max, 3);
 }

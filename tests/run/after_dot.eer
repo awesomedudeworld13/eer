@@ -65,8 +65,22 @@ void main() {
     shelf.sort();
     print(shelf.reverse(), count(3), shelf.count(s -> true));
     print(numbers().max(), calls);
+    new Names();
 }
 
 int calls = 0;
 int[] numbers() { calls++; return new int[] {1, 5, 2}; }
 bigint big(String s) { return s.toBigint(); }
+
+/// A variable may have the name of the function that its value comes from.
+class Names {
+    static {
+        int[] a = {4, 6};
+        int max = max(a);
+        var min = min(a);
+        int gcd = gcd(min, max), indexOf = 1;
+        indexOf += indexOf(a, 6);
+        long sum = sum(a);
+        print(max, min, gcd, indexOf, sum, max(max, 9), sum(a, x -> x * sum));
+    }
+}

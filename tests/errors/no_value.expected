@@ -61,11 +61,11 @@ error: this gives no value to print
    |           ^^^^^^^^^^^^^^^^^
    = help: `clear` changes `team.name` itself; write `team.name.clear();` before this, and then use `team.name`
 
-error: `char[]` has no method `sort`
-  --> tests/errors/no_value.eer:21:31
+error: this gives no value to print
+  --> tests/errors/no_value.eer:21:11
    |
 21 |     print("abc".toCharArray().sort());
-   |                               ^^^^
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: this gives no value to print
   --> tests/errors/no_value.eer:22:11

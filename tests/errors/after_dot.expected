@@ -42,4 +42,16 @@ error: there is no function called `nextInt`
    |             ^^^^^^^
    = help: did you mean `input`?
 
-6 errors
+error: `count` is a variable, not a function
+  --> tests/errors/after_dot.eer:13:5
+   |
+13 |     count(3);
+   |     ^^^^^
+
+error: `max` might not have a value yet
+  --> tests/errors/after_dot.eer:14:19
+   |
+14 |     int max = max(max, 3);
+   |                   ^^^
+
+8 errors

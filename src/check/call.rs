@@ -133,7 +133,17 @@ impl<'a> Checker<'a> {
             return self.call_method(&methods.found, methods.object, None, call);
         }
         let mut found = self.global_functions(name);
-        if self.find_name(name, at).is_some() {
+        let variable = self.find_name(name, at);
+        // In `int max = max(a);` the variable has no value yet, but nobody wants it either.
+        let is_plain = match &variable {
+            Some(super::names::Named::Local(id)) => {
+                let ty = self.cx().locals[id.0 as usize].ty;
+                !ty.is_error() && !self.is_callable(ty)
+            }
+            _ => false,
+        };
+        let is_variable = variable.is_some();
+        if is_variable && !is_plain {
             let f = self.name(name, at);
             if f.ty.is_error() || self.is_callable(f.ty) {
                 return self.call_value(f, args, want, span);
@@ -141,9 +151,19 @@ impl<'a> Checker<'a> {
         }
         self.explain_built_in(name, at);
         // As in Java, a function and a variable that is none may share a name.
-        if found.is_empty() && self.find_name(name, at).is_some() {
+        // If nothing fits, the variable is more likely what was meant.
+        let fits = |c: &mut Self| {
+            let call = Call { name, at, explicit, args, want, span };
+            c.quietly(|c| c.call_method(&found, None, None, call)).is_some()
+        };
+        let is_known = matches!(name.as_str(), "print" | "input" | "fromJson");
+        if is_variable && !is_known && (found.is_empty() || !fits(self)) {
+            // A mistake in an argument is enough of a reason.
+            let before = self.diags.len();
             self.check_anyway(args);
-            self.error(at, format!("`{name}` is a variable, not a function"));
+            if found.is_empty() || self.diags.len() == before {
+                self.error(at, format!("`{name}` is a variable, not a function"));
+            }
             return Expr::error(span);
         }
         if name.as_str() == "print" {
