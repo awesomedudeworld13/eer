@@ -280,7 +280,11 @@ impl<'a> Checker<'a> {
             }
         }
         let values = self.expr_part(&f.iter, None);
-        let values = self.as_string(values);
+        let mut values = self.as_string(values);
+        if values.ty == Ty::STRING && !self.files[self.env.file].is_java {
+            // `for (char c : text)`
+            values = self.call_plain(values, "toCharArray");
+        }
         let at = values.span;
         let local = |id, ty| Expr::new(ExprKind::Local(id), ty, at);
         let store = |id, e| Stmt { kind: StmtKind::Let(id, Some(e)), span: at };
@@ -330,7 +334,7 @@ impl<'a> Checker<'a> {
             if !values.ty.is_error() {
                 let shown = self.show(values.ty);
                 let mut d = Diagnostic::error(at, format!("`{shown}` cannot be gone through with `for`"))
-                    .help("it works on arrays and on classes that implement `Iterable`");
+                    .help("it works on arrays, texts and classes that implement `Iterable`");
                 if values.ty.is_integral() {
                     d = Diagnostic::error(at, "a number cannot be gone through with `for`")
                         .help(format!("to count, write `for (int {0} = 0; {0} < n; {0}++)`", f.name));

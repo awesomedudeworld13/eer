@@ -1,0 +1,26 @@
+// Going through the characters of a text, counting and sorting them.
+void main() {
+    String s = "hello, world";
+    int vowels = 0;
+    for (char c : s) if ("aeiou".indexOf(c) >= 0) vowels++;
+    print(vowels);
+    for (var c : "héß😀") print(c, end="|");
+    print();
+    for (char c : "") print("never");
+    string built = "abc";
+    for (char c : built) built += Character.toUpperCase(c);     // goes through the old text
+    print(built);
+    outer:
+    for (char a : "xyz") for (char b : "yz") { if (a == b) break outer; print(a, b); }
+    int sum = 0;
+    for (int c : "AB") sum += c;
+    print(sum);
+    for (char c : 12 + "!") print(c, end=" ");
+    print();
+
+    print(s.count("l"), s.count('o'), s.count(c -> c > 'l'), "aaaa".count("aa"), "".count("x"), built.count("a"));
+    print("listen".sorted(), "listen".sorted().equals("silent".sorted()), "".sorted() + "|", built.sorted());
+    try { "abc".count(""); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+    String none = null;
+    try { for (char c : none) print(c); } catch (NullPointerException e) { print("null"); }
+}

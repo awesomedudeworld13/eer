@@ -35,6 +35,20 @@ void main() {
 }
 ```
 
+## One character after the other
+
+```java
+void main() {
+    String s = "hello, world";
+    int vowels = 0;
+    for (char c : s) if ("aeiou".indexOf(c) >= 0) vowels++;
+    print(vowels);                                          // 3
+    print(s.count('l'), s.count("lo"), s.count(c -> c > 'm'));  // 3 1 4
+    print("listen".sorted().equals("silent".sorted()));     // true, the same letters
+    print(s.reversed());                                    // dlrow ,olleh
+}
+```
+
 `s[i]` reads a character of either; only a `string` can also change it.
 
 `a + b` always gives a `String`, and `var s = "abc";` makes one too.

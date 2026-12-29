@@ -362,6 +362,32 @@ final class String implements Comparable<String>, CharSequence {
     /// The text from its end to its beginning.
     String reversed() { return new StringBuilder(this).reverse().toString(); }
 
+    /// The same characters in order: `a.sorted().equals(b.sorted())` if one is an anagram of the other.
+    String sorted() {
+        char[] all = toCharArray();
+        Arrays.sort(all);
+        return String.valueOf(all);
+    }
+
+    /// How often a part is in the text. Those that are counted do not overlap.
+    int count(String part) {
+        if (part.isEmpty()) throw new IllegalArgumentException("an empty text is everywhere and cannot be counted");
+        int count = 0;
+        for (int at = indexOf(part); at >= 0; at = indexOf(part, at + part.length())) count++;
+        return count;
+    }
+    int count(char c) {
+        int count = 0;
+        for (char other : toCharArray()) if (other == c) count++;
+        return count;
+    }
+    /// How many characters pass a test: `text.count(c -> Character.isDigit(c))`.
+    int count((char) -> boolean test) {
+        int count = 0;
+        for (char c : toCharArray()) if (test(c)) count++;
+        return count;
+    }
+
     static String join(CharSequence between, Iterable<?> parts) {
         String sep = between.toString();
         StringBuilder out = new StringBuilder();
