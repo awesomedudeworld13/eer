@@ -1,0 +1,27 @@
+// Which features matter, from the trees and by shuffling.
+void main() {
+    var rng = new Random(3);
+    int rows = 300;
+    double[][] x = new double[rows][3];
+    double[] y = new double[rows];
+    for (int r = 0; r < rows; r++) {
+        x[r].fill(0);
+        for (int c = 0; c < 3; c++) x[r][c] = rng.nextDouble();
+        y[r] = 5 * x[r][2] + x[r][0];                       // x1 is only noise
+    }
+    var data = new Dataset(x, y, new String[] {"small", "noise", "large"}, null, null);
+    var parts = data.split(0.7);
+    TreeModel[] trees = {new DecisionTree(maxDepth = 5), new RandomForest(trees = 20), new GradientBoost(rounds = 30), new XGBoost(rounds = 20)};
+    for (var model : trees) {
+        model.fit(parts.train);
+        var shares = model.importance();
+        print(model.getClass().getSimpleName(), shares.keySet().toArray()[0], round(shares.values().sum(), 9),
+            shares["large"] > 0.7, shares["noise"] < 0.1, model.importance(parts.test)["large"] > 0.5);
+    }
+    var line = new LinearRegression();
+    line.fit(x, y);
+    var drops = line.importance(data);
+    print(drops.keySet(), drops["x2"] > 1, Math.abs(drops["x1"]) < 1e-9, drops.equals(line.importance(data)));
+    try { new XGBoost().importance(); } catch (IllegalStateException e) { print(e.getMessage()); }
+    try { new KNearest().importance(data); } catch (IllegalStateException e) { print(e.getMessage()); }
+}

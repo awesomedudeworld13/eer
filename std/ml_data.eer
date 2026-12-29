@@ -806,7 +806,7 @@
         return value == Math.rint(value) ? String.valueOf((long) value) : String.valueOf(value);
     }
 
-    private static String[] numbered(String prefix, int count) {
+    static String[] numbered(String prefix, int count) {
         String[] names = new String[count];
         for (int i = 0; i < count; i++) names[i] = prefix + i;
         return names;

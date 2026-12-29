@@ -1609,6 +1609,16 @@
 
     // ----- importances -----
 
+    /// How much every feature helped the trees to split the rows, in the order of the features.
+    double[] importances() { throw new UnsupportedOperationException(); }
+
+    /// The same with names, the most important feature first. This takes no data and no time, but only
+    /// knows the training. See also importance(test).
+    Map<String, double> importance() {
+        if (features == 0) throw new IllegalStateException("the model has to learn first: call fit(...)");
+        return ranked(importances());
+    }
+
     /// Scales importances so that they add up to 1.
     static void normalise(double[] importance) {
         double sum = 0;

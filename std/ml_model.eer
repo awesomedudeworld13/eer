@@ -98,6 +98,40 @@
         return classNames == null ? data.y : data.targetFor(classNames);
     }
 
+    // ----- which features matter -----
+
+    /// How much every feature matters to this model, the most important one first: how far the score
+    /// drops if the values of the feature are shuffled, on average over some repeats. This works for
+    /// every kind of model. Rows that the model was not trained with tell the most.
+    Map<String, double> importance(Dataset test, int repeats = 5, long seed = 0) {
+        Matrix x = featuresOf(test);
+        double[] y = targetOf(test);
+        checkFeatures(x);
+        double usual = score(x, y);
+        double[] drops = new double[features];
+        Rng rng = new Rng(seed);
+        Matrix mixed = x.copy();
+        for (int f = 0; f < features; f++) {
+            double[] values = x.column(f);
+            for (int i = 0; i < repeats; i++) {
+                mixed.setColumn(f, rng.permutation(x.rows).map(r -> values[r]));
+                drops[f] += (usual - score(mixed, y)) / repeats;
+            }
+            mixed.setColumn(f, values);
+        }
+        return ranked(drops);
+    }
+
+    /// The features with a number for each, the largest first.
+    Map<String, double> ranked(double[] numbers) {
+        String[] names = featureNames != null ? featureNames : Dataset.numbered("x", features);
+        int[] order = Rng.range(features);
+        Globals.sort(order, f -> -numbers[f]);
+        var all = new HashMap<String, double>();
+        for (int f : order) all[names[f]] = numbers[f];
+        return all;
+    }
+
     // ----- saving and loading -----
 
     /// Names the fields that a file holds, see Storable.

@@ -1,0 +1,7 @@
+DecisionTree large 1.0 true true true
+RandomForest large 1.0 true true true
+GradientBoost large 1.0 true true true
+XGBoost large 1.0 true true true
+[x2, x0, x1] true true true
+the model has to learn first: call fit(...)
+the model has to learn first: call fit(...)

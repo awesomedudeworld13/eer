@@ -188,6 +188,21 @@ var best = search.fit(data);
 print(search.best, search.bestScore, best);
 ```
 
+## See which features matter
+
+```java
+var parts = data.split(0.8);
+var forest = new RandomForest();
+forest.fit(parts.train);
+for (var e : forest.importance().entrySet()) print(e.getKey(), round(e.getValue(), 3));  // the most important one first
+
+var near = new KNearest(k = 3);
+near.fit(parts.train.x, parts.train.y);
+print(near.importance(parts.test));                // works for every model
+```
+
+`importance()` of trees, forests and boosters adds up what the splits of the training gained; all together make 1. `importance(test)` shuffles one feature after the other and measures how far the score drops. A number near 0 means that the model does as well without the feature. `importances()` gives the numbers of the trees as an array in the order of the features.
+
 ## Save models, and keep the best one
 
 `expModel` saves a trained model in the folder where the program runs. The file gets the name of the variable:
