@@ -140,6 +140,12 @@ impl<'a> Checker<'a> {
                     self.array_literal(ty, items, span)
                 }
                 _ => {
+                    // `Matrix m = {{1, 2}, {3, 4}};`
+                    let makers = want.map_or(Vec::new(), |ty| self.implicit_constructors(ty));
+                    if let Some((m, param)) = makers.into_iter().find(|(_, p)| self.types.elem(*p).is_some()) {
+                        let array = self.array_literal(param, items, span);
+                        return self.construct_implicitly(m, param, array, want.unwrap());
+                    }
                     self.report(
                         Diagnostic::error(span, "`{ ... }` only makes an array when the type is known")
                             .help("write `new int[] {1, 2, 3}`"),

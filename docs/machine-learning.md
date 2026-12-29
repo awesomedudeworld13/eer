@@ -267,6 +267,30 @@ CarefulForest again = loadModel("careful", new CarefulForest());
 
 No file can hold a lambda. Most of them only matter for training, so the loaded model predicts well without them. A `distance` for `KNearest` or an `activation` for `NeuralNet` is needed for predictions; then `loadModel` asks for an object that has it: `loadModel("near", new KNearest(distance = (a, b) -> ...))`.
 
+## Matrices
+
+A `Matrix` holds `double`s, and does what NumPy does with the usual operators:
+
+```java
+Matrix a = {{1, 2}, {3, 4}};
+Matrix b = {{0.5, 0}, {0, 2}};
+double[] v = {1, 2};
+
+print(a * b);                                      // the matrix product
+print(a * v);                                      // [5.0, 11.0]
+print(a + b, a - 1, a * 2, a.mul(b));              // number by number; mul multiplies that way
+print(a[0, 1], a.row(0), a.column(1));             // 2.0 [1.0, 2.0] [2.0, 4.0]
+a[0, 1] = 5;
+print(a.map(x -> x * x), a.transpose());
+print(a.inverse(), a.determinant(), a.solve(v));   // a.solve(v) is the x with a * x = v
+print(a.sum(), a.mean(), a.max(), a.min());        // of every column
+print(dot(v, v), mean(v));                         // 5.0 1.5
+
+var zeros = new Matrix(2, 3);
+var one = Matrix.identity(3);
+var some = Matrix.random(2, 3);                    // from 0 to 1; with a seed the same every time
+```
+
 ## Use all processors
 
 Forests, boosters, neural networks, `LogisticRegression`, `KNearest`, `KMeans` and matrix products share their work among all processors. The products and distances also use the widest vectors that the processor has, up to 8 numbers at once with AVX-512. `KNearest` rules out most rows with a quick look and works out the exact distance only for the rest. A program finds out what the processor can do when it runs, so it needs no special option. The results do not depend on how many processors there are, and products and distances are the same to the last bit on every kind of processor. Your lambdas for the loss, the learning rate or what happens after a round still run on one thread, one after another. Only `gain` and `leafValue` can be called from several threads, by a `RandomForest` and by boosters with more than two classes, whose trees grow at the same time. So these two should do nothing but compute, and the same goes for methods that a subclass overrides.

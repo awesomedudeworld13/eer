@@ -66,7 +66,7 @@ enum Rule {
 
 /// The functions of `Globals` for a list or an array that can also be written after it.
 pub(crate) const AFTER_DOT: &[&str] = &[
-    "sort", "sorted", "reverse", "shuffle", "swap", "fill", "sum", "max", "min", "count", "join", "indexOf", "contains",
+    "sort", "sorted", "reverse", "shuffle", "swap", "fill", "sum", "mean", "dot", "max", "min", "count", "join", "indexOf", "contains",
     "any", "all", "groupBy", "toIntArray", "toLongArray", "toDoubleArray",
 ];
 

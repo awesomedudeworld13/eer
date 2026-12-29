@@ -160,6 +160,21 @@
         }
     }
 
+    static double determinant(Matrix a) {
+        int n = a.rows;
+        double[] lu = a.data.clone();
+        double product = 1;
+        for (int col = 0; col < n; col++) {
+            int pivot = pivotRow(lu, n, col);
+            if (lu[pivot * n + col] == 0) return 0;
+            if (pivot != col) product = -product;
+            swapRows(lu, col, pivot, n);
+            product *= lu[col * n + col];
+            for (int r = col + 1; r < n; r++) subtractRow(lu, r, col, lu[r * n + col] / lu[col * n + col], n);
+        }
+        return product;
+    }
+
     private static int pivotRow(double[] lu, int n, int col) {
         int pivot = col;
         for (int r = col + 1; r < n; r++) {

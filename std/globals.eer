@@ -172,6 +172,32 @@
     static <T, R extends Number> R sum(T[] items, (T) -> R number) { return sum(items.map(number)); }
     static <T, R extends Number> R sum(Collection<T> items, (T) -> R number) { return sum(items.map(number)); }
 
+    /// The average. An empty list or array has none, which is an error.
+    static <T extends Number> double mean(T[] items) {
+        double sum = 0;
+        for (T x : items) sum += ((Number) x).doubleValue();
+        return sum / countOf(items.length);
+    }
+    static <T extends Number> double mean(Collection<T> items) {
+        double sum = 0;
+        for (T x : items) sum += ((Number) x).doubleValue();
+        return sum / countOf(items.size());
+    }
+    static <T, R extends Number> double mean(T[] items, (T) -> R number) { return mean(items.map(number)); }
+    static <T, R extends Number> double mean(Collection<T> items, (T) -> R number) { return mean(items.map(number)); }
+    private static int countOf(int count) {
+        if (count == 0) throw new NoSuchElementException("nothing has no mean");
+        return count;
+    }
+
+    /// The products of the numbers at the same places, added up.
+    static double dot(double[] a, double[] b) {
+        if (a.length != b.length) throw new IllegalArgumentException(a.length + " numbers and " + b.length + " numbers have no dot product");
+        double sum = 0;
+        for (int i = 0; i < a.length; i++) sum += a[i] * b[i];
+        return sum;
+    }
+
     // The compiler calls these in place of `sum`, depending on what the sum is needed for.
     private static int intSum(int[] numbers) { return toInt(sum(numbers)); }
     private static int intSum(Collection<int> numbers) { return toInt(sum(numbers)); }

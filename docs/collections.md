@@ -100,7 +100,7 @@ void main() {
 }
 ```
 
-All of these can also stand after the list or the array, whichever you find easier to read. The names are `sort`, `sorted`, `reverse`, `shuffle`, `swap`, `fill`, `sum`, `max`, `min`, `count`, `any`, `all`, `groupBy`, `join`, `indexOf`, `contains`, and for lists `toIntArray`, `toLongArray` and `toDoubleArray`:
+All of these can also stand after the list or the array, whichever you find easier to read. The names are `sort`, `sorted`, `reverse`, `shuffle`, `swap`, `fill`, `sum`, `mean`, `max`, `min`, `count`, `any`, `all`, `groupBy`, `join`, `indexOf`, `contains`, and for lists `toIntArray`, `toLongArray` and `toDoubleArray`:
 
 ```java
 void main() {

@@ -1,0 +1,24 @@
+// Matrices written as `{{...}}`, and mean and dot.
+double first(Matrix m) { return m[0, 0]; }
+void main() {
+    Matrix a = {{1, 2}, {3, 4}};
+    Matrix b = {{0.5, 0}, {0, 2}};
+    print(a * b);
+    print(a.max(), a.min(), a.sum(), a.mean());
+    print(a.determinant(), new Matrix(new double[][] {{2, 4}, {1, 2}}).determinant(), Matrix.identity(5).determinant());
+    Matrix c = {{0, 2, 1}, {1, 0, 3}, {4, 1, 0}};
+    print(round(c.determinant(), 9), (c * c.inverse()).map(x -> round(x, 9)).equals(Matrix.identity(3)));
+    a = new double[][] {{7, 8}};
+    print(a.shape(), first(a));
+
+    var r = Matrix.random(20, 3, seed = 4);
+    print(r.shape(), r.equals(Matrix.random(20, 3, seed = 4)), r.max().all(x -> x < 1), r.min().all(x -> x >= 0));
+    print(Matrix.random(3, 3).equals(Matrix.random(3, 3)));
+
+    double[] v = {1, 2, 3};
+    print(dot(v, v), v.dot(new double[] {1, 0, 1}), mean(v), v.mean());
+    print(new int[] {1, 2}.mean(), List.of(1, 2, 6).mean(), List.of("a", "bcd").mean(s -> s.length()), new long[] {5}.mean());
+    try { new int[0].mean(); } catch (NoSuchElementException e) { print(e.getMessage()); }
+    try { dot(v, new double[2]); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+    try { new Matrix(2, 3).determinant(); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+}

@@ -1,0 +1,14 @@
+Matrix 2 x 2
+  0.5 4.0
+  1.5 8.0
+[3.0, 4.0] [1.0, 2.0] [4.0, 6.0] [2.0, 3.0]
+-2.0 0.0 1.0
+25.0 true
+1 x 2 7.0
+20 x 3 true true true
+false
+14.0 4.0 2.0 2.0
+1.5 3.0 2.0 5.0
+nothing has no mean
+3 numbers and 2 numbers have no dot product
+only a square matrix has a determinant, not 2 x 3

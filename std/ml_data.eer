@@ -38,6 +38,15 @@
         return m;
     }
 
+    /// Random numbers from 0 to 1. With a seed, they are the same every time.
+    static Matrix random(int rows, int cols) { return random(rows, cols, ThreadLocalRandom.current().nextLong()); }
+    static Matrix random(int rows, int cols, long seed) {
+        Matrix m = new Matrix(rows, cols);
+        Rng rng = new Rng(seed);
+        for (int i = 0; i < m.data.length; i++) m.data[i] = rng.nextDouble();
+        return m;
+    }
+
     /// A matrix with one column.
     static Matrix columnOf(double[] values) {
         return new Matrix(values.length, 1, values.clone());
@@ -136,6 +145,17 @@
             for (int c = 0; c < cols; c++) sums[c] += data[r * cols + c];
         }
         return sums;
+    }
+
+    double[] max() { return best((a, b) -> a > b); }
+    double[] min() { return best((a, b) -> a < b); }
+    private double[] best((double, double) -> boolean isBetter) {
+        if (rows == 0) throw new NoSuchElementException("the matrix has no rows");
+        double[] best = row(0);
+        for (int r = 1; r < rows; r++) {
+            for (int c = 0; c < cols; c++) if (isBetter(data[r * cols + c], best[c])) best[c] = data[r * cols + c];
+        }
+        return best;
     }
 
     double[] mean() {
@@ -331,6 +351,12 @@
 
     Matrix inverse() {
         return solve(identity(rows));
+    }
+
+    /// The factor by which the matrix changes areas and volumes; 0 if it has no inverse.
+    double determinant() {
+        if (rows != cols) throw new IllegalArgumentException("only a square matrix has a determinant, not " + shape());
+        return LinearSolver.determinant(this);
     }
 
     /// The eigenvalues and eigenvectors of a symmetric matrix, largest eigenvalue first.
