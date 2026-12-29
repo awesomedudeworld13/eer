@@ -204,6 +204,7 @@ unsafe {
 | Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
 | Sorting | `list.sort(Comparator.comparing(p -> p.age()))` | `list.sort(p -> p.age())` or `sort(list, p -> p.age())`; `list.sort()` for the usual order ([more](docs/collections.md)) |
 | Counting | `map.merge(word, 1, Integer::sum)` | `map[word]++` |
+| Grouping | `list.stream().collect(Collectors.groupingBy(p -> p.city()))` | `list.groupBy(p -> p.city)`; also `list.any(...)`, `list.all(...)`, `list.toIntArray()` |
 | Everyday functions | `Math.max(a, b)`, `Arrays.stream(a).sum()` | `max(a, b)`, `sum(a)` |
 | Dates | `LocalDate.now()`, `a.isBefore(b)`, `LocalDate.parse(s, DateTimeFormatter.ofPattern("dd.MM.yyyy"))` | `today()`, `a < b`, `LocalDate.parse(s, "dd.MM.yyyy")` ([more](docs/dates.md)) |
 | Timers | `new Timer().schedule(new TimerTask() { public void run() { ... } }, 500)` | `after(500, () -> ...)`, `every(1000, () -> ...)` ([more](docs/threads.md#later-or-again-and-again)) |

@@ -1,0 +1,24 @@
+// `any`, `all`, `groupBy`, and arrays of numbers from lists.
+record Person(String name, String city, int age) {}
+
+void main() {
+    var people = List.of(new Person("Ann", "Rome", 30), new Person("Bo", "Oslo", 17), new Person("Cy", "Rome", 44));
+    Map<String, List<Person>> cities = people.groupBy(p -> p.city);
+    for (var e : cities.entrySet()) print(e.getKey(), e.getValue().map(p -> p.name), e.getValue().max(p -> p.age).name);
+    print(new int[] {1, 2, 3, 4}.groupBy(x -> x % 2 == 0), groupBy(List.of("a", "bb", "c"), s -> s.length())[1]);
+
+    int[] a = {1, 5, 9};
+    print(a.any(x -> x > 8), a.all(x -> x > 1), people.any(p -> p.age < 18), all(people, p -> p.age > 0));
+    print(new int[0].any(x -> true), new int[0].all(x -> false));
+
+    List<Integer> list = new ArrayList<>(List.of(3, 1, 2));
+    int[] plain = list.toIntArray();
+    plain.sort();
+    int[] kept = a.toList().filter(x -> x > 1).toIntArray();
+    long[] longs = new HashSet<Long>(List.of(7L)).toLongArray();
+    double[] doubles = List.of(0.5, 1.5).toDoubleArray();
+    print(plain, kept, longs, doubles, toIntArray(list).sum());
+    list.add(null);
+    try { list.toIntArray(); } catch (NullPointerException e) { print("null is no number"); }
+    if (people.all(p -> p.city != null) && !people.any(p -> p.name.isEmpty())) print("complete");
+}

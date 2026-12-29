@@ -97,6 +97,32 @@
     static <T> int count(T[] items, T value) { return count(items, x -> Objects.equals(x, value)); }
     static <T> int count(Collection<T> items, T value) { return count(items, x -> Objects.equals(x, value)); }
 
+    /// Whether at least one item passes a test, and whether all of them do.
+    static <T> boolean any(T[] items, Predicate<? super T> test) { for (T item : items) if (test.test(item)) return true; return false; }
+    static <T> boolean any(Collection<T> items, Predicate<? super T> test) { for (T item : items) if (test.test(item)) return true; return false; }
+    static <T> boolean all(T[] items, Predicate<? super T> test) { for (T item : items) if (!test.test(item)) return false; return true; }
+    static <T> boolean all(Collection<T> items, Predicate<? super T> test) { for (T item : items) if (!test.test(item)) return false; return true; }
+
+    /// A map from every key to the items that have it: `groupBy(people, p -> p.city)`.
+    static <T, K> Map<K, List<T>> groupBy(T[] items, (T) -> K key) {
+        var groups = new HashMap<K, List<T>>();
+        for (T item : items) groups.computeIfAbsent(key(item), k -> new ArrayList<T>()).add(item);
+        return groups;
+    }
+    static <T, K> Map<K, List<T>> groupBy(Collection<T> items, (T) -> K key) {
+        var groups = new HashMap<K, List<T>>();
+        for (T item : items) groups.computeIfAbsent(key(item), k -> new ArrayList<T>()).add(item);
+        return groups;
+    }
+
+    /// An array of plain numbers from a list: `int[] a = list.toIntArray();`.
+    static int[] toIntArray(Collection<Integer> items) { int[] all = new int[items.size()]; int i = 0; for (int x : items) all[i++] = x; return all; }
+    static int[] toIntArray(Collection<int> items) { int[] all = new int[items.size()]; int i = 0; for (int x : items) all[i++] = x; return all; }
+    static long[] toLongArray(Collection<Long> items) { long[] all = new long[items.size()]; int i = 0; for (long x : items) all[i++] = x; return all; }
+    static long[] toLongArray(Collection<long> items) { long[] all = new long[items.size()]; int i = 0; for (long x : items) all[i++] = x; return all; }
+    static double[] toDoubleArray(Collection<Double> items) { double[] all = new double[items.size()]; int i = 0; for (double x : items) all[i++] = x; return all; }
+    static double[] toDoubleArray(Collection<double> items) { double[] all = new double[items.size()]; int i = 0; for (double x : items) all[i++] = x; return all; }
+
     /// All items as one text: `join(names, ", ")`.
     static <T> String join(T[] items, CharSequence between = "") { return String.join(between, items); }
     static String join(Iterable<?> items, CharSequence between = "") { return String.join(between, items); }

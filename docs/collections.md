@@ -100,7 +100,7 @@ void main() {
 }
 ```
 
-All of these can also stand after the list or the array, whichever you find easier to read. The names are `sort`, `sorted`, `reverse`, `shuffle`, `swap`, `fill`, `sum`, `max`, `min`, `count`, `join`, `indexOf` and `contains`:
+All of these can also stand after the list or the array, whichever you find easier to read. The names are `sort`, `sorted`, `reverse`, `shuffle`, `swap`, `fill`, `sum`, `max`, `min`, `count`, `any`, `all`, `groupBy`, `join`, `indexOf`, `contains`, and for lists `toIntArray`, `toLongArray` and `toDoubleArray`:
 
 ```java
 void main() {
@@ -112,6 +112,11 @@ void main() {
     var names = new HashSet<String>(List.of("Cy", "Al", "Bo"));
     for (String name : names.sorted()) print(name); // Al, Bo, Cy; sorted() makes a copy
     print(names.sorted().join(" < "));              // Al < Bo < Cy
+
+    var groups = names.groupBy(name -> name.length());
+    print(groups, names.any(n -> n == "Bo"));       // {2=[Cy, Al, Bo]} true
+    var list = new ArrayList<Integer>(List.of(4, 5));
+    int[] plain = list.toIntArray();
 
     int[][] distance = new int[3][3];
     distance.fill(-1);                              // in all rows
