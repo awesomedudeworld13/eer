@@ -29,6 +29,23 @@ model.fit(x, y);
 print(model.coefficients, model.intercept);
 ```
 
+The type of the target says what it means. `double`s are numbers to predict, `int`s are classes from 0 on, and texts are classes with names:
+
+```java
+double[][] flowers = {{1.4, 0.2}, {1.3, 0.3}, {4.7, 1.4}, {4.5, 1.5}, {6.0, 2.5}, {5.9, 2.1}};
+int[] kinds = {0, 0, 1, 1, 2, 2};
+var forest = new RandomForest(trees = 50);
+forest.fit(flowers, kinds);
+print(forest.predict(flowers), forest.score(flowers, kinds));
+
+String[] names = {"setosa", "setosa", "versicolor", "versicolor", "virginica", "virginica"};
+forest.fit(flowers, names);
+print(forest.predictName(1.5, 0.2));               // setosa
+print(forest.predictNames(flowers));
+```
+
+`int`s with gaps, such as prices, are refused with an explanation, because they are hardly ever classes. `LinearRegression` and `Lasso` know no classes, so there `int`s are ordinary numbers.
+
 ## Shape the data with lambdas
 
 ```java

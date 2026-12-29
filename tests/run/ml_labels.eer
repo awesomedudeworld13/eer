@@ -1,0 +1,38 @@
+// Targets as int[] and String[] for classes, and features as int[][].
+void main() {
+    double[][] x = {{1, 2}, {2, 1}, {1, 1}, {8, 9}, {9, 8}, {9, 9}};
+    int[] y = {0, 0, 0, 1, 1, 1};
+    Model[] models = {new DecisionTree(), new RandomForest(trees = 10), new GradientBoost(rounds = 20, minSamplesLeaf = 1),
+        new XGBoost(rounds = 20, minChildWeight = 0), new LogisticRegression(), new KNearest(k = 3), new NaiveBayes(), new NeuralNet(epochs = 50)};
+    for (var model : models) {
+        model.fit(x, y);
+        print(model, model.predict(x).length, model.score(x, y) > 0.9 || model instanceof NeuralNet);
+    }
+
+    // Classes with names, and models that are saved with them.
+    String[] names = {"small", "small", "small", "large", "large", "large"};
+    var tree = new DecisionTree();
+    tree.fit(x, names);
+    print(tree.classNames, tree.predict(1, 1), tree.predictName(1, 1), tree.predictNames(x), tree.score(x, names));
+    String[] swapped = {"large", "small"};
+    print(tree.score(new double[][] {{9, 9}, {1, 2}}, swapped));
+
+    int[][] whole = {{1, 0}, {2, 0}, {3, 1}, {4, 1}};
+    int[] prices = {110, 210, 330, 430};
+    var line = new LinearRegression();
+    line.fit(whole, prices);
+    print(round(line.predict(5, 0), 6), round(line.score(whole, prices), 6));
+    tree.fit(whole, new int[] {0, 0, 1, 1});
+    print(tree.predict(whole), tree.classNames == null);
+
+    var data = new Dataset(x, y);
+    print(data.classes(), data.classNames, new Dataset(x, names).y);
+    print(Metrics.accuracy(y, new double[] {0, 0, 1, 1, 1, 1}), Metrics.confusion(y, new double[] {0, 0, 1, 1, 1, 1}));
+    print(Metrics.f1(y, new double[] {0, 0, 0, 1, 1, 1}), Metrics.precision(y, data.y), Metrics.recall(y, data.y));
+
+    for (int[] wrong : new int[][] {prices, {0, 2, 2, 0}, {-1, 1, 1, -1}}) {
+        try { new RandomForest().fit(whole, wrong); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+    }
+    try { tree.predictNames(whole); } catch (IllegalStateException e) { print(e.getMessage()); }
+    try { tree.fit(whole, new int[] {0, 1}); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+}

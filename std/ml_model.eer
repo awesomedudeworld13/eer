@@ -15,8 +15,22 @@
 
     /// The same for regression.
     void fit(Matrix x, double[] y) {
+        forgetNames();
         fit(x, y, 0);
     }
+
+    /// Whole numbers are classes: 0, 1, 2 and so on. Numbers to predict are `double`s.
+    void fit(Matrix x, int[] y) {
+        forgetNames();
+        fit(x, Labels.numbers(y), Labels.classes(y));
+    }
+    private void forgetNames() {
+        featureNames = classNames = null;
+        categories = null;
+    }
+
+    /// Classes with names: `model.fit(x, {"cat", "dog", "cat"})`. See predictNames().
+    void fit(Matrix x, String[] y) { fit(new Dataset(x, y)); }
 
     /// The predicted number for every row.
     double[] predictValues(Matrix x) {
@@ -40,6 +54,18 @@
     double score(Matrix x, double[] y) {
         return classes == 0 ? Metrics.r2(y, predict(x)) : Metrics.accuracy(y, predict(x));
     }
+
+    double score(Matrix x, int[] y) { return score(x, Labels.numbers(y)); }
+    double score(Matrix x, String[] y) { return score(new Dataset(x, y)); }
+
+    /// The name of the most likely class for every row, if the classes were learned with names.
+    String[] predictNames(Matrix x) {
+        if (classNames == null) throw new IllegalStateException("this model has not learned classes with names");
+        return predict(x).map(c -> classNames[(int) c]);
+    }
+    String[] predictNames(Dataset data) { return predictNames(featuresOf(data)); }
+    /// The same for a single row.
+    String predictName(double... features) { return predictNames(new Matrix(1, features.length, features))[0]; }
 
     // ----- the same for datasets, whose features are matched by name -----
 

@@ -1,0 +1,26 @@
+if x1 <= 5.0
+    -> 0.0
+else
+    -> 1.0
+ 6 true
+RandomForest (2 features, 2 classes) 6 true
+GradientBoost (2 features, 2 classes) 6 true
+XGBoost (2 features, 2 classes) 6 true
+LogisticRegression (2 features, 2 classes) 6 true
+KNearest (2 features, 2 classes) 6 true
+NaiveBayes (2 features, 2 classes) 6 true
+NeuralNet (2 features, 2 classes) 6 true
+[large, small] 1.0 small [small, small, small, large, large, large] 1.0
+1.0
+510.0 1.0
+[0.0, 0.0, 1.0, 1.0] true
+2 [0, 1] [1.0, 1.0, 1.0, 0.0, 0.0, 0.0]
+0.8333333333333334 Matrix 2 x 2
+  2.0 1.0
+  0.0 3.0
+1.0 1.0 1.0
+an int[] as the target holds classes, which are numbered 0, 1, 2 and so on, but there is a 110; for numbers to predict use a double[], and for classes with names a String[]
+an int[] as the target holds classes, which are numbered 0, 1, 2 and so on, but there is no 1; for numbers to predict use a double[], and for classes with names a String[]
+an int[] as the target holds classes, which are numbered 0, 1, 2 and so on, but there is a -1; for numbers to predict use a double[], and for classes with names a String[]
+this model has not learned classes with names
+4 rows but 2 targets

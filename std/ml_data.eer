@@ -25,6 +25,11 @@
         for (int r = 0; r < rows.length; r++) setRow(r, rows[r]);
     }
 
+    @Implicit Matrix(int[][] rows) {
+        this(rows.length, rows.length == 0 ? 0 : rows[0].length);
+        for (int r = 0; r < rows.length; r++) setRow(r, Labels.numbers(rows[r]));
+    }
+
     static Matrix of(double[][] rows) { return new Matrix(rows); }
 
     static Matrix identity(int n) {
@@ -485,6 +490,15 @@
     /// For numbers that are already in memory; classes is 0 for regression.
     Dataset(Matrix x, double[] y, int classes = 0) {
         this(x, y, null, classes == 0 ? null : numbered("", classes), null);
+    }
+
+    /// Whole numbers are classes: 0, 1, 2 and so on.
+    Dataset(Matrix x, int[] y) { this(x, Labels.numbers(y), Labels.classes(y)); }
+
+    /// Classes with names, which get their numbers in alphabetical order.
+    Dataset(Matrix x, String[] y) { this(x, y, Labels.names(y)); }
+    private Dataset(Matrix x, String[] y, String[] names) {
+        this(x, y.map(name -> (double) Arrays.binarySearch(names, name)), null, names, null);
     }
 
     // ----- loading -----
@@ -1310,6 +1324,43 @@
     }
 }
 
+/// Targets that are not `double`s.
+@Package("eer.ml") final class Labels {
+    static double[] numbers(int[] values) {
+        double[] numbers = new double[values.length];
+        for (int i = 0; i < values.length; i++) numbers[i] = values[i];
+        return numbers;
+    }
+
+    /// How many classes there are. Numbers such as prices would give a class for each price, so
+    /// they are refused.
+    static int classes(int[] y) {
+        boolean[] isThere = new boolean[y.length];
+        int classes = 0;
+        for (int label : y) {
+            if (label < 0 || label >= y.length) throw noClasses("there is a " + label);
+            isThere[label] = true;
+            classes = Math.max(classes, label + 1);
+        }
+        for (int c = 0; c < classes; c++) if (!isThere[c]) throw noClasses("there is no " + c);
+        return classes;
+    }
+
+    private static RuntimeException noClasses(String reason) {
+        return new IllegalArgumentException("an int[] as the target holds classes, which are numbered 0, 1, 2 and so on, but "
+                + reason + "; for numbers to predict use a double[], and for classes with names a String[]");
+    }
+
+    static String[] names(String[] y) {
+        var names = new TreeSet<String>();
+        for (String name : y) {
+            if (name == null) throw new IllegalArgumentException("a class name is null");
+            names.add(name);
+        }
+        return names.toArray(new String[0]);
+    }
+}
+
 /// Measures of how good predictions are. The targets always come first. For classes, targets and
 /// predictions are class indexes, and probabilities are a matrix with one column per class.
 @Package("eer.ml") class Metrics {
@@ -1349,6 +1400,12 @@
     }
 
     // ----- classification -----
+
+    static double accuracy(int[] y, double[] predicted) { return accuracy(Labels.numbers(y), predicted); }
+    static double precision(int[] y, double[] predicted) { return precision(Labels.numbers(y), predicted); }
+    static double recall(int[] y, double[] predicted) { return recall(Labels.numbers(y), predicted); }
+    static double f1(int[] y, double[] predicted) { return f1(Labels.numbers(y), predicted); }
+    static Matrix confusion(int[] y, double[] predicted) { return confusion(Labels.numbers(y), predicted); }
 
     static double accuracy(double[] y, double[] predicted) {
         checkLengths(y, predicted);

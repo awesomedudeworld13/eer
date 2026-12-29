@@ -47,6 +47,9 @@
         for (int c = 0; c < coefficients.length; c++) intercept -= coefficients[c] * means[c];
     }
 
+    /// Whole numbers are nothing special for a model that knows no classes.
+    void fit(Matrix x, int[] y) { fit(x, Labels.numbers(y), 0); }
+
     static void onlyRegression(int classes) {
         if (classes > 0) {
             throw new IllegalArgumentException("this model predicts numbers; use LogisticRegression for classes");
