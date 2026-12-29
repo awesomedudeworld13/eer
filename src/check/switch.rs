@@ -22,6 +22,8 @@ pub(crate) enum Goal {
     Exactly(Ty),
     /// The surroundings would like this type, but the values decide.
     About(Option<Ty>),
+    /// It is an argument. Then no whole number turns into a character, even if it is a constant.
+    Argument,
 }
 
 /// What a case takes, for finding out whether one is missing.
@@ -64,6 +66,13 @@ impl<'a> Checker<'a> {
             Goal::About(want) => {
                 let values = outcome.map_or(Vec::new(), |o| o.values);
                 self.common_type_of(&values, want, span)
+            }
+            Goal::Argument => {
+                let values = outcome.map_or(Vec::new(), |o| o.values);
+                match self.common_type_of(&values, None, span) {
+                    Ty::CHAR if values.iter().any(|v| v.ty != Ty::CHAR) => Ty::INT,
+                    ty => ty,
+                }
             }
         };
         if ty.is_error() {
@@ -266,6 +275,7 @@ impl<'a> Checker<'a> {
         let mut value = match goal {
             Goal::Exactly(ty) => self.expr_to(e, ty),
             Goal::About(want) => self.expr(e, want),
+            Goal::Argument => self.expr(e, None),
         };
         if value.ty == Ty::VOID {
             self.no_value(value.span, "this gives no value, but the `switch` needs one");

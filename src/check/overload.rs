@@ -2,6 +2,7 @@
 //! helps to choose between functions with the same name.
 
 use super::call::{is_statement, returns_value};
+use super::switch::Goal;
 use super::*;
 use crate::ast::{ExprKind as Ast, Lambda, LambdaBody, MethodRef};
 use crate::parser::strip_parens;
@@ -107,7 +108,10 @@ impl<'a> Checker<'a> {
     pub(crate) fn try_argument(&mut self, e: &ast::Expr, hint: &mut Hint) -> Option<ir::Expr> {
         let before = self.before();
         self.failed = None;
-        let value = self.expr(e, None);
+        let value = match &strip_parens(e).kind {
+            Ast::Switch(s) => self.switch_expr(s, Goal::Argument, e.span),
+            _ => self.expr(e, None),
+        };
         let class = self.types.class_of(value.ty);
         let is_array = self.types.elem(value.ty).is_some();
         let is_open = self.is_guess && (is_array || class.is_some_and(|c| !self.class(c).args.is_empty()));
