@@ -226,4 +226,17 @@ void main() {
     string big;
     for (int i = 0; i < 300_000; i++) { big += (char) ('a' + i % 26); big[i / 2] = 'z'; }
     print(big.length(), big.hashCode() == big.toString().hashCode());
+
+    // A copy of an object has its own text.
+    var note = new Note();
+    note.text += "one";
+    var copied = note.clone();
+    copied.text += " two";
+    note.text += "!";
+    print(note.text, copied.text);
+}
+
+class Note implements Cloneable {
+    string text = "";
+    Note clone() { return super.clone(); }
 }

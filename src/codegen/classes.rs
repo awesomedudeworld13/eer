@@ -183,7 +183,8 @@ impl<'a> Gen<'a> {
                 for (member, ty) in &members {
                     self.mark_text(*ty, &format!("(*({s}*) object).{member}"), 0, &mut marks);
                 }
-                let _ = writeln!(out, "static void share_{name}(void *object, i64 n) {{\n    (void) n;\n{marks}}}");
+                // Not `static`, because `parts::data` takes that for the start of a line of data.
+                let _ = writeln!(out, "EER_INLINE void share_{name}(void *object, i64 n) {{\n    (void) n;\n{marks}}}");
                 parts = format!(", .share = share_{name}{parts}");
             }
             let shown = names::c_string(class.name.as_bytes());
