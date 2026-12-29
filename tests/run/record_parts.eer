@@ -1,0 +1,36 @@
+// The parts of a record without `()`, also outside of it. A method that the record has for one is called.
+record Edge(int to, long weight) {}
+record Pair<A, B>(A first, B second) {}
+record Name(String text) {
+    String text() { return text.toUpperCase(); }
+    boolean isLong() { return text.length() > 3; }
+}
+record Row(int[] cells, Edge edge) {}
+interface HasSize { int size(); }
+record Box(int size) implements HasSize {}
+
+class Graph {
+    long total(List<Edge> edges) {
+        long total = 0;
+        for (var e : edges) total += e.weight * 2;
+        return total;
+    }
+}
+
+void main() {
+    var edges = new ArrayList<Edge>(List.of(new Edge(3, 9), new Edge(1, 4), new Edge(2, 7)));
+    edges.sort(e -> e.weight);
+    print(edges, edges[0].to, new Graph().total(edges), edges.sum(e -> e.weight));
+    var queue = new PriorityQueue<Edge>((a, b) -> a.to - b.to);
+    queue.addAll(edges);
+    print(queue.poll().weight, edges.map(e -> e.to));
+
+    var pair = new Pair<String, List<Integer>>("a", List.of(1, 2));
+    print(pair.first.length(), pair.second[1], pair.second().size());
+    var name = new Name("anna");
+    print(name.text, name.text(), name.isLong());
+    var row = new Row(new int[] {1, 2}, edges[2]);
+    row.cells[0] = 5;
+    row.cells[1]++;
+    print(row.cells, row.edge.weight + 1, new Box(7).size);
+}

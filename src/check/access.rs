@@ -252,6 +252,19 @@ impl<'a> Checker<'a> {
         Expr::error(span)
     }
 
+    /// The method that `player.score` calls outside of the record, where it is short for
+    /// `player.score()`.
+    fn part_of_record(&mut self, owner: ClassId, name: Sym) -> Option<TemplateId> {
+        if self.class(owner).kind != ClassKind::Record || self.files[self.env.file].is_java {
+            return None;
+        }
+        let found = self.members(owner).methods.clone();
+        found.into_iter().find(|m| {
+            let ast = &self.template(*m).ast;
+            ast.name == name && ast.params.is_empty() && !self.template(*m).is_static
+        })
+    }
+
     pub(crate) fn field_of(
         &mut self,
         object: Expr,
@@ -264,6 +277,11 @@ impl<'a> Checker<'a> {
         let field = &self.class(owner).fields[index as usize];
         let (ty, vis, name, first) = (field.ty, field.vis, field.name, field.span);
         if !self.may_use(owner, vis) {
+            if let Some(m) = self.part_of_record(owner, name) {
+                let (callee, object) = self.callee_on(object, m, Vec::new());
+                let ret = self.signature(m).ret;
+                return Expr::new(ExprKind::Call(callee, vec![object]), ret, span);
+            }
             let class = self.class_template(owner).name.clone();
             self.report(
                 Diagnostic::error(name_span, format!("`{name}` is private in `{class}`"))
@@ -537,6 +555,13 @@ impl<'a> Checker<'a> {
                         Place::Error
                     }
                     _ if e.ty.is_error() => Place::Error,
+                    ExprKind::Call(_, args)
+                        if args.first().and_then(|a| self.types.class_of(a.ty)).is_some_and(|c| self.class(c).kind == ClassKind::Record) =>
+                    {
+                        let msg = format!("`{name}` is part of a record, so its value cannot change");
+                        self.report(Diagnostic::error(span, msg).help("make a new record, or use a class"));
+                        Place::Error
+                    }
                     ExprKind::Call(..) => {
                         let msg = format!("`{name}` can only be read, because the type of the object has a `?`");
                         self.report(

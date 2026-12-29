@@ -191,6 +191,8 @@ unsafe {
 | Arrays of a type parameter | Need a cast | `new T[10]`; and `default(T)` is what its elements start with |
 | `HashMap` and `HashSet` | Any order | The order in which things were added |
 | Text | `String`, and `StringBuilder` for changes | `String`, and `string` that can change: `s += "!"; s[0] = 'J';` ([more](docs/text.md)) |
+| The characters of a text | `for (char c : s.toCharArray())` | `for (char c : s)` ([more](docs/text.md)) |
+| Parts of a record | `p.score()`; `p.score` only in the same outer class | `p.score` or `p.score()` |
 | Input | `new Scanner(System.in).nextInt()` | `int n = input();` ([more](docs/input.md)) |
 | Files | `Files.readString(Path.of("a.txt"))` | `readFile("a.txt")` ([more](docs/files.md)) |
 | JSON | a library such as Gson or Jackson | `toJson(player)`, `Player p = fromJson(text)` ([more](docs/json.md)) |

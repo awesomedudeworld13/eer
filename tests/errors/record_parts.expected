@@ -1,0 +1,32 @@
+error: `x` is part of a record, so its value cannot change
+ --> tests/errors/record_parts.eer:6:5
+  |
+6 |     p.x = 3;
+  |     ^^^
+  = help: make a new record, or use a class
+
+error: `y` is part of a record, so its value cannot change
+ --> tests/errors/record_parts.eer:7:5
+  |
+7 |     p.y++;
+  |     ^^^
+  = help: make a new record, or use a class
+
+error: `Point` has no field `z`
+ --> tests/errors/record_parts.eer:8:13
+  |
+8 |     print(p.z, new Account().money);
+  |             ^
+
+error: `money` is private in `Account`
+ --> tests/errors/record_parts.eer:8:30
+  |
+8 |     print(p.z, new Account().money);
+  |                              ^^^^^
+note: it is declared here
+ --> tests/errors/record_parts.eer:2:29
+  |
+2 | class Account { private int money; }
+  |                             ^^^^^
+
+4 errors

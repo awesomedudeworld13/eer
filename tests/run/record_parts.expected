@@ -1,0 +1,5 @@
+[Edge[to=1, weight=4], Edge[to=2, weight=7], Edge[to=3, weight=9]] 1 40 20
+4 [1, 2, 3]
+1 2 2
+ANNA ANNA true
+[5, 3] 10 7
