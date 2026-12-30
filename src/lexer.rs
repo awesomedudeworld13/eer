@@ -252,9 +252,9 @@ impl<'a> Lexer<'a> {
 
     fn punct(&mut self) -> Option<P> {
         let rest = &self.bytes[self.pos..];
-        // `x ?.5 : 1` has a number behind the `?`.
-        let is_number = rest.starts_with(b"?.") && rest.get(2).is_some_and(|c| c.is_ascii_digit());
-        let &(text, p) = PUNCTS.iter().find(|(t, _)| rest.starts_with(t.as_bytes()) && !(is_number && t.len() > 1))?;
+        // `x ?.5 : 1` has a number behind the `?`, and `int?... all` has dots.
+        let is_apart = rest.starts_with(b"?.") && rest.get(2).is_some_and(|c| c.is_ascii_digit() || *c == b'.');
+        let &(text, p) = PUNCTS.iter().find(|(t, _)| rest.starts_with(t.as_bytes()) && !(is_apart && t.len() > 1))?;
         self.pos += text.len();
         Some(p)
     }
