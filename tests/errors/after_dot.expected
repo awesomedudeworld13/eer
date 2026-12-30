@@ -54,4 +54,18 @@ error: `max` might not have a value yet
 14 |     int max = max(max, 3);
    |                   ^^^
 
-8 errors
+error: there is no variable called `BigInteger`
+  --> tests/errors/after_dot.eer:18:11
+   |
+18 |     print(BigInteger.valueOf(2), BigDecimal.ONE);
+   |           ^^^^^^^^^^
+   = help: did you mean `bigint`?
+
+error: there is no variable called `BigDecimal`
+  --> tests/errors/after_dot.eer:18:34
+   |
+18 |     print(BigInteger.valueOf(2), BigDecimal.ONE);
+   |                                  ^^^^^^^^^^
+   = help: did you mean `decimal`?
+
+10 errors

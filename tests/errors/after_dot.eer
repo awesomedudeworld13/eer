@@ -13,3 +13,7 @@ void main() {
     count(3);
     int max = max(max, 3);
 }
+
+void bigNumbers() {
+    print(BigInteger.valueOf(2), BigDecimal.ONE);
+}

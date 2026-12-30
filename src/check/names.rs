@@ -464,6 +464,8 @@ impl<'a> Checker<'a> {
             "True" => Some("true"),
             "False" => Some("false"),
             "self" => Some("this"),
+            "BigInteger" => Some("bigint"),
+            "BigDecimal" => Some("decimal"),
             "println" | "echo" | "puts" | "cout" | "printf" => Some("print"),
             "nextInt" | "nextLong" | "nextDouble" | "nextLine" | "readInt" => Some("input"),
             "cin" | "scanf" | "readLine" | "readln" | "gets" => Some("input"),
