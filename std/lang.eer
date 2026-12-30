@@ -1028,6 +1028,7 @@ final class Boolean implements Comparable<Boolean> {
 
     boolean booleanValue() { return value; }
     boolean equals(Object other) { return other instanceof Boolean b && b == value; }
+    @Inline boolean equals(Boolean other) { return other != null && other == value; }
     int hashCode() { return value ? 1231 : 1237; }
     int compareTo(Boolean other) { return compare(value, other); }
     String toString() { return String.valueOf(value); }
@@ -1068,6 +1069,7 @@ final class Character implements Comparable<Character> {
 
     char charValue() { return value; }
     boolean equals(Object other) { return other instanceof Character c && c == value; }
+    @Inline boolean equals(Character other) { return other != null && other == value; }
     int hashCode() { return (int) value; }
     int compareTo(Character other) { return compare(value, other); }
     String toString() { return String.valueOf(value); }
@@ -1222,6 +1224,7 @@ final class Byte extends Number implements Comparable<Byte> {
     float floatValue() { return value; }
     double doubleValue() { return value; }
     boolean equals(Object other) { return other instanceof Byte b && b == value; }
+    @Inline boolean equals(Byte other) { return other != null && other == value; }
     int hashCode() { return value; }
     int compareTo(Byte other) { return value - other; }
     String toString() { return String.valueOf(value); }
@@ -1307,6 +1310,7 @@ final class Integer extends Number implements Comparable<Integer> {
     float floatValue() { return value; }
     double doubleValue() { return value; }
     boolean equals(Object other) { return other instanceof Integer i && i == value; }
+    @Inline boolean equals(Integer other) { return other != null && other == value; }
     int hashCode() { return value; }
     int compareTo(Integer other) { return compare(value, other); }
     String toString() { return String.valueOf(value); }
@@ -1374,6 +1378,7 @@ final class Long extends Number implements Comparable<Long> {
     float floatValue() { return value; }
     double doubleValue() { return value; }
     boolean equals(Object other) { return other instanceof Long l && l == value; }
+    @Inline boolean equals(Long other) { return other != null && other == value; }
     int hashCode() { return hashCode(value); }
     int compareTo(Long other) { return compare(value, other); }
     String toString() { return String.valueOf(value); }
@@ -1657,6 +1662,7 @@ final class Double extends Number implements Comparable<Double> {
     boolean isNaN() { return value != value; }
     boolean isInfinite() { return isInfinite(value); }
     boolean equals(Object other) { return other instanceof Double d && compare(d, value) == 0; }
+    @Inline boolean equals(Double other) { return other != null && compare(other, value) == 0; }
     int hashCode() { return hashCode(value); }
     int compareTo(Double other) { return compare(value, other); }
     String toString() { return String.valueOf(value); }
@@ -1721,7 +1727,7 @@ final class Objects {
         }
         return from;
     }
-    static <T> boolean equals(T a, T b) {
+    @Inline static <T> boolean equals(T a, T b) {
         if (a == null) return b == null;
         return a.equals(b);
     }

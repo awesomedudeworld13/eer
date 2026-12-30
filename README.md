@@ -234,4 +234,5 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 32. Streams and loops over lists that become plain loops
 - [x] 33. [Short functions](docs/collections.md#instead-of-arrays-and-collections) instead of `Arrays` and `Collections`
 - [ ] 34. The same for streams: `numbers.filter(...).sum()` without `stream()`, just as fast
-- [ ] 35. More benchmarks against Java, and faster wherever Eer is behind
+- [x] 35. [108 single operations](bench/README.md#operations) timed against Java
+- [ ] 36. Faster wherever Eer is behind: short-lived objects, `try` in loops, collections shared by threads
