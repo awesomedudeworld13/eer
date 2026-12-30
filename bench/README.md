@@ -109,6 +109,7 @@ The programs above include Java's start-up. `operations/Main.java` leaves it out
 
 ```
 python3 bench/operations/run.py                     # about five minutes
+python3 bench/operations/run.py --rounds 9          # for the table below: single runs vary a lot
 python3 bench/operations/run.py --only "hash map"
 ```
 
@@ -116,7 +117,7 @@ python3 bench/operations/run.py --only "hash map"
 - Both must get the same results.
 - Java can leave out work whose result it knows. Operations that take it less than 0.01 ms are not in the table: a `synchronized` method that only one thread calls takes 20 ns in Eer and nothing in Java.
 
-Over 107 operations, Eer needs 0.92 times as long as Java (geometric mean), and is faster in 55. Its weak spots:
+Over 107 operations, Eer needs 0.90 times as long as Java (geometric mean), and is faster in 56. Its weak spots:
 
 - Entering a `try` takes 2 ns, and nothing in Java. That only shows in loops that do hardly anything else.
 - Java moves the nodes of a tree next to each other in memory. Eer never moves objects, so going through a large tree waits for memory more often.
@@ -128,111 +129,111 @@ An object that nobody keeps, such as `new Point(x, y)` for one comparison or the
 | Operation | Eer | Java | Eer/Java |
 |---|---:|---:|---:|
 | exceptions: through 20 calls | 0.12 | 2.40 | 0.05 |
-| exceptions: throw and catch | 0.23 | 3.49 | 0.07 |
-| objects: boxed numbers | 0.05 | 0.70 | 0.07 |
-| numbers: Random | 1.55 | 9.13 | 0.17 |
-| numbers: Math.sin and cos | 1.95 | 7.75 | 0.25 |
+| objects: boxed numbers | 0.05 | 0.96 | 0.05 |
+| exceptions: throw and catch | 0.23 | 3.53 | 0.06 |
+| numbers: Random | 1.55 | 9.12 | 0.17 |
+| numbers: Math.sin and cos | 1.95 | 7.73 | 0.25 |
 | array: maximum | 0.07 | 0.26 | 0.27 |
-| big: toString | 0.28 | 0.97 | 0.29 |
-| list: get and set | 0.52 | 1.67 | 0.31 |
-| linked list: add and remove | 0.78 | 2.10 | 0.37 |
-| stream: distinct, count | 0.67 | 1.74 | 0.38 |
-| big: factorial of 2000 | 0.30 | 0.75 | 0.40 |
-| objects: equals and hashCode | 0.09 | 0.22 | 0.42 |
-| numbers: Math.exp and log | 1.46 | 3.36 | 0.43 |
-| list: sort numbers | 12.99 | 29.04 | 0.45 |
-| text: format | 2.27 | 4.80 | 0.47 |
-| big: fibonacci | 0.56 | 1.19 | 0.48 |
-| numbers: Math.pow | 2.07 | 4.32 | 0.48 |
-| hash map: records as keys | 14.41 | 29.64 | 0.49 |
-| tree map: put | 24.49 | 48.58 | 0.50 |
-| stream: joining | 2.25 | 4.41 | 0.51 |
-| tree set: first and remove | 26.83 | 47.23 | 0.57 |
-| priority queue | 25.14 | 43.86 | 0.57 |
-| big: decimals | 0.10 | 0.17 | 0.63 |
-| files: Scanner | 32.73 | 50.33 | 0.65 |
-| list: add | 0.81 | 1.22 | 0.66 |
-| tree map: floor and ceiling | 41.82 | 62.31 | 0.67 |
-| threads: start and join | 0.91 | 1.26 | 0.72 |
-| array: prefix sums | 0.55 | 0.74 | 0.74 |
-| hash map: computeIfAbsent lists | 2.43 | 3.22 | 0.75 |
-| array: fill and copy | 8.00 | 10.33 | 0.77 |
-| array: sort arrays by lambda | 13.58 | 17.21 | 0.79 |
-| files: write a text | 0.74 | 0.92 | 0.80 |
-| hash map: put | 5.85 | 7.32 | 0.80 |
-| text: StringBuilder doubles | 0.86 | 1.06 | 0.81 |
-| stream: filter, map, sum | 0.30 | 0.37 | 0.81 |
-| hash set: add and contains | 6.25 | 7.62 | 0.82 |
-| text: compareTo | 0.08 | 0.10 | 0.83 |
-| hash map: get | 1.58 | 1.89 | 0.83 |
-| deque: queue | 0.94 | 1.13 | 0.83 |
-| list: sort by a key | 12.42 | 14.33 | 0.87 |
-| text: parseInt | 0.98 | 1.13 | 0.87 |
-| array: grid by columns | 0.82 | 0.94 | 0.87 |
-| list: sort texts | 11.32 | 12.96 | 0.87 |
+| big: toString | 0.28 | 1.03 | 0.27 |
+| list: get and set | 0.52 | 1.63 | 0.32 |
+| linked list: add and remove | 0.77 | 2.10 | 0.37 |
+| big: factorial of 2000 | 0.33 | 0.83 | 0.40 |
+| stream: distinct, count | 0.67 | 1.67 | 0.40 |
+| numbers: Math.exp and log | 1.39 | 3.35 | 0.41 |
+| objects: equals and hashCode | 0.09 | 0.21 | 0.43 |
+| list: sort numbers | 13.21 | 29.55 | 0.45 |
+| big: decimals | 0.10 | 0.23 | 0.45 |
+| numbers: Math.pow | 2.07 | 4.31 | 0.48 |
+| hash map: records as keys | 14.92 | 30.78 | 0.48 |
+| big: fibonacci | 0.59 | 1.22 | 0.49 |
+| text: format | 2.27 | 4.63 | 0.49 |
+| tree map: put | 24.43 | 49.64 | 0.49 |
+| stream: joining | 2.29 | 4.39 | 0.52 |
+| tree set: first and remove | 27.75 | 48.45 | 0.57 |
+| priority queue | 25.80 | 44.47 | 0.58 |
+| files: Scanner | 35.56 | 52.86 | 0.67 |
+| threads: start and join | 0.89 | 1.32 | 0.67 |
+| tree map: floor and ceiling | 42.88 | 60.62 | 0.71 |
+| files: write a text | 0.73 | 1.00 | 0.72 |
+| hash map: computeIfAbsent lists | 2.40 | 3.23 | 0.74 |
+| objects: kept in an array | 0.57 | 0.75 | 0.75 |
+| array: prefix sums | 0.65 | 0.85 | 0.76 |
+| array: sort sorted ints | 0.39 | 0.52 | 0.76 |
+| array: sort arrays by lambda | 13.70 | 17.49 | 0.78 |
+| hash map: get | 1.58 | 2.00 | 0.79 |
+| list: add | 0.96 | 1.20 | 0.80 |
+| text: StringBuilder doubles | 0.87 | 1.08 | 0.80 |
+| text: replace | 0.06 | 0.07 | 0.82 |
+| hash set: add and contains | 6.24 | 7.54 | 0.83 |
+| deque: queue | 0.93 | 1.12 | 0.83 |
+| list: sort texts | 11.29 | 13.17 | 0.86 |
+| array: grid by columns | 0.82 | 0.95 | 0.86 |
+| list: sort by a key | 12.36 | 14.31 | 0.86 |
 | objects: short-lived records | 0.24 | 0.28 | 0.87 |
-| text: substring | 1.42 | 1.62 | 0.88 |
-| objects: kept in an array | 0.56 | 0.64 | 0.88 |
-| array: binarySearch | 19.53 | 22.11 | 0.88 |
-| objects: interface calls | 2.14 | 2.39 | 0.89 |
-| array: equals and hashCode | 0.85 | 0.95 | 0.90 |
-| priority queue: arrays and lambda | 50.16 | 54.16 | 0.93 |
-| array: sort sorted ints | 0.46 | 0.49 | 0.93 |
-| numbers: int division | 3.67 | 3.91 | 0.94 |
-| hash map: texts get | 4.69 | 4.85 | 0.97 |
-| text: upper case | 0.18 | 0.19 | 0.99 |
-| threads: AtomicInteger | 4.68 | 4.70 | 1.00 |
-| text: indexOf | 0.02 | 0.02 | 1.00 |
-| list: removeIf | 1.88 | 1.88 | 1.00 |
-| hash map: texts put | 9.33 | 9.30 | 1.00 |
-| numbers: Math.sqrt and abs | 5.12 | 4.99 | 1.03 |
-| regex: find | 2.42 | 2.35 | 1.03 |
-| numbers: Math.floorMod, max, min | 1.43 | 1.38 | 1.04 |
-| deque: loop | 2.43 | 2.32 | 1.05 |
-| array: sort longs | 33.31 | 31.45 | 1.06 |
-| numbers: int arithmetic | 9.36 | 8.77 | 1.07 |
+| array: equals and hashCode | 0.87 | 0.99 | 0.88 |
+| text: compareTo | 0.08 | 0.09 | 0.88 |
+| stream: filter, map, sum | 0.34 | 0.38 | 0.89 |
+| text: substring | 1.42 | 1.60 | 0.89 |
+| array: binarySearch | 20.11 | 22.45 | 0.90 |
+| array: fill and copy | 10.19 | 11.35 | 0.90 |
+| text: indexOf | 0.02 | 0.02 | 0.90 |
+| objects: interface calls | 2.15 | 2.38 | 0.91 |
+| hash map: texts get | 4.72 | 5.21 | 0.91 |
+| numbers: int division | 3.64 | 4.01 | 0.91 |
+| hash map: texts put | 9.33 | 9.88 | 0.94 |
+| hash map: put | 6.58 | 6.86 | 0.96 |
+| threads: AtomicInteger | 4.68 | 4.69 | 1.00 |
+| regex: find | 2.45 | 2.45 | 1.00 |
+| text: upper case | 0.19 | 0.19 | 1.00 |
+| numbers: Math.sqrt and abs | 5.12 | 5.11 | 1.00 |
+| list: removeIf | 1.94 | 1.87 | 1.04 |
+| numbers: Math.floorMod, max, min | 1.44 | 1.38 | 1.04 |
+| numbers: int arithmetic | 9.16 | 8.81 | 1.04 |
+| array: sort longs | 33.41 | 31.66 | 1.06 |
+| numbers: long remainder | 4.29 | 4.03 | 1.06 |
+| deque: loop | 2.45 | 2.30 | 1.07 |
 | big: modPow | 1.47 | 1.36 | 1.08 |
-| bit set | 0.94 | 0.87 | 1.09 |
-| numbers: long remainder | 4.29 | 3.92 | 1.09 |
-| array: breadth-first search | 3.35 | 3.04 | 1.10 |
-| stream: groupingBy | 2.85 | 2.57 | 1.11 |
-| array: sort ints | 32.92 | 29.38 | 1.12 |
-| list: indexOf | 7.86 | 7.00 | 1.12 |
-| array: sort doubles | 36.84 | 32.45 | 1.14 |
-| text: + in a loop | 1.75 | 1.53 | 1.14 |
+| bit set | 0.95 | 0.87 | 1.09 |
+| array: sort ints | 32.97 | 29.69 | 1.11 |
+| files: read all lines | 3.25 | 2.91 | 1.12 |
+| array: breadth-first search | 3.54 | 3.15 | 1.12 |
+| priority queue: arrays and lambda | 60.04 | 53.47 | 1.12 |
+| text: parseInt | 1.31 | 1.17 | 1.12 |
+| objects: pattern switch | 0.21 | 0.18 | 1.12 |
+| list: indexOf | 7.90 | 6.93 | 1.14 |
+| stream: groupingBy | 2.88 | 2.53 | 1.14 |
+| array: sort doubles | 37.12 | 32.48 | 1.14 |
 | array: grid by rows | 0.30 | 0.26 | 1.16 |
-| text: StringBuilder numbers | 2.18 | 1.86 | 1.17 |
-| text: split at a character | 0.76 | 0.64 | 1.19 |
-| hash map: merge | 7.01 | 5.90 | 1.19 |
-| files: read all lines | 3.28 | 2.76 | 1.19 |
-| text: join | 0.38 | 0.32 | 1.21 |
-| regex: matches | 1.81 | 1.49 | 1.21 |
-| objects: pattern switch | 0.21 | 0.17 | 1.25 |
-| objects: search tree | 11.57 | 8.97 | 1.29 |
-| stream: map, toList | 1.06 | 0.79 | 1.36 |
-| text: trim and equals | 0.12 | 0.08 | 1.40 |
-| hash map: loop | 0.53 | 0.37 | 1.44 |
-| text: toCharArray and new String | 1.62 | 1.11 | 1.46 |
-| array: grid neighbours | 2.14 | 1.47 | 1.46 |
-| objects: lambdas | 3.51 | 2.34 | 1.50 |
-| regex: replaceAll | 3.02 | 1.91 | 1.58 |
-| text: charAt loop | 0.07 | 0.04 | 1.72 |
-| stream: sorted | 12.36 | 7.13 | 1.73 |
-| text: parseDouble | 1.27 | 0.69 | 1.84 |
-| files: BufferedReader and StringTokenizer | 16.89 | 8.90 | 1.90 |
-| enum map | 2.38 | 1.23 | 1.93 |
-| text: split with a regex | 2.64 | 1.34 | 1.96 |
+| text: StringBuilder numbers | 2.22 | 1.87 | 1.19 |
+| text: split at a character | 0.80 | 0.64 | 1.24 |
+| text: + in a loop | 2.04 | 1.61 | 1.27 |
+| objects: search tree | 11.65 | 9.00 | 1.29 |
+| text: join | 0.38 | 0.29 | 1.32 |
+| regex: matches | 1.85 | 1.38 | 1.34 |
+| hash map: loop | 0.53 | 0.38 | 1.38 |
+| hash map: merge | 8.05 | 5.81 | 1.39 |
+| text: toCharArray and new String | 1.62 | 1.13 | 1.44 |
+| array: grid neighbours | 2.14 | 1.46 | 1.46 |
+| text: trim and equals | 0.12 | 0.08 | 1.47 |
+| objects: lambdas | 3.50 | 2.34 | 1.50 |
+| stream: sorted | 12.55 | 8.28 | 1.52 |
+| stream: map, toList | 1.20 | 0.78 | 1.54 |
+| threads: ConcurrentHashMap | 6.04 | 3.87 | 1.56 |
+| text: charAt loop | 0.07 | 0.04 | 1.76 |
+| regex: replaceAll | 3.12 | 1.75 | 1.78 |
+| text: parseDouble | 1.27 | 0.71 | 1.80 |
+| text: contains | 0.23 | 0.12 | 1.91 |
+| enum map | 2.37 | 1.23 | 1.92 |
+| text: + of parts | 1.24 | 0.64 | 1.94 |
+| text: split with a regex | 2.66 | 1.36 | 1.95 |
 | numbers: bit counts | 1.52 | 0.77 | 1.98 |
-| text: + of parts | 1.24 | 0.62 | 1.99 |
-| text: StringBuilder reverse | 0.29 | 0.12 | 2.31 |
-| threads: ConcurrentHashMap | 9.29 | 3.80 | 2.44 |
-| stream: flatMap | 1.08 | 0.43 | 2.51 |
-| list: insert at the front | 25.90 | 10.02 | 2.59 |
-| text: contains | 0.32 | 0.12 | 2.62 |
-| text: replace | 0.28 | 0.07 | 3.82 |
-| threads: pool of small tasks | 2.18 | 0.54 | 4.01 |
-| tree map: loop | 2.82 | 0.65 | 4.31 |
-| stream: parallel sum | 1.05 | 0.11 | 9.18 |
+| files: BufferedReader and StringTokenizer | 18.21 | 8.99 | 2.03 |
+| text: StringBuilder reverse | 0.29 | 0.13 | 2.30 |
+| threads: pool of small tasks | 1.23 | 0.49 | 2.49 |
+| list: insert at the front | 25.27 | 10.01 | 2.52 |
+| stream: flatMap | 1.73 | 0.45 | 3.83 |
+| tree map: loop | 2.73 | 0.66 | 4.14 |
+| stream: parallel sum | 0.80 | 0.10 | 7.92 |
 | exceptions: try without any | 2.33 | 0.24 | 9.72 |
 
 Milliseconds; OpenJDK 21 and clang 18 on 4 cores of an Intel Xeon at 2.30 GHz, December 2026.
