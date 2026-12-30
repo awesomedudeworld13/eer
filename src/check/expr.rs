@@ -50,6 +50,15 @@ impl<'a> Checker<'a> {
 
     fn expr_alone(&mut self, e: &ast::Expr, want: Option<Ty>) -> Expr {
         let span = e.span;
+        // `(int) -> boolean test = isEven && !isBig;`
+        if matches!(e.kind, Ast::Name(_) | Ast::And(..) | Ast::Or(..) | Ast::Unary(AstUnOp::Not, _)) {
+            let class = want.and_then(|w| self.types.class_of(w));
+            if class.is_some_and(|c| self.function_of(c).is_some()) {
+                if let Some(f) = self.as_function(e) {
+                    return self.expr_alone(&f, want);
+                }
+            }
+        }
         match &e.kind {
             Ast::Int { value, suffix, decimal } => {
                 self.int_literal(*value, *suffix, *decimal, false, want, span)

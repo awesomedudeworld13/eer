@@ -1,0 +1,20 @@
+boolean isEven(int x) { return x % 2 == 0; }
+boolean isShort(String s) { return s.length() < 3; }
+int add(int a, int b) { return a + b; }
+void hello() {}
+void main() {
+    int[] a = [1, 2];
+    print(isEven);
+    int x = isEven;
+    var f = isEven;
+    var g = isEven && isEven;
+    a.filter(isShort);
+    a.filter(isEven && isShort);
+    a.filter(add);
+    a.filter(isEvn);
+    a.filter(isEven && isOdd);
+    a.map(hello);
+    if (isEven) print(1);
+    if (isEven && x > 3) print(1);
+    a.filter(isEven && x > 3);
+}

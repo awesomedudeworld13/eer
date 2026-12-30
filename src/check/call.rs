@@ -81,6 +81,8 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> Expr {
         let callee = strip_parens(callee);
+        let named = self.with_functions(args);
+        let args = named.as_deref().unwrap_or(args);
         let explicit: Vec<Ty> = type_args.iter().map(|t| self.type_arg(t)).collect();
         match &callee.kind {
             Ast::Name(name) => self.call_name(*name, callee.span, &explicit, args, want, span),

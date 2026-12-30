@@ -410,13 +410,21 @@ pub struct Arg {
 
 #[derive(Debug, Clone)]
 pub struct MethodRef {
-    /// `Type::name`; a plain name may turn out to be a variable instead.
+    /// `Type::name`; a plain name may turn out to be a variable instead. Without a type and a
+    /// base, it is the name of a function: `list.filter(isEven)`.
     pub ty: Option<TypeExpr>,
     pub base: Option<Expr>,
     /// `Lists::<int>sorted`
     pub type_args: Vec<TypeExpr>,
     /// `new` for constructors.
     pub name: Sym,
+}
+
+impl MethodRef {
+    /// Whether it is only the name of a function.
+    pub fn is_function(&self) -> bool {
+        self.ty.is_none() && self.base.is_none()
+    }
 }
 
 #[derive(Debug, Clone)]

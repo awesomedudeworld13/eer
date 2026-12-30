@@ -77,3 +77,28 @@ void main() {
 - `final Point& p` takes any value and only reads it, which saves copying a large struct.
 - Lambdas and classes inside the function cannot use such a parameter, because they may run after the variable is gone.
 - Constructors, generic functions, methods, operators and interfaces can have such parameters. In a function from C, `double& x` is what C calls `double* x`.
+
+## Functions as values
+
+Where a function is needed, its name is enough. `&&`, `||` and `!` join tests:
+
+```java
+record Person(String name, int age) {}
+
+boolean isAdult(Person p) { return p.age >= 18; }
+boolean isBanned(Person p) { return p.name == "Bo"; }
+int twice(int x) { return x * 2; }
+
+void main() {
+    List<Person> people = [new Person("Al", 30), new Person("Bo", 40), new Person("Cy", 9)];
+    print(people.filter(isAdult).map(p -> p.name));                  // [Al, Bo]
+    print(people.filter(isAdult && !isBanned).map(p -> p.name));     // [Al]
+    print([1, 2, 3].map(twice), [4.0, 9].map(sqrt));                 // [2, 4, 6] [2.0, 3.0]
+    ["a", "b"].forEach(print);
+
+    (Person) -> boolean welcome = isAdult && !isBanned;
+    print(welcome(people.get(0)));                                   // true
+}
+```
+
+`isAdult && !isBanned` is short for `p -> isAdult(p) && !isBanned(p)`, and just as fast. All parts have to be names of functions or variables with functions. If a variable has the same name as a function, the variable comes first.

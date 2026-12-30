@@ -205,6 +205,11 @@ impl<'a> Checker<'a> {
         if r.name.as_str() == "new" {
             return None;
         }
+        if r.is_function() {
+            let found = self.functions_called(r.name, Span::default());
+            // `print` takes everything.
+            return (!found.is_empty()).then(|| found.into_iter().map(|m| (m, false)).collect());
+        }
         let is_type = match &r.base {
             None => true,
             Some(base) => r.ty.is_some() && self.is_type_name(base),
@@ -235,7 +240,10 @@ impl<'a> Checker<'a> {
         let Ast::Lambda(l) = &strip_parens(e).kind else {
             let Hint::Method(methods) = hint else { return true };
             let methods = methods.clone();
-            return methods.iter().any(|m| self.can_mean(*m, f.params.len()));
+            return methods.iter().any(|m| {
+                let gives_value = f.ret == Ty::VOID || self.signature(m.0).ret != Ty::VOID;
+                gives_value && self.can_mean(*m, f.params.len())
+            });
         };
         let is_key = self.allows_keys && self.is_key(l, ty);
         if f.params.len() != l.params.len() && !is_key {

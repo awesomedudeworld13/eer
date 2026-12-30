@@ -1,0 +1,111 @@
+error: `isEven` is a function, and nothing says what to do with it here
+ --> tests/errors/function_names.eer:7:11
+  |
+7 |     print(isEven);
+  |           ^^^^^^
+  = help: to call it, write `isEven(...)`
+  = help: to store it, give the variable a type: `(int) -> boolean test = isEven;`
+
+error: `isEven` is a function, and nothing says what to do with it here
+ --> tests/errors/function_names.eer:8:13
+  |
+8 |     int x = isEven;
+  |             ^^^^^^
+  = help: to call it, write `isEven(...)`
+  = help: to store it, give the variable a type: `(int) -> boolean test = isEven;`
+
+error: `isEven` is a function, and nothing says what to do with it here
+ --> tests/errors/function_names.eer:9:13
+  |
+9 |     var f = isEven;
+  |             ^^^^^^
+  = help: to call it, write `isEven(...)`
+  = help: to store it, give the variable a type: `(int) -> boolean test = isEven;`
+
+error: `isEven` is a function, and nothing says what to do with it here
+  --> tests/errors/function_names.eer:10:13
+   |
+10 |     var g = isEven && isEven;
+   |             ^^^^^^
+   = help: to call it, write `isEven(...)`
+   = help: to store it, give the variable a type: `(int) -> boolean test = isEven;`
+
+error: `isEven` is a function, and nothing says what to do with it here
+  --> tests/errors/function_names.eer:10:23
+   |
+10 |     var g = isEven && isEven;
+   |                       ^^^^^^
+   = help: to call it, write `isEven(...)`
+   = help: to store it, give the variable a type: `(int) -> boolean test = isEven;`
+
+error: cannot use `int` as `String`
+  --> tests/errors/function_names.eer:11:14
+   |
+11 |     a.filter(isShort);
+   |              ^^^^^^^ expected `String`, found `int`
+   = help: write `String.valueOf(value)` to turn it into text
+
+error: cannot use `int` as `String`
+  --> tests/errors/function_names.eer:12:24
+   |
+12 |     a.filter(isEven && isShort);
+   |                        ^^^^^^^ expected `String`, found `int`
+   = help: write `String.valueOf(value)` to turn it into text
+
+error: the argument `b` of `add` is missing
+  --> tests/errors/function_names.eer:13:14
+   |
+13 |     a.filter(add);
+   |              ^^^
+   = help: its declaration is `int add(int a, int b)`
+
+error: there is no variable called `isEvn`
+  --> tests/errors/function_names.eer:14:14
+   |
+14 |     a.filter(isEvn);
+   |              ^^^^^
+
+error: there is no function called `isOdd`
+  --> tests/errors/function_names.eer:15:24
+   |
+15 |     a.filter(isEven && isOdd);
+   |                        ^^^^^
+
+error: `hello` takes 0 arguments, but got 1
+  --> tests/errors/function_names.eer:16:11
+   |
+16 |     a.map(hello);
+   |           ^^^^^
+   = help: its declaration is `void hello()`
+
+error: `isEven` is a function, and nothing says what to do with it here
+  --> tests/errors/function_names.eer:17:9
+   |
+17 |     if (isEven) print(1);
+   |         ^^^^^^
+   = help: to call it, write `isEven(...)`
+   = help: to store it, give the variable a type: `(int) -> boolean test = isEven;`
+
+error: `isEven` is a function, and nothing says what to do with it here
+  --> tests/errors/function_names.eer:18:9
+   |
+18 |     if (isEven && x > 3) print(1);
+   |         ^^^^^^
+   = help: to call it, write `isEven(...)`
+   = help: to store it, give the variable a type: `(int) -> boolean test = isEven;`
+
+error: `isEven` is a function, and nothing says what to do with it here
+  --> tests/errors/function_names.eer:19:14
+   |
+19 |     a.filter(isEven && x > 3);
+   |              ^^^^^^
+   = help: to call it, write `isEven(...)`
+   = help: to store it, give the variable a type: `(int) -> boolean test = isEven;`
+
+error: cannot use `boolean` as `Predicate<int>`
+  --> tests/errors/function_names.eer:19:14
+   |
+19 |     a.filter(isEven && x > 3);
+   |              ^^^^^^^^^^^^^^^ expected `Predicate<int>`, found `boolean`
+
+15 errors

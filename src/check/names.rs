@@ -467,6 +467,10 @@ impl<'a> Checker<'a> {
             self.report(Diagnostic::error(span, format!("`{name}` only exists in Java's code")).help(help));
             return;
         }
+        if what == "variable" && !self.functions_called(name, span).is_empty() {
+            self.function_without_type(name, span);
+            return;
+        }
         let mut d = Diagnostic::error(span, format!("there is no {what} called `{name}`"));
         let help = match name.as_str() {
             "len" => Some("it is `text.length()`, `array.length` or `list.size()`"),
