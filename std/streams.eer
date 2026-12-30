@@ -513,6 +513,7 @@
     static IntTotals ints() { return new IntTotals(); }
     static LongTotals longs() { return new LongTotals(); }
     static DoubleTotals doubles() { return new DoubleTotals(); }
+    static <T> HashSet<T> seen() { return new HashSet<T>(); }
     static <T> Gathered<T> gather(int size) { return new Gathered<T>(size); }
     static OptionalInt maybeInt(boolean isFound, int x) { return isFound ? OptionalInt.of(x) : OptionalInt.empty(); }
     static OptionalLong maybeLong(boolean isFound, long x) { return isFound ? OptionalLong.of(x) : OptionalLong.empty(); }
@@ -602,6 +603,7 @@
     }
     T[] toArray() { return count == items.length ? items : Arrays.copyOf(items, count); }
     List<T> toList() { return ArrayList.fixed(toArray(), true); }
+    List<T> toOwnList() { return ArrayList.filled(items, count); }
 }
 
 /// What all kinds of streams have in common.

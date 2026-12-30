@@ -464,6 +464,14 @@
         return list;
     }
 
+    /// Makes a list out of the first items of an array, which it uses from then on.
+    static <T> ArrayList<T> filled(T[] items, int size) {
+        ArrayList<T> list = new ArrayList<>();
+        list.items = items;
+        list.size = size;
+        return list;
+    }
+
     @Inline int size() { return size; }
     boolean isEmpty() { return size == 0; }
 

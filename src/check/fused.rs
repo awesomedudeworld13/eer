@@ -24,6 +24,19 @@ enum Step {
     Convert(Ty),
     Peek(Function),
     TakeWhile(Function),
+    /// Only so many values, or all but the first ones.
+    Limit(Expr),
+    Skip(Expr),
+    /// Each value once. It is `None` until the set for it exists.
+    Distinct(Option<Expr>),
+}
+
+impl Step {
+    /// Whether fewer values may come out than go in.
+    fn leaves_out(&self) -> bool {
+        use Step::*;
+        matches!(self, Filter(_) | TakeWhile(_) | Limit(_) | Skip(_) | Distinct(_))
+    }
 }
 
 /// Where the values come from.
@@ -47,6 +60,8 @@ enum End {
     Search(Function, bool, bool),
     Reduce(Expr, Function),
     ReduceAll(Function),
+    /// Something that `Collectors` describes.
+    Collector(Expr),
     First,
 }
 
@@ -71,6 +86,10 @@ impl<'a> Checker<'a> {
             ("average", []) => collect(numbers, "average"),
             ("min", []) => collect(numbers, "min"),
             ("max", []) => collect(numbers, "max"),
+            ("collect", [how]) => match self.stream_call(how) {
+                Some(("Collectors", "toList", [])) => collect("gather", "toOwnList"),
+                _ => Some(End::Collector(how.clone())),
+            },
             ("toList", []) => collect("gather", "toList"),
             ("toArray", []) if !numbers.is_empty() => collect("gather", "toArray"),
             ("count", []) => Some(End::Count),
@@ -86,9 +105,9 @@ impl<'a> Checker<'a> {
         let mut steps = Vec::new();
         let start = self.unfold(&args[0], &mut steps)?;
         steps.reverse();
-        let leaves_out = steps.iter().any(|s| matches!(s, Step::Filter(_) | Step::TakeWhile(_)));
         // If it is known how many values there are, `count()` does not run the chain.
-        if matches!(end, End::Count) && !leaves_out {
+        let is_known = |s: &Step| !s.leaves_out() || matches!(s, Step::Limit(_) | Step::Skip(_));
+        if matches!(end, End::Count) && steps.iter().all(is_known) {
             return None;
         }
         // Nothing to gain.
@@ -106,7 +125,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         let (class, name) = func.name.split_once('.')?;
-        let classes = ["IntStream", "LongStream", "DoubleStream", "Stream", "Arrays", "Collection"];
+        let classes = ["IntStream", "LongStream", "DoubleStream", "Stream", "Arrays", "Collection", "Collectors"];
         let class = classes.into_iter().find(|c| *c == class)?;
         Some((class, Sym::new(name).as_str(), args))
     }
@@ -155,6 +174,9 @@ impl<'a> Checker<'a> {
             }
             (_, "filter", [_, f]) => self.known_function(f).map(Step::Filter),
             (_, "peek", [_, f]) => self.known_function(f).map(Step::Peek),
+            (_, "limit", [_, n]) => Some(Step::Limit(n.clone())),
+            (_, "skip", [_, n]) => Some(Step::Skip(n.clone())),
+            (_, "distinct", [_]) => Some(Step::Distinct(None)),
             (_, "takeWhile", [_, f]) => self.known_function(f).map(Step::TakeWhile),
             (_, "map" | "mapToInt" | "mapToLong" | "mapToDouble" | "mapToObj", [_, f]) => {
                 let to = self.stream_of(e.ty)?;
@@ -249,7 +271,7 @@ impl<'a> Checker<'a> {
     fn loop_over(&mut self, start: Start, steps: Vec<Step>, end: End, of: Ty, call: &Expr) -> Option<Expr> {
         let span = call.span;
         let mut code = Vec::new();
-        let is_whole = !steps.iter().any(|s| matches!(s, Step::Filter(_) | Step::TakeWhile(_)));
+        let is_whole = !steps.iter().any(Step::leaves_out);
         let no_size = Expr::constant(Const::Int(0), Ty::INT, span);
         let mut size = no_size.clone();
 
@@ -274,16 +296,52 @@ impl<'a> Checker<'a> {
             Start::Collection(items) => Start::Collection(self.store("items", items, &mut code)),
             Start::Stream(stream) => Start::Stream(self.store("stream", stream, &mut code)),
         };
-        let steps: Vec<Step> = steps
-            .into_iter()
-            .map(|s| match s {
+        let mut now = match &start {
+            Start::Range(from, _, is_closed) => match self.types.elem(from.ty) {
+                Some(elem) => elem,
+                None if *is_closed => Ty::INT,
+                None => from.ty,
+            },
+            Start::Collection(items) => {
+                let class = self.class_for(items.ty)?;
+                let iterable = self.super_instance(class, self.special.iterable?)?;
+                *self.class(iterable).args.first()?
+            }
+            Start::Stream(stream) => self.stream_of(stream.ty)?,
+            Start::Array(_) => unreachable!("it is a range of positions now"),
+        };
+        let mut limits = Vec::new();
+        let mut ready = Vec::new();
+        for s in steps {
+            ready.push(match s {
                 Step::Filter(f) => Step::Filter(self.ready(f, &mut code)),
-                Step::Map(f, ty) => Step::Map(self.ready(f, &mut code), ty),
+                Step::Map(f, ty) => {
+                    now = ty;
+                    Step::Map(self.ready(f, &mut code), ty)
+                }
                 Step::Peek(f) => Step::Peek(self.ready(f, &mut code)),
                 Step::TakeWhile(f) => Step::TakeWhile(self.ready(f, &mut code)),
-                Step::Convert(ty) => Step::Convert(ty),
-            })
-            .collect();
+                Step::Convert(ty) => {
+                    now = ty;
+                    Step::Convert(ty)
+                }
+                Step::Limit(n) => {
+                    let n = self.stream_helper("positive", Vec::new(), vec![n], span)?;
+                    let n = self.store_changing("limit", n, &mut code);
+                    limits.push(n.clone());
+                    Step::Limit(n)
+                }
+                Step::Skip(n) => {
+                    let n = self.stream_helper("positive", Vec::new(), vec![n], span)?;
+                    Step::Skip(self.store_changing("skip", n, &mut code))
+                }
+                Step::Distinct(_) => {
+                    let seen = self.stream_helper("seen", vec![now], Vec::new(), span)?;
+                    Step::Distinct(Some(self.store("seen", seen, &mut code)))
+                }
+            });
+        }
+        let steps = ready;
         let target = self.new_target();
         let yes = |b| Expr::constant(Const::Bool(b), Ty::BOOL, span);
 
@@ -318,6 +376,22 @@ impl<'a> Checker<'a> {
                 let result = self.store_changing("result", first, &mut code);
                 let f = self.ready(f, &mut code);
                 (Last::Reduce(f, result.clone()), result)
+            }
+            End::Collector(how) => {
+                let class = self.types.class_of(how.ty)?;
+                let [takes, all, _] = self.class(class).args[..] else { return None };
+                if [takes, all, call.ty].iter().any(|t| self.types.is_open(*t) || self.types.is_any(*t)) {
+                    return None;
+                }
+                let how = self.store("how", how, &mut code);
+                let make = self.call_plain(how.clone(), "supplier");
+                let made = self.call_plain(make, "get");
+                let made = self.store("all", made, &mut code);
+                let add = self.call_plain(how.clone(), "accumulator");
+                let add = self.store("add", add, &mut code);
+                let finish = self.call_plain(how, "finisher");
+                let result = self.call_known(finish, "apply", vec![made.clone()]);
+                (Last::Accept(add, made, takes), result)
             }
             End::ReduceAll(_) | End::First => {
                 let zero = match of {
@@ -386,6 +460,13 @@ impl<'a> Checker<'a> {
         if cond.ty.is_error() || value.ty.is_error() {
             return None;
         }
+        // Once a limit is reached, nothing asks for another value.
+        let mut cond = cond;
+        for n in limits {
+            let zero = Expr::constant(Const::Int(0), Ty::LONG, span);
+            let more = self.make_binary(BinOp::Gt, n, zero, Ty::BOOL, span);
+            cond = Expr::new(ExprKind::And(Box::new(more), Box::new(cond)), Ty::BOOL, span);
+        }
         let value = self.store("x", value, &mut body);
         self.pass_on(&steps, value, target, &last, &mut body);
         let kind = StmtKind::Loop { target, cond: Some(cond), test_first: true, step, body, fresh: Vec::new() };
@@ -406,6 +487,11 @@ impl<'a> Checker<'a> {
                 Last::Add(all) => {
                     let add = self.call_known(all.clone(), "add", vec![x]);
                     out.push(run(add));
+                }
+                Last::Accept(add, all, takes) => {
+                    let x = self.coerce(x, *takes);
+                    let call = self.call_known(add.clone(), "accept", vec![all.clone(), x]);
+                    out.push(run(call));
                 }
                 Last::Count(n) => {
                     out.push(run(add_to(n, Expr::constant(Const::Int(1), Ty::LONG, span))));
@@ -448,6 +534,25 @@ impl<'a> Checker<'a> {
                 let mut inner = Vec::new();
                 self.pass_on(rest, x, target, last, &mut inner);
                 out.push(Stmt { kind: StmtKind::If(test, inner, Vec::new()), span });
+            }
+            Step::Distinct(seen) => {
+                let seen = seen.clone().expect("the set was created before the loop");
+                let test = self.call_known(seen, "add", vec![x.clone()]);
+                let mut inner = Vec::new();
+                self.pass_on(rest, x, target, last, &mut inner);
+                out.push(Stmt { kind: StmtKind::If(test, inner, Vec::new()), span });
+            }
+            Step::Limit(n) => {
+                out.push(run(add_to(n, Expr::constant(Const::Int(-1), Ty::LONG, span))));
+                self.pass_on(rest, x, target, last, out);
+            }
+            Step::Skip(n) => {
+                let zero = Expr::constant(Const::Int(0), Ty::LONG, span);
+                let test = self.make_binary(BinOp::Gt, n.clone(), zero, Ty::BOOL, span);
+                let less = run(add_to(n, Expr::constant(Const::Int(-1), Ty::LONG, span)));
+                let mut inner = Vec::new();
+                self.pass_on(rest, x, target, last, &mut inner);
+                out.push(Stmt { kind: StmtKind::If(test, vec![less], inner), span });
             }
             Step::TakeWhile(f) => {
                 let test = self.call_ready(f, vec![x.clone()]);
@@ -522,6 +627,8 @@ impl<'a> Checker<'a> {
 /// An `End` that is ready for the loop.
 enum Last {
     Add(Expr),
+    /// What takes the values, what it adds them to, and the type that it takes.
+    Accept(Expr, Expr, Ty),
     Count(Expr),
     Each(Function),
     Search(Function, bool, Expr, Expr),

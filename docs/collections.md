@@ -88,7 +88,7 @@ void main() {
 }
 ```
 
-This works for arrays, collections, `range` and `of`, with `filter`, the kinds of `map`, `peek`, `takeWhile` and `boxed`, up to `sum`, `count`, `average`, `min()`, `max()`, `reduce`, `forEach`, `anyMatch` and its like, `findFirst`, `toList` and `toArray()`. Other steps, such as `sorted()`, run as before, and what follows them becomes a loop. A stream in a variable and a parallel one are left as they are.
+This works for arrays, collections, `range` and `of`, with `filter`, the kinds of `map`, `peek`, `limit`, `skip`, `distinct`, `takeWhile` and `boxed`, up to `sum`, `count`, `average`, `min()`, `max()`, `reduce`, `forEach`, `anyMatch` and its like, `findFirst`, `collect`, `toList` and `toArray()`. Other steps, such as `sorted()`, run as before, and what follows them becomes a loop. A stream in a variable and a parallel one are left as they are.
 
 ## Lists that never change
 
