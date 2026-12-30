@@ -187,8 +187,61 @@ impl<'a> Checker<'a> {
 
     /// Whether the program has a method `stream()`, which may take the place of the usual one.
     fn has_own_streams(&self) -> bool {
+        // The accessor of a record is not in the tokens.
         let name = Sym::new("stream");
-        self.templates.iter().any(|t| t.owner.is_some() && t.env.file != STD && t.ast.name == name)
+        self.own_stream || self.templates.iter().any(|t| t.owner.is_some() && t.env.file != STD && t.ast.name == name)
+    }
+
+    /// Gets ready to go through a collection: what tells whether there is another value, and what
+    /// gives it. The most common kind of list is read without an iterator.
+    pub(crate) fn walk(&mut self, items: Expr, code: &mut Vec<Stmt>) -> (Expr, Expr) {
+        let steps = match self.own_iterator {
+            true => None,
+            false => self.list_steps(&items, code),
+        };
+        let steps = match steps {
+            Some(steps) => self.store_changing("steps", steps, code),
+            None => {
+                let iterator = self.call_plain(items, "iterator");
+                self.store("iterator", iterator, code)
+            }
+        };
+        (self.call_plain(steps.clone(), "hasNext"), self.call_plain(steps, "next"))
+    }
+
+    /// `ArrayList.steps(list, null)` if it is such a list, or else `ArrayList.steps(null, iterator)`.
+    fn list_steps(&mut self, items: &Expr, code: &mut Vec<Stmt>) -> Option<Expr> {
+        let class = self.class_for(items.ty)?;
+        let iterable = self.super_instance(class, self.special.iterable?)?;
+        let of = *self.class(iterable).args.first()?;
+        if self.types.is_open(of) || self.types.is_any(of) {
+            return None;
+        }
+        let holder = *self.files[STD].classes.get(&Sym::new("ArrayList"))?;
+        let holder = self.class_templates[holder.0 as usize].raw;
+        let m = *self.methods_named(holder, Sym::new("steps")).first()?;
+        let sig = self.signature(m);
+        let known = [Some(of)];
+        let (list, iterator) = (self.subst(sig.params[0], &known), self.subst(sig.params[1], &known));
+        let ret = self.subst(sig.ret, &known);
+        let list_class = self.types.class_of(list)?;
+        if !self.is_subclass(list_class, class) {
+            return None;
+        }
+        let span = items.span;
+        let items = self.store("items", items.clone(), code);
+        let test = Expr::new(ExprKind::InstanceOf(Box::new(items.clone()), list_class), Ty::BOOL, span);
+        let is_list = self.store("isList", test, code);
+        let nothing = |ty| Box::new(Expr::constant(Const::Null, ty, span));
+        let known_list = Expr::new(ExprKind::Downcast(Box::new(items.clone())), list, span);
+        let direct = ExprKind::Cond(Box::new(is_list.clone()), Box::new(known_list), nothing(list));
+        let direct = Expr::new(direct, list, span);
+        let other = self.call_plain(items, "iterator");
+        let other = self.upcast(other, iterator);
+        let other = ExprKind::Cond(Box::new(is_list), nothing(iterator), Box::new(other));
+        let other = Expr::new(other, iterator, span);
+        let f = self.instance(m, vec![of]);
+        Some(Expr::new(ExprKind::Call(Callee::Func(f), vec![direct, other]), ret, span))
     }
 
     // ----- the loop -----
@@ -317,9 +370,8 @@ impl<'a> Checker<'a> {
                 (cond, vec![step], value)
             }
             Start::Collection(items) => {
-                let walk = self.call_plain(items, "iterator");
-                let walk = self.store("walk", walk, &mut code);
-                (self.call_plain(walk.clone(), "hasNext"), Vec::new(), self.call_plain(walk, "next"))
+                let (cond, value) = self.walk(items, &mut code);
+                (cond, Vec::new(), value)
             }
             Start::Stream(stream) => {
                 let from = self.stream_of(stream.ty)?;

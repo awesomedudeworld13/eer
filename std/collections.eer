@@ -597,6 +597,33 @@
 
     Iterator<T> iterator() { return new Walk<T>(this); }
 
+    /// What a `for` loop uses: this list if it is one, or else an iterator.
+    @Inline private static <A> Steps<A> steps(ArrayList<A> list, Iterator<A> others) { return new Steps<A>(list, others); }
+
+    private struct Steps<T> {
+        private final ArrayList<T> list;
+        private final Iterator<T> others;
+        private int at;
+        private final int changes;
+
+        @Inline Steps(ArrayList<T> list, Iterator<T> others) {
+            this.list = list;
+            this.others = others;
+            at = 0;
+            changes = list == null ? 0 : list.modCount;
+        }
+
+        @Inline boolean hasNext() { return list == null ? others.hasNext() : at != list.size; }
+        @Inline T next() {
+            if (list == null) return others.next();
+            int i = at;
+            // The loop only asks for a value after `hasNext()`, so a list that got shorter has changed.
+            if (list.modCount != changes || i >= list.size) throw new ConcurrentModificationException();
+            at = i + 1;
+            return list.items[i];
+        }
+    }
+
     private static final class Walk<T> implements Iterator<T> {
         private final ArrayList<T> list;
         private int at, last = -1, changes;

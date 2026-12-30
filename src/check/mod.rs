@@ -294,6 +294,9 @@ pub struct Checker<'a> {
     /// Names that some class uses for several methods with the same number of parameters. With
     /// some type arguments, such methods may have the same parameters.
     twins: HashSet<Sym>,
+    /// Whether the program has methods with the names `stream` and `iterator`.
+    own_stream: bool,
+    own_iterator: bool,
     /// How many pieces of code are being tried out, one inside the other.
     trials: u32,
     /// Mistakes in declarations, found while something was tried out.
@@ -405,6 +408,8 @@ pub fn check_and_ask(
         queue: VecDeque::new(),
         dormant: HashSet::new(),
         twins: HashSet::new(),
+        own_stream: false,
+        own_iterator: false,
         trials: 0,
         late_diags: Vec::new(),
         uses_json: false,
@@ -600,6 +605,8 @@ impl<'a> Checker<'a> {
         let index = if self.sources.file(file).is_std {
             STD
         } else {
+            self.own_stream |= module.own_stream;
+            self.own_iterator |= module.own_iterator;
             self.files.push(FileScope { is_java: self.sources.file(file).is_java(), ..FileScope::default() });
             self.files.len() - 1
         };

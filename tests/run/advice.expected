@@ -39,7 +39,7 @@ Exception in thread "cause" RuntimeException: no
 Caused by: UnsupportedOperationException
     ... 1 more
 ConcurrentModificationException
-    at ArrayList.Walk.next
+    at ArrayList.Steps.next
     at main(advice.eer:21)
 help: something was added or removed while a loop went over it; use `removeIf`, or go over a copy, such as `new ArrayList<>(list)`
 --- exit code 1

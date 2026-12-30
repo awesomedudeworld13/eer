@@ -365,12 +365,7 @@ impl<'a> Checker<'a> {
             self.for_each_body(f, Expr::error(at), None, false, label);
             return code;
         };
-        let iterator = self.call_plain(values, "iterator");
-        let ty = iterator.ty;
-        let it = self.new_local(Sym::new("iterator"), ty, true, at);
-        code.push(store(it, iterator));
-        let cond = self.call_plain(local(it, ty), "hasNext");
-        let value = self.call_plain(local(it, ty), "next");
+        let (cond, value) = self.walk(values, &mut code);
         let (target, body) = self.for_each_body(f, value, position, is_map, label);
         let (step, fresh) = (Vec::new(), Vec::new());
         code.push(Stmt {

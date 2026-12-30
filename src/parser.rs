@@ -29,8 +29,18 @@ pub struct Parser {
 
 /// With `all_types`, `short` and `float` are allowed everywhere and not just in code for hardware.
 pub fn parse(tokens: Vec<Token>, all_types: bool) -> (Module, Vec<Diagnostic>) {
+    // Not `list.stream()`.
+    let declares = |name: &str| {
+        tokens.windows(3).any(|t| {
+            matches!(t[1].tok, Tok::Ident(n) if n.as_str() == name)
+                && t[2].tok == Tok::P(P::LParen)
+                && t[0].tok != Tok::P(P::Dot)
+        })
+    };
+    let (own_stream, own_iterator) = (declares("stream"), declares("iterator"));
     let mut p = Parser::new(tokens);
-    let module = p.module();
+    let mut module = p.module();
+    (module.own_stream, module.own_iterator) = (own_stream, own_iterator);
     if !all_types && p.diags.is_empty() {
         p.reject_exact_types();
     }

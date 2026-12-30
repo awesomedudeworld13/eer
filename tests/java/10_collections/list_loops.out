@@ -1,0 +1,16 @@
+32 32 32 32 32 18 5 32 32 0 32
+3;1;2;a;x;null;
+add ConcurrentModificationException
+add last ConcurrentModificationException
+remove first ConcurrentModificationException
+remove second last ok
+remove last ConcurrentModificationException
+clear and break ok
+[3, 1, 7]
+set ok
+null list NullPointerException
+1
+null item NullPointerException
+6543 [5, 6]
+3 1 2 
+[3, 2]

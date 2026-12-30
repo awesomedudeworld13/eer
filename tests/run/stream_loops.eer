@@ -1,5 +1,15 @@
 // A class with its own stream(), and values that need care when a chain becomes a loop.
 class Mine extends ArrayList<int> { Stream<int> stream() { return Stream.of(7, 8); } }
+void show(List<int> a) { print(a.stream().map(x -> x + 1).toList()); }
+class Twice extends ArrayList<int> { Iterator<int> iterator() { List<int> sizes = List.of(size(), size()); return sizes.iterator(); } }
 void main() { List<int> a = new Mine(); a.add(1); print(a.stream().map(x -> x + 1).toList());
   var s = List.of("a", "bc").stream().map(x -> { string t = x; t += "!"; return t; }).filter(t -> t.length() > 2).toList(); print(s);
-  print(List.of(3, 4).stream().map(x -> new bigint(x) << 70).toList(), Stream.of(1, 2).map(x -> { if (x > 1) return "big"; return "small"; }).toList()); }
+  print(List.of(3, 4).stream().map(x -> new bigint(x) << 70).toList(), Stream.of(1, 2).map(x -> { if (x > 1) return "big"; return "small"; }).toList()); 
+  // Classes inside a function count too.
+  show(new ArrayList<int>() { Stream<int> stream() { return Stream.of(7, 8); } });
+  class Inner extends ArrayList<int> { Stream<int> stream() { return Stream.of(9); } }
+  show(new Inner());
+  List<int> t = new Twice(); t.add(5); t.add(6); t.add(7);
+  for (int x : t) print(x, end=" ");
+  print(t.get(0));
+}

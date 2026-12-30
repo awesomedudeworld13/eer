@@ -15,6 +15,10 @@ pub struct Module {
     pub classes: Vec<Rc<ClassDecl>>,
     /// Variables declared outside any class.
     pub globals: Vec<Rc<FieldDecl>>,
+    /// Whether something in the file declares a method `stream` or `iterator`, even a class
+    /// inside a function. It may also only call one of its own.
+    pub own_stream: bool,
+    pub own_iterator: bool,
 }
 
 #[derive(Debug)]
