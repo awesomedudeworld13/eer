@@ -1284,7 +1284,7 @@ impl Parser {
         }
         if !matches!(
             last.kind,
-            ExprKind::Assign { .. } | ExprKind::OrAssign(..) | ExprKind::IncDec { .. } | ExprKind::Call { .. } | ExprKind::New { .. }
+            ExprKind::Assign { .. } | ExprKind::OrAssign(..) | ExprKind::Become(..) | ExprKind::IncDec { .. } | ExprKind::Call { .. } | ExprKind::New { .. }
         ) {
             let mut d = Diagnostic::error(e.span, "this value is not used");
             match &e.kind {
@@ -1918,6 +1918,18 @@ impl Parser {
             let span = lhs.span.to(value.span);
             return Ok(self.make(ExprKind::OrAssign(Box::new(lhs), Box::new(value)), span));
         }
+        if self.at(P::DotEq) {
+            if !matches!(strip_parens(&lhs).kind, ExprKind::Name(_) | ExprKind::Field { .. } | ExprKind::Index(..)) {
+                return self.fail(Diagnostic::error(lhs.span, "this cannot be assigned to"));
+            }
+            let rest = self.rest_of(&lhs, ExprKind::Become)?;
+            if self.infix().is_some() || self.at(P::Question) {
+                let d = Diagnostic::error(self.span(), "only calls can follow `.=`");
+                return self.fail(d.help("write the whole calculation: `x = x.max(y) + 1;`"));
+            }
+            let span = lhs.span.to(rest.span);
+            return Ok(self.make(ExprKind::Become(Box::new(lhs), Box::new(rest)), span));
+        }
         let (op, len) = match self.tok() {
             Tok::P(P::Eq) => (None, 1),
             Tok::P(P::PlusEq) => (Some(BinOp::Add), 1),
@@ -2220,6 +2232,21 @@ impl Parser {
         self.suffixes(e, false)
     }
 
+    /// The `.b.c()` of `a?.b.c()` and `a .= b.c()`, with a hidden name for `a`.
+    fn rest_of(&mut self, e: &Expr, whole: fn(Box<Expr>, Box<Expr>) -> ExprKind) -> PResult<Expr> {
+        let name = Expr { kind: ExprKind::Name(Sym::new(HIDDEN)), span: e.span };
+        let marked = self.marked.take();
+        let rest = self.suffixes(name, true);
+        self.marked = match self.marked.take() {
+            Some(m) => {
+                let span = m.span;
+                Some(Expr { kind: whole(Box::new(e.clone()), Box::new(m)), span })
+            }
+            None => marked,
+        };
+        rest
+    }
+
     /// What follows a value: `.name`, `(1, 2)`, `[i]`, `++`. The first dot may be `?.` if `is_safe`.
     fn suffixes(&mut self, mut e: Expr, mut is_safe: bool) -> PResult<Expr> {
         loop {
@@ -2227,21 +2254,12 @@ impl Parser {
             match self.tok() {
                 Tok::P(P::SafeDot) if !is_safe => {
                     // Everything behind it is left out if the value is `null`.
-                    let name = Expr { kind: ExprKind::Name(Sym::new(HIDDEN)), span: start };
-                    let marked = self.marked.take();
-                    let rest = self.suffixes(name, true);
-                    self.marked = match self.marked.take() {
-                        Some(m) => {
-                            let span = m.span;
-                            Some(Expr { kind: ExprKind::IfPresent(Box::new(e.clone()), Box::new(m)), span })
-                        }
-                        None => marked,
-                    };
-                    let rest = rest?;
+                    let rest = self.rest_of(&e, ExprKind::IfPresent)?;
                     let span = start.to(rest.span);
                     e = self.make(ExprKind::IfPresent(Box::new(e), Box::new(rest)), span);
                 }
-                Tok::P(P::Dot | P::SafeDot) => {
+                Tok::P(P::DotEq) if !is_safe => return Ok(e),
+                Tok::P(P::Dot | P::SafeDot | P::DotEq) => {
                     is_safe = false;
                     self.bump();
                     if self.at(P::Lt) {

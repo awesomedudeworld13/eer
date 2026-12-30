@@ -84,3 +84,26 @@ void main() {
 A copy costs almost nothing at first. The text itself is only copied when one of the two changes, so passing a long `string` along is cheap. A change that would get lost, such as `list.get(0).append("x")`, is an error.
 
 `string` takes the place of Java's `StringBuilder`, which only exists in `.java` files. There, in turn, is no `string`.
+
+## Keep the result
+
+A method such as `trim` gives a new text, and the old one stays as it is. `.=` stores the result where the old value was, like `+=` does for a sum:
+
+```java
+void main() {
+    String name = "  ann ";
+    name .= trim().toUpperCase();                  // name = name.trim().toUpperCase();
+    print(name);                                   // ANN
+
+    int[][] best = new int[2][2];
+    best[0][1] .= max(7);                          // best[0][1] = max(best[0][1], 7);
+    best[0][1] .= max(3);
+    print(best[0][1]);                             // 7
+
+    var numbers = [4, 1, 3];
+    numbers .= filter(x -> x > 1);
+    print(numbers);                                // [4, 3]
+}
+```
+
+It works for everything that can be assigned to and everything that can be written after a dot. `best[0][1]` is looked up only once. A method that changes the object itself and gives nothing, such as `numbers.sort()`, needs a plain dot.

@@ -1,0 +1,58 @@
+// `a .= b()` is `a = a.b()`.
+class User { String name; int best; List<int> scores = [3, 1, 2]; User? boss; User(String name) { this.name = name; } User renamed(String to) { return new User(to); } }
+struct Point { int x, y; Point(int x, int y) { this.x = x; this.y = y; } Point moved(int by) { return new Point(x + by, y); } }
+int calls = 0;
+int next() { return calls++; }
+int doubled(int x) { return x * 2; }
+
+void main() {
+    String s = "  Hello ";
+    s .= trim();
+    s .= toUpperCase().replace("L", "_");
+    print(s, s.length());
+    string t = " abc ";
+    t .= trim();
+    t += "!";
+    print(t);
+
+    int best = 3;
+    best .= max(5);
+    best .= max(4);
+    best .= min(4);
+    print(best, best .= min(1), best);
+    int[][] table = new int[2][3];
+    table[next()][next()] .= max(7);
+    print(table[0][1], calls);
+    long big = 5;
+    big .= max(best);
+    double d = 2;
+    d .= max(32);
+    print(big, d);
+
+    var user = new User("tim");
+    user.name .= toUpperCase();
+    user.scores .= filter(x -> x > 1).map(x -> x * 10);
+    user.scores[next() - 2] .= max(99);
+    user.boss?.name .= trim();
+    user.boss ??= new User(" ann ");
+    user.boss?.name .= trim();
+    print(user.name, user.scores, user.boss.name + "|", calls);
+    user .= renamed("new");
+    print(user.name);
+
+    var words = new HashMap<String, String>();
+    words["a"] = "x";
+    words["a"] .= repeat(3);
+    print(words);
+    Point p = new Point(1, 2);
+    p .= moved(4);
+    print(p);
+    Point[] points = [new Point(1, 1)];
+    points[0] .= moved(1);
+    print(points[0]);
+    int[] a = [3, 1, 2];
+    a .= sorted();
+    print(a);
+    for (int i = 1; i < 100; i .= max(i * 3)) printf("%d ", i);
+    print();
+}

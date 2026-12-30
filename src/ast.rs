@@ -365,6 +365,8 @@ pub enum ExprKind {
     OrElse(Box<Expr>, Box<Expr>),
     /// `a ??= b`: sets `a` if it is `null`
     OrAssign(Box<Expr>, Box<Expr>),
+    /// `a .= trim()`: the second part has the name `HIDDEN` for `a`
+    Become(Box<Expr>, Box<Expr>),
     /// `a?.b.c()`: the second part has the name `HIDDEN` for `a`, and is left out if that is `null`
     IfPresent(Box<Expr>, Box<Expr>),
     /// condition, then, else

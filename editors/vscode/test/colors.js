@@ -27,6 +27,7 @@ const samples = {
     'Thread.yield(); yield x;': [['yield', 'control']],
     'bigint? b = find([1, 2]) ?? 3;': [['bigint', 'primitive'], ['?', 'operator'], ['b', 'variable.other'], ['find', 'function'], ['??', 'operator'], ['3', 'numeric']],
     'a?.name.size() ??= b;': [['?.', 'operator'], ['size', 'function'], ['??=', 'operator']],
+    's .= trim();': [['.=', 'operator'], ['trim', 'function']],
     '"never closed': [['never closed', 'string']],
     'int after = 1;': [['int', 'primitive']],
 };

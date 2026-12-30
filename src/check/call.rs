@@ -2148,7 +2148,7 @@ pub(crate) fn is_flexible(e: &ast::Expr) -> bool {
 pub(crate) fn is_statement(e: &ast::Expr) -> bool {
     matches!(
         strip_parens(e).kind,
-        Ast::Call { .. } | Ast::Assign { .. } | Ast::OrAssign(..) | Ast::IncDec { .. } | Ast::New { .. } | Ast::InnerNew(..)
+        Ast::Call { .. } | Ast::Assign { .. } | Ast::OrAssign(..) | Ast::Become(..) | Ast::IncDec { .. } | Ast::New { .. } | Ast::InnerNew(..)
     ) || matches!(&strip_parens(e).kind, Ast::IfPresent(_, rest) if is_statement(rest))
 }
 

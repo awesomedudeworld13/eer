@@ -1,0 +1,12 @@
+void main() {
+    int x = 3;
+    String s = "a";
+    var list = [2, 1];
+    x .= max(2.5);
+    list .= sort();
+    s .= trimm();
+    int y;
+    y .= max(3);
+    final int z = 3;
+    z .= max(4);
+}

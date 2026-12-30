@@ -1,0 +1,39 @@
+error: cannot use `double` as `int`
+ --> tests/errors/become.eer:5:14
+  |
+5 |     x .= max(2.5);
+  |              ^^^ expected `int`, found `double`
+  = help: write `(int) value` to drop the fraction
+
+error: this gives no value that could be assigned
+ --> tests/errors/become.eer:6:5
+  |
+6 |     list .= sort();
+  |     ^^^^^^^^^^^^^^
+  = help: write `.` instead of `.=` if it changes the object itself
+
+error: `String` has no method `trimm`
+ --> tests/errors/become.eer:7:10
+  |
+7 |     s .= trimm();
+  |          ^^^^^
+  = help: did you mean `trim`?
+
+error: `y` might not have a value yet
+ --> tests/errors/become.eer:9:5
+  |
+9 |     y .= max(3);
+  |     ^
+
+error: `z` is `final`, so its value cannot change
+  --> tests/errors/become.eer:11:5
+   |
+11 |     z .= max(4);
+   |     ^
+note: it is declared here
+  --> tests/errors/become.eer:10:15
+   |
+10 |     final int z = 3;
+   |               ^
+
+5 errors

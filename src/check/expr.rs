@@ -110,6 +110,7 @@ impl<'a> Checker<'a> {
             Ast::Ternary(c, a, b) => self.ternary(c, a, b, want, span),
             Ast::OrElse(a, b) => self.or_else(a, b, want, span),
             Ast::OrAssign(a, b) => self.or_assign(a, b, span),
+            Ast::Become(a, rest) => self.become_result(a, rest, span),
             Ast::IfPresent(a, rest) => self.if_present(a, rest, span),
             Ast::Assign { target, op: None, value } => self.assign(target, value, span),
             Ast::Assign { target, op: Some(op), value } => self.op_assign(*op, target, value, span),
@@ -703,13 +704,7 @@ impl<'a> Checker<'a> {
         let null = Expr::constant(Const::Null, a.ty, span);
         let is_null = self.make_binary(BinOp::Eq, a.clone(), null, Ty::BOOL, span);
         let a = if is_struct { a } else { self.unbox(a) };
-        let value = self.maybe_run(|c| {
-            let name = Sym::new(ast::HIDDEN);
-            let id = c.new_local(name, a.ty, true, a.span);
-            c.cx().info[id.0 as usize].place = Some(a);
-            c.cx().scopes.last_mut().unwrap().push((name, id));
-            c.expr(rest, None)
-        });
+        let value = self.maybe_run(|c| c.expr_on(a, rest, None));
         if value.ty.is_error() {
             return Expr::error(span);
         }
@@ -723,6 +718,58 @@ impl<'a> Checker<'a> {
             let none = Expr::constant(Const::Null, ty, span);
             let value = self.coerce(value, ty);
             Expr::new(ExprKind::Cond(Box::new(is_null), Box::new(none), Box::new(value)), ty, span)
+        };
+        super::call::after(stmts, result)
+    }
+
+    /// Checks the `.b.c()` that the parser took from behind `a`.
+    fn expr_on(&mut self, a: Expr, rest: &ast::Expr, want: Option<Ty>) -> Expr {
+        self.scoped(|c| {
+            let name = Sym::new(ast::HIDDEN);
+            let id = c.new_local(name, a.ty, true, a.span);
+            c.cx().info[id.0 as usize].place = Some(a);
+            c.cx().scopes.last_mut().unwrap().push((name, id));
+            c.expr(rest, want)
+        })
+    }
+
+    /// `a .= trim()`: `a = a.trim()`, where the parts of `a` are worked out only once.
+    fn become_result(&mut self, target: &ast::Expr, rest: &ast::Expr, span: Span) -> Expr {
+        let mut stmts = Vec::new();
+        let (place, before, ty) = match self.place(target, true) {
+            Place::At(place) => {
+                let place = self.once_place(place, &mut stmts);
+                (Place::At(place.clone()), place.clone(), place.ty)
+            }
+            Place::Operator { object, index, ty } => {
+                let (object, index) = self.once_element(object, index, &mut stmts);
+                let value = self.get_element(object.clone(), index.clone(), span);
+                (Place::Operator { object, index, ty }, self.once_into(value, &mut stmts), ty)
+            }
+            Place::Error => return Expr::error(span),
+        };
+        if before.ty.is_error() {
+            return Expr::error(span);
+        }
+        let value = self.expr_on(before, rest, Some(ty));
+        if value.ty == Ty::VOID {
+            let d = Diagnostic::error(rest.span, "this gives no value that could be assigned");
+            self.report(d.help("write `.` instead of `.=` if it changes the object itself"));
+            return Expr::error(span);
+        }
+        if value.ty.is_error() {
+            return Expr::error(span);
+        }
+        let value = self.coerce(value, ty);
+        let result = match place {
+            Place::At(place) => Expr::new(ExprKind::Assign(Box::new(place), Box::new(value)), ty, span),
+            Place::Operator { object, index, .. } => {
+                let value = self.once_into(value, &mut stmts);
+                let set = self.set_element(object, index, value.clone(), span);
+                stmts.push(Stmt { kind: StmtKind::Expr(set), span });
+                value
+            }
+            Place::Error => unreachable!("it was handled above"),
         };
         super::call::after(stmts, result)
     }

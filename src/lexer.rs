@@ -59,7 +59,7 @@ macro_rules! puncts {
 // `>>` and `>>=` are deliberately missing: the parser joins adjacent `>` tokens, so that
 // `List<List<int>>` needs no space.
 puncts! {
-    ShlEq = "<<=", Ellipsis = "...", OrElseEq = "??=",
+    ShlEq = "<<=", Ellipsis = "...", OrElseEq = "??=", DotEq = ".=",
     Shl = "<<", Le = "<=", Ge = ">=", EqEq = "==", Ne = "!=", AndAnd = "&&", OrOr = "||",
     PlusPlus = "++", MinusMinus = "--", PlusEq = "+=", MinusEq = "-=", StarEq = "*=",
     SlashEq = "/=", PercentEq = "%=", AmpEq = "&=", PipeEq = "|=", CaretEq = "^=",

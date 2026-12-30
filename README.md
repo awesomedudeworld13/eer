@@ -167,6 +167,7 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | Sorting | `list.sort(Comparator.comparing(p -> p.age()))` | `list.sort(p -> p.age())` or `sort(list, p -> p.age())`; `list.sort()` for the usual order ([more](docs/collections.md)) |
 | A list with values | `new ArrayList<>(List.of(1, 2, 3))` | `[1, 2, 3]`; also for sets and arrays: `int[] a = [1, 2];` ([more](docs/collections.md#lists-with-values)) |
 | An array as an argument | `queue.add(new int[] {r, c})` | `queue.add([r, c])` |
+| Changing a variable with a function | `name = name.trim();`, `best = Math.max(best, x);` | `name .= trim();`, `best .= max(x);` ([more](docs/text.md#keep-the-result)) |
 | A number that may be missing | `Integer age = null;` | `int? age = null;` ([more](docs/numbers.md#numbers-that-may-be-missing)) |
 | What to use instead of `null` | `name != null ? name : "nobody"` | `name ?? "nobody"`; `name ??= "nobody"` keeps it ([more](docs/numbers.md#null)) |
 | Going on only if there is something | `user != null ? user.boss : null`, `if (user != null) user.save();` | `user?.boss`, `user?.save();` |
