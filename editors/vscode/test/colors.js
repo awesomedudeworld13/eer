@@ -28,6 +28,7 @@ const samples = {
     'bigint? b = find([1, 2]) ?? 3;': [['bigint', 'primitive'], ['?', 'operator'], ['b', 'variable.other'], ['find', 'function'], ['??', 'operator'], ['3', 'numeric']],
     'a?.name.size() ??= b;': [['?.', 'operator'], ['size', 'function'], ['??=', 'operator']],
     'x == 1 within 0.1; int within = 3;': [['within', 'operator'], ['0.1', 'numeric']],
+    'print(each names.length()); int each = 3;': [['each', 'operator'], ['length', 'function']],
     'memo (int) -> long f = n -> n; memo(3);': [['memo', 'modifier'], ['f', 'variable']],
     's .= trim();': [['.=', 'operator'], ['trim', 'function']],
     '"never closed': [['never closed', 'string']],

@@ -23,6 +23,8 @@ pub struct Parser {
     in_case_label: bool,
     /// True in the type after `instanceof`, where `?` asks what the test found.
     in_test: bool,
+    /// The lists with `each` in the expression that is being read.
+    each: Vec<(Sym, Span)>,
     /// The unfinished name that an editor asks about, with what stands before it.
     marked: Option<Expr>,
     /// The parts of the file, as positions of tokens, that may use `short` and `float`.
@@ -97,7 +99,7 @@ enum Member {
 
 impl Parser {
     fn new(toks: Vec<Token>) -> Parser {
-        Parser { toks, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false, in_test: false, marked: None, hardware: Vec::new(), allows_cases: false }
+        Parser { toks, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false, in_test: false, each: Vec::new(), marked: None, hardware: Vec::new(), allows_cases: false }
     }
 
     /// `short`, `ushort` and `float` only exist for code that has to match hardware or C, where
@@ -318,6 +320,7 @@ impl Parser {
     /// Runs `f`; if it fails, goes back to where it started and returns `None`.
     fn attempt<T>(&mut self, f: impl FnOnce(&mut Self) -> PResult<T>) -> Option<T> {
         let start = self.pos;
+        let lists = self.each.len();
         self.quiet += 1;
         let result = f(self);
         self.quiet -= 1;
@@ -325,6 +328,7 @@ impl Parser {
             Ok(v) => Some(v),
             Err(Reported) => {
                 self.pos = start;
+                self.each.truncate(lists);
                 None
             }
         }
@@ -333,10 +337,12 @@ impl Parser {
     /// Checks what follows without moving.
     fn looks_like(&mut self, f: impl FnOnce(&mut Self) -> PResult<bool>) -> bool {
         let start = self.pos;
+        let lists = self.each.len();
         self.quiet += 1;
         let result = f(self);
         self.quiet -= 1;
         self.pos = start;
+        self.each.truncate(lists);
         result.unwrap_or(false)
     }
 
@@ -1422,7 +1428,8 @@ impl Parser {
         if self.at_local_function() {
             return self.local_function();
         }
-        if self.at_local_var() {
+        // `each dogs.bark();`
+        if !self.at_each() && self.at_local_var() {
             let decl = self.local_var()?;
             self.expect_semi();
             return Ok(StmtKind::Var(decl));
@@ -1430,7 +1437,7 @@ impl Parser {
         let e = self.expr()?;
         // `user?.save();`
         let mut last = &e;
-        while let ExprKind::IfPresent(_, rest) = &last.kind {
+        while let ExprKind::IfPresent(_, rest) | ExprKind::Each { body: rest, .. } = &last.kind {
             last = rest;
         }
         if !matches!(
@@ -2089,12 +2096,91 @@ impl Parser {
     }
 
     pub fn expr(&mut self) -> PResult<Expr> {
+        let outer = std::mem::take(&mut self.each);
+        let marked = self.marked.take();
+        let result = self.part();
+        let lists = std::mem::replace(&mut self.each, outer);
+        let wrap = |body: Expr, is_asked| {
+            let span = body.span;
+            Expr { kind: ExprKind::Each { lists: lists.clone(), body: Box::new(body), is_asked }, span }
+        };
+        self.marked = match self.marked.take() {
+            Some(m) if !lists.is_empty() && !matches!(m.kind, ExprKind::Name(_)) => Some(wrap(m, true)),
+            Some(m) => Some(m),
+            None => marked,
+        };
+        let e = result?;
+        Ok(if lists.is_empty() { e } else { wrap(e, false) })
+    }
+
+    /// An expression inside of another one, which share what they say about `each` item.
+    fn part(&mut self) -> PResult<Expr> {
         let lhs = self.ternary()?;
         self.assignment(lhs)
     }
 
+    /// `each prices`: an item of a list.
+    fn each_item(&mut self) -> PResult<Expr> {
+        let start = self.bump().span;
+        let (list, span) = self.expect_name("the name of a list")?;
+        if self.at(P::LParen) {
+            let d = Diagnostic::error(span, "`each` takes the name of a list, not a call");
+            return self.fail(d.help(format!("give the list a name first: `var items = {list}(...);`")));
+        }
+        self.make(ExprKind::Name(list), span);
+        if !self.each.iter().any(|(l, _)| *l == list) {
+            self.each.push((list, span));
+        }
+        let name = |n: &str| Expr { kind: ExprKind::Name(Sym::new(n)), span };
+        let all = name(&crate::check::fused::each_name(list));
+        Ok(Expr { kind: ExprKind::Index(Box::new(all), vec![name(crate::check::fused::EACH_PLACE)]), span: start.to(span) })
+    }
+
+    /// `each` reaches through functions for single numbers, so that `sum(abs(each a - each b))` takes the
+    /// `abs` of each difference. `all(each a > 0)` looks at each value, too.
+    fn join_each(&mut self, name: Sym, args: &mut Vec<Arg>) {
+        let is_number_function = match name.as_str() {
+            "max" | "min" => args.len() > 1,
+            name => NUMBER_FUNCTIONS.contains(&name),
+        };
+        if is_number_function {
+            for arg in args {
+                let ExprKind::Each { lists, body, is_asked: false } = &mut arg.value.kind else { continue };
+                for list in std::mem::take(lists) {
+                    if !self.each.iter().any(|(l, _)| *l == list.0) {
+                        self.each.push(list);
+                    }
+                }
+                let body = std::mem::replace(&mut body.kind, ExprKind::Null);
+                arg.value.kind = body;
+            }
+        } else if matches!(name.as_str(), "all" | "any" | "count") {
+            let [Arg { name: None, value }] = &args[..] else { return };
+            let ExprKind::Each { .. } = value.kind else { return };
+            let span = value.span;
+            let name = Sym::new("each result");
+            let result = Expr { kind: ExprKind::Name(name), span };
+            let param = Param { name, span, ty: None, default: None, variadic: false, is_final: true, by_ref: false };
+            let test = Lambda { params: vec![param], body: LambdaBody::Expr(result) };
+            args.push(Arg { name: None, value: Expr { kind: ExprKind::Lambda(Rc::new(test)), span } });
+        }
+    }
+
+    /// `each prices`: nothing else starts with this word and a name.
+    fn at_each(&self) -> bool {
+        self.at_name("each") && matches!(self.tok_at(1), Tok::Ident(_))
+    }
+
     /// The rest of `lhs = value`, if that is what it is.
     fn assignment(&mut self, lhs: Expr) -> PResult<Expr> {
+        let is_assigned = matches!(
+            self.tok(),
+            Tok::P(P::Eq | P::OrElseEq | P::DotEq | P::PlusEq | P::MinusEq | P::StarEq | P::SlashEq | P::PercentEq)
+        );
+        if is_assigned && !self.each.is_empty() {
+            let d = Diagnostic::error(lhs.span, "`each` cannot be on the left of an assignment");
+            return self.fail(d.help("write a loop: `for (var item : items) item.count = 0;`"));
+        }
         // `dog?.age = 3;` does nothing if there is no dog.
         if let ExprKind::IfPresent(a, rest) = lhs.kind {
             let rest = self.assignment(*rest)?;
@@ -2182,7 +2268,7 @@ impl Parser {
         if !self.eat(P::Question) {
             return Ok(cond);
         }
-        let then = self.expr()?;
+        let then = self.part()?;
         self.expect(P::Colon)?;
         let els = if self.at_lambda() { self.expr()? } else { self.ternary()? };
         let span = cond.span.to(els.span);
@@ -2503,7 +2589,10 @@ impl Parser {
                     e = self.make(ExprKind::Field { base: Box::new(e), name, name_span }, span);
                 }
                 Tok::P(P::LParen) => {
-                    let args = self.args()?;
+                    let mut args = self.args()?;
+                    if let ExprKind::Name(name) = e.kind {
+                        self.join_each(name, &mut args);
+                    }
                     let span = start.to(self.prev_span());
                     e = self.make(
                         ExprKind::Call { callee: Box::new(e), type_args: Vec::new(), args },
@@ -2529,9 +2618,9 @@ impl Parser {
                 }
                 Tok::P(P::LBracket) => {
                     self.bump();
-                    let mut index = vec![self.expr()?];
+                    let mut index = vec![self.part()?];
                     while self.eat(P::Comma) {
-                        index.push(self.expr()?);
+                        index.push(self.part()?);
                     }
                     if self.at(P::Colon) {
                         let d = Diagnostic::error(self.span(), "Eer has no slices")
@@ -2624,7 +2713,7 @@ impl Parser {
             }
             Tok::P(P::LParen) => {
                 self.bump();
-                let inner = self.expr()?;
+                let inner = self.part()?;
                 let end = self.expect(P::RParen)?;
                 return Ok(self.make(ExprKind::Paren(Box::new(inner)), span.to(end)));
             }
@@ -2657,6 +2746,7 @@ impl Parser {
                 let end = self.expect(P::RParen)?;
                 return Ok(self.make(ExprKind::Default(ty), span.to(end)));
             }
+            Tok::Ident(_) if self.at_each() => return self.each_item(),
             Tok::Ident(name) => {
                 if name.as_str() == "sizeof" && *self.tok_at(1) == Tok::P(P::LParen) {
                     self.bump();
@@ -2904,6 +2994,12 @@ fn optional(ty: TypeExpr, mark: Span) -> TypeExpr {
 }
 
 /// Reads `a.b.C` as a type name, for method references.
+/// Functions that always take single numbers.
+const NUMBER_FUNCTIONS: &[&str] = &[
+    "abs", "sqrt", "cbrt", "pow", "exp", "log", "log10", "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh",
+    "tanh", "hypot", "floor", "ceil", "round", "sign", "signum", "clamp", "gcd", "toRadians", "toDegrees",
+];
+
 fn expr_as_type(e: &Expr) -> Option<TypeExpr> {
     fn path(e: &Expr, out: &mut Vec<Sym>) -> bool {
         match &e.kind {

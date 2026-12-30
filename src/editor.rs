@@ -173,7 +173,7 @@ fn suggest(text: &str, offset: usize) -> Vec<Attempt> {
     };
     let before = at.checked_sub(1).map(|i| &tokens[i].tok);
     let names_something = match before {
-        Some(Tok::Ident(n)) => !matches!(n.as_str(), "yield" | "when" | "permits"),
+        Some(Tok::Ident(n)) => !matches!(n.as_str(), "yield" | "when" | "permits" | "each" | "within"),
         Some(Tok::Kw(k)) => matches!(
             k,
             Kw::Boolean | Kw::Byte | Kw::Char | Kw::Double | Kw::Float | Kw::Int | Kw::Long | Kw::Short | Kw::Ubyte

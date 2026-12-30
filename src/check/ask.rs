@@ -92,7 +92,7 @@ impl Ask {
     }
 
     fn covers(&self, span: Span) -> bool {
-        span.file == self.file && span.lo <= self.offset && self.offset <= span.hi
+        span.file == self.file && span.lo < span.hi && span.lo <= self.offset && self.offset <= span.hi
     }
 
     fn add(&mut self, new: Suggestion) {

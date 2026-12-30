@@ -37,9 +37,9 @@ error: `String` does not extend `Number`, which `R` requires
 2 |     print(sum(List.of("a", "b"), s -> s));
   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 note: it is required here
-   --> std/globals.eer:529:16
+   --> std/globals.eer:542:16
     |
-529 |     static <T, R extends Number> R sum(Collection<T> items, (T) -> R number) { return sum(items.map(number)); }
+542 |     static <T, R extends Number> R sum(Collection<T> items, (T) -> R number) { return sum(items.map(number)); }
     |                ^
 
 5 errors

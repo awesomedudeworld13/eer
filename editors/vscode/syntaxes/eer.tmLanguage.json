@@ -194,7 +194,7 @@
         },
         {
           "name": "keyword.operator.instanceof.eer",
-          "match": "\\binstanceof\\b|\\bwithin\\b(?=\\s+[\\w(.-])"
+          "match": "\\binstanceof\\b|\\bwithin\\b(?=\\s+[\\w(.-])|\\beach\\b(?=\\s+[\\p{L}_$])"
         },
         {
           "name": "keyword.other.eer",

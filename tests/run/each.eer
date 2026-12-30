@@ -1,0 +1,58 @@
+// `each list` in a calculation runs it for every item.
+record Person(String name, int age) {
+    void greet() { print("I am " + name); }
+}
+class Shop {
+    double[] price = [1.5, 2, 3];
+    double total(int[] count) { return sum(each price * each count); }
+    double[] doubled() { return each price * 2; }
+}
+class Counter { int n; void add(int by) { n += by; } }
+int calls = 0;
+int noted(int x) { calls++; return x; }
+double error(double[] a, double[] b) { return sqrt(mean(pow(each a - each b, 2))); }
+
+void main() {
+    print(new Shop().total([2, 1, 4]), new Shop().doubled(), error([1, 2, 3], [1, 2, 6]));
+    List<String> words = ["a", "bcd", "ef"];
+    var lengths = each words.length();
+    lengths.add(7);
+    print(lengths, sum(each words.length()), each words + "!", each words.toUpperCase().charAt(0));
+    List<Person> people = [new Person("Al", 30), new Person("Bo", 12)];
+    each people.greet();
+    print(max(each people.age), join(each people.name, "+"), (each people.age).toString());
+    Counter[] counters = [new Counter(), new Counter()];
+    int by = 3;
+    by++;
+    each counters.add(by);
+    each counters.n++;
+    print(each counters.n);
+    int[] a = [3, -1, 2]; List<Integer> b = [1, 2, 3]; Set<int> s = [7, 8, 9]; int[][] rows = [[1, 2], [3], []];
+    print(all(each a > 0), any(each a > 2), count(each a > 0));
+    print(each b * 2, each s + each a, sum(each rows.length), each rows.sum());
+    print(each a > 0 ? each a : 0, sum(abs(each a - each b)), max(each a, 0), sum(sqrt(each b) + each a));
+    double[] d = each a; print(d);
+    List<double> e = each a / 2.0; print(e);
+    int[] g = each b; print(g);
+    print(sum(each a * each b) * 2, max(each a - 1), mean(each b));
+    a = each a + 1; print(a, join(each a + "!", "-"));
+    int f = 2; f++; print(each a * f);
+    print(each rows.length, sum(pow(max(each a, each b), 2)));
+    // One loop: nothing is created on the way, and each item is taken once.
+    print(sum(noted(4) + each a), calls);
+    int[] none = [];
+    print(sum(each none), each none + 1, all(each none > 0), new int[0].length);
+    LinkedList<int> linked = new LinkedList<int>([5, 6, 7]);
+    print(each linked - each a);
+    print(range(3).map(i -> sum(each a * i)), range(2, 5).map(i -> i * i), range(5, 2).map(i -> i), range(4).map(i -> "x" + i));
+    long[] big = range(3).map(i -> i * 10_000_000_000L);
+    print(big, range(3, 6).map(i -> i + 0.5).filter(x -> x > 4));
+    try {
+        print(each words.length() + each people.age);
+    } catch (IllegalArgumentException wrong) {
+        print(wrong.getMessage());
+    }
+    int each = 4;
+    each++;
+    print(each, each + 1);
+}

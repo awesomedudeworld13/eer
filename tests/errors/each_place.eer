@@ -1,0 +1,6 @@
+void main() {
+    int[] a = [1, 2];
+    each a = 3;
+    print(each range(3));
+    each a + 1;
+}

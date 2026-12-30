@@ -531,6 +531,7 @@
     static LongLimits limitsOfLongs() { return new LongLimits(); }
     static DoubleLimits limitsOfDoubles() { return new DoubleLimits(); }
     static <T> Nullable<T> orNull(boolean isFound, T x) { return isFound ? x : null; }
+    static <T> ArrayList<T> asList(T[] items) { return ArrayList.filled(items, items.length); }
     static <T> Gathered<T> gather(int size) { return new Gathered<T>(size); }
     static OptionalInt maybeInt(boolean isFound, int x) { return isFound ? OptionalInt.of(x) : OptionalInt.empty(); }
     static OptionalLong maybeLong(boolean isFound, long x) { return isFound ? OptionalLong.of(x) : OptionalLong.empty(); }

@@ -1,0 +1,14 @@
+record Dog(int age) {}
+int half(int x) { return x / 2; }
+void main() {
+    int n = 3;
+    int[] a = [1, 2];
+    List<Dog> dogs = [new Dog(1)];
+    print(each n + 1);
+    print(each a + each cats);
+    print(each dogs.name);
+    print(half(each a));
+    int total = each a;
+    if (each a > 1) print("yes");
+    String[] names = each a;
+}

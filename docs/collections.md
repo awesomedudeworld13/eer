@@ -153,6 +153,36 @@ An array gives arrays, and every collection gives lists. `multithread(list, x ->
 | `collect(Collectors.joining(", "))` | `join(", ")` |
 | `collect(Collectors.groupingBy(f, Collectors.counting()))` | `countBy(f)` |
 
+## Calculate with whole lists
+
+`each` in front of the name of a list or an array takes its items one after the other. The calculation around it runs for every item:
+
+```java
+record Person(String name, int age) {
+    void greet() { print("I am " + name); }
+}
+
+void main() {
+    double[] price = [1.5, 2, 3];
+    int[] count = [2, 1, 4];
+    print(sum(each price * each count));       // 17.0
+    print(each count * 2);                     // [4, 2, 8]
+
+    List<Person> people = [new Person("Ada", 36), new Person("Bo", 12)];
+    print(each people.name);                   // [Ada, Bo]
+    print(max(each people.age));               // 36
+    print(all(each people.age > 17));          // false
+    each people.greet();                       // I am Ada, then I am Bo
+}
+```
+
+- The calculation goes as far as the expression does: to the end of an argument, or of the value after `=` or `return`. Its results are a list, or an array if the first `each` has an array.
+- What follows the name belongs to each item: `each words.length()` gives the lengths. For a list that has no name of its own, such as `shop.prices`, write `var prices = shop.prices;` first.
+- Several lists go forward together. They need the same length, or else there is an `IllegalArgumentException`.
+- `each` reaches through functions for single numbers: `sum(abs(each a - each b))`, `sqrt`, `pow`, `round`, and `max` and `min` with two values. All other functions get the whole list; for your own ones, there is `a.map(f)`.
+- It runs as one loop, as fast as one written by hand, and `sum`, `max`, `all` and the like create no list on the way.
+- `each` reads items and calls their methods. To set something in each item, write a loop.
+
 ## Lists that never change
 
 As in Java, `List.of(...)`, `Set.of(...)` and `Map.of(...)` never change. A program that ends because it tried says what to do:

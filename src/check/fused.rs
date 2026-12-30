@@ -15,6 +15,14 @@ use super::*;
 use crate::ast::BinOp;
 use crate::ir::{Callee, Const, Expr, ExprKind, LocalId, New, Stmt, StmtKind, TargetId, UnOp};
 
+/// The name of the position in an expression with `each`.
+pub(crate) const EACH_PLACE: &str = "each place";
+
+/// The hidden name for a list in an expression with `each`.
+pub(crate) fn each_name(list: Sym) -> String {
+    format!("each {list}")
+}
+
 /// A lambda in a chain: the code that creates it, and the function that it runs.
 struct Function {
     object: Expr,
@@ -83,7 +91,113 @@ pub(crate) struct Chain {
     is_replaced: bool,
 }
 
+/// What became of an expression with `each`.
+#[derive(Clone)]
+pub(crate) struct Each {
+    /// The first variable for it.
+    local: LocalId,
+    /// The variables that hold its lists.
+    before: Vec<Stmt>,
+    /// The chain behind it.
+    items: Expr,
+}
+
 impl<'a> Checker<'a> {
+    /// `each a * each b`: the lists `a` and `b`, and what to do with the items at one position. If an
+    /// editor asks about it, it is only checked for one item.
+    pub(crate) fn each(&mut self, lists: &[(Sym, Span)], body: &ast::Expr, is_asked: bool, want: Option<Ty>, span: Span) -> Expr {
+        use super::call::node;
+        use ast::ExprKind as Ast;
+        let is_unused = std::mem::take(&mut self.is_unused);
+        let name = |n: &str, span| node(Ast::Name(Sym::new(n)), span);
+        // What the program does not contain has no place in it that an editor could ask about.
+        let hidden = |n: &str| node(Ast::Name(Sym::new(n)), Span { hi: span.lo, ..span });
+        let arg = |value| ast::Arg { name: None, value };
+        let call = |callee, args| node(Ast::Call { callee: Box::new(callee), type_args: Vec::new(), args }, span);
+        let field = |base, n: &str| node(Ast::Field { base: Box::new(base), name: Sym::new(n), name_span: Span { hi: span.lo, ..span } }, span);
+        let mut before = Vec::new();
+        self.scoped(|c| {
+            let mut is_list = false;
+            for (i, (list, at)) in lists.iter().enumerate() {
+                let mut value = c.expr(&node(Ast::Name(*list), *at), None);
+                if value.ty.is_error() {
+                    return value;
+                }
+                if c.types.elem(value.ty).is_none() {
+                    if c.item_of(value.ty).is_none() {
+                        let shown = c.show(value.ty);
+                        let d = Diagnostic::error(*at, format!("`each` needs a list or an array, but `{list}` is `{shown}`"));
+                        c.report(d);
+                        return Expr::error(span);
+                    }
+                    is_list |= i == 0;
+                    value = c.scoped(|c| {
+                        c.name_value("each items", value);
+                        c.expr(&call(hidden("$eachItems"), vec![arg(name("each items", *at))]), None)
+                    });
+                }
+                let value = c.store("list", value, &mut before);
+                let is_array = c.types.elem(value.ty).is_some();
+                let ExprKind::Local(id) = value.kind else { unreachable!("it was just stored") };
+                c.cx().scopes.last_mut().unwrap().push((Sym::new(&each_name(*list)), id));
+                let there = name(&each_name(*list), *at);
+                let size = match is_array {
+                    true => field(there, "length"),
+                    false => call(field(there, "size"), Vec::new()),
+                };
+                let size = c.expr(&size, None);
+                if i == 0 {
+                    let size = c.store("size", size, &mut before);
+                    c.name_value("each size", size);
+                } else {
+                    c.name_value("each other", size);
+                    let text = |s: Sym| arg(node(Ast::Str(s.as_str().into()), span));
+                    let sizes = vec![arg(name("each size", span)), arg(name("each other", span)), text(lists[0].0), text(*list)];
+                    let check = c.expr(&call(hidden("$eachSame"), sizes), None);
+                    before.push(Stmt { kind: StmtKind::Expr(check), span });
+                }
+            }
+            if is_asked {
+                c.name_value(EACH_PLACE, Expr::constant(Const::Int(0), Ty::INT, span));
+                return c.expr(body, None);
+            }
+            let place = ast::Param {
+                name: Sym::new(EACH_PLACE),
+                span,
+                ty: None,
+                default: None,
+                variadic: false,
+                is_final: true,
+                by_ref: false,
+            };
+            let f = ast::Lambda { params: vec![place], body: ast::LambdaBody::Expr(body.clone()) };
+            let f = arg(node(Ast::Lambda(Rc::new(f)), span));
+            let range = call(field(hidden("Globals"), "range"), vec![arg(name("each size", span))]);
+            if is_unused {
+                let loop_ = c.expr(&call(hidden("$eachDo"), vec![arg(range), f]), None);
+                return super::call::after(std::mem::take(&mut before), loop_);
+            }
+            // The type that is asked for decides, and otherwise the first list.
+            let of = want.and_then(|w| c.item_of(w));
+            if let Some(w) = want.filter(|_| of.is_some()) {
+                is_list = c.types.elem(w).is_none();
+            }
+            let array = of.map(|of| c.types.array(of));
+            let items = c.expr(&call(field(range, "map"), vec![f]), array);
+            if items.ty.is_error() {
+                return items;
+            }
+            let Some(StmtKind::Let(local, _)) = before.first().map(|s| &s.kind) else { unreachable!("there is a list") };
+            let each = Each { local: *local, before: before.clone(), items: items.clone() };
+            c.cx().eaches.push(each);
+            let result = match is_list {
+                true => c.with_items(items, |c, items| c.expr(&call(field(items, "toList"), Vec::new()), None)),
+                false => items,
+            };
+            super::call::after(std::mem::take(&mut before), result)
+        })
+    }
+
     /// Turns a call that ends a chain of streams into a loop, if possible.
     pub(crate) fn fuse(&mut self, call: Expr) -> Expr {
         if let Some(loop_) = self.fused(&call) {
@@ -147,6 +261,7 @@ impl<'a> Checker<'a> {
     }
 
     fn fused_items(&mut self, call: &Expr) -> Option<Expr> {
+        self.cx().before_chain.clear();
         let (class, name, args) = self.stream_call(call)?;
         if !matches!(class, "Globals" | "Collection" | "Iterable" | "Array") || self.files[self.env.file].is_java {
             return None;
@@ -286,6 +401,17 @@ impl<'a> Checker<'a> {
         if let Some(from) = self.origin(e) {
             let from = from.clone();
             return self.unfold_items(&from, steps);
+        }
+        // `each a * each b`
+        if let ExprKind::Block(code, _) = &e.kind {
+            if let Some(StmtKind::Let(id, _)) = code.first().map(|s| &s.kind) {
+                if let Some(each) = self.cx().eaches.iter().find(|e| e.local == *id) {
+                    let (before, items) = (each.before.clone(), each.items.clone());
+                    let start = self.unfold_items(&items, steps)?;
+                    self.cx().before_chain.extend(before);
+                    return Some(start);
+                }
+            }
         }
         // `a.take(3)`, whose `a` stands in a variable.
         if let ExprKind::Block(code, inner) = &e.kind {
@@ -529,9 +655,17 @@ impl<'a> Checker<'a> {
     fn loop_over(&mut self, start: Start, steps: Vec<Step>, end: End, of: Ty, call: &Expr) -> Option<Expr> {
         let span = call.span;
         let mut code = Vec::new();
+        let first = std::mem::take(&mut self.cx().before_chain);
+        if !first.is_empty() {
+            // The chain has a variable of its own at the start, by which `origin` knows it.
+            self.store("chain", Expr::constant(Const::Int(0), Ty::INT, span), &mut code);
+            code.extend(first);
+        }
         let is_whole = !steps.iter().any(Step::leaves_out);
         let no_size = Expr::constant(Const::Int(0), Ty::INT, span);
         let mut size = no_size.clone();
+
+        let mut is_from_zero = false;
 
         // In the order in which the calls would run.
         let start = match start {
@@ -546,9 +680,19 @@ impl<'a> Checker<'a> {
                 // The last number may be the largest one there is.
                 let ty = if is_closed { Ty::LONG } else { from.ty };
                 let from = self.cast_number(from, ty);
+                is_from_zero = matches!(from.kind, ExprKind::Const(Const::Int(0)));
                 let from = self.store("from", from, &mut code);
                 let to = self.cast_number(to, ty);
                 let to = self.store("to", to, &mut code);
+                if ty == Ty::INT && !is_closed {
+                    let is_some = self.make_binary(BinOp::Gt, to.clone(), from.clone(), Ty::BOOL, span);
+                    let count = match is_from_zero {
+                        true => to.clone(),
+                        false => self.make_binary(BinOp::Sub, to.clone(), from.clone(), Ty::INT, span),
+                    };
+                    let kind = ExprKind::Cond(Box::new(is_some), Box::new(count), Box::new(no_size.clone()));
+                    size = Expr::new(kind, Ty::INT, span);
+                }
                 Start::Range(from, to, is_closed)
             }
             Start::Collection(items) => Start::Collection(self.store("items", items, &mut code)),
@@ -605,7 +749,19 @@ impl<'a> Checker<'a> {
 
         // What the end keeps between the rounds, what it does in each, and the result.
         let mut state = Vec::new();
-        let (last, result) = match end {
+        // Where the next value goes, if it is known how many there will be.
+        let is_counted = matches!(&start, Start::Range(from, _, false) if from.ty == Ty::INT || self.types.elem(from.ty).is_some());
+        let (mut last, result) = match end {
+            End::Collect("gather", how @ ("toArray" | "toOwnList" | "toGrowing")) if is_whole && is_counted => {
+                let ty = self.types.array(of);
+                let made = Expr::new(ExprKind::NewArray(vec![size]), ty, span);
+                let all = self.store("all", made, &mut state);
+                let result = match how {
+                    "toArray" => all.clone(),
+                    _ => self.stream_helper("asList", vec![of], vec![all.clone()], span)?,
+                };
+                (Last::Put(all.clone(), all), self.upcast(result, call.ty))
+            }
             End::Collect(how, result) => {
                 let args = match how {
                     "gather" => vec![if is_whole { size } else { no_size }],
@@ -697,6 +853,12 @@ impl<'a> Checker<'a> {
                 let op = if is_closed { BinOp::Le } else { BinOp::Lt };
                 let cond = self.make_binary(op, i.clone(), to, Ty::BOOL, span);
                 let step = add_to(&i, one(ty));
+                if let Last::Put(_, at) = &mut last {
+                    *at = match is_array || is_from_zero {
+                        true => i.clone(),
+                        false => self.make_binary(BinOp::Sub, i.clone(), from.clone(), Ty::INT, span),
+                    };
+                }
                 let value = match self.types.elem(from.ty) {
                     Some(elem) => Expr::new(ExprKind::Index(Box::new(from), Box::new(i)), elem, span),
                     None if is_closed => self.cast_number(i, Ty::INT),
@@ -748,6 +910,12 @@ impl<'a> Checker<'a> {
                 Last::Add(all) => {
                     let add = self.call_known(all.clone(), "add", vec![x]);
                     out.push(run(add));
+                }
+                Last::Put(all, at) => {
+                    let of = self.types.elem(all.ty).expect("it is an array");
+                    let x = self.coerce(x, of);
+                    let place = ExprKind::Index(Box::new(all.clone()), Box::new(at.clone()));
+                    out.push(run(set(&Expr::new(place, of, span), x)));
                 }
                 Last::Accept(add, all, takes) => {
                     let x = self.coerce(x, *takes);
@@ -888,6 +1056,8 @@ impl<'a> Checker<'a> {
 /// An `End` that is ready for the loop.
 enum Last {
     Add(Expr),
+    /// Puts the value into an array, at this position.
+    Put(Expr, Expr),
     /// What takes the values, what it adds them to, and the type that it takes.
     Accept(Expr, Expr, Ty),
     Count(Expr),

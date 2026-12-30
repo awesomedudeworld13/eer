@@ -362,6 +362,10 @@ pub enum ExprKind {
     Paren(Box<Expr>),
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
+    /// `each a * each b`: the lists, and the calculation for one position. There, `each a` is the item of
+    /// the list with the name `each a` at the position with the name `each place`. The last part is true
+    /// if it is only there because an editor asks about something in it.
+    Each { lists: Vec<(Sym, Span)>, body: Box<Expr>, is_asked: bool },
     /// `a == b within 0.1`: the comparison, and how far apart the two may be
     Within(Box<Expr>, Box<Expr>),
     And(Box<Expr>, Box<Expr>),

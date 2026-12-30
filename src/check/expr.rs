@@ -116,6 +116,7 @@ impl<'a> Checker<'a> {
             }
             Ast::Unary(op, operand) => self.unary(*op, operand, want, span),
             Ast::Binary(op, l, r) => self.binary(*op, l, r, want, span),
+            Ast::Each { lists, body, is_asked } => self.each(lists, body, *is_asked, want, span),
             Ast::Within(test, limit) => self.within(test, limit, span),
             Ast::Ternary(c, a, b) => self.ternary(c, a, b, want, span),
             Ast::OrElse(a, b) => self.or_else(a, b, want, span),
@@ -950,7 +951,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Gives a hidden name to a place or a value that is worked out already.
-    fn name_value(&mut self, name: &str, place: Expr) {
+    pub(crate) fn name_value(&mut self, name: &str, place: Expr) {
         let name = Sym::new(name);
         let id = self.new_local(name, place.ty, false, place.span);
         self.cx().info[id.0 as usize].place = Some(place);

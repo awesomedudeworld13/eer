@@ -12,7 +12,7 @@ mod construct;
 mod convert;
 mod exceptions;
 mod expr;
-mod fused;
+pub(crate) mod fused;
 mod infer;
 mod json;
 mod lambda;
@@ -230,6 +230,9 @@ pub(crate) struct FnCtx {
     pub scopes: Vec<Vec<(Sym, LocalId)>>,
     /// The variables that the compiler made for chains such as `a.map(f).sum()`.
     pub chains: Vec<fused::Chain>,
+    /// The expressions with `each`, and what has to run before the loop that is being made.
+    pub eaches: Vec<fused::Each>,
+    pub before_chain: Vec<ir::Stmt>,
     pub flow: Flow,
     /// All variables that were given a value so far, in the order of the source.
     pub assigned: Vec<LocalId>,
@@ -1042,6 +1045,8 @@ impl<'a> Checker<'a> {
             info: Vec::new(),
             scopes: vec![Vec::new()],
             chains: Vec::new(),
+            eaches: Vec::new(),
+            before_chain: Vec::new(),
             flow: Flow::start(),
             assigned: Vec::new(),
             targets: Vec::new(),

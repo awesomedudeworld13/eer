@@ -1,0 +1,47 @@
+error: `each` needs a list or an array, but `n` is `int`
+ --> tests/errors/each.eer:7:16
+  |
+7 |     print(each n + 1);
+  |                ^
+
+error: there is no variable called `cats`
+ --> tests/errors/each.eer:8:25
+  |
+8 |     print(each a + each cats);
+  |                         ^^^^
+
+error: `Dog` has no field `name`
+ --> tests/errors/each.eer:9:21
+  |
+9 |     print(each dogs.name);
+  |                     ^^^^
+
+error: cannot use `int[]` as `int`
+  --> tests/errors/each.eer:10:16
+   |
+10 |     print(half(each a));
+   |                ^^^^^^ expected `int`, found `int[]`
+   = help: take one element with `[i]`
+
+error: cannot use `int[]` as `int`
+  --> tests/errors/each.eer:11:17
+   |
+11 |     int total = each a;
+   |                 ^^^^^^ expected `int`, found `int[]`
+   = help: take one element with `[i]`
+
+error: cannot use `boolean[]` as `boolean`
+  --> tests/errors/each.eer:12:9
+   |
+12 |     if (each a > 1) print("yes");
+   |         ^^^^^^^^^^ expected `boolean`, found `boolean[]`
+   = help: take one element with `[i]`
+
+error: cannot use `int` as `String`
+  --> tests/errors/each.eer:13:22
+   |
+13 |     String[] names = each a;
+   |                      ^^^^^^ expected `String`, found `int`
+   = help: write `String.valueOf(value)` to turn it into text
+
+7 errors
