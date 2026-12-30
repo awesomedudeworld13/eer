@@ -5,9 +5,9 @@ String only;
 Dataset train, test;
 Dataset trainScaled, testScaled;
 
-double seconds(Runnable work) {
+double seconds(() -> void work) {
     long start = nanos();
-    work.run();
+    work();
     return (nanos() - start) / 1e9;
 }
 

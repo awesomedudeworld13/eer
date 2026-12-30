@@ -25,11 +25,15 @@ void main() {
 | `appendFile(path, content)` | adds to the end of a file, and makes it if there is none |
 | `fileExists(path)` | tells whether there is a file or folder |
 | `deleteFile(path)` | deletes a file or an empty folder, and tells whether there was one |
+| `copyFile(from, to)`, `moveFile(from, to)` | replace a file that is already there |
+| `fileSize(path)` | gives the number of bytes |
+| `isFolder(path)`, `makeFolder(path)` | `makeFolder` also makes the folders around it |
+| `tempFile(".txt")`, `tempFolder()` | make a new, empty one, and give its path |
 | `listFiles(folder)` | gives the paths of everything in a folder; `listFiles()` is for the current one |
 
 The content is text, a `byte[]`, or a list or other collection with one line for each item. Text is always UTF-8.
 
-If something goes wrong, there is an exception that names the file. Nobody has to catch it:
+If something goes wrong, there is a `FileException` that names the file. Nobody has to catch it. `catch (e)` takes any exception, and `catch (FileException e)` only those of files:
 
 ```java
 void main() {
@@ -53,4 +57,4 @@ void main() {
 }
 ```
 
-For files that are too large to hold in memory, there are `Files.lines`, `BufferedReader` and the other classes of Java. `Path`, `Files` and `File` work as in Java, too.
+For files that are too large to hold in memory, [`input.readFile(path)`](input.md) reads one value or line after the other. Java's classes, such as `Files` and `BufferedReader`, only exist in `.java` files.

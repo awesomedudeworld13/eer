@@ -1,4 +1,4 @@
-// Java's function interfaces and what they can be combined to.
+// Function types, and orders made of them.
 class Person {
     final String name;
     final int age;
@@ -21,9 +21,9 @@ class Person {
     }
 }
 
-<A, B> B[] map(A[] items, Function<? super A, ? extends B> f, IntFunction<B[]> make) {
-    B[] out = make.apply(items.length);
-    for (int i = 0; i < items.length; i++) out[i] = f.apply(items[i]);
+<A, B> B[] map(A[] items, (A) -> B f, (int) -> B[] make) {
+    B[] out = make(items.length);
+    for (int i = 0; i < items.length; i++) out[i] = f(items[i]);
     return out;
 }
 
@@ -33,46 +33,20 @@ void show(Person[] people, Comparator<? super Person> order) {
 }
 
 void main() {
-    Function<Integer, Integer> add = x -> x + 1;
-    Function<Integer, Integer> times = x -> x * 10;
-    print(add.andThen(times).apply(1), add.compose(times).apply(1), Function.<Integer>identity().apply(7));
-    Function<String, Integer> length = String::length;
-    print(length.andThen(n -> n * 1.5).apply("abcd"));
-
-    Predicate<String> isEmpty = String::isEmpty;
-    Predicate<String> isLong = s -> s.length() > 3;
-    print(isEmpty.negate().and(isLong).test("word"), isEmpty.or(isLong).test("no"));
-    print(Predicate.not(isEmpty).test(""), Predicate.isEqual("a").test("a"), Predicate.isEqual(null).test("a"));
-    IntPredicate even = n -> n % 2 == 0;
-    print(even.and(n -> n > 10).test(12), even.or(n -> n == 7).test(7), even.negate().test(2));
-
-    BiFunction<Integer, Integer, Integer> sum = (a, b) -> a + b;
-    print(sum.andThen(x -> "=" + x).apply(2, 3));
-    BinaryOperator<Integer> larger = BinaryOperator.maxBy(ascending());
-    BinaryOperator<String> shorter = BinaryOperator.minBy(by(String::length));
-    print(larger.apply(3, 9), shorter.apply("abc", "de"));
-    BiPredicate<String, Integer> has = (s, n) -> s.length() == n;
-    print(has.negate().test("abc", 3), has.and((s, n) -> n > 2).test("abc", 3));
-
-    StringBuilder log = new StringBuilder();
-    Consumer<String> write = log::append;
-    write.andThen(s -> log.append(s.length())).accept("abc");
+    (int) -> int add = x -> x + 1, times = x -> x * 10;
+    (int) -> int both = x -> times(add(x));
+    print(both(1), add(times(1)));
+    (String) -> int length = String::length;
+    (String) -> boolean isLong = s -> length(s) > 3;
+    print(isLong("word"), !isLong("no"));
+    (int, int) -> int most = (a, b) -> max(a, b);
+    print(most(3, 8));
+    string log = "";
+    (String) -> void write = s -> { log += s; log += length(s); };
+    write("abc");
     print(log);
-    IntConsumer first = i -> log.append('<').append(i);
-    first.andThen(i -> log.append('>')).accept(5);
-    print(log);
-
-    IntUnaryOperator inc = x -> x + 1;
-    print(inc.andThen(x -> x * 2).applyAsInt(3), inc.compose(x -> x * 2).applyAsInt(3));
-    DoubleUnaryOperator half = x -> x / 2;
-    print(half.andThen(x -> sqrt(x)).applyAsDouble(18.0), DoubleUnaryOperator.identity().applyAsDouble(2.5));
-    ToIntFunction<String> size = String::length;
-    IntBinaryOperator most = (a, b) -> max(a, b);
-    print(size.applyAsInt("four"), most.applyAsInt(3, 8));
-    Supplier<Person> make = () -> new Person("Eve", 1);
-    print(make.get());
-    BooleanSupplier yes = () -> true;
-    print(yes.getAsBoolean());
+    () -> Person make = () -> new Person("Eve", 1);
+    print(make());
 
     Person[] people = {new Person("Bob", 30), new Person("Al", 25), new Person("Cid", 30), new Person("Al", 20)};
     show(people, by(Person::getName));
@@ -87,5 +61,5 @@ void main() {
     sort(words, nullsLast(by(String::length)));
     print(words);
     print(map(people, Person::getName, String[]::new));
-    print(map(people, p -> p.age * 2, Integer[]::new));
+    print(map(people, p -> p.age * 2, int[]::new));
 }

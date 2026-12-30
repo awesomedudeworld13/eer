@@ -1,18 +1,8 @@
-20 11 7
-6.0
-true false
-false true false
-true true false
-=5
-9 de
-false true
+20 11
+true true
+8
 abc3
-abc3<5>
-8 7
-3.0 2.5
-4 8
 Eve:1
-true
 [Al:25, Al:20, Bob:30, Cid:30]
 [Al:20, Al:25, Bob:30, Cid:30]
 [Bob:30, Cid:30, Al:25, Al:20]

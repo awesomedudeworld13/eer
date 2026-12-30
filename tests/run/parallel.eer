@@ -50,7 +50,7 @@ void main() {
 
     // Many threads.
     List<Thread> threads = new ArrayList<>();
-    for (int i = 0; i < 300; i++) threads.add(Thread.startVirtualThread(() -> { Thread.sleep(5); total.incrementAndGet(); }));
+    for (int i = 0; i < 300; i++) threads.add(start(() -> { sleep(5); total.incrementAndGet(); }));
     for (Thread t : threads) t.join();
     print(total);
 

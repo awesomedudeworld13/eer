@@ -98,6 +98,127 @@ fn of_others(class: &str, name: &str) -> Option<&'static str> {
     })
 }
 
+/// What to use instead of a whole class.
+fn of_types(name: &str) -> Option<&'static str> {
+    Some(match name {
+        // Functions have types of their own.
+        "Runnable" => "write `() -> void`, and call it with `work()`",
+        "Callable" | "Supplier" => "write `() -> T`, such as `() -> String`, and call it with `make()`",
+        "Function" => "write `(A) -> B`, such as `(String) -> int`, and call it with `f(x)`",
+        "BiFunction" => "write `(A, B) -> C`, such as `(String, int) -> String`, and call it with `f(a, b)`",
+        "UnaryOperator" => "write `(T) -> T`, such as `(String) -> String`, and call it with `f(x)`",
+        "BinaryOperator" => "write `(T, T) -> T`, such as `(String, String) -> String`, and call it with `f(a, b)`",
+        "Consumer" => "write `(T) -> void`, such as `(String) -> void`, and call it with `f(x)`",
+        "BiConsumer" => "write `(A, B) -> void`, such as `(String, int) -> void`, and call it with `f(a, b)`",
+        "Predicate" => "write `(T) -> boolean`, such as `(String) -> boolean`, and call it with `test(x)`",
+        "BiPredicate" => "write `(A, B) -> boolean`, such as `(String, int) -> boolean`, and call it with `test(a, b)`",
+        "IntFunction" => "write `(int) -> T`",
+        "LongFunction" => "write `(long) -> T`",
+        "DoubleFunction" => "write `(double) -> T`",
+        "ToIntFunction" => "write `(T) -> int`",
+        "ToLongFunction" => "write `(T) -> long`",
+        "ToDoubleFunction" => "write `(T) -> double`",
+        "ToIntBiFunction" => "write `(A, B) -> int`",
+        "ToLongBiFunction" => "write `(A, B) -> long`",
+        "ToDoubleBiFunction" => "write `(A, B) -> double`",
+        "IntToLongFunction" => "write `(int) -> long`",
+        "IntToDoubleFunction" => "write `(int) -> double`",
+        "LongToIntFunction" => "write `(long) -> int`",
+        "LongToDoubleFunction" => "write `(long) -> double`",
+        "DoubleToIntFunction" => "write `(double) -> int`",
+        "DoubleToLongFunction" => "write `(double) -> long`",
+        "IntUnaryOperator" => "write `(int) -> int`",
+        "LongUnaryOperator" => "write `(long) -> long`",
+        "DoubleUnaryOperator" => "write `(double) -> double`",
+        "IntBinaryOperator" => "write `(int, int) -> int`",
+        "LongBinaryOperator" => "write `(long, long) -> long`",
+        "DoubleBinaryOperator" => "write `(double, double) -> double`",
+        "IntPredicate" => "write `(int) -> boolean`",
+        "LongPredicate" => "write `(long) -> boolean`",
+        "DoublePredicate" => "write `(double) -> boolean`",
+        "IntSupplier" => "write `() -> int`",
+        "LongSupplier" => "write `() -> long`",
+        "DoubleSupplier" => "write `() -> double`",
+        "BooleanSupplier" => "write `() -> boolean`",
+        "IntConsumer" => "write `(int) -> void`",
+        "LongConsumer" => "write `(long) -> void`",
+        "DoubleConsumer" => "write `(double) -> void`",
+        "ObjIntConsumer" => "write `(T, int) -> void`",
+        "ObjLongConsumer" => "write `(T, long) -> void`",
+        "ObjDoubleConsumer" => "write `(T, double) -> void`",
+        // Threads.
+        "Executor" | "ExecutorService" | "AbstractExecutorService" | "ThreadPoolExecutor"
+        | "ExecutorCompletionService" | "ForkJoinPool" => {
+            "write `new Pool(4)` for four threads that wait for work, or `multithread(items, x -> ...)` to do it all now"
+        }
+        "ScheduledExecutorService" | "ScheduledThreadPoolExecutor" | "ScheduledFuture" | "TimerTask" => {
+            "write `after(500, () -> ...)` or `every(500, () -> ...)`, with the time in milliseconds"
+        }
+        "ForkJoinTask" | "RecursiveTask" | "RecursiveAction" => {
+            "write `multithread(() -> left(), () -> right())`, also inside of another one"
+        }
+        "FutureTask" | "RunnableFuture" => "write `Future<int> answer = start(() -> 6 * 7);`",
+        "ThreadFactory" | "ThreadGroup" => "leave it out: `start` and `new Pool(4)` make their threads themselves",
+        "ThreadLocalRandom" => "write `random()`, `random(1, 6)` or `random(list)`, which work in every thread",
+        // Collections and text that better ones have replaced.
+        "Vector" => "write `ArrayList`, or `threadSafe(new ArrayList<int>())` for several threads",
+        "Hashtable" => "write `HashMap`, or `ConcurrentHashMap` for several threads",
+        "Enumeration" => "write a `for` loop: `for (var x : items)`",
+        "StringBuilder" | "StringBuffer" | "StringWriter" => {
+            "write `string`: `string s = \"\"; s += 5;`; it also has `insert`, `reverse` and so on"
+        }
+        "StringTokenizer" => "write `text.split(\" \")`",
+        "StringJoiner" => "write `join(items, \", \")`",
+        "Formatter" | "DecimalFormat" => "write `format(\"%.2f\", x)`",
+        // Files.
+        "File" | "Paths" => "a path is a `String`: `readFile(\"a.txt\")`, `fileExists(path)`, `listFiles(folder)`",
+        "Scanner" | "BufferedReader" | "InputStreamReader" | "Reader" => {
+            "write `int n = input();` or `for (String line : readLines(path))`; `input.readFile(path)` reads large files"
+        }
+        "FileReader" | "StringReader" => "write `readFile(path)` or `readLines(path)`",
+        "FileInputStream" | "BufferedInputStream" => "write `readBytes(path)`",
+        "FileWriter" | "BufferedWriter" | "OutputStreamWriter" | "PrintWriter" | "Writer" | "PrintStream" => {
+            "write `print(x)`, `writeFile(path, text)` or `appendFile(path, text)`"
+        }
+        "FileOutputStream" | "BufferedOutputStream" => "write `writeFile(path, bytes)`",
+        "IOException" => "write `catch (e)`, or `FileException` for files only; nobody has to catch or declare it",
+        "UncheckedIOException" | "FileNotFoundException" => "write `catch (e)`, or `FileException` for files only",
+        "Runtime" => "`multithread` uses all processors by itself; `processors()` counts them",
+        _ => return None,
+    })
+}
+
+/// Instead of the functions of `Files`, `Executors`, `Thread` and `CompletableFuture`.
+fn of_tasks(class: &str, name: &str) -> Option<&'static str> {
+    Some(match (class, name) {
+        ("Files", "readString") => "write `readFile(path)`",
+        ("Files", "readAllLines" | "lines" | "newBufferedReader") => {
+            "write `readLines(path)`; for large files, `input.readFile(path)` and then `input()`"
+        }
+        ("Files", "readAllBytes" | "newInputStream") => "write `readBytes(path)`",
+        ("Files", "write" | "writeString" | "newBufferedWriter" | "newOutputStream" | "createFile") => {
+            "write `writeFile(path, text)` or `appendFile(path, text)`"
+        }
+        ("Files", "exists" | "notExists" | "isRegularFile") => "write `fileExists(path)`",
+        ("Files", "isDirectory") => "write `isFolder(path)`",
+        ("Files", "delete" | "deleteIfExists") => "write `deleteFile(path)`",
+        ("Files", "createDirectory" | "createDirectories") => "write `makeFolder(path)`",
+        ("Files", "copy") => "write `copyFile(from, to)`",
+        ("Files", "move") => "write `moveFile(from, to)`",
+        ("Files", "size") => "write `fileSize(path)`",
+        ("Files", "list" | "walk") => "write `listFiles(folder)`",
+        ("Files", "createTempFile") => "write `tempFile(\".txt\")`",
+        ("Files", "createTempDirectory") => "write `tempFolder()`",
+        ("Files", _) => "write `readFile(path)`, `writeFile(path, text)` and so on",
+        ("Executors", _) => of_types(if name.contains("chedule") { "TimerTask" } else { "Executor" })?,
+        ("Thread", "sleep") => "write `sleep(500)`",
+        ("Thread", "startVirtualThread" | "ofVirtual" | "ofPlatform") => "write `start(() -> ...)`",
+        ("CompletableFuture", "supplyAsync" | "runAsync") => "write `start(() -> ...)`",
+        ("Thread" | "CompletableFuture", _) => return None,
+        _ => return None,
+    })
+}
+
 /// The classes behind the simple types: `Integer.MAX_VALUE` is `int.max`.
 fn of_numbers(simple: &str, name: &str) -> Option<String> {
     let is_real = simple == "double";
@@ -134,6 +255,22 @@ const OLD: [&str; 14] = [
 ];
 
 impl Checker<'_> {
+    /// Reports a class such as `Vector` or `Runnable`, for which Eer has something better.
+    pub(crate) fn check_old_type(&mut self, path: &[Sym], span: Span) {
+        let file = &self.files[self.env.file];
+        if self.env.file == STD || file.is_java || self.sources.is_std(span) {
+            return;
+        }
+        let Some(help) = path.last().and_then(|n| of_types(n.as_str())) else { return };
+        let name = path[path.len() - 1];
+        // Not a class of the program with the same name, and not what the compiler adds.
+        let Some(TypeName::Class(id, _)) = self.find_type(path) else { return };
+        if self.class_templates[id.0 as usize].env.file != STD || !self.sources.text_of(span).contains(name.as_str()) {
+            return;
+        }
+        self.report(Diagnostic::error(span, format!("`{name}` only exists in Java's code")).help(help));
+    }
+
     /// Reports `Collections.sort(list)`, `Integer.MAX_VALUE` and the like, unless Java's code says it.
     pub(crate) fn check_modern(&mut self, c: ClassId, name: Sym, span: Span) {
         let file = &self.files[self.env.file];
@@ -142,7 +279,14 @@ impl Checker<'_> {
         }
         let id = self.class(c).template;
         let std = &self.files[STD].classes;
-        let class = OLD.into_iter().find(|n| std.get(&Sym::new(n)) == Some(&id));
+        let known = |n: &&str| std.get(&Sym::new(n)) == Some(&id);
+        if let Some(class) = ["Files", "Executors", "Thread", "CompletableFuture"].into_iter().find(known) {
+            if let Some(help) = of_tasks(class, name.as_str()).filter(|_| self.sources.text_of(span).contains(class)) {
+                self.report(Diagnostic::error(span, format!("`{class}.{name}` only exists in Java's code")).help(help));
+            }
+            return;
+        }
+        let class = OLD.into_iter().find(known);
         // The methods that the compiler adds to a class use them, too, and `int.max` is fine.
         let Some(class) = class.filter(|n| self.sources.text_of(span).contains(n)) else { return };
         let text = name.as_str();

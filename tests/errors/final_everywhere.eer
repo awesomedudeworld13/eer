@@ -17,5 +17,5 @@ void main() {
     for (int x : new int[] {1}) { x++; free = x; }
 }
 void inside(final int n, final string s) {
-    Runnable r = () -> { n = 2; s[0] = 'c'; s.clear(); };
+    () -> void r = () -> { n = 2; s[0] = 'c'; s.clear(); };
 }

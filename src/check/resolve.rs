@@ -646,7 +646,9 @@ impl<'a> Checker<'a> {
         }
         let find = |c: &Self, name: Sym| c.search_order().find_map(|f| c.files[f].classes.get(&name).copied());
         let is_java = self.files[self.env.file].is_java;
-        let id = find(self, name)
+        // `IOException` is the class behind it.
+        let is_file = name.as_str() == "FileException" && !is_java;
+        let id = find(self, name).or_else(|| find(self, Sym::new("IOException")).filter(|_| is_file))
             // Java's code can use this name for anything.
             .filter(|id| !is_java || Some(*id) != self.special.string)
             .or_else(|| find(self, Sym::new(big_wrapper(name.as_str(), is_java)?)))?;

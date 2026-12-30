@@ -46,9 +46,7 @@ void main() {
     try { List<int> li = (List<int>) bad; print(li); } catch (ClassCastException e) { print("cce"); }
     try { List<Object> x = new ArrayList<>(l); ((List<?>) x).toArray(); List<?> w = List.of("s"); swapIn(w, l); } catch (Exception e) { print(e.getClass().getSimpleName()); }
     Queue<?> q = new PriorityQueue<>(List.of(3, 1, 2)); while (!q.isEmpty()) print(q.poll(), end=" "); print();
-    Function<?, ?> f = (Integer x) -> x + 1;
-    BiFunction<Integer, ? super Integer, ? extends Number> g = (a, b) -> a; print(g.apply(3, 4));
-    ExecutorService pool = Executors.newSingleThreadExecutor(); Future<?> fu = pool.submit(() -> 5); pool.shutdown();
+    Future<?> fu = start(() -> 5);
     print(fu.get());
 }
 <T> void swapIn(List<T> a, List<T> b) { b.set(0, a.get(0)); }

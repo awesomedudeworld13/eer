@@ -4,8 +4,8 @@ struct Point {
     void move() { x++; }
     () -> void later() { return () -> move(); }
     () -> void now() { return () -> { x = 1; }; }
-    Runnable inner() {
-        return new Runnable() { void run() { y = 2; } };
+    Job inner() {
+        return new Job() { void run() { y = 2; } };
     }
 }
 
@@ -51,3 +51,5 @@ void main() {
     f.x = 2;
     f = p;
 }
+
+interface Job { void run(); }

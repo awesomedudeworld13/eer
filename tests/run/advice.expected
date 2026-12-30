@@ -11,33 +11,41 @@ java.lang.UnsupportedOperationException null
 Exception in thread "sort" UnsupportedOperationException
     at Globals.sort
     at lambda(advice.eer:12)
+    at lambda(advice.eer:4)
 help: this list never changes, like those of `List.of` and the `toList()` of a stream; `new ArrayList<>(list)` makes a copy that can
 Exception in thread "asList" UnsupportedOperationException
     at ArrayList.add
     at lambda(advice.eer:13)
+    at lambda(advice.eer:4)
 help: this list never changes, like those of `List.of` and the `toList()` of a stream; `new ArrayList<>(list)` makes a copy that can
 Exception in thread "unmodifiable" UnsupportedOperationException
     at FixedList.clear
     at lambda(advice.eer:14)
+    at lambda(advice.eer:4)
 help: this list never changes, like those of `List.of` and the `toList()` of a stream; `new ArrayList<>(list)` makes a copy that can
 Exception in thread "map" UnsupportedOperationException
     at Map.operator[]=
     at lambda(advice.eer:15)
+    at lambda(advice.eer:4)
 help: this map or set never changes, like those of `Map.of` and `Set.of`; `new HashMap<>(map)` or `new HashSet<>(set)` makes a copy that can
 Exception in thread "set" UnsupportedOperationException
     at HashSet.add
     at lambda(advice.eer:16)
+    at lambda(advice.eer:4)
 help: this map or set never changes, like those of `Map.of` and `Set.of`; `new HashMap<>(map)` or `new HashSet<>(set)` makes a copy that can
 Exception in thread "view" UnsupportedOperationException
     at Map.put
     at lambda(advice.eer:17)
+    at lambda(advice.eer:4)
 help: this map or set never changes, like those of `Map.of` and `Set.of`; `new HashMap<>(map)` or `new HashSet<>(set)` makes a copy that can
 Exception in thread "own" UnsupportedOperationException: not yet
     at lambda(advice.eer:18)
+    at lambda(advice.eer:4)
 Exception in thread "cause" RuntimeException: no
     at lambda(advice.eer:19)
+    at lambda(advice.eer:4)
 Caused by: UnsupportedOperationException
-    ... 1 more
+    ... 2 more
 ConcurrentModificationException
     at ArrayList.Steps.next
     at main(advice.eer:21)

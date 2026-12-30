@@ -2,20 +2,20 @@
 int counter = 0;
 void quiet() { counter++; }
 
-void run(Runnable r) { print("runnable"); r.run(); }
-<T> T run(Supplier<T> s) { print("supplier"); return s.get(); }
+void run(() -> void r) { print("runnable"); r(); }
+<T> T run(() -> T s) { print("supplier"); return s(); }
 
-int number(ToIntFunction<String> f) { print("int"); return f.applyAsInt("four"); }
-double number(ToDoubleFunction<String> f) { print("double"); return f.applyAsDouble("four"); }
+int number((String) -> int f) { print("int"); return f("four"); }
+double number((String) -> double f) { print("double"); return f("four"); }
 
-void each(Consumer<String> c) { print("consumer"); c.accept("x"); }
-void each(BiConsumer<String, Integer> c) { print("biconsumer"); c.accept("x", 1); }
+void each((String) -> void c) { print("consumer"); c("x"); }
+void each((String, int) -> void c) { print("biconsumer"); c("x", 1); }
 
 int slowSquare(int x) { return x * x; }
-IntUnaryOperator twice(IntUnaryOperator f) { return x -> f.applyAsInt(f.applyAsInt(x)); }
+(int) -> int twice((int) -> int f) { return x -> f(f(x)); }
 
 class Calculator {
-    IntBinaryOperator operator(char c) {
+    (int, int) -> int operator(char c) {
         return switch (c) {
             case '+' -> (a, b) -> a + b;
             case '*' -> (a, b) -> a * b;
@@ -38,15 +38,15 @@ void main() {
     print(number(String::length));
     each(s -> print("one " + s));
     each((s, i) -> print("two " + s + i));
-    print(twice(this::slowSquare).applyAsInt(3));
+    print(twice(this::slowSquare)(3));
     print(this.slowSquare(4), this.counter);
-    print(new Calculator().operator('+').applyAsInt(3, 4), new Calculator().operator('*').applyAsInt(3, 4));
-    IntFunction<String[]> make = String[]::new;
-    print(make.apply(3).length);
-    Function<Integer, int[][]> grid = int[][]::new;
-    print(grid.apply(2).length);
-    Function<Integer, Integer> f = Tools::<Integer>same;
-    print(f.apply(9));
+    print(new Calculator().operator('+')(3, 4), new Calculator().operator('*')(3, 4));
+    (int) -> String[] make = String[]::new;
+    print(make(3).length);
+    (int) -> int[][] grid = int[][]::new;
+    print(grid(2).length);
+    (Integer) -> Integer f = Tools::<Integer>same;
+    print(f(9));
     Comparator<String> byLength = by(String::length);
     print(byLength.then(ascending()).compare("ab", "ba"));
 }

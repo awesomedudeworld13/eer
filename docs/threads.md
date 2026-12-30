@@ -1,6 +1,6 @@
 # Threads in Eer
 
-`multithread(...)` runs work on all processors. That is often all you need. Below it, there is everything that Java has, with the same classes: `Thread`, `synchronized`, `ExecutorService` and so on.
+`multithread(...)` runs work on all processors. That is often all you need. `start(...)` does something in the background, and a `Pool` keeps threads for a lot of small work.
 
 ## multithread
 
@@ -59,9 +59,7 @@ void main() {
     var account = new Account();
     var threads = new ArrayList<Thread>();
     for (int i = 0; i < 4; i++) {
-        var t = new Thread(() -> { for (int k = 0; k < 10_000; k++) account.add(1); });
-        threads.add(t);
-        t.start();
+        threads.add(start(() -> { for (int k = 0; k < 10_000; k++) account.add(1); }));
     }
     for (var t : threads) t.join();
     print(account.balance());
@@ -83,22 +81,38 @@ void main() {
 }
 ```
 
-## Pools and futures
+## In the background
 
 ```java
 void main() {
-    try (var pool = Executors.newFixedThreadPool(4)) {
-        Future<int> answer = pool.submit(() -> 6 * 7);
-        print(answer.get());
-    }
+    var t = start(() -> print("in a thread of its own"));
+    t.join();                                               // waits until it is done
 
-    var price = CompletableFuture.supplyAsync(() -> 20.0);
-    var rate = CompletableFuture.supplyAsync(() -> 1.1);
-    print(price.thenCombine(rate, (p, r) -> p * r).join());
+    Future<int> answer = start(() -> 6 * 7);
+    print("the program goes on");
+    print(answer.join());                                   // waits for the result: 42
+
+    try (var pool = new Pool(4)) {                          // four threads that wait for work
+        var price = pool.start(() -> 20.0);
+        var rate = pool.start(() -> 1.1);
+        print(price.join() * rate.join());
+    }                                                       // waits until all of it is done
 }
 ```
 
-`ScheduledExecutorService` and `ForkJoinPool` with `RecursiveTask` are there as well.
+If the work throws an exception, `join()` throws the same. `new Pool()` has one thread for each processor.
+
+| Java | Eer |
+|---|---|
+| `new Thread(() -> work()).start()`, `Thread.startVirtualThread(...)` | `start(() -> work())` |
+| `Executors.newFixedThreadPool(4)`, `ExecutorService` | `new Pool(4)`, `Pool` |
+| `pool.submit(task)`, `CompletableFuture.supplyAsync(task)` | `pool.start(task)`, `start(task)` |
+| `RecursiveTask`, `ForkJoinPool` | `multithread(() -> left(), () -> right())` |
+| `ScheduledExecutorService`, `TimerTask` | `after(500, ...)`, `every(500, ...)` |
+| `Runnable`, `Callable<int>` | `() -> void`, `() -> int` |
+| `Thread.sleep(500)` | `sleep(500)` |
+
+The forms on the left only exist in `.java` files.
 
 ## Collections for several threads
 
@@ -118,7 +132,7 @@ Reading a `ConcurrentHashMap` never waits. There are also `ConcurrentLinkedQueue
 - An `ArrayList` or `HashMap` that several threads change needs a lock. Without one, as in Java, the results can be wrong, an exception can appear, or a loop may never end. Memory stays intact.
 - A program ends when all threads have ended, except for those with `setDaemon(true)`.
 - A thread has room for calls of 16 MB. `new Thread(null, job, "name", bytes)` sets another size.
-- There are no virtual threads yet.
+- `start` makes an ordinary thread of the system, not a virtual one.
 - `parallelSort(array)` and Java's `parallelStream()` and `stream.parallel()` use all processors, too: `map`, `filter`, `forEach`, `reduce`, `sum` and the like run at the same time, and the results keep their order. What a collector such as `groupingBy` calls itself runs on one thread, so do the hard work in a `map` before it. For most things, `multithread(list, x -> ...)` is shorter.
 
 ## Later, or again and again
@@ -137,4 +151,4 @@ void main() {
 }
 ```
 
-The program ends when no timer is waiting any more, so an `every` that nobody cancels keeps it alive. Java's `Timer`, `TimerTask` and `ScheduledExecutorService` are there as well.
+The program ends when no timer is waiting any more, so an `every` that nobody cancels keeps it alive.

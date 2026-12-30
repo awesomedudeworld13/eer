@@ -32,11 +32,11 @@ void main() {
     Many[] many = new Many[1];
     Object[] all = { lines[0], plains[0], fours[0], many[0] };
     Line cell = lines[1];
-    Runnable change = () -> { cell.x++; print(cell); };
-    change.run();
+    () -> void change = () -> { cell.x++; print(cell); };
+    change();
     Plain other = plains[1];
-    Runnable plain = () -> { other.a++; print(other); };
-    plain.run();
+    () -> void plain = () -> { other.a++; print(other); };
+    plain();
     Maybe m = new Maybe();
     () -> void show = () -> print(m, h.last);
     show();

@@ -1,7 +1,7 @@
 // A prediction for a single row is the same as for that row among others, also in several threads at once.
 void main() {
-    var csv = new StringBuilder("a,b,y\n");
-    for (int i = 0; i < 80; i++) csv.append(i % 9).append(',').append(i % 7).append(',').append((i % 9) * 2 + i % 7).append('\n');
+    string csv = "a,b,y\n";
+    for (int i = 0; i < 80; i++) { csv += i % 9; csv += ','; csv += i % 7; csv += ','; csv += (i % 9) * 2 + i % 7; csv += '\n'; }
     Dataset numbers = Dataset.parse(csv.toString(), target = "y");
     test(numbers, List.of(new LinearRegression(), new Lasso(), new DecisionTree(), new RandomForest(), new GradientBoost(),
             new XGBoost(), new KNearest(), new NeuralNet()));

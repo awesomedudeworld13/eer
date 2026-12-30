@@ -1,0 +1,60 @@
+// Threads, pools, files and exceptions with short names.
+int slow(int x) { sleep(5); return x * x; }
+
+void threads() {
+    var t = start(() -> print("in a thread"));
+    t.join();
+    int count = 0;
+    start(() -> { count = 5; }).join();
+    Future<int> answer = start(() -> slow(6));
+    print(count, answer.join(), answer.get(), processors() > 0);
+    var all = new ArrayList<Future<int>>();
+    try (var pool = new Pool(4)) {
+        for (int i = 0; i < 5; i++) all.add(pool.start(() -> slow(i)));
+        pool.start(() -> { sleep(30); count++; });
+        print(all.map(f -> f.join()));
+    }
+    print(count, "after the pool is done");
+    try (var pool = new Pool()) { print(pool.start(() -> "one for each processor").join()); }
+    try {
+        start(() -> { if (count > 0) throw new IllegalStateException("inside"); return 1; }).join();
+    } catch (e) {
+        print(e.getMessage());
+    }
+}
+
+void files() {
+    String folder = tempFolder();
+    makeFolder(folder + "/a/b");
+    writeFile(folder + "/a/x", "abc");
+    copyFile(folder + "/a/x", folder + "/y");
+    writeFile(folder + "/a/x", "abcdef");
+    copyFile(folder + "/a/x", folder + "/y");
+    moveFile(folder + "/y", folder + "/z");
+    print(isFolder(folder), isFolder(folder + "/z"), fileSize(folder + "/z"), fileExists(folder + "/y"), listFiles(folder).size());
+    for (String name : List.of("/a/b", "/a/x", "/a", "/z", "")) printf(deleteFile(folder + name), "");
+    print(fileExists(folder));
+    String file = tempFile(".txt");
+    print(file.endsWith(".txt"), fileSize(file), deleteFile(file));
+}
+
+void failures() {
+    try {
+        readFile("no/such/file");
+    } catch (FileException e) {
+        print("a file:", e.getMessage());
+    }
+    try {
+        fetch("http://localhost:1");
+    } catch (FileException e) {
+        print("wrong");
+    } catch (WebException e) {
+        print("the web");
+    }
+}
+
+void main() {
+    threads();
+    files();
+    failures();
+}

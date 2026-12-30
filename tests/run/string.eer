@@ -140,8 +140,8 @@ void copies() {
 
 void lambdas() {
     string s = "s";
-    Runnable add = () -> { s += "+"; };
-    add.run(); s += "o"; add.run();
+    () -> void add = () -> { s += "+"; };
+    add(); s += "o"; add();
     print(s);
     string t = "t";
     () -> String get = () -> t + "!";
@@ -182,7 +182,7 @@ void collections() {
     print(got, mine, texts, texts.get(2));
     Set<string> set = new TreeSet<>(List.of("b", "a", "c"));
     print(set, list.stream().filter(x -> x.length() < 4).map(x -> x + ".").toList());
-    var sb = new StringBuilder(); sb.append(key).append('-').append(mine); print(sb);
+    string sb = ""; sb += key; sb += '-'; sb += mine; print(sb);
     sort(list); print(list.get(19).length());
 }
 

@@ -1,5 +1,5 @@
 // What someone reads who changed something that cannot change, or at the wrong time.
-void fails(String name, Runnable task) {
+void fails(String name, () -> void task) {
     print("---", name);
     var thread = new Thread(task, name);
     thread.start();

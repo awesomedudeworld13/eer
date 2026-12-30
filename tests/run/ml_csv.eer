@@ -12,15 +12,15 @@ void main() {
     // Numbers, a text only far down, many different texts, quotes with a line break, few texts, the target.
     String[] few = {"red", "a \"b\", c", "two\nlines", "", "ä"};
     for (boolean quoted : new boolean[]{false, true}) {
-        var csv = new StringBuilder("n,late,many,exact,few,y\n");
+        string csv = "n,late,many,exact,few,y\n";
         double[] n = new double[rows], exact = new double[rows];
         var rng = new Rng(3);
         for (int r = 0; r < rows; r++) {
             n[r] = rng.nextInt(2000) / 8.0 - 100;
             exact[r] = 6 * rng.nextDouble() - 3;
-            csv.append(n[r]).append(r == 3100 ? ",none," : "," + r % 9 + ",").append("t" + r * 7 % 1000).append(", ").append(exact[r]).append(" ,");
+            csv += n[r]; csv += r == 3100 ? ",none," : "," + r % 9 + ","; csv += "t" + r * 7 % 1000; csv += ", "; csv += exact[r]; csv += " ,";
             String word = few[quoted ? r % 5 : r % 2 * 4];
-            csv.append(quoted ? "\"" + word.replace("\"", "\"\"") + "\"" : word).append(r % 3 == 0 ? ",yes" : ",no");
+            csv += quoted ? "\"" + word.replace("\"", "\"\"") + "\"" : word; csv += r % 3 == 0 ? ",yes" : ",no";
             csv.append(r % 50 == 0 ? "\r\n\r\n" : "\n");
         }
         String text = csv.toString();

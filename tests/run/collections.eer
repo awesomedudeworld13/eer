@@ -23,9 +23,9 @@ record Point(int x, int y) {}
 
 enum Color { RED, GREEN, BLUE }
 
-void fails(String what, Runnable action) {
+void fails(String what, () -> void action) {
     try {
-        action.run();
+        action();
         print(what, "worked");
     } catch (RuntimeException e) {
         print(what, "->", e);

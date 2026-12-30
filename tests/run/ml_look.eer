@@ -7,7 +7,7 @@ void main() {
     for (Row row : data) if (!row.isMissing("size")) total += row["size"];
     print(total, data.filter(row -> row.target() == 2).rows());
 
-    Path file = Files.createTempFile("eer", ".csv");
+    String file = tempFile(".csv");
     data.save(file.toString(), target = "label");
     print(readFile(file.toString()));
     var again = Dataset.load(file.toString(), target = "label");

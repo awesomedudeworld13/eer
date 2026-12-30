@@ -780,6 +780,7 @@ impl<'a> Checker<'a> {
 
     pub(crate) fn explain_type(&mut self, path: &[Sym], at: Span) {
         self.note_type(path, at);
+        self.check_old_type(path, at);
         if self.is_asked(at) {
             if let Some(TypeName::Class(id, _)) = self.find_type(path) {
                 self.explain_class(id, at);

@@ -40,6 +40,13 @@ error: `empty` might not have a value yet
   |     ^^^^^
   = help: an object has to be created: `ArrayList<int> empty = new ArrayList<int>(...);`
 
+error: `StringBuilder` only exists in Java's code
+  --> tests/errors/other_languages.eer:10:5
+   |
+10 |     StringBuilder text;
+   |     ^^^^^^^^^^^^^
+   = help: write `string`: `string s = ""; s += 5;`; it also has `insert`, `reverse` and so on
+
 error: `text` might not have a value yet
   --> tests/errors/other_languages.eer:11:5
    |
@@ -82,4 +89,4 @@ error: `Matrix` has no elements for an index of `int`
    |           ^^^^^^^
    = help: it takes two at once: `x[row, column]`
 
-12 errors
+13 errors

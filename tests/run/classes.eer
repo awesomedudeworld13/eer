@@ -54,8 +54,8 @@ void main() {
     print(names);
     if (p instanceof Dog dog && dog.tricks == 1) print("a dog with", dog.tricks, "trick");
     print(p instanceof Puppy, a instanceof Dog);
-    StringBuilder b = new StringBuilder();
-    for (int i = 0; i < 5; i++) b.append(i).append(',');
+    string b = "";
+    for (int i = 0; i < 5; i++) { b += i; b += ','; }
     print(b.toString(), b.length());
     print("Hello".toUpperCase().charAt(1), "a,b,c".indexOf(","), "héllo".length());
     Object o = 5;

@@ -292,8 +292,8 @@ void captured() {
     add(2);
     c.count += 10;
     print(add(3), c, c.count);
-    Runnable reset = () -> { c = new Counter(100); };
-    reset.run();
+    () -> void reset = () -> { c = new Counter(100); };
+    reset();
     print(c, add(1));
 
     Counter own = new Counter(5);

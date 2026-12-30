@@ -11,6 +11,8 @@ struct Point {
 
 struct Line { Point from; Point to; string name; }
 
+interface Work { void run(); }
+
 class Counter {
     int count;
     static int total = 100;
@@ -30,7 +32,7 @@ class Counter {
         int count = 1000;        // the reference still means the field
         c++;
         print(this.count, count, total, at.x, values[1]);
-        Runnable r = new Runnable() {
+        Work r = new Work() {
             int total = -1;
             void run() { c += 100; t += 100; v++; total--; }
         };
@@ -168,9 +170,9 @@ void main() {
     auto& total = sum;
     list.forEach(i -> total += i);
     auto& start = list[0];
-    Supplier<int> up = () -> ++start;
-    up.get();
-    up.get();
+    () -> int up = () -> ++start;
+    up();
+    up();
     print(sum, total, list[0]);
     new Counter().run();
 
@@ -219,8 +221,8 @@ void main() {
     a = 501;
     print(view);
     int calledFromLambda = 0;
-    Runnable twice = () -> { swap(calledFromLambda, a); };
-    twice.run();
+    () -> void twice = () -> { swap(calledFromLambda, a); };
+    twice();
     print(calledFromLambda, a);
 
     try {

@@ -41,7 +41,7 @@ class Tree {
     }
 
     /// Calls `enter` and `leave` for each node, like a recursive function that never runs out of space.
-    void walk(IntConsumer enter, IntConsumer leave) {
+    void walk((int) -> void enter, (int) -> void leave) {
         var open = new Stack<int>();
         open.push(0);
         while (!open.isEmpty()) {

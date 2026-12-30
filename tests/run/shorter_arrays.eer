@@ -52,11 +52,11 @@ void main() {
         int plus(int x) { return x + i; }
         print(plus(10));
     }
-    Runnable r = () -> {
+    () -> void r = () -> {
         void inner() { print("deep", calls); }
         inner();
     };
-    r.run();
+    r();
     var more = a.map(fact);
     print(more);
     assignments();

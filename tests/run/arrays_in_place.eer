@@ -37,7 +37,7 @@ class Board {
     }
 
     String toString() {
-        var text = new StringBuilder();
+        string text = "";
         for (int r = 0; r < squares.length; r++) {
             for (char c : squares[r]) text.append(c);
             if (r < 2) text.append('/');

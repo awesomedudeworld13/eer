@@ -1,0 +1,29 @@
+// Classes of Java for which Eer has something better.
+class Task implements Runnable {
+    void run() {}
+}
+
+void apply(Function<String, int> f, IntBinaryOperator g, BiConsumer<String, int> h) {}
+
+int slow() { return 5; }
+
+void main() {
+    ExecutorService pool = Executors.newFixedThreadPool(4);
+    Thread.sleep(5);
+    var numbers = new Vector<int>();
+    Object o = numbers;
+    if (o instanceof Hashtable<?, ?>) print("table");
+    var text = new StringBuilder();
+    try {
+        print(Files.readString(Path.of("a.txt")));
+    } catch (IOException e) {
+        print(e);
+    }
+    var future = CompletableFuture.supplyAsync(() -> slow());
+    var reader = new BufferedReader(null);
+    int cores = Runtime.getRuntime().availableProcessors();
+    Hashtable own = new Hashtable();
+}
+
+class Enumeration { int fine = 1; }
+void ours() { print(new Enumeration().fine); }

@@ -111,7 +111,7 @@ void main() {
     print(round(3.14159, 2));                   // 3.14
     print(round(2.6));                          // 3, as a whole number
     print(format("%.1f%% of %d", 12.34, 80));   // 12.3% of 80
-    print(new DecimalFormat("#,##0.00").format(1234567.891));   // 1,234,567.89
+    print(format("%,.2f", 1234567.891));        // 1,234,567.89
 }
 ```
 

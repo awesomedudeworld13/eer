@@ -41,7 +41,7 @@ void main() {
     }
 
     for (int i = 2; i + 2 < n + 2; i++) total += max(a[i], a[i + 2]) - max(a[i], a[i + 1], a[i + 2]);
-    void special(int size, Function<Integer, Integer> real) {
+    void special(int size, (int) -> int real) {
         for (int i = 2; i + size <= n + 2; i++) {
             int first = 0, second = 0;
             for (int j = i; j < i + size; j++) {

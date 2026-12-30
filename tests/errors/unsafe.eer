@@ -29,7 +29,7 @@ void outside(int* p, Point* q, int* r) {
     poke(p);
     new Safe(p);
     (int*) -> void f = Main::poke;
-    Runnable later = () -> poke(p);
+    () -> void later = () -> poke(p);
     // These need no `unsafe`.
     print(p == r, p != null, p < r, p, q.equals(null), q.hashCode() != 0);
     void* any = p;

@@ -83,4 +83,4 @@ void main() {
 
 A copy costs almost nothing at first. The text itself is only copied when one of the two changes, so passing a long `string` along is cheap. A change that would get lost, such as `list.get(0).append("x")`, is an error.
 
-Java's `StringBuilder` is still there. With that one, `b = a` gives a second name for the same text. In `.java` files there is no `string`.
+`string` takes the place of Java's `StringBuilder`, which only exists in `.java` files. There, in turn, is no `string`.

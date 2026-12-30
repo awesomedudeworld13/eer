@@ -31,6 +31,21 @@
         return new ArrayList<R>(Arrays.asList(results));
     }
 
+    /// Does something in a thread of its own, while the program goes on: `var t = start(() -> load());`.
+    /// `t.join()` waits until it is done, and gives the result if there is one.
+    static Thread start(() -> void work) {
+        var thread = new Thread(() -> work());
+        thread.start();
+        return thread;
+    }
+    static <T> Future<T> start(() -> T work) {
+        var task = new FutureTask<T>(() -> work());
+        new Thread(task).start();
+        return task;
+    }
+    /// How many threads can run at the same time.
+    static int processors() { return Cpu.count(); }
+
     /// Prints values and stays on the line: `printf(i, "")`. A text with `%` in it says how the others look:
     /// `printf("%.2f %s\n", price, name)`.
     static void printf(String format, Object... values) {
@@ -453,6 +468,21 @@
     static boolean fileExists(String path) { return Files.exists(path); }
     /// Deletes a file or an empty folder. Tells whether there was one.
     static boolean deleteFile(String path) { return Files.deleteIfExists(Path.of(path)); }
+    static boolean isFolder(String path) { return Files.isDirectory(Path.of(path)); }
+    /// How many bytes a file has.
+    static long fileSize(String path) { return Files.size(Path.of(path)); }
+    /// Makes a folder, and those around it, unless they are there.
+    static void makeFolder(String path) { Files.createDirectories(Path.of(path)); }
+    /// These replace a file that is already there.
+    static void copyFile(String from, String to) {
+        Files.copy(Path.of(from), Path.of(to), StandardCopyOption.REPLACE_EXISTING);
+    }
+    static void moveFile(String from, String to) {
+        Files.move(Path.of(from), Path.of(to), StandardCopyOption.REPLACE_EXISTING);
+    }
+    /// The path of a new, empty file or folder with a name that nobody else uses.
+    static String tempFile(String ending = "") { return Files.createTempFile("eer", ending).toString(); }
+    static String tempFolder() { return Files.createTempDirectory("eer").toString(); }
     /// The paths of everything in a folder, in the order of the names.
     static List<String> listFiles(String folder = "") {
         var paths = new ArrayList<String>();

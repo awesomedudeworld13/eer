@@ -37,15 +37,15 @@ void main() {
     long[] pair = input();
     print(least, pair);
     try { long[] wrong = input(); } catch (InputMismatchException e) { print(e.getMessage().replace(dir, "...")); }
-    try { input.readFile("no/such/file"); } catch (IOException e) { print(e); }
+    try { input.readFile("no/such/file"); } catch (FileException e) { print(e); }
     input.readKeyboard();
     print((int) input() + 1, inputWord());
 
     // Longer than what is read at once, in each way.
-    var text = new StringBuilder();
+    string text = "";
     long total = 0;
     for (int i = 0; i < 40_000; i++) {
-        text.append(i * 7919L % 1000003).append(i % 11 == 0 ? "\n" : i % 3 == 0 ? " ä" + i + " " : " word ");
+        text += i * 7919L % 1000003; text += i % 11 == 0 ? "\n" : i % 3 == 0 ? " ä" + i + " " : " word ";
         total += i * 7919L % 1000003;
     }
     writeFile(dir + "-a", text);

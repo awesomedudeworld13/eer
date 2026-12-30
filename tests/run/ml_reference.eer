@@ -133,7 +133,7 @@ void others(Dataset value, Dataset flag) {
 }
 
 void main() {
-    for (var line : Files.readAllLines("tests/data/ml/expected.csv")) {
+    for (var line : readLines("tests/data/ml/expected.csv")) {
         var parts = line.split(",");
         expected[parts[0]] = slice(parts, 1).map(x -> x.toDouble());
     }

@@ -1,7 +1,7 @@
 // Files with one call each.
 void main() {
     String dir = property("java.io.tmpdir") + "/eer-files-short-" + nanos();
-    Files.createDirectories(Path.of(dir));
+    makeFolder(dir);
     String notes = dir + "/notes.txt";
     print(fileExists(notes));
 
@@ -18,7 +18,7 @@ void main() {
     text += "!";
     writeFile(notes, text);
     print(readFile(notes));
-    writeFile(notes, new StringBuilder("built"));
+    writeFile(notes, "built");
     print(readFile(notes));
 
     writeFile(dir + "/data.bin", new byte[] {1, 2, 3});
@@ -32,17 +32,17 @@ void main() {
 
     try {
         readFile("no/such/file.txt");
-    } catch (IOException e) {
+    } catch (FileException e) {
         print(e);
     }
     try {
         writeFile("no/such/file.txt", "x");
-    } catch (IOException e) {
+    } catch (FileException e) {
         print(e);
     }
     try {
         listFiles(notes);
-    } catch (IOException e) {
+    } catch (FileException e) {
         print(e.toString().replace(dir, ""));
     }
 

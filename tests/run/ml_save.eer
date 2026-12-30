@@ -1,6 +1,6 @@
 // Saving models, loading them again, and keeping the better one.
 
-Path folder = Files.createTempDirectory("eer-models");
+String folder = tempFolder();
 int failed = 0;
 
 double[] all(Model model, Matrix x) {
@@ -170,9 +170,9 @@ void main() {
     Path path = expModel(savedAsThis);
     LinearRegression again = loadModel("savedAsThis");
     print(path, again.intercept == savedAsThis.intercept);
-    Files.delete(path);
-    print(expBest(savedAsThis, numbers, "bin"), Files.exists(Path.of("savedAsThis.bin")));
-    Files.delete(Path.of("savedAsThis.bin"));
+    deleteFile(path.toString());
+    print(expBest(savedAsThis, numbers, "bin"), fileExists("savedAsThis.bin"));
+    deleteFile("savedAsThis.bin");
 
     print("--- mistakes");
     fails(() -> expModel(new RandomForest(), name = folder + "/no"));

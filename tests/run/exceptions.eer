@@ -73,7 +73,7 @@ void failures() {
     String nothing = null;
     Object text = "text";
     Integer noNumber = null;
-    Runnable[] actions = {
+    (() -> void)[] actions = {
         () -> print(divide(1, 0)),
         () -> print(a[3]),
         () -> print(new int[a[0] - 5]),
@@ -91,7 +91,7 @@ void failures() {
     };
     for (var action : actions) {
         try {
-            action.run();
+            action();
         } catch (RuntimeException e) {
             print(e.getClass().getSimpleName() + ":", e.getMessage());
         } catch (Error e) {

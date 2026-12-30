@@ -738,6 +738,14 @@
     /// as the cause.
     T get();
     T get(long time, TimeUnit unit);
+    /// Waits for the result. If the task threw something, this throws the same.
+    default T join() {
+        try {
+            return get();
+        } catch (ExecutionException e) {
+            throw e.getCause();
+        }
+    }
     boolean isDone();
     boolean isCancelled();
     boolean cancel(boolean mayInterrupt);
@@ -1310,6 +1318,17 @@
         }
         return true;
     }
+}
+
+/// Threads that wait for work: `Pool pool = new Pool(4);`. Without a number, there is one for each
+/// processor. `close()`, or the end of a `try`, waits until all work is done.
+@Package("eer") final class Pool implements AutoCloseable {
+    private final ExecutorService threads;
+    Pool(int size = 0) { threads = Executors.newFixedThreadPool(size == 0 ? Cpu.count() : size); }
+    /// Does something as soon as a thread is free. `join()` waits for the result.
+    <T> Future<T> start(() -> T work) { return threads.submit(() -> work()); }
+    Future<?> start(() -> void work) { return threads.submit(() -> { work(); }); }
+    void close() { threads.close(); }
 }
 
 @Package("java.util.concurrent") final class Executors {

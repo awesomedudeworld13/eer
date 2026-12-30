@@ -126,7 +126,7 @@ final class Web {
 }
 
 /// A web request got no answer, or one that says that something is wrong.
-@Package("eer") class WebException extends IOException {}
+@Package("eer") class WebException extends Exception {}
 
 /// The answer to a web request: what `fetch` gets, and what a `WebServer` gives.
 @Package("eer") final class Response {

@@ -125,9 +125,9 @@ unsafe void objects() {
     many[2]++;
     print(*(many[2] + 1), *many[2]++, many[2][0], *(many[2] - 2));
     int* walking = &numbers[0];
-    Runnable step = () -> { walking++; };
-    step.run();
-    step.run();
+    () -> void step = () -> { walking++; };
+    step();
+    step();
     print(*walking, walking[-1], *(walking - 2));
 }
 
@@ -171,8 +171,8 @@ unsafe void variables() {
     // Shared with a lambda.
     int shared = 1;
     int* p = &shared;
-    Runnable r = () -> { shared++; *p *= 10; };
-    r.run();
+    () -> void r = () -> { shared++; *p *= 10; };
+    r();
     *p += 1;
     print(shared, *p);
     // Changed in a `try`.

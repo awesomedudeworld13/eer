@@ -110,4 +110,4 @@ void main() {
 - If something else is in the file than what the program expects, the error says where: `expected a whole number but got "four" in line 2 of data.txt`.
 - It is fast: 3 million numbers take 0.12 seconds, as with `cin` in C++. `Scanner` needs more than four times as long.
 
-`Scanner` and `BufferedReader` exist as well and work as in Java. Use either them or `input()` in one program, because each of them reads ahead.
+`Scanner` and `BufferedReader` only exist in `.java` files.

@@ -27,9 +27,9 @@ Special: OBJECT
     more.text
 () -> String: OBJECT
     0_this.unit
-Runnable: OBJECT
+() -> void: OBJECT
     0_cell
-Runnable: OBJECT
+() -> void: OBJECT
     0_other
 () -> void: OBJECT
     0_m.name.value.text

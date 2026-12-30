@@ -21,8 +21,8 @@ void main() {
         int[] numbers = { 1, 2 };
         int* p = &numbers[0];
         () -> int read = () -> *p;
-        Runnable change = () -> { p++; };
-        change.run();
+        () -> void change = () -> { p++; };
+        change();
         *shared = 6;
         print(read(), *pointers[1], n, w.text, list[0].next == &list[1]);
         Object o = list[1];

@@ -120,10 +120,10 @@ note: it is declared here
    |                                      ^
 
 error: `n` is `final`, so its value cannot change
-  --> tests/errors/final_everywhere.eer:20:26
+  --> tests/errors/final_everywhere.eer:20:28
    |
-20 |     Runnable r = () -> { n = 2; s[0] = 'c'; s.clear(); };
-   |                          ^
+20 |     () -> void r = () -> { n = 2; s[0] = 'c'; s.clear(); };
+   |                            ^
 note: it is declared here
   --> tests/errors/final_everywhere.eer:19:23
    |
@@ -131,10 +131,10 @@ note: it is declared here
    |                       ^
 
 error: `s` is `final`, so its value cannot change
-  --> tests/errors/final_everywhere.eer:20:33
+  --> tests/errors/final_everywhere.eer:20:35
    |
-20 |     Runnable r = () -> { n = 2; s[0] = 'c'; s.clear(); };
-   |                                 ^^^^^^^^^^
+20 |     () -> void r = () -> { n = 2; s[0] = 'c'; s.clear(); };
+   |                                   ^^^^^^^^^^
 note: it is declared here
   --> tests/errors/final_everywhere.eer:19:39
    |
@@ -142,10 +142,10 @@ note: it is declared here
    |                                       ^
 
 error: `s` is `final`, so its value cannot change
-  --> tests/errors/final_everywhere.eer:20:45
+  --> tests/errors/final_everywhere.eer:20:47
    |
-20 |     Runnable r = () -> { n = 2; s[0] = 'c'; s.clear(); };
-   |                                             ^^^^^^^^^
+20 |     () -> void r = () -> { n = 2; s[0] = 'c'; s.clear(); };
+   |                                               ^^^^^^^^^
 note: it is declared here
   --> tests/errors/final_everywhere.eer:19:39
    |

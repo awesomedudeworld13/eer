@@ -108,10 +108,10 @@ error: calling `poke` is only allowed in `unsafe` code
    = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
 
 error: calling `poke` is only allowed in `unsafe` code
-  --> tests/errors/unsafe.eer:32:28
+  --> tests/errors/unsafe.eer:32:30
    |
-32 |     Runnable later = () -> poke(p);
-   |                            ^^^^
+32 |     () -> void later = () -> poke(p);
+   |                              ^^^^
    = help: put it into `unsafe { ... }`, or mark the function as `unsafe`
 
 16 errors

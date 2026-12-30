@@ -32,7 +32,7 @@ void main() {
         isIn &= random(int.max - 1, int.max) >= int.max - 1;
         isIn &= random(long.max - 1, long.max) >= long.max - 1;
         random(long.min, long.max);
-        isIn &= ThreadLocalRandom.current().nextInt(3) < 3;
+        isIn &= random(0, 2) < 3;
     }
     check("whole range", hasNegative && hasPositive);
     check("limits", isIn);

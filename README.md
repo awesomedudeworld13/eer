@@ -159,6 +159,7 @@ unsafe {
 | A web server | `HttpServer`, `HttpExchange`, streams, or a framework | `serve(8080, request -> "Hello!")` ([more](docs/web-server.md)) |
 | Numbers from text | `Integer.parseInt(text)` | `text.toInt()`, or `text.toInt(0)` in case it is none ([more](docs/numbers.md#numbers-from-text)) |
 | Random numbers | `new Random().nextInt(6) + 1` | `random(1, 6)` ([more](docs/numbers.md#random-numbers)) |
+| In the background | `Executors.newFixedThreadPool(4)`, `CompletableFuture.supplyAsync(...)` | `start(() -> load())`, `new Pool(4)` ([more](docs/threads.md#in-the-background)) |
 | All processors | `ExecutorService`, `parallelStream()` | `multithread(images, i -> resize(i));` ([more](docs/threads.md)) |
 | Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
 | Sorting | `list.sort(Comparator.comparing(p -> p.age()))` | `list.sort(p -> p.age())` or `sort(list, p -> p.age())`; `list.sort()` for the usual order ([more](docs/collections.md)) |
@@ -175,7 +176,7 @@ unsafe {
 | Dates | `LocalDate.now()`, `a.isBefore(b)`, `LocalDate.parse(s, DateTimeFormatter.ofPattern("dd.MM.yyyy"))` | `today()`, `a < b`, `LocalDate.parse(s, "dd.MM.yyyy")` ([more](docs/dates.md)) |
 | Timers | `new Timer().schedule(new TimerTask() { public void run() { ... } }, 500)` | `after(500, () -> ...)`, `every(1000, () -> ...)` ([more](docs/threads.md#later-or-again-and-again)) |
 | Rounding, Base64 | `Math.round(x * 100) / 100.0`, `Base64.getEncoder().encodeToString(bytes)` | `round(x, 2)`, `Base64.encode(bytes)` |
-| Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
+| Function types | `Runnable`, `Function<A, B>`, `IntUnaryOperator` and 40 more, called as `f.apply(x)` | `(int) -> int`, called as `f(x)` |
 | Functions inside functions | Not possible | `int twice(int x) { return 2 * x; }` in the middle of another one; it sees the variables around it |
 | Output that stays on the line | `System.out.print(x)` | `printf(x)`; `print(x)` ends the line |
 | Formatted output | `System.out.printf("%.2f\n", x)` | `printf("%.2f\n", x)` |

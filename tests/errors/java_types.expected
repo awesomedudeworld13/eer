@@ -1,0 +1,120 @@
+error: `Runnable` only exists in Java's code
+ --> tests/errors/java_types.eer:2:23
+  |
+2 | class Task implements Runnable {
+  |                       ^^^^^^^^
+  = help: write `() -> void`, and call it with `work()`
+
+error: `Function` only exists in Java's code
+ --> tests/errors/java_types.eer:6:12
+  |
+6 | void apply(Function<String, int> f, IntBinaryOperator g, BiConsumer<String, int> h) {}
+  |            ^^^^^^^^^^^^^^^^^^^^^
+  = help: write `(A) -> B`, such as `(String) -> int`, and call it with `f(x)`
+
+error: `IntBinaryOperator` only exists in Java's code
+ --> tests/errors/java_types.eer:6:37
+  |
+6 | void apply(Function<String, int> f, IntBinaryOperator g, BiConsumer<String, int> h) {}
+  |                                     ^^^^^^^^^^^^^^^^^
+  = help: write `(int, int) -> int`
+
+error: `BiConsumer` only exists in Java's code
+ --> tests/errors/java_types.eer:6:58
+  |
+6 | void apply(Function<String, int> f, IntBinaryOperator g, BiConsumer<String, int> h) {}
+  |                                                          ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `(A, B) -> void`, such as `(String, int) -> void`, and call it with `f(a, b)`
+
+error: `ExecutorService` only exists in Java's code
+  --> tests/errors/java_types.eer:11:5
+   |
+11 |     ExecutorService pool = Executors.newFixedThreadPool(4);
+   |     ^^^^^^^^^^^^^^^
+   = help: write `new Pool(4)` for four threads that wait for work, or `multithread(items, x -> ...)` to do it all now
+
+error: `Executors.newFixedThreadPool` only exists in Java's code
+  --> tests/errors/java_types.eer:11:28
+   |
+11 |     ExecutorService pool = Executors.newFixedThreadPool(4);
+   |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `new Pool(4)` for four threads that wait for work, or `multithread(items, x -> ...)` to do it all now
+
+error: `Thread.sleep` only exists in Java's code
+  --> tests/errors/java_types.eer:12:5
+   |
+12 |     Thread.sleep(5);
+   |     ^^^^^^^^^^^^
+   = help: write `sleep(500)`
+
+error: `Vector` only exists in Java's code
+  --> tests/errors/java_types.eer:13:23
+   |
+13 |     var numbers = new Vector<int>();
+   |                       ^^^^^^^^^^^
+   = help: write `ArrayList`, or `threadSafe(new ArrayList<int>())` for several threads
+
+error: `Hashtable` only exists in Java's code
+  --> tests/errors/java_types.eer:15:22
+   |
+15 |     if (o instanceof Hashtable<?, ?>) print("table");
+   |                      ^^^^^^^^^^^^^^^
+   = help: write `HashMap`, or `ConcurrentHashMap` for several threads
+
+error: `StringBuilder` only exists in Java's code
+  --> tests/errors/java_types.eer:16:20
+   |
+16 |     var text = new StringBuilder();
+   |                    ^^^^^^^^^^^^^
+   = help: write `string`: `string s = ""; s += 5;`; it also has `insert`, `reverse` and so on
+
+error: `Files.readString` only exists in Java's code
+  --> tests/errors/java_types.eer:18:15
+   |
+18 |         print(Files.readString(Path.of("a.txt")));
+   |               ^^^^^^^^^^^^^^^^
+   = help: write `readFile(path)`
+
+error: `IOException` only exists in Java's code
+  --> tests/errors/java_types.eer:19:14
+   |
+19 |     } catch (IOException e) {
+   |              ^^^^^^^^^^^
+   = help: write `catch (e)`, or `FileException` for files only; nobody has to catch or declare it
+
+error: `CompletableFuture.supplyAsync` only exists in Java's code
+  --> tests/errors/java_types.eer:22:18
+   |
+22 |     var future = CompletableFuture.supplyAsync(() -> slow());
+   |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `start(() -> ...)`
+
+error: `BufferedReader` only exists in Java's code
+  --> tests/errors/java_types.eer:23:22
+   |
+23 |     var reader = new BufferedReader(null);
+   |                      ^^^^^^^^^^^^^^
+   = help: write `int n = input();` or `for (String line : readLines(path))`; `input.readFile(path)` reads large files
+
+error: `Runtime` only exists in Java's code
+  --> tests/errors/java_types.eer:24:17
+   |
+24 |     int cores = Runtime.getRuntime().availableProcessors();
+   |                 ^^^^^^^
+   = help: `multithread` uses all processors by itself; `processors()` counts them
+
+error: `Hashtable` only exists in Java's code
+  --> tests/errors/java_types.eer:25:5
+   |
+25 |     Hashtable own = new Hashtable();
+   |     ^^^^^^^^^
+   = help: write `HashMap`, or `ConcurrentHashMap` for several threads
+
+error: `Hashtable` only exists in Java's code
+  --> tests/errors/java_types.eer:25:25
+   |
+25 |     Hashtable own = new Hashtable();
+   |                         ^^^^^^^^^
+   = help: write `HashMap`, or `ConcurrentHashMap` for several threads
+
+17 errors
