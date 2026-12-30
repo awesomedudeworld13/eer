@@ -29,9 +29,9 @@ interface Walker {
 struct Ant implements Walker, Ordered<Ant> {
     int at;
     String name = "ant";
-    public void step(int n) { at += n; }
-    public int position() { return at; }
-    public int compare(Ant other) { return at - other.at; }
+    void step(int n) { at += n; }
+    int position() { return at; }
+    int compare(Ant other) { return at - other.at; }
 }
 
 struct Mixed {

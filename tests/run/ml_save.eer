@@ -59,7 +59,7 @@ class MyForest extends RandomForest {
         for (int i = 0; i < values.length; i++) values[i] += bonus;
         return values;
     }
-    public void store(ModelFile file) {
+    void store(ModelFile file) {
         super.store(file);
         file.item("bonus", bonus);
     }

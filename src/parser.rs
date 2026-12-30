@@ -43,6 +43,7 @@ pub fn parse(tokens: Vec<Token>, all_types: bool) -> (Module, Vec<Diagnostic>) {
     (module.own_stream, module.own_iterator) = (own_stream, own_iterator);
     if !all_types && p.diags.is_empty() {
         p.reject_exact_types();
+        p.reject_old_words();
     }
     (module, p.diags)
 }
@@ -124,6 +125,74 @@ impl Parser {
             }
             at += 1;
         }
+    }
+
+    /// Words that Java needs but that say nothing in Eer. Only `.java` files have them.
+    fn reject_old_words(&mut self) {
+        let is = |i: usize, k: Kw| matches!(self.toks.get(i), Some(t) if t.tok == Tok::Kw(k));
+        let name = |i: usize| match self.toks.get(i).map(|t| &t.tok) {
+            Some(Tok::Ident(n)) => n.as_str(),
+            _ => "",
+        };
+        let mut found = Vec::new();
+        let (mut depth, mut at) = (0, 0);
+        while at < self.toks.len() {
+            let span = self.toks[at].span;
+            let mut report = |span, title: String, help: &str| {
+                found.push(Diagnostic::error(span, title).help(help.to_string()));
+            };
+            match self.toks[at].tok {
+                Tok::P(P::LBrace) => depth += 1,
+                Tok::P(P::RBrace) => depth -= 1,
+                Tok::Kw(Kw::Public) if is(at + 1, Kw::Static) && is(at + 2, Kw::Void) && name(at + 3) == "main" => {
+                    let span = span.to(self.toks[at + 3].span);
+                    report(span, "a program starts with `void main()`".into(), "it stands on its own, outside of any class");
+                    at += 3;
+                }
+                Tok::Kw(Kw::Public) => {
+                    report(span, "`public` is not needed".into(), "leave it out: everything is public that is not `private`");
+                }
+                Tok::Kw(Kw::Throws) => {
+                    report(span, "`throws` is not needed".into(), "leave it out: every function can throw any exception");
+                }
+                Tok::Kw(Kw::Import) => {
+                    let first = at + 1 + is(at + 1, Kw::Static) as usize;
+                    if matches!(name(first), "java" | "javax") {
+                        let what = "nothing from Java's library has to be imported";
+                        let end = (first..self.toks.len()).find(|i| self.toks[*i].tok == Tok::P(P::Semi));
+                        let span = span.to(self.toks[end.unwrap_or(first)].span);
+                        report(span, what.into(), "leave out this line: the whole standard library is always there");
+                    }
+                    at = first;
+                }
+                Tok::Kw(Kw::Static) if depth == 0 => {
+                    let what = "`static` is not needed outside of a class";
+                    report(span, what.into(), "leave it out: what belongs to no class belongs to no object either");
+                }
+                Tok::P(P::At) => {
+                    let word = name(at + 1).to_string();
+                    let help = match word.as_str() {
+                        "" | "Override" | "Implicit" | "Name" | "Inline" | "Packed" | "Align" | "Link" | "Symbol"
+                        | "Export" | "Pure" | "Separate" => {
+                            at += 1;
+                            continue;
+                        }
+                        "SuppressWarnings" | "SafeVarargs" => "leave it out: the compiler gives no such warnings",
+                        "FunctionalInterface" => "leave it out: every interface with one method can be a lambda",
+                        "ForceInline" | "IntrinsicCandidate" | "HotSpotIntrinsicCandidate" => {
+                            "leave it out: the compiler decides; `@Inline` asks for it"
+                        }
+                        "Contended" => "leave it out; `@Align(64)` gives a struct cache lines of its own",
+                        "Deprecated" => "leave it out, and say in a comment what to use instead",
+                        _ => "leave it out: it does nothing here",
+                    };
+                    report(span.to(self.toks[at + 1].span), format!("there is no annotation `@{word}`"), help);
+                }
+                _ => {}
+            }
+            at += 1;
+        }
+        self.diags.extend(found);
     }
 
     // ----- token access -----
@@ -1604,7 +1673,10 @@ impl Parser {
         while self.eat_kw(Kw::Catch) {
             self.expect(P::LParen)?;
             let is_final = self.modifiers()?.is_final;
-            let mut types = vec![self.ty()?];
+            // `catch (e)` takes every exception.
+            let is_any = matches!(self.tok(), Tok::Ident(_)) && *self.tok_at(1) == Tok::P(P::RParen);
+            let any = TypeExprKind::Named { path: vec![Sym::new("Exception")], args: Vec::new() };
+            let mut types = vec![if is_any { TypeExpr { kind: any, span: self.span() } } else { self.ty()? }];
             while self.eat(P::Pipe) {
                 types.push(self.ty()?);
             }

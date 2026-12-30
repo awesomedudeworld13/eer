@@ -141,6 +141,9 @@ unsafe {
 
 | | Java | Eer |
 |---|---|---|
+| A program starts with | `public static void main(String[] args)` in a class | `void main()` |
+| Words before a declaration | `public`, `static`, `throws`, `@SuppressWarnings` | None of them: everything is public that is not `private` |
+| Imports | `import java.util.*;` | None: the library is always there |
 | Compiles to | Bytecode for a virtual machine | Native code |
 | Numbers | `byte short int long float double`, and classes for large ones | `byte int long double bigint decimal`, all with `+ - * /` ([more](docs/numbers.md)) |
 | Generics | `List<Integer>` stores objects | `List<int>` stores plain integers |
@@ -173,7 +176,7 @@ unsafe {
 | Output that stays on the line | `System.out.print(x)` | `printf(x)`; `print(x)` ends the line |
 | Formatted output | `System.out.printf("%.2f\n", x)` | `printf("%.2f\n", x)` |
 | Captured variables | Must never change | Can change |
-| Exceptions | Many must be declared with `throws` | None have to be |
+| Exceptions | Many must be declared with `throws` | None are; `catch (e)` catches any |
 | Changing a variable of the caller | Not possible | `void swap(int& a, int& b)`, and `for (auto& x : list) x *= 2;` ([more](docs/references.md)) |
 | Constructors | Never inherited | Inherited by a class that writes none |
 | `==` on strings | Compares references | Compares the text |

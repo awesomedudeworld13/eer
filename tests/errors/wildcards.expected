@@ -1,7 +1,7 @@
 error: a class has to say what it extends or implements, without `?`
  --> tests/errors/wildcards.eer:4:33
   |
-4 | class Bad implements Comparable<?> { public int compareTo(Object o) { return 0; } }
+4 | class Bad implements Comparable<?> { int compareTo(Object o) { return 0; } }
   |                                 ^
 
 error: `add` cannot take this, because nobody knows what `?` in `List<?>` is

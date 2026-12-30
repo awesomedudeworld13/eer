@@ -10,7 +10,7 @@ class Animal {
     String speak() { return "..."; }
     int getAge() { return age; }
     void birthday() { age += 1; }
-    public String toString() { return name + " (" + age + ") says " + speak(); }
+    String toString() { return name + " (" + age + ") says " + speak(); }
 }
 
 class Dog extends Animal {

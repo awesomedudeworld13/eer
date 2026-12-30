@@ -39,7 +39,7 @@ class Tree {
 
     int depth() {
         return root == null ? 0 : root.accept(new Visitor<Integer>() {
-            public Integer visit(Node n) {
+            Integer visit(Node n) {
                 int l = n.left == null ? 0 : n.left.accept(this);
                 int r = n.right == null ? 0 : n.right.accept(this);
                 return 1 + Math.max(l, r);
@@ -65,10 +65,10 @@ class Stack<T> implements Iterable<T> {
 
     class Walk implements Iterator<T> {
         int at = size;
-        public boolean hasNext() { return at > 0; }
-        public T next() { return items[--at]; }
+        boolean hasNext() { return at > 0; }
+        T next() { return items[--at]; }
     }
-    public Iterator<T> iterator() { return new Walk(); }
+    Iterator<T> iterator() { return new Walk(); }
 
     <R> Stack<R> map((T) -> R f) {
         Stack<R> out = new Stack<>();

@@ -44,7 +44,7 @@ class Stack<T> implements Cloneable {
     Node first;
     int count;
     Stack<T> push(T value) { first = new Node(value, first); count++; return this; }
-    @Override public Stack<T> clone() {
+    @Override Stack<T> clone() {
         try {
             Stack<T> made = (Stack<T>) super.clone();
             if (first != null) made.first = first.copy();

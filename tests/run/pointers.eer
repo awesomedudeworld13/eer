@@ -221,7 +221,7 @@ unsafe void devices() {
     print(uart.data, uart.status, memory[0]);
 }
 
-static class Config {
+class Config {
     static unsafe final Uart* UART = (Uart*) 0x1000_0000;
     static unsafe final uint* NEXT = (uint*) (0x1000_0000L + 4 * 2);
     unsafe final void* end = (void*) 0x2000;

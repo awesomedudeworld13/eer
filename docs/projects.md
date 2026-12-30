@@ -32,18 +32,7 @@ If two folders have a class with the same name, a file gets the one that it impo
 
 ## Members without their class
 
-`import static` works as in Java, for your classes and for the standard library:
-
-```java
-import static java.lang.Integer.MAX_VALUE;
-import static java.util.Map.entry;
-
-void main() {
-    print(MAX_VALUE, entry("a", 1));
-}
-```
-
-`import static Settings.*;` takes all static members. The functions of `Math` need neither an import nor `Math.` in front: `sqrt(2)`.
+`import static` takes static members of your classes, so that they need no class name: `import static Settings.scale;`, or `import static Settings.*;` for all of them. The standard library needs no import at all.
 
 ## Java projects
 

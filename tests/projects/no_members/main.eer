@@ -1,6 +1,5 @@
 import static Helper.missing;
 import static Helper.twice;
-import static java.util.Lisst.of;
 
 void main() {
     print(twice(3), new Helper().value);

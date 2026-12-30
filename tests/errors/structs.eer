@@ -5,7 +5,7 @@ struct Point {
     () -> void later() { return () -> move(); }
     () -> void now() { return () -> { x = 1; }; }
     Runnable inner() {
-        return new Runnable() { public void run() { y = 2; } };
+        return new Runnable() { void run() { y = 2; } };
     }
 }
 

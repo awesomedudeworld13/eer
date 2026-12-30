@@ -1,0 +1,23 @@
+// Words that Java needs and Eer does not. In `.java` files, they are fine.
+import java.util.*;
+import static java.lang.Math.max;
+
+public class Point {
+    @Stable private final int[] values = {1, 2};
+    @Override
+    @SuppressWarnings("unchecked")
+    public String toString() { return "Point"; }
+    static int count = 0;
+}
+
+@FunctionalInterface
+interface Action { void run(); }
+
+@AOTRuntimeSetup
+static void load() throws IOException, InterruptedException { }
+
+static int total = 5;
+
+public static void main(String[] args) {
+    print(new Point());
+}

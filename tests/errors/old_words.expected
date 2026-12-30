@@ -1,0 +1,85 @@
+error: nothing from Java's library has to be imported
+ --> tests/errors/old_words.eer:2:1
+  |
+2 | import java.util.*;
+  | ^^^^^^^^^^^^^^^^^^^
+  = help: leave out this line: the whole standard library is always there
+
+error: nothing from Java's library has to be imported
+ --> tests/errors/old_words.eer:3:1
+  |
+3 | import static java.lang.Math.max;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave out this line: the whole standard library is always there
+
+error: `public` is not needed
+ --> tests/errors/old_words.eer:5:1
+  |
+5 | public class Point {
+  | ^^^^^^
+  = help: leave it out: everything is public that is not `private`
+
+error: there is no annotation `@Stable`
+ --> tests/errors/old_words.eer:6:5
+  |
+6 |     @Stable private final int[] values = {1, 2};
+  |     ^^^^^^^
+  = help: leave it out: it does nothing here
+
+error: there is no annotation `@SuppressWarnings`
+ --> tests/errors/old_words.eer:8:5
+  |
+8 |     @SuppressWarnings("unchecked")
+  |     ^^^^^^^^^^^^^^^^^
+  = help: leave it out: the compiler gives no such warnings
+
+error: `public` is not needed
+ --> tests/errors/old_words.eer:9:5
+  |
+9 |     public String toString() { return "Point"; }
+  |     ^^^^^^
+  = help: leave it out: everything is public that is not `private`
+
+error: there is no annotation `@FunctionalInterface`
+  --> tests/errors/old_words.eer:13:1
+   |
+13 | @FunctionalInterface
+   | ^^^^^^^^^^^^^^^^^^^^
+   = help: leave it out: every interface with one method can be a lambda
+
+error: there is no annotation `@AOTRuntimeSetup`
+  --> tests/errors/old_words.eer:16:1
+   |
+16 | @AOTRuntimeSetup
+   | ^^^^^^^^^^^^^^^^
+   = help: leave it out: it does nothing here
+
+error: `static` is not needed outside of a class
+  --> tests/errors/old_words.eer:17:1
+   |
+17 | static void load() throws IOException, InterruptedException { }
+   | ^^^^^^
+   = help: leave it out: what belongs to no class belongs to no object either
+
+error: `throws` is not needed
+  --> tests/errors/old_words.eer:17:20
+   |
+17 | static void load() throws IOException, InterruptedException { }
+   |                    ^^^^^^
+   = help: leave it out: every function can throw any exception
+
+error: `static` is not needed outside of a class
+  --> tests/errors/old_words.eer:19:1
+   |
+19 | static int total = 5;
+   | ^^^^^^
+   = help: leave it out: what belongs to no class belongs to no object either
+
+error: a program starts with `void main()`
+  --> tests/errors/old_words.eer:21:1
+   |
+21 | public static void main(String[] args) {
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: it stands on its own, outside of any class
+
+12 errors

@@ -31,7 +31,7 @@ struct Range implements Comparable<Range> {
     }
     Range(int hi) { this(0, hi); }
     int size() { return hi - lo; }
-    public int compareTo(Range o) { return size() - o.size(); }
+    int compareTo(Range o) { return size() - o.size(); }
 }
 
 void basics() {
@@ -135,21 +135,21 @@ interface Shape {
 
 struct Circle implements Shape {
     double r;
-    public double area() { return r * r * 3; }
-    public void scale(double factor) { r *= factor; }
+    double area() { return r * r * 3; }
+    void scale(double factor) { r *= factor; }
 }
 
 struct Square implements Shape {
     double side;
-    public double area() { return side * side; }
-    public void scale(double factor) { side *= factor; }
-    public String describe() { return "a square; " + Shape.super.describe(); }
+    double area() { return side * side; }
+    void scale(double factor) { side *= factor; }
+    String describe() { return "a square; " + Shape.super.describe(); }
 }
 
 class Blob implements Shape {
     double size = 1;
-    public double area() { return size; }
-    public void scale(double factor) { size *= factor; }
+    double area() { return size; }
+    void scale(double factor) { size *= factor; }
 }
 
 <T extends Shape> double grow(T shape) {
@@ -276,8 +276,8 @@ struct Counter {
     () -> int reader() { return () -> count; }
     Shape shape() {
         return new Shape() {
-            public double area() { return count; }
-            public void scale(double factor) { }
+            double area() { return count; }
+            void scale(double factor) { }
         };
     }
 }
@@ -304,8 +304,8 @@ void captured() {
 
     Counter seen = new Counter(1);
     Shape local = new Shape() {
-        public double area() { return seen.count; }
-        public void scale(double factor) { seen.add((int) factor); }
+        double area() { return seen.count; }
+        void scale(double factor) { seen.add((int) factor); }
     };
     local.scale(5);
     local.twice();

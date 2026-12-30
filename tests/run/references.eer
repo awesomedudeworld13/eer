@@ -32,7 +32,7 @@ class Counter {
         print(this.count, count, total, at.x, values[1]);
         Runnable r = new Runnable() {
             int total = -1;
-            public void run() { c += 100; t += 100; v++; total--; }
+            void run() { c += 100; t += 100; v++; total--; }
         };
         r.run();
         r.run();

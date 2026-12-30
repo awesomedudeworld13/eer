@@ -8,7 +8,7 @@ class Tree<T extends Comparable<T>> {
         class Mark<M> {
             M mark;
             Mark(M mark) { this.mark = mark; }
-            public String toString() { return mark + "@" + value; }
+            String toString() { return mark + "@" + value; }
         }
     }
     static class Count { int n = 3; }

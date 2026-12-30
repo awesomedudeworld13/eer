@@ -2,7 +2,7 @@
 class DatasetTest {
     static int checks;
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         reading();
         errors();
         operations();

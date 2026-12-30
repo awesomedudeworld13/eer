@@ -1,7 +1,7 @@
 class Node<T> { T value; Node<T> next; Node(T v) { value = v; } }
 class Shape<T extends Number> { T size; Shape(T s) { size = s; } }
 struct Vec<T> { T x; }
-class Bad implements Comparable<?> { public int compareTo(Object o) { return 0; } }
+class Bad implements Comparable<?> { int compareTo(Object o) { return 0; } }
 <T> int depth(Node<T> n) { int d = 0; while (n != null) { d++; n = n.next; } return d; }
 void main() {
     List<?> l = List.of(1, 2);

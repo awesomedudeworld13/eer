@@ -280,7 +280,7 @@ Use rows for the test that the model was not trained with, and always the same o
 class CarefulForest extends RandomForest {
     double margin = 0.1;
 
-    public void store(ModelFile file) {
+    void store(ModelFile file) {
         super.store(file);
         file.item("margin", margin);
     }

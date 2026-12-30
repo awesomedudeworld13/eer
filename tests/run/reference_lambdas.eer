@@ -1,6 +1,6 @@
 // References in interfaces, lambdas, operators and C functions, and `auto` as an ordinary name.
 interface Setter { void set(int& a); }
-class One implements Setter { public void set(int& a) { a = 1; } }
+class One implements Setter { void set(int& a) { a = 1; } }
 interface Op { void run(int& a); default void two(int& a) { run(a); run(a); } }
 class S { static void bump(int& a) { a++; } }
 native int abs(int x);
@@ -8,7 +8,7 @@ native double modf(double x, double& whole);
 struct V { int x; V operator+(final V& o) { return new V(x + o.x); } }
 void main() {
     int x = 5; Setter s = new One(); s.set(x); print(x);
-    Op o = new Op() { public void run(int& a) { a *= 3; } };
+    Op o = new Op() { void run(int& a) { a *= 3; } };
     o.two(x); print(x);
     Op l = a -> a += 2;
     l.two(x); print(x);

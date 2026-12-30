@@ -1,5 +1,4 @@
 // Java's helper classes are for `.java` files.
-import static java.util.Arrays.fill;
 
 void main() {
     var list = new ArrayList<Integer>(List.of(3, 1, 2));

@@ -6,7 +6,7 @@ class Person {
     String getName() { return name; }
     int getAge() { return age; }
     double height() { return 1.5 + age / 100.0; }
-    @Override public String toString() { return name + ":" + age; }
+    @Override String toString() { return name + ":" + age; }
 }
 
 <T> void sort(T[] items, Comparator<? super T> order) {

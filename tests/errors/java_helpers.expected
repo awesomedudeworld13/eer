@@ -1,90 +1,83 @@
-error: `Arrays.fill` only exists in Java's code
- --> tests/errors/java_helpers.eer:2:1
-  |
-2 | import static java.util.Arrays.fill;
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = help: write `fill(items, value)` or `items.fill(value)`
-
 error: `Collections.sort` only exists in Java's code
- --> tests/errors/java_helpers.eer:7:5
+ --> tests/errors/java_helpers.eer:6:5
   |
-7 |     Collections.sort(list);
+6 |     Collections.sort(list);
   |     ^^^^^^^^^^^^^^^^
   = help: write `sort(items)`, `sort(items, x -> x.age)` or `items.sort()`
 
 error: `Collections.reverse` only exists in Java's code
- --> tests/errors/java_helpers.eer:8:5
+ --> tests/errors/java_helpers.eer:7:5
   |
-8 |     Collections.reverse(list);
+7 |     Collections.reverse(list);
   |     ^^^^^^^^^^^^^^^^^^^
   = help: write `reverse(items)` or `items.reverse()`
 
 error: `Collections.rotate` only exists in Java's code
- --> tests/errors/java_helpers.eer:9:5
+ --> tests/errors/java_helpers.eer:8:5
   |
-9 |     Collections.rotate(list, 1);
+8 |     Collections.rotate(list, 1);
   |     ^^^^^^^^^^^^^^^^^^
   = help: write `rotate(items, 2)` or `items.rotate(2)`
 
 error: `Arrays.sort` only exists in Java's code
-  --> tests/errors/java_helpers.eer:10:5
-   |
-10 |     java.util.Arrays.sort(a);
-   |     ^^^^^^^^^^^^^^^^^^^^^
-   = help: write `sort(items)`, `sort(items, x -> x.age)` or `items.sort()`
+ --> tests/errors/java_helpers.eer:9:5
+  |
+9 |     java.util.Arrays.sort(a);
+  |     ^^^^^^^^^^^^^^^^^^^^^
+  = help: write `sort(items)`, `sort(items, x -> x.age)` or `items.sort()`
 
 error: `Arrays.toString` only exists in Java's code
-  --> tests/errors/java_helpers.eer:11:11
+  --> tests/errors/java_helpers.eer:10:11
    |
-11 |     print(Arrays.toString(a), Arrays.copyOf(a, 2), Arrays.equals(a, a));
+10 |     print(Arrays.toString(a), Arrays.copyOf(a, 2), Arrays.equals(a, a));
    |           ^^^^^^^^^^^^^^^
    = help: an array shows what is in it: `print(array)`, `"" + array` or `array.toString()`
 
 error: `Arrays.copyOf` only exists in Java's code
-  --> tests/errors/java_helpers.eer:11:31
+  --> tests/errors/java_helpers.eer:10:31
    |
-11 |     print(Arrays.toString(a), Arrays.copyOf(a, 2), Arrays.equals(a, a));
+10 |     print(Arrays.toString(a), Arrays.copyOf(a, 2), Arrays.equals(a, a));
    |                               ^^^^^^^^^^^^^
    = help: write `resized(array, length)`, or `array.clone()` for a copy of the same length
 
 error: `Arrays.equals` only exists in Java's code
-  --> tests/errors/java_helpers.eer:11:52
+  --> tests/errors/java_helpers.eer:10:52
    |
-11 |     print(Arrays.toString(a), Arrays.copyOf(a, 2), Arrays.equals(a, a));
+10 |     print(Arrays.toString(a), Arrays.copyOf(a, 2), Arrays.equals(a, a));
    |                                                    ^^^^^^^^^^^^^
    = help: write `equal(a, b)` or `a.equal(b)`; it looks into inner arrays, too
 
 error: `Arrays.fill` only exists in Java's code
-  --> tests/errors/java_helpers.eer:12:23
+  --> tests/errors/java_helpers.eer:11:23
    |
-12 |     list.forEach(x -> Arrays.fill(a, x));
+11 |     list.forEach(x -> Arrays.fill(a, x));
    |                       ^^^^^^^^^^^
    = help: write `fill(items, value)` or `items.fill(value)`
 
 error: `Arrays.toString` only exists in Java's code
-  --> tests/errors/java_helpers.eer:13:43
+  --> tests/errors/java_helpers.eer:12:43
    |
-13 |     var rows = new ArrayList<int[]>().map(Arrays::toString);
+12 |     var rows = new ArrayList<int[]>().map(Arrays::toString);
    |                                           ^^^^^^^^^^^^^^^^
    = help: an array shows what is in it: `print(array)`, `"" + array` or `array.toString()`
 
 error: `Collections.emptyList` only exists in Java's code
-  --> tests/errors/java_helpers.eer:14:26
+  --> tests/errors/java_helpers.eer:13:26
    |
-14 |     List<Integer> none = Collections.emptyList();
+13 |     List<Integer> none = Collections.emptyList();
    |                          ^^^^^^^^^^^^^^^^^^^^^
    = help: write `List.of()` or `List.of(item)`
 
 error: `Collections.indexOfSubList` only exists in Java's code
-  --> tests/errors/java_helpers.eer:15:5
+  --> tests/errors/java_helpers.eer:14:5
    |
-15 |     Collections.indexOfSubList(list, list);
+14 |     Collections.indexOfSubList(list, list);
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 error: `Collections` has no method `nothing`
-  --> tests/errors/java_helpers.eer:16:17
+  --> tests/errors/java_helpers.eer:15:17
    |
-16 |     Collections.nothing(list);
+15 |     Collections.nothing(list);
    |                 ^^^^^^^
 
-13 errors
+12 errors

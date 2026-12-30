@@ -6,5 +6,5 @@ class Group implements Shape {
         for (Shape s : parts) sum += s.area();
         return sum;
     }
-    public String toString() { return "Group of " + parts.length; }
+    String toString() { return "Group of " + parts.length; }
 }

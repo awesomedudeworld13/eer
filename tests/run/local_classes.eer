@@ -17,7 +17,7 @@ void main() {
 
     Shape s = new Shape() {
         private double side = 4;
-        public double area() { return side * side; }
+        double area() { return side * side; }
     };
     print(s.describe());
 

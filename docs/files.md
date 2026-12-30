@@ -35,7 +35,7 @@ If something goes wrong, there is an exception that names the file. Nobody has t
 void main() {
     try {
         print(readFile("missing.txt"));
-    } catch (NoSuchFileException e) {
+    } catch (e) {
         print("There is no", e.getMessage());
     }
 }

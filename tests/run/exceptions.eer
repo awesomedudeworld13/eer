@@ -193,7 +193,25 @@ void values() {
     print(parse("12", 0), parse("twelve", -1));
 }
 
+// `catch (e)` takes every exception, but no `Error`.
+void anything() {
+    for (int i = 0; i < 3; i++) {
+        try {
+            if (i == 0) print(1 / i);
+            if (i == 1) throw new BankError("empty", 4);
+            throw new StackOverflowError("not one");
+        } catch (BankError bad) {
+            print("bank:", bad.getMessage());
+        } catch (e) {
+            print(e.getMessage());
+        } finally {
+            if (i == 2) break;
+        }
+    }
+}
+
 void main() {
+    anything();
     print(inOrder(), replaced(), swallowed(), kept());
     failures();
     for (int i = 0; i < 4; i++) several(i);
