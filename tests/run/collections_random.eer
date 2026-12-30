@@ -57,14 +57,14 @@ void maps(boolean byAccess, int range, int steps) {
         if (choice < 45) {
             String value = "v" + step;
             boolean isOld = slow.get(key) != null;
-            check(Objects.equals(map.put(key, value), slow.get(key)), "put", step);
+            check(equal(map.put(key, value), slow.get(key)), "put", step);
             slow.put(key, value);
             if (byAccess && isOld) slow.renew(key);
         } else if (choice < 80) {
-            check(Objects.equals(map.remove(key), slow.get(key)), "remove", step);
+            check(equal(map.remove(key), slow.get(key)), "remove", step);
             slow.remove(key);
         } else if (choice < 95) {
-            check(Objects.equals(map.get(key), slow.get(key)), "get", step);
+            check(equal(map.get(key), slow.get(key)), "get", step);
             if (byAccess && slow.get(key) != null) slow.renew(key);
         } else if (choice < 97) {
             // Removes every other key while going through them.
@@ -101,8 +101,8 @@ void deques(int steps) {
         switch (random(9)) {
             case 0, 1: deque.addFirst(item); slow.add(0, item); break;
             case 2, 3: deque.addLast(item); slow.add(item); break;
-            case 4: check(Objects.equals(deque.pollFirst(), slow.isEmpty() ? null : (Integer) slow.remove(0)), "pollFirst", step); break;
-            case 5: check(Objects.equals(deque.pollLast(), slow.isEmpty() ? null : (Integer) slow.removeLast()), "pollLast", step); break;
+            case 4: check(equal(deque.pollFirst(), slow.isEmpty() ? null : (Integer) slow.remove(0)), "pollFirst", step); break;
+            case 5: check(equal(deque.pollLast(), slow.isEmpty() ? null : (Integer) slow.removeLast()), "pollLast", step); break;
             case 6: check(deque.remove((Integer) item) == slow.remove((Integer) item), "remove", step); break;
             case 7: deque.removeIf(x -> x % 7 == item % 7); slow.removeIf(x -> x % 7 == item % 7); break;
             case 8:
@@ -126,7 +126,7 @@ void queues(int steps) {
             slow.add(item);
         } else if (choice < 8) {
             Integer smallest = slow.isEmpty() ? null : (Integer) min(slow);
-            check(Objects.equals(queue.poll(), smallest), "poll", step);
+            check(equal(queue.poll(), smallest), "poll", step);
             if (smallest != null) slow.remove(smallest);
         } else if (choice == 8) {
             check(queue.remove((Integer) item) == slow.remove((Integer) item), "remove", step);
@@ -155,7 +155,7 @@ void queues(int steps) {
 class Card implements Comparable<Card> {
     int value, position;
     Card(int value, int position) { this.value = value; this.position = position; }
-    int compareTo(Card other) { return Integer.compare(value, other.value); }
+    int compareTo(Card other) { return compare(value, other.value); }
 }
 
 void sorting() {
@@ -175,7 +175,7 @@ void sorting() {
             }
             // Counting shows whether the same numbers are still there.
             Map<int, int> counts = new HashMap<>();
-            for (int x : numbers) counts.merge(x, 1, Integer::sum);
+            for (int x : numbers) counts.merge(x, 1, (a, b) -> a + b);
             Card[] cards = new Card[size];
             List<Integer> list = new ArrayList<>();
             double[] halves = new double[size];
@@ -190,7 +190,7 @@ void sorting() {
             sort(list);
             sort(halves);
             for (int i = 0; i < size; i++) {
-                counts.merge(numbers[i], -1, Integer::sum);
+                counts.merge(numbers[i], -1, (a, b) -> a + b);
                 check(cards[i].value == numbers[i] && list.get(i) == numbers[i] && halves[i] == numbers[i] / 2.0, "sorting", size);
                 if (i == 0) continue;
                 check(numbers[i - 1] <= numbers[i], "the order of numbers", size);
@@ -198,7 +198,7 @@ void sorting() {
             }
             for (int count : counts.values()) check(count == 0, "keeping the numbers", size);
 
-            sort(cards, Comparator.comparingInt((Card c) -> c.position).reversed());
+            sort(cards, by((Card c) -> c.position).reversed());
             for (int i = 0; i < size; i++) check(cards[i].position == size - 1 - i, "a comparator", size);
         }
     }

@@ -19,6 +19,6 @@ void main() {
             chosen.add(i);
             c -= weights[i - 1];
         }
-        print(best[n][capacity] + ": " + (chosen.isEmpty() ? "None" : String.join(" ", chosen)));
+        print(best[n][capacity] + ": " + (chosen.isEmpty() ? "None" : chosen.join(" ")));
     }
 }

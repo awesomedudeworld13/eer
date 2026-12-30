@@ -60,5 +60,5 @@ void main() {
     print("Hello".toUpperCase().charAt(1), "a,b,c".indexOf(","), "héllo".length());
     Object o = 5;
     print(o.equals(5), o, o.hashCode());
-    print(Math.max(3, 9), Math.sqrt(2), Math.round(2.5));
+    print(max(3, 9), sqrt(2), round(2.5));
 }

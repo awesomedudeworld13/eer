@@ -20,6 +20,6 @@ void main() {
         a.add(rest / 2);
         a.add(rest / 2);
         print(a.size());
-        print(String.join(" ", a));
+        print(a.join(" "));
     }
 }

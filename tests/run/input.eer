@@ -16,7 +16,7 @@ void main() {
     print(ok, c, d, big * big, price);
     int[] list = input(); String[] words = input();
     print(list, words);
-    print(twice(input()), Math.max((long) input(), 3));
+    print(twice(input()), max((long) input(), 3));
     long sum = 0;
     Integer n;
     while ((n = input()) != null) sum += n;

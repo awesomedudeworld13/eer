@@ -3,7 +3,7 @@ class ConfigError extends RuntimeException {}
 
 void load(String name) {
     try {
-        Integer.parseInt(name);
+        name.toInt();
     } catch (NumberFormatException e) {
         throw new ConfigError("cannot load " + name, e);
     }

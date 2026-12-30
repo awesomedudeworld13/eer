@@ -260,13 +260,17 @@ fn suggestions_for_editors() {
         ("dog.bark(1, |)", "loud dog", "times"),
         ("new XGBoost(|)", "rounds maxDepth loss", ""),
         ("new |", "Dog ArrayList<> XGBoost", "print dog List"),
-        ("new Thread(new Runnable() { public void run() { | } });", "dog run print", ""),
+        ("new Thread(new Runnable() { void run() { | } });", "dog run print", ""),
         ("List<|> x;", "Player Dog", "print"),
         ("int |", "", "dog print"),
         ("List<Player> |", "", "dog print"),
         ("print(\"dog.|\");", "", "name"),
         ("// dog.|", "", "name"),
         ("double x = 3.|", "", "intValue"),
+        ("int best = int.|;", "max min parse", "bitCount MAX_VALUE infinity print"),
+        ("double best = double.|;", "max infinity nan", "POSITIVE_INFINITY"),
+        ("char c = 'x'; if (c.|)", "isDigit toUpperCase", "print"),
+        ("print(numbers[0].|);", "toHexString bitCount", "isDigit"),
     ];
     for (code, wanted, unwanted) in cases {
         let answer = ask("suggest", &program(code));

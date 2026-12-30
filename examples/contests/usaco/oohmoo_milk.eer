@@ -13,8 +13,8 @@ void main() {
     long sum = b > 0 ? milk[b - 1] : 0, day = 0;
     while (b > 0) {
         long size = to - from + 1, gain = to - b + 1;
-        long below = Long.MAX_VALUE, above = Long.MAX_VALUE;
-        if (to + 1 < a) below = max(0L, Math.floorDiv(sum - size * (milk[to + 1] + day + 1), size - gain) + 1);
+        long below = long.max, above = long.max;
+        if (to + 1 < a) below = max(0L, floorDiv(sum - size * (milk[to + 1] + day + 1), size - gain) + 1);
         if (from > 0) {
             long missing = size * (milk[from - 1] - 1L) - sum;
             if (missing < 0) above = 0; else if (gain > 0) above = missing / gain + 1;

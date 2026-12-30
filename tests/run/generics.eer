@@ -42,7 +42,7 @@ class Tree {
             Integer visit(Node n) {
                 int l = n.left == null ? 0 : n.left.accept(this);
                 int r = n.right == null ? 0 : n.right.accept(this);
-                return 1 + Math.max(l, r);
+                return 1 + max(l, r);
             }
         });
     }
@@ -121,6 +121,6 @@ void main() {
 
     (int) -> int fact = n -> n <= 1 ? 1 : n * fact(n - 1);
     print(fact(10));
-    (double) -> double f = Math::sqrt;
+    (double) -> double f = x -> sqrt(x);
     print(f.andThen(x -> x + 1)(16), f.compose((double x) -> x * x)(3));
 }

@@ -36,9 +36,9 @@ void main() {
     }
 
     // The same result for any number of threads.
-    double all = Parallel.sum(100000, i -> Math.sin(i));
+    double all = Parallel.sum(100000, i -> sin(i));
     Parallel.threads = 1;
-    print(all == Parallel.sum(100000, i -> Math.sin(i)));
+    print(all == Parallel.sum(100000, i -> sin(i)));
     Parallel.threads = 0;
 
     // Much garbage at the same time.

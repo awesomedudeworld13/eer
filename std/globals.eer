@@ -37,6 +37,26 @@
         System.out.printf(format, values);
     }
 
+    /// Prints values like `print`, but as an error message, which does not end up in the output.
+    static void printError(Object... values) {
+        var line = new StringBuilder();
+        for (int i = 0; i < values.length; i++) line.append(i > 0 ? " " : "").append(values[i]);
+        System.err.println(line);
+    }
+
+    /// Milliseconds since 1970, and nanoseconds since some moment, to measure how long something takes.
+    static long millis() { return System.currentTimeMillis(); }
+    static long nanos() { return System.nanoTime(); }
+
+    /// A variable of the environment, or `null`; and all of them.
+    static String env(String name) { return System.getenv(name); }
+    static Map<String, String> env() { return System.getenv(); }
+    /// What Java knows about the system: `property("os.name")`, `property("user.home")`.
+    static String property(String name) { return System.getProperty(name); }
+
+    /// Frees all memory that nobody uses any more, which also happens without asking.
+    static void collectGarbage() { System.gc(); }
+
     /// Waits for a number of milliseconds.
     static void sleep(long milliseconds) { Thread.sleep(milliseconds); }
 
@@ -168,6 +188,10 @@
     }
     static <T> void rotate(List<T> items, int places) { Collections.rotate(items, places); }
 
+    /// Copies some elements into another array, or to another place in the same one:
+    /// `copy(from, 0, to, 5, 3)` puts the first 3 elements at the places 5 to 7.
+    static <T> void copy(T[] from, int at, T[] to, int toAt, int count) { System.arraycopy(from, at, to, toAt, count); }
+
     /// A copy of a part: from one position up to, but not including, another one or the end.
     static <T> T[] slice(T[] items, int from) { return slice(items, from, items.length); }
     static <T> T[] slice(T[] items, int from, int to) {
@@ -191,8 +215,19 @@
 
     /// Whether two arrays have the same elements, also in the arrays inside them.
     static <T> boolean equal(T[] a, T[] b) { return Arrays.deepEquals(a, b); }
+    /// The same for any two values; each of them can be `null`.
+    static <T> boolean equal(T a, T b) { return Objects.equals(a, b); }
     /// A number that is the same for arrays with the same elements.
     static <T> int hash(T[] items) { return Arrays.deepHashCode(items); }
+    /// The same for several values: `int hashCode() { return hash(name, age); }`.
+    static int hash(Object first, Object... more) {
+        int hash = 31 + Objects.hashCode(first);
+        if (more == null) return 31 * hash;    // `hash(x, null)`
+        for (Object x : more) hash = 31 * hash + Objects.hashCode(x);
+        return hash;
+    }
+    /// A number that belongs to this one object, whatever is in it.
+    static int identityHash(Object x) { return System.identityHashCode(x); }
     /// Below 0 if `a` comes before `b`, above 0 if it comes after it, and 0 if they are equal.
     static <T extends Comparable<? super T>> int compare(T a, T b) { return a.compareTo(b); }
     static <T extends Comparable<? super T>> int compare(T[] a, T[] b) { return Arrays.compare(a, b); }
@@ -223,6 +258,18 @@
         for (int i = 0; i < count; i++) all.add(value);
         return all;
     }
+
+    static <T extends Comparable<? super T>> Comparator<T> ascending() { return Comparator.naturalOrder(); }
+    /// By a value: `by(p -> p.age)`, and then by others: `by(p -> p.age).then(p -> p.name)`.
+    static <T, U extends Comparable<? super U>> Comparator<T> by(Function<? super T, ? extends U> key) {
+        return Comparator.comparing(key);
+    }
+    static <T, U> Comparator<T> by(Function<? super T, ? extends U> key, Comparator<? super U> order) {
+        return Comparator.comparing(key, order);
+    }
+    /// With `null` before or after everything else.
+    static <T> Comparator<T> nullsFirst(Comparator<? super T> order) { return Comparator.nullsFirst(order); }
+    static <T> Comparator<T> nullsLast(Comparator<? super T> order) { return Comparator.nullsLast(order); }
 
     /// The same collection for others to look at. They cannot change it, but see all changes.
     static <T> List<T> readOnly(List<T> items) { return Collections.unmodifiableList(items); }

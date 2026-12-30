@@ -4,7 +4,7 @@ void main() {
     int i = 1;
     final int fixed = 2;
     auto& a = 5;
-    auto& b = Math.abs(i);
+    auto& b = abs(i);
     auto& c;
     double& d = i;
     final auto& e = i;

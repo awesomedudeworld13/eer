@@ -36,7 +36,7 @@ long cross(long a, long b, long c, long d) {
             d %= c;
         }
     }
-    long common = max(c, d), best = Long.MAX_VALUE;
+    long common = max(c, d), best = long.max;
     steps = 0;
     while (a > 0 && b > 0) {
         if (a > b) {
@@ -64,7 +64,7 @@ long cross(long a, long b, long c, long d) {
             b -= k * a;
         }
     }
-    return best == Long.MAX_VALUE ? -1 : best;
+    return best == long.max ? -1 : best;
 }
 
 long solve(long a, long b, long c, long d) {

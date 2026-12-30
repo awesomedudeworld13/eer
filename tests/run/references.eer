@@ -49,10 +49,10 @@ void grow(Point& p) { p.move(10); p.x += 0.5; }
 void both(int& a) { swap(a, calls); a++; }
 void write(string& s, String more) { s += more; s.append("!"); }
 void replace(int[]& a) { a = new int[] {9, 9}; }
-double length(final Point& p) { return Math.sqrt(p.x * p.x + p.y * p.y); }
+double length(final Point& p) { return sqrt(p.x * p.x + p.y * p.y); }
 void parse(String text, int& value, boolean& isFine) {
     try {
-        value = Integer.parseInt(text);
+        value = text.toInt();
         isFine = true;
     } catch (NumberFormatException e) {
         isFine = false;

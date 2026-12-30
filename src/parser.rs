@@ -2110,8 +2110,51 @@ impl Parser {
         self.fail(Diagnostic::error(e.span, "`++` and `--` need a variable"))
     }
 
+    /// `int.max`, `double.infinity`, `int.parse(text, 2)`: a constant or function of the class
+    /// behind a simple type.
+    fn of_simple_type(&mut self) -> PResult<Expr> {
+        let start = self.bump().span;
+        let class = match prim_of(&self.toks[self.pos - 1].tok).unwrap() {
+            Prim::Boolean => "Boolean",
+            Prim::Char => "Character",
+            Prim::Byte => "Byte",
+            Prim::Short => "Short",
+            Prim::Int => "Integer",
+            Prim::Long => "Long",
+            Prim::Ubyte => "UByte",
+            Prim::Ushort => "UShort",
+            Prim::Uint => "UInt",
+            Prim::Ulong => "ULong",
+            Prim::Float => "Float",
+            Prim::Double => "Double",
+            Prim::Void => "Void",
+        };
+        let base = Box::new(self.make(ExprKind::Name(Sym::new(class)), start));
+        self.expect(P::Dot)?;
+        let (name, name_span) = self.expect_name("a member name")?;
+        let span = start.to(name_span);
+        let is_real = matches!(class, "Double" | "Float");
+        let known = match name.as_str() {
+            _ if self.at(P::LParen) => None,
+            "max" => Some("MAX_VALUE"),
+            // `Double.MIN_VALUE` is the smallest number above 0, which surprises everyone.
+            "min" if is_real => {
+                let name = Sym::new("MAX_VALUE");
+                let max = Box::new(self.make(ExprKind::Field { base, name, name_span }, span));
+                return Ok(self.make(ExprKind::Unary(UnOp::Neg, max), span));
+            }
+            "min" => Some("MIN_VALUE"),
+            "infinity" if is_real => Some("POSITIVE_INFINITY"),
+            "nan" if is_real => Some("NaN"),
+            _ => None,
+        };
+        let name = known.map_or(name, Sym::new);
+        Ok(self.make(ExprKind::Field { base, name, name_span }, span))
+    }
+
     fn postfix(&mut self) -> PResult<Expr> {
-        let mut e = self.primary()?;
+        let is_member = *self.tok_at(1) == Tok::P(P::Dot) && matches!(self.tok_at(2), Tok::Ident(_));
+        let mut e = if self.prim().is_some() && is_member { self.of_simple_type()? } else { self.primary()? };
         loop {
             let start = e.span;
             match self.tok() {

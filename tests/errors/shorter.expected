@@ -78,9 +78,9 @@ error: `Object` does not implement `Comparable<Object>`, which `U` requires
 11 |     texts.sort(a -> a.foo());
    |                ^^^^^^^^^^^^
 note: it is required here
-   --> std/functions.eer:209:16
+   --> std/functions.eer:217:16
     |
-209 |     static <T, U extends Comparable<? super U>> Comparator<T> comparing(Function<? super T, ? extends U> key) {
+217 |     static <T, U extends Comparable<? super U>> Comparator<T> comparing(Function<? super T, ? extends U> key) {
     |                ^
 
 error: `A` does not implement `Comparable<A>`, which `U` requires
@@ -89,9 +89,9 @@ error: `A` does not implement `Comparable<A>`, which `U` requires
 6 |     sort(list, a -> a);
   |                ^^^^^^
 note: it is required here
-   --> std/functions.eer:209:16
+   --> std/functions.eer:217:16
     |
-209 |     static <T, U extends Comparable<? super U>> Comparator<T> comparing(Function<? super T, ? extends U> key) {
+217 |     static <T, U extends Comparable<? super U>> Comparator<T> comparing(Function<? super T, ? extends U> key) {
     |                ^
 
 10 errors

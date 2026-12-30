@@ -65,7 +65,7 @@ data.save("copy.csv", target = "kind");            // for a spreadsheet, or for 
 ```java
 var adults = data
     .filter(row -> row["a"] > 0)
-    .withFeature("ratio", row -> row["a"] / (1 + Math.abs(row["b"])))
+    .withFeature("ratio", row -> row["a"] / (1 + abs(row["b"])))
     .withoutFeature("flag");
 print(adults);
 ```
@@ -126,7 +126,7 @@ Every step of `GradientBoost` and `XGBoost` can be replaced:
 var parts = data.withoutFeature("kind").split(0.75);
 var model = new XGBoost(
     rounds = 300,
-    learningRate = round -> 0.2 * Math.pow(0.99, round),
+    learningRate = round -> 0.2 * pow(0.99, round),
     loss = (y, p) -> {
         var error = p - y;
         return error < 0 ? 3 * error * error : error * error;      // too low is three times as bad
@@ -146,8 +146,8 @@ Trees and forests take `weight`, `gain` and `leafValue`. A `NeuralNet` takes `lo
 ```java
 var net = new NeuralNet(
     hidden = {32, 16},
-    activation = x -> x / (1 + Math.exp(-x)),
-    loss = (y, p) -> Math.log(Math.cosh(p - y)),
+    activation = x -> x / (1 + exp(-x)),
+    loss = (y, p) -> log(cosh(p - y)),
     learningRate = epoch -> 0.01 / (1 + 0.02 * epoch));
 net.fit(data.withoutFeature("d"));                 // this model needs complete rows
 ```
@@ -162,7 +162,7 @@ class CappedBoost extends XGBoost {
     double limit = 0.5;
 
     double leafOutput(double g, double h) {
-        return Math.clamp(super.leafOutput(g, h), -limit, limit);
+        return clamp(super.leafOutput(g, h), -limit, limit);
     }
 
     boolean afterRound(int round) {
@@ -348,6 +348,6 @@ Parallel.threads = 2;                              // for all of the above; 0 me
 
 ```java
 var x = Dual.variable(2);
-var y = x * x * x + Math.sin(x);
+var y = x * x * x + sin(x);
 print(y.value, y.slope, y.bend);
 ```

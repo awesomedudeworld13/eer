@@ -6,7 +6,7 @@ int checks;
 void compare(String name, double[] found, double[] wanted, double tolerance) {
     if (found.length != wanted.length) throw new AssertionError(name + ": " + found.length + " numbers");
     for (int i = 0; i < found.length; i++) {
-        double error = Math.abs(found[i] - wanted[i]) / Math.max(1, Math.abs(wanted[i]));
+        double error = abs(found[i] - wanted[i]) / max(1, abs(wanted[i]));
         checks++;
         if (!(error <= tolerance)) print(name + ": number " + i + " is " + found[i] + " instead of " + wanted[i]);
     }
@@ -127,7 +127,7 @@ void others(Dataset value, Dataset flag) {
         print("network", activation, net.score(value) > 0.85);
     }
     var net = new NeuralNet(hidden = {20, 10}, epochs = 500, learningRate = epoch -> 0.02 / (1 + 0.01 * epoch),
-        activation = x -> x / (1 + Math.abs(x)), loss = (y, p) -> Math.log(Math.cosh(p - y)));
+        activation = x -> x / (1 + abs(x)), loss = (y, p) -> log(cosh(p - y)));
     net.fit(value);
     print("network of formulas", net.score(value) > 0.85);
 }

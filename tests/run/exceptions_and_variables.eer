@@ -20,7 +20,7 @@ long sums(int n) {
             last = "at " + i;
             good += fail(i);
         } catch (IllegalStateException e) {
-            bad += Integer.parseInt(e.getMessage()) + seen.length;
+            bad += e.getMessage().toInt() + seen.length;
         }
     }
     print(part, last, seen.length);

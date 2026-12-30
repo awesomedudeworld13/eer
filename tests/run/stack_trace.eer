@@ -9,7 +9,7 @@ class Shop {
         return stock[i];
     }
 }
-class Broken { int x = 1 / Integer.parseInt("0"); }
+class Broken { int x = 1 / ("0").toInt(); }
 class MyError extends RuntimeException { MyError(String m) { super(m); } }
 int deep(int n) { return deep(n + 1) + 1; }
 int tail(int n) { return tail(n + 1); }
@@ -33,7 +33,7 @@ void main() {
     var s = new Shop(1);
     var list = List.of(3, 4);
     attempt(() -> list.forEach(x -> {
-        System.out.println(s.sell(x - 3)
+        print(s.sell(x - 3)
             + list.get(x - 3)
                 .intValue() + s
                 .sell(x));
@@ -47,7 +47,7 @@ void main() {
     attempt(() -> { list.get(9); });
     attempt(() -> { try { s.sell(9); } catch (Exception e) { throw new IllegalStateException("outer", e); } });
     String t = null;
-    attempt(() -> { System.out.println(t
+    attempt(() -> { print(t
          .length()); });
     print(new Throwable().getStackTrace()[0].getMethodName());
     Object o = "a";

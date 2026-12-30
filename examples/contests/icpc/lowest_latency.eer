@@ -6,7 +6,7 @@ void main() {
     var planets = new Planet[n];
     for (auto& p : planets) p = new Planet(input(), input(), input());
     sort(planets, p -> p.x);
-    double best = Double.MAX_VALUE;             // squared
+    double best = double.max;             // squared
     for (int i = 0; i < n; i++) {
         for (int j = i - 1; j >= 0; j--) {
             double x = planets[i].x - planets[j].x, y = planets[i].y - planets[j].y, z = planets[i].z - planets[j].z;

@@ -6,16 +6,16 @@ class Lowest {
     int size;
     int[] y;
     Lowest(int width) {
-        size = Integer.highestOneBit(width) * 2;
+        size = width.highestOneBit() * 2;
         y = new int[2 * size];
-        fill(y, Integer.MAX_VALUE);
+        fill(y, int.max);
     }
     void set(int x, int value) {
         y[x += size] = value;
         while ((x /= 2) > 0) y[x] = min(y[2 * x], y[2 * x + 1]);
     }
     int before(int x) {
-        int best = Integer.MAX_VALUE;
+        int best = int.max;
         for (int l = size, r = size + x; l < r; l /= 2, r /= 2) {
             if (l % 2 == 1) best = min(best, y[l++]);
             if (r % 2 == 1) best = min(best, y[--r]);
@@ -50,12 +50,12 @@ void main() {
         var order = new ArrayList<Integer>();
         void take(int i) {
             gone[i] = true;
-            left.set(boxes[i].x1(), Integer.MAX_VALUE);
+            left.set(boxes[i].x1(), int.max);
             int y;
             while ((y = left.before(boxes[i].x2())) < boxes[i].y2()) take(byY[y]);
             order.add(i + 1);
         }
         for (int i = 0; i < n; i++) if (!gone[i]) take(i);
-        print(String.join(" ", order));
+        print(order.join(" "));
     }
 }

@@ -69,7 +69,7 @@ void main() {
                 String sentA = encode(first, 1, 2), sentB = encode(second, 2, 3);
                 boolean isRight = true;
                 for (int i = 0; i < LENGTH; i++) {
-                    char one = sentA[Math.floorMod(i - a, 2 * BLOCK)], two = sentB[Math.floorMod(i - b, 3 * BLOCK)];
+                    char one = sentA[floorMod(i - a, 2 * BLOCK)], two = sentB[floorMod(i - b, 3 * BLOCK)];
                     isRight &= max(one, two) == text[i];
                 }
                 if (!isRight) continue;

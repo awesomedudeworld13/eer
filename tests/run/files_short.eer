@@ -1,6 +1,6 @@
 // Files with one call each.
 void main() {
-    String dir = System.getProperty("java.io.tmpdir") + "/eer-files-short-" + System.nanoTime();
+    String dir = property("java.io.tmpdir") + "/eer-files-short-" + nanos();
     Files.createDirectories(Path.of(dir));
     String notes = dir + "/notes.txt";
     print(fileExists(notes));
@@ -53,7 +53,7 @@ void main() {
 
     for (String path : listFiles(dir)) deleteFile(path);
     print(deleteFile(notes), deleteFile(dir), fileExists(dir));
-    long start = System.nanoTime();
+    long start = nanos();
     sleep(20);
-    print(System.nanoTime() - start >= 20_000_000);
+    print(nanos() - start >= 20_000_000);
 }

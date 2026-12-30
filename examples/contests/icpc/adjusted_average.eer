@@ -4,7 +4,7 @@ int n;
 
 /// How close `count` of the samples from `from` on can get to a sum.
 long miss(int count, int from, long goal) {
-    long best = Long.MAX_VALUE;
+    long best = long.max;
     if (count == 1) {
         for (int i = from; i < n; i++) best = min(best, abs(goal - x[i]));
         return best;

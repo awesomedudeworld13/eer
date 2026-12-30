@@ -5,7 +5,7 @@ class Range extends AbstractList<int> {
     Range(int start, int length) { this.start = start; this.length = length; }
     int size() -> length;
     int get(int index) {
-        Objects.checkIndex(index, length);
+        if (index < 0 || index >= length) throw new IndexOutOfBoundsException("Index " + index + " out of bounds for length " + length);
         return start + index;
     }
 }
@@ -67,7 +67,7 @@ void lists() {
     List<String> words = new ArrayList<>(List.of("pear", "fig", "apple", "kiwi"));
     words.sort(null);
     print(words);
-    words.sort(Comparator.comparing(String::length));
+    words.sort(by(String::length));
     print(words, words.toArray(new String[0]).length, words.toArray(String[]::new));
     List<double> half = new ArrayList<>(List.of(0.5, 1.5));
     print(half, half[0] + half[1], new Integer[] {1, null, 3}.toList());
@@ -101,8 +101,8 @@ void maps() {
     print(ages.put("Ann", 31), ages.put("Cid", 40), ages.putIfAbsent("Bob", 1), ages.putIfAbsent("Dan", 2));
     print(ages, ages["Ann"], ages["Eve"], ages.getOrDefault("Eve", -1), ages.containsKey("Bob"), ages.containsValue(2));
     print(ages.remove("Cid"), ages.remove("Cid"), ages.remove("Bob", 9), ages.replace("Bob", 26), ages.replace("Eve", 1), ages);
-    ages.merge("Ann", 1, Integer::sum);
-    ages.merge("Eve", 5, Integer::sum);
+    ages.merge("Ann", 1, (a, b) -> a + b);
+    ages.merge("Eve", 5, (a, b) -> a + b);
     ages.compute("Bob", (name, age) -> age == null ? 0 : age * 2);
     ages.compute("Fay", (name, age) -> age == null ? 0 : age * 2);
     ages.computeIfPresent("Dan", (name, age) -> null);
@@ -138,7 +138,7 @@ void maps() {
     odd["1"] = "text";
     odd[0.0] = "zero";
     odd[-0.0] = "minus zero";
-    odd[Double.NaN] = "not a number";
+    odd[double.nan] = "not a number";
     print(odd[null], odd[1], odd[1L], odd["1"], odd[0.0], odd[-0.0], odd[0.0 / 0.0], odd.size());
 
     Map<String, int> fixed = Map.of("a", 1, "b", 2);
@@ -185,7 +185,7 @@ void queues() {
     print(d.poll(), d.peekLast(), d.isEmpty());
     fails("pop", () -> d.pop());
     fails("add null", () -> d.add(null));
-    Queue<int[]> jobs = new PriorityQueue<>((x, y) -> Integer.compare(x[1], y[1]));
+    Queue<int[]> jobs = new PriorityQueue<>((x, y) -> compare(x[1], y[1]));
     jobs.add(new int[] {1, 9});
     jobs.add(new int[] {2, 4});
     jobs.add(new int[] {3, 6});

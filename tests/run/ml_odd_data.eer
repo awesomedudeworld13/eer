@@ -8,7 +8,7 @@ void main() {
     attempt("before fit", () -> new XGBoost().predict(x));
     attempt("wrong width", () -> { var m = new XGBoost(rounds = 5); m.fit(x, y); m.predict(new double[][] {{1}}); });
     attempt("one row", () -> { var m = new GradientBoost(rounds = 5); m.fit(new double[][] {{1, 2}}, new double[] {3}); print(m.predict(new double[][] {{9, 9}})); });
-    attempt("nan", () -> { var m = new XGBoost(rounds = 5); m.fit(new double[][] {{Double.NaN, 1}, {2, Double.NaN}, {3, 3}}, new double[] {1, 2, 3}); print(m.predict(new double[][] {{Double.NaN, Double.NaN}}).length); });
+    attempt("nan", () -> { var m = new XGBoost(rounds = 5); m.fit(new double[][] {{double.nan, 1}, {2, double.nan}, {3, 3}}, new double[] {1, 2, 3}); print(m.predict(new double[][] {{double.nan, double.nan}}).length); });
     attempt("negative rounds", () -> new XGBoost(rounds = -1).fit(x, y));
     attempt("same target", () -> { var m = new RandomForest(trees = 3); m.fit(x, new double[] {2, 2, 2, 2, 2, 2}); print(m.predict(x)); });
     attempt("classes", () -> new LogisticRegression().fit(x, c));

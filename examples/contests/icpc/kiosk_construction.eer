@@ -22,7 +22,7 @@ void main() {
                 if (at == goal) return 0;
                 if (steps[at] != 0) return steps[at] < 0 ? NEVER : steps[at];
                 steps[at] = -1;
-                int next = 0, best = Integer.MAX_VALUE;
+                int next = 0, best = int.max;
                 for (int to : near[at]) {
                     int badness = abs(to - goal) * 10000 + abs(to - at);
                     if (badness < best) { best = badness; next = to; }

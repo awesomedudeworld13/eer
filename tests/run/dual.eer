@@ -29,7 +29,7 @@ void check(String name, (Dual) -> Dual f, double x) {
     Dual y = f(Dual.variable(x));
     double up = f(x + h).value, down = f(x - h).value;
     double slope = (up - down) / (2 * h), bend = (up - 2 * y.value + down) / (h * h);
-    boolean isFine = Math.abs(y.slope - slope) < 1e-5 * (1 + Math.abs(slope)) && Math.abs(y.bend - bend) < 1e-4 * (1 + Math.abs(bend));
+    boolean isFine = abs(y.slope - slope) < 1e-5 * (1 + abs(slope)) && abs(y.bend - bend) < 1e-4 * (1 + abs(bend));
     print(name, isFine ? "ok" : "WRONG " + y + " instead of " + slope + ", " + bend);
 }
 
@@ -42,23 +42,23 @@ void main() {
     print(constant, whole, constant < whole, constant >= 2.5, 3 > constant, constant == 2.5);
 
     check("polynomial", p -> 3 * p * p * p - 2 * p + 1, 0.7);
-    check("log cosh", p -> Math.log(Math.cosh(p - 2)), 0.5);
-    check("logistic", p -> Math.log1p(Math.exp(-p)), 0.3);
+    check("log cosh", p -> log(cosh(p - 2)), 0.5);
+    check("logistic", p -> log1p(exp(-p)), 0.3);
     check("quotient", p -> (1 + p) / (2 - p * p), 0.6);
     check("division of a number", p -> 1 / p, 1.7);
-    check("sqrt", p -> Math.sqrt(p * p + 1), 1.3);
-    check("cbrt", p -> Math.cbrt(p), 2);
-    check("powers", p -> Math.pow(p, 2.5) + Math.pow(2, p) + Math.pow(p, p), 1.4);
-    check("sin", p -> Math.sin(p) * Math.cos(2 * p) + Math.tan(p), 0.4);
-    check("inverse", p -> Math.asin(p) - 2 * Math.acos(p) * p + Math.atan(p), 0.3);
-    check("sinh", p -> Math.sinh(p) + Math.tanh(p), 0.8);
-    check("logs", p -> Math.log10(p) + Math.expm1(p), 1.1);
+    check("sqrt", p -> sqrt(p * p + 1), 1.3);
+    check("cbrt", p -> cbrt(p), 2);
+    check("powers", p -> pow(p, 2.5) + pow(2, p) + pow(p, p), 1.4);
+    check("sin", p -> sin(p) * cos(2 * p) + tan(p), 0.4);
+    check("inverse", p -> asin(p) - 2 * acos(p) * p + atan(p), 0.3);
+    check("sinh", p -> sinh(p) + tanh(p), 0.8);
+    check("logs", p -> log10(p) + expm1(p), 1.1);
     check("choice", p -> p > 1 ? p * p : 2 * p - 1, 3);
     check("huber", p -> {
-        var e = Math.abs(p - 1);
+        var e = abs(p - 1);
         return e < 1 ? 0.5 * e * e : e - 0.5;
     }, -2);
-    check("max", p -> Math.max(0, p * p) + Math.min(p, 100), 2);
+    check("max", p -> max(0, p * p) + min(p, 100), 2);
     check("constant", p -> 4, 2);
 
     print(total(), total(rate = 0.5), total(rate = i -> 1.0 / (i + 1)), total(4, i -> i), total(rate = this::half));

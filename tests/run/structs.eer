@@ -3,7 +3,7 @@
 struct Point {
     double x, y;
 
-    double length() { return Math.sqrt(x * x + y * y); }
+    double length() { return sqrt(x * x + y * y); }
     void move(double dx, double dy) { x += dx; this.y += dy; }
     Point plus(Point o) { return new Point(x + o.x, y + o.y); }
     Point moved(double dx) { move(dx, 0); return this; }
@@ -194,7 +194,7 @@ void objects() {
         print("not a square");
     }
     print(c.getClass().getName(), s.getClass() == c.getClass());
-    print("as text: " + back + String.valueOf(back));
+    print("as text: " + back + back.toString());
     Comparable<Range> range = new Range(3);
     print(range.compareTo(new Range(1)));
 }

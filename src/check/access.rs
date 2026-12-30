@@ -179,6 +179,7 @@ impl<'a> Checker<'a> {
             Base::Error => Expr::error(span),
             Base::Class(c) => {
                 if let Some(id) = self.find_static(c, name) {
+                    self.check_modern(c, name, base.span.to(name_span));
                     return self.global(id, span);
                 }
                 let class = self.class_template(c).name.clone();

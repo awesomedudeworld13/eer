@@ -6,9 +6,9 @@ Dataset train, test;
 Dataset trainScaled, testScaled;
 
 double seconds(Runnable work) {
-    long start = System.nanoTime();
+    long start = nanos();
     work.run();
-    return (System.nanoTime() - start) / 1e9;
+    return (nanos() - start) / 1e9;
 }
 
 void run(String title, Model model, boolean scaled = false) {

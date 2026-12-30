@@ -1,0 +1,134 @@
+error: `Math.sqrt` only exists in Java's code
+ --> tests/errors/java_classes.eer:4:36
+  |
+4 |     double root(double x) { return Math.sqrt(x); }
+  |                                    ^^^^^^^^^
+  = help: write `sqrt(...)`
+
+error: `Integer.MAX_VALUE` only exists in Java's code
+ --> tests/errors/java_classes.eer:8:11
+  |
+8 |     print(Integer.MAX_VALUE, Double.MIN_VALUE, Double.NEGATIVE_INFINITY, Long.BYTES, Math.PI, Math.random());
+  |           ^^^^^^^^^^^^^^^^^
+  = help: write `int.max`
+
+error: `Double.MIN_VALUE` only exists in Java's code
+ --> tests/errors/java_classes.eer:8:30
+  |
+8 |     print(Integer.MAX_VALUE, Double.MIN_VALUE, Double.NEGATIVE_INFINITY, Long.BYTES, Math.PI, Math.random());
+  |                              ^^^^^^^^^^^^^^^^
+  = help: write `double.min` for the most negative number; `Double.MIN_VALUE` is the one just above 0, `4.9e-324`
+
+error: `Double.NEGATIVE_INFINITY` only exists in Java's code
+ --> tests/errors/java_classes.eer:8:48
+  |
+8 |     print(Integer.MAX_VALUE, Double.MIN_VALUE, Double.NEGATIVE_INFINITY, Long.BYTES, Math.PI, Math.random());
+  |                                                ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `-double.infinity`
+
+error: `Long.BYTES` only exists in Java's code
+ --> tests/errors/java_classes.eer:8:74
+  |
+8 |     print(Integer.MAX_VALUE, Double.MIN_VALUE, Double.NEGATIVE_INFINITY, Long.BYTES, Math.PI, Math.random());
+  |                                                                          ^^^^^^^^^^
+  = help: write `sizeof(long)`
+
+error: `Math.PI` only exists in Java's code
+ --> tests/errors/java_classes.eer:8:86
+  |
+8 |     print(Integer.MAX_VALUE, Double.MIN_VALUE, Double.NEGATIVE_INFINITY, Long.BYTES, Math.PI, Math.random());
+  |                                                                                      ^^^^^^^
+  = help: write `PI`
+
+error: `Math.random` only exists in Java's code
+ --> tests/errors/java_classes.eer:8:95
+  |
+8 |     print(Integer.MAX_VALUE, Double.MIN_VALUE, Double.NEGATIVE_INFINITY, Long.BYTES, Math.PI, Math.random());
+  |                                                                                               ^^^^^^^^^^^
+  = help: write `random()`, or `random(1, 6)` for a whole number
+
+error: `Integer.parseInt` only exists in Java's code
+ --> tests/errors/java_classes.eer:9:11
+  |
+9 |     print(Integer.parseInt(text), Integer.parseInt(text, 2), Double.valueOf(text), Integer.toBinaryString(n));
+  |           ^^^^^^^^^^^^^^^^
+  = help: write `text.toInt()`, or `int.parse(text, 2)` for another base than 10
+
+error: `Integer.parseInt` only exists in Java's code
+ --> tests/errors/java_classes.eer:9:35
+  |
+9 |     print(Integer.parseInt(text), Integer.parseInt(text, 2), Double.valueOf(text), Integer.toBinaryString(n));
+  |                                   ^^^^^^^^^^^^^^^^
+  = help: write `text.toInt()`, or `int.parse(text, 2)` for another base than 10
+
+error: `Double.valueOf` only exists in Java's code
+ --> tests/errors/java_classes.eer:9:62
+  |
+9 |     print(Integer.parseInt(text), Integer.parseInt(text, 2), Double.valueOf(text), Integer.toBinaryString(n));
+  |                                                              ^^^^^^^^^^^^^^
+  = help: leave it out: a simple value is enough; a text has `text.toDouble()`
+
+error: `Integer.toBinaryString` only exists in Java's code
+ --> tests/errors/java_classes.eer:9:84
+  |
+9 |     print(Integer.parseInt(text), Integer.parseInt(text, 2), Double.valueOf(text), Integer.toBinaryString(n));
+  |                                                                                    ^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `x.toBinaryString()`, where `x` is the `int`
+
+error: `Character.isDigit` only exists in Java's code
+  --> tests/errors/java_classes.eer:10:11
+   |
+10 |     print(Character.isDigit(c), Double.longBitsToDouble(5L), Integer.compare(n, 3), Boolean.TRUE);
+   |           ^^^^^^^^^^^^^^^^^
+   = help: write `x.isDigit()`, where `x` is the `char`
+
+error: `Double.longBitsToDouble` only exists in Java's code
+  --> tests/errors/java_classes.eer:10:33
+   |
+10 |     print(Character.isDigit(c), Double.longBitsToDouble(5L), Integer.compare(n, 3), Boolean.TRUE);
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^
+   = help: write `double.longBitsToDouble`
+
+error: `Integer.compare` only exists in Java's code
+  --> tests/errors/java_classes.eer:10:62
+   |
+10 |     print(Character.isDigit(c), Double.longBitsToDouble(5L), Integer.compare(n, 3), Boolean.TRUE);
+   |                                                              ^^^^^^^^^^^^^^^
+   = help: write `compare(a, b)`
+
+error: `Boolean.TRUE` only exists in Java's code
+  --> tests/errors/java_classes.eer:10:85
+   |
+10 |     print(Character.isDigit(c), Double.longBitsToDouble(5L), Integer.compare(n, 3), Boolean.TRUE);
+   |                                                                                     ^^^^^^^^^^^^
+   = help: write `true`
+
+error: `System.out` only exists in Java's code
+  --> tests/errors/java_classes.eer:14:5
+   |
+14 |     System.out.println("hello");
+   |     ^^^^^^^^^^
+   = help: write `print(x)`, or `printf(x)` to stay on the line
+
+error: `System.err` only exists in Java's code
+  --> tests/errors/java_classes.eer:15:5
+   |
+15 |     System.err.println(System.getenv("HOME"));
+   |     ^^^^^^^^^^
+   = help: write `printError(x)`
+
+error: `System.getenv` only exists in Java's code
+  --> tests/errors/java_classes.eer:15:24
+   |
+15 |     System.err.println(System.getenv("HOME"));
+   |                        ^^^^^^^^^^^^^
+   = help: write `env("HOME")`, or `env()` for a map of all
+
+error: `System.nanoTime` only exists in Java's code
+  --> tests/errors/java_classes.eer:16:18
+   |
+16 |     long start = System.nanoTime();
+   |                  ^^^^^^^^^^^^^^^
+   = help: write `nanos()`
+
+19 errors

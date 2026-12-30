@@ -54,12 +54,12 @@ error: `Arrays.fill` only exists in Java's code
    |                       ^^^^^^^^^^^
    = help: write `fill(items, value)` or `items.fill(value)`
 
-error: `Arrays.toString` only exists in Java's code
+error: `Arrays::toString` only exists in Java's code
   --> tests/errors/java_helpers.eer:12:43
    |
 12 |     var rows = new ArrayList<int[]>().map(Arrays::toString);
    |                                           ^^^^^^^^^^^^^^^^
-   = help: an array shows what is in it: `print(array)`, `"" + array` or `array.toString()`
+   = help: use a lambda: an array shows what is in it: `print(array)`, `"" + array` or `array.toString()`
 
 error: `Collections.emptyList` only exists in Java's code
   --> tests/errors/java_helpers.eer:13:26

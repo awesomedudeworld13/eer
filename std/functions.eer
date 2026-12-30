@@ -202,6 +202,14 @@
     default <U> Comparator<T> thenComparing(Function<? super T, ? extends U> key, Comparator<? super U> order) {
         return thenComparing(comparing(key, order));
     }
+    /// Decides between those that are equal so far: `by(p -> p.age).then(p -> p.name)`.
+    default Comparator<T> then(Comparator<? super T> next) { return thenComparing(next); }
+    default <U extends Comparable<? super U>> Comparator<T> then(Function<? super T, ? extends U> key) {
+        return thenComparing(comparing(key));
+    }
+    default <U> Comparator<T> then(Function<? super T, ? extends U> key, Comparator<? super U> order) {
+        return thenComparing(comparing(key, order));
+    }
     default Comparator<T> thenComparingInt(ToIntFunction<? super T> key) { return thenComparing(comparingInt(key)); }
     default Comparator<T> thenComparingLong(ToLongFunction<? super T> key) { return thenComparing(comparingLong(key)); }
     default Comparator<T> thenComparingDouble(ToDoubleFunction<? super T> key) { return thenComparing(comparingDouble(key)); }

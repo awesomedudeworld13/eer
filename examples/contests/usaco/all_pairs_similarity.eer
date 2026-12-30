@@ -9,7 +9,7 @@ void main() {
     var with = new int[k + 1][all];
     for (int i = 0; i < n; i++) {
         cows[i] = input();
-        with[Integer.bitCount(cows[i])][cows[i]]++;
+        with[cows[i].bitCount()][cows[i]]++;
     }
     for (var count : with) {
         for (int bit = 1; bit < all; bit *= 2)
@@ -39,7 +39,7 @@ void main() {
             }
         var total = new long[all];
         for (int s = 1; s < all; s++) {
-            int size = Integer.bitCount(s);
+            int size = s.bitCount();
             if (size > own) continue;
             long value = 0;
             for (int other = size; other <= k; other++) value += share[other][size] * with[other][s];
@@ -49,7 +49,7 @@ void main() {
         for (int bit = 1; bit < all; bit *= 2)
             for (int s = 0; s < all; s += 2 * bit)
                 for (int i = s; i < s + bit; i++) total[i + bit] += total[i];
-        for (int s = 1; s < all; s++) if (Integer.bitCount(s) == own) answer[s] = (int) (total[s] % MOD);
+        for (int s = 1; s < all; s++) if (s.bitCount() == own) answer[s] = (int) (total[s] % MOD);
     }
     for (int cow : cows) print(answer[cow]);
 }

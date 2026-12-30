@@ -97,15 +97,15 @@ void collections() {
     decimal net = items.stream().map(i -> i.total()).reduce(decimal.ZERO, (a, b) -> a + b);
     print(net, (net * VAT).round(2), (net * (1 + VAT)).round(2), items[0]);
     (bigint, bigint) -> bigint power = (b, m) -> b.modPow(65537, m);
-    print(power(42, 1000000007), Math.max((bigint) 3, 5), Math.abs((decimal) -1.5));
+    print(power(42, 1000000007), max((bigint) 3, 5), abs((decimal) -1.5));
 }
 
 void text() {
     bigint big = ((bigint) 2).pow(100);
     decimal d = -1234567.8950;
     print("big " + big + ", " + d);
-    System.out.printf("%d|%35d|%-35d|%,d|%x|%s%n", big, big, big, big, big, big);
-    System.out.printf("%.2f|%,.3f|%15.1f|%015.1f|%e|%s%n", d, d, d, d, d, d);
+    printf("%d|%35d|%-35d|%,d|%x|%s%n", big, big, big, big, big, big);
+    printf("%.2f|%,.3f|%15.1f|%015.1f|%e|%s%n", d, d, d, d, d, d);
     print(big.toString(16), big.toString(36), bigint.parse("-ff", 16), decimal.parse("1.50"), new bigint("77"));
     for (String bad : List.of("1.5", "x", "", "--1")) {
         try {

@@ -1,0 +1,17 @@
+// `Integer.MAX_VALUE`, `Math.sqrt` and the like are only for `.java` files.
+class Shape {
+    double max(double a, double b) { return Math.max(a, b); }      // the only way to the other `max`
+    double root(double x) { return Math.sqrt(x); }
+}
+
+void numbers(int n, char c, String text) {
+    print(Integer.MAX_VALUE, Double.MIN_VALUE, Double.NEGATIVE_INFINITY, Long.BYTES, Math.PI, Math.random());
+    print(Integer.parseInt(text), Integer.parseInt(text, 2), Double.valueOf(text), Integer.toBinaryString(n));
+    print(Character.isDigit(c), Double.longBitsToDouble(5L), Integer.compare(n, 3), Boolean.TRUE);
+}
+
+void main() {
+    System.out.println("hello");
+    System.err.println(System.getenv("HOME"));
+    long start = System.nanoTime();
+}

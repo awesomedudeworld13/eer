@@ -6,8 +6,8 @@ void race(String name, (Random, int) -> void work) {
         final int id = t;
         var thread = new Thread(() -> {
             var random = new Random(id);
-            long end = System.currentTimeMillis() + 120;
-            while (System.currentTimeMillis() < end) {
+            long end = millis() + 120;
+            while (millis() < end) {
                 for (int i = 0; i < 200; i++) try { work(random, i); } catch (RuntimeException e) { }
             }
         });
@@ -19,7 +19,7 @@ void race(String name, (Random, int) -> void work) {
 }
 void main() {
     var tests = new LinkedHashMap<String, () -> void>();
-    tests["list"] = () -> { var l = new ArrayList<String>(); race("list", (r, i) -> { switch (r.nextInt(8)) { case 0: l.clear(); break; case 1: l.remove(l.size() - 1); break; case 2: l.add(0, "x" + i); break; case 3: l.sort(Comparator.naturalOrder()); break; case 4: for (var s : l) s.length(); break; case 5: l.trimToSize(); break; default: l.add("y" + i); } }); };
+    tests["list"] = () -> { var l = new ArrayList<String>(); race("list", (r, i) -> { switch (r.nextInt(8)) { case 0: l.clear(); break; case 1: l.remove(l.size() - 1); break; case 2: l.add(0, "x" + i); break; case 3: l.sort(ascending()); break; case 4: for (var s : l) s.length(); break; case 5: l.trimToSize(); break; default: l.add("y" + i); } }); };
     tests["ints"] = () -> { var l = new ArrayList<int>(); race("ints", (r, i) -> { switch (r.nextInt(8)) { case 0: l.clear(); break; case 1: l.remove(l.size() - 1); break; case 2: l.add(0, i); break; case 3: l.sort(null); break; case 4: long n = 0; for (var s : l) n += s; break; case 5: l.removeIf(x -> x % 2 == 0); break; default: l.add(i); } }); };
     tests["map"] = () -> { var m = new HashMap<String, String>(); race("map", (r, i) -> { String k = "k" + r.nextInt(500); switch (r.nextInt(8)) { case 0: if (i == 0) m.clear(); break; case 1: case 2: m.remove(k); break; case 3: for (var e : m.entrySet()) e.getValue().length(); break; case 4: String v = m.get(k); if (v != null) v.length(); break; default: m.put(k, "v" + i); } }); };
     tests["intmap"] = () -> { var m = new HashMap<int, long>(); race("intmap", (r, i) -> { int k = r.nextInt(500); switch (r.nextInt(8)) { case 0: if (i == 0) m.clear(); break; case 1: case 2: m.remove(k); break; case 3: long n = 0; for (var e : m.entrySet()) n += e.getValue(); break; default: m.merge(k, 1L, (a, b) -> a + b); } }); };

@@ -278,7 +278,12 @@ impl<'a> Checker<'a> {
             }
             level = self.class(c).outer;
         }
-        self.find_global(name).map(Named::Global)
+        let constant = |c: &mut Self| {
+            let is_known = matches!(name.as_str(), "PI" | "E") && !c.files[c.env.file].is_java;
+            let math = c.special.math.filter(|_| is_known && c.find_type(&[name]).is_none())?;
+            c.find_static(c.class_templates[math.0 as usize].raw, name)
+        };
+        self.find_global(name).or_else(|| constant(self)).map(Named::Global)
     }
 
     /// Finds what a call of a plain name can refer to: methods of the classes around the code,

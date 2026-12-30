@@ -3,7 +3,7 @@
 
 long hash(double[] values) {
     long all = 7;
-    for (double v : values) all = all * 31 + Double.doubleToRawLongBits(v);
+    for (double v : values) all = all * 31 + v.doubleToRawLongBits();
     return all;
 }
 
@@ -15,19 +15,19 @@ void main() {
     Rng rng = new Rng(11);
     Matrix x = new Matrix(1200, 6);
     for (int i = 0; i < x.data.length; i++) {
-        double v = Math.round(rng.nextGaussian() * 40) / 8.0;
-        x.data[i] = i % 6 > 3 || rng.nextInt(7) > 0 ? v : Double.NaN;
+        double v = round(rng.nextGaussian() * 40) / 8.0;
+        x.data[i] = i % 6 > 3 || rng.nextInt(7) > 0 ? v : double.nan;
     }
     Matrix asked = new Matrix(1111, 6);
-    double[] odd = {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, -0.0, 1e300};
+    double[] odd = {double.nan, double.infinity, -double.infinity, -0.0, 1e300};
     for (int i = 0; i < asked.data.length; i++) {
-        asked.data[i] = rng.nextInt(5) == 0 ? odd[rng.nextInt(5)] : Math.round(rng.nextGaussian() * 40) / 8.0;
+        asked.data[i] = rng.nextInt(5) == 0 ? odd[rng.nextInt(5)] : round(rng.nextGaussian() * 40) / 8.0;
     }
     for (int classes : new int[]{0, 2, 3}) {
         double[] y = new double[x.rows];
         for (int r = 0; r < y.length; r++) {
             double at = x.get(r, 4) + 2 * x.get(r, 5) + rng.nextGaussian() * 3;
-            y[r] = classes == 0 ? at : Math.floorMod(Math.round(at), classes);
+            y[r] = classes == 0 ? at : floorMod(round(at), classes);
         }
         Model[] models = {
             new XGBoost(rounds = 12), new XGBoost(rounds = 3, maxDepth = 0, minChildWeight = 0), new XGBoost(rounds = 5, maxDepth = 1),

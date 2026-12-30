@@ -23,11 +23,11 @@ Dataset make(int rows, int classes, boolean holes) {
     for (int r = 0; r < rows; r++) {
         for (int c = 0; c < 9; c++) {
             double v = rng.nextGaussian();
-            x.set(r, c, holes && rng.nextInt(6) == 0 ? Double.NaN : c < 3 ? v : c < 6 ? Math.round(v * 3) : rng.nextInt(2));
+            x.set(r, c, holes && rng.nextInt(6) == 0 ? double.nan : c < 3 ? v : c < 6 ? round(v * 3) : rng.nextInt(2));
         }
         double at = x.get(r, 0) * 2 + x.get(r, 3) - x.get(r, 7) * x.get(r, 1);
-        y[r] = Double.isNaN(at) ? rng.nextInt(max(classes, 2)) : at + rng.nextGaussian();
-        if (classes > 0) y[r] = Math.floorMod(Math.round(y[r]), classes);
+        y[r] = at.isNaN() ? rng.nextInt(max(classes, 2)) : at + rng.nextGaussian();
+        if (classes > 0) y[r] = floorMod(round(y[r]), classes);
     }
     Dataset made = new Dataset(x, y);
     return classes > 0 ? made.withClasses() : made;

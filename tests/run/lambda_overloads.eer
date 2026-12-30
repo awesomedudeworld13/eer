@@ -47,6 +47,6 @@ void main() {
     print(grid.apply(2).length);
     Function<Integer, Integer> f = Tools::<Integer>same;
     print(f.apply(9));
-    Comparator<String> byLength = Comparator.comparing(String::length);
-    print(byLength.thenComparing(Comparator.naturalOrder()).compare("ab", "ba"));
+    Comparator<String> byLength = by(String::length);
+    print(byLength.then(ascending()).compare("ab", "ba"));
 }

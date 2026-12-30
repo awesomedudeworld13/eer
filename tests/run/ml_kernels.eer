@@ -3,13 +3,13 @@
 
 double[] numbers(Rng rng, int count) {
     double[] made = new double[count];
-    for (int i = 0; i < count; i++) made[i] = rng.nextGaussian() * Math.pow(10, rng.nextInt(7) - 3);
+    for (int i = 0; i < count; i++) made[i] = rng.nextGaussian() * pow(10, rng.nextInt(7) - 3);
     return made;
 }
 
 int differences(double[] a, double[] b) {
     int count = 0;
-    for (int i = 0; i < a.length; i++) if (Double.doubleToRawLongBits(a[i]) != Double.doubleToRawLongBits(b[i])) count++;
+    for (int i = 0; i < a.length; i++) if (a[i].doubleToRawLongBits() != b[i].doubleToRawLongBits()) count++;
     return count;
 }
 
@@ -80,7 +80,7 @@ void main() {
 
     // Not even one number, and numbers that are none.
     print(new Matrix(0, 3).matmul(new Matrix(3, 2)).shape(), new Matrix(2, 0).matmul(new Matrix(0, 3)).data);
-    double[][] odd = {{Double.NaN, 1}, {Double.POSITIVE_INFINITY, 0}};
+    double[][] odd = {{double.nan, 1}, {double.infinity, 0}};
     print(new Matrix(odd).matmul(new Matrix(new double[][]{{0, 1}, {1, 2}})).data);
 
     // The parts are checked before anything is read or written.

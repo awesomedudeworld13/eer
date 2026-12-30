@@ -4,7 +4,7 @@ void main() {
     var data = Dataset.parse(csv, target = "label").withoutFeature("empty");
     var filled = data.fillMissing();
     print(filled);
-    print(data.withoutMissing().rows(), filled.withoutMissing().rows(), Double.isNaN(data.x[1, 0]));
+    print(data.withoutMissing().rows(), filled.withoutMissing().rows(), (data.x[1, 0]).isNaN());
 
     // The values come from the training data, also if its columns and codes have another order.
     var train = Dataset.parse("color,size,label\nblue,10,a\ngreen,20,b\ngreen,,a\n", target = "label");

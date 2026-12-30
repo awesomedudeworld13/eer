@@ -16,7 +16,7 @@ void main() {
     sort(byB, (x, y) -> questions[x].b() - questions[y].b());
     var rank = new int[n];
     for (int i = 0; i < n; i++) rank[byB[i]] = i + 1;
-    int top = Integer.highestOneBit(n), size = 0;
+    int top = n.highestOneBit(), size = 0;
     var count = new int[n + 1];
     var sums = new long[n + 1];
     void change(int question, int by) {
@@ -47,7 +47,7 @@ void main() {
     void solve(int from, int to, int low, int high) {
         if (from > to) return;
         int k = (from + to) / 2, best = -1;
-        answer[k] = Long.MIN_VALUE;
+        answer[k] = long.min;
         for (int prefix = max(low, k); prefix <= high; prefix++) {
             long now = points(k, prefix);
             if (now > answer[k]) {

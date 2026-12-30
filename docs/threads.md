@@ -38,7 +38,7 @@ void main() {
     print(Parallel.sum(1000, i -> 1.0 / (i + 1)));          // the same for any number of threads
     double[] roots = new double[1_000_000];
     Parallel.run(roots.length, 10_000, (from, to) -> {      // pieces of 10,000 numbers
-        for (int i = from; i < to; i++) roots[i] = Math.sqrt(i);
+        for (int i = from; i < to; i++) roots[i] = sqrt(i);
     });
 }
 ```

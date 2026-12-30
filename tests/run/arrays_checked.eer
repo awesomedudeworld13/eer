@@ -17,7 +17,7 @@ void main() {
     put((Object[]) hidden, 'c');
     print(hidden instanceof Object[], hidden instanceof String[], (Object[]) hidden instanceof String[]);
     try {
-        System.arraycopy(new Object[] {"a", 5}, 0, new String[2], 0, 2);
+        copy(new Object[] {"a", 5}, 0, new String[2], 0, 2);
     } catch (ArrayStoreException e) {
         print("not copied");
     }

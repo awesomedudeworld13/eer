@@ -16,7 +16,7 @@ void main() {
     var cost = new int[n + 2][n + 2];
     for (int from = n; from >= 1; from--) {
         for (int to = from + 1; to <= n; to++) {
-            int best = Integer.MAX_VALUE;
+            int best = int.max;
             for (int child = from + 1; child <= to; child++) {
                 // The last child has no edge to what the others have.
                 int cut = remove[child - 1][to] - remove[from][to] - remove[child - 1][child - 1] + remove[from][child - 1];

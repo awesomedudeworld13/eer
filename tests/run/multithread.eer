@@ -31,7 +31,7 @@ void main() {
     print(lengths);
     print(multithread(new TreeSet<int>(List.of(3, 1, 2)), n -> slow(n)));
     double[] numbers = {1, 4, 9};
-    print(multithread(numbers, x -> Math.sqrt(x)));
+    print(multithread(numbers, x -> sqrt(x)));
     List<Point> points = multithread(new String[] {"a", "bcd"}, s -> new Point(s.length(), 0));
     print(points);
     print(multithread(names, String::toUpperCase));

@@ -41,7 +41,7 @@ void main() {
         long from = input(), to = input();
         rows.add(new Row(from / m, to / m, from % m, i < cows));
     }
-    sort(rows, Comparator.comparing(Row::place).thenComparing(r -> r.isCow() ? 0 : 1));
+    sort(rows, by(Row::place).then(r -> r.isCow() ? 0 : 1));
 
     final int SIZE = STATES * STATES;
     int leaves = 1;
@@ -82,7 +82,7 @@ void main() {
         events.add(new Event(rows[i].from(), i, true));
         events.add(new Event(rows[i].to() + 1, i, false));
     }
-    sort(events, Comparator.comparing(Event::time));
+    sort(events, by(Event::time));
 
     var best = new long[STATES], next = new long[STATES];
     fill(best, NEVER);
@@ -96,7 +96,7 @@ void main() {
         }
         if (e == events.size()) break;
         // The leaf after the last row is the beginning of the line, so the periods begin at the first row.
-        System.arraycopy(tree, SIZE, period, 0, SIZE);
+        copy(tree, SIZE, period, 0, SIZE);
         for (long times = events[e].time() - time; times > 0; times /= 2) {
             if (times % 2 == 1) {
                 for (int to = 0; to < STATES; to++) {

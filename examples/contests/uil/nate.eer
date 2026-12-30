@@ -7,7 +7,7 @@ void main() {
         t = line.split(",").map(x -> x.toDouble());
     }
     var near = new double[n];
-    fill(near, Double.MAX_VALUE);
+    fill(near, double.max);
     near[0] = 0;
     var done = new boolean[n];
     double road = 0;

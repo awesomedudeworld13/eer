@@ -83,9 +83,9 @@ void failures() {
         () -> print("abc".compareTo(nothing)),
         () -> print(noNumber + 1),
         () -> print((Integer) text),
-        () -> print(Integer.parseInt("12a")),
-        () -> print(Double.parseDouble("1.5x")),
-        () -> System.arraycopy(a, 1, new int[2], 0, 3),
+        () -> print(("12a").toInt()),
+        () -> print(("1.5x").toDouble()),
+        () -> copy(a, 1, new int[2], 0, 3),
         () -> { throw null; },
         () -> { assert a.length > 3 : "too short"; },
     };
@@ -185,7 +185,7 @@ void values() {
     print(value);
     (String, int) -> int parse = (text, other) -> {
         try {
-            return Integer.parseInt(text);
+            return text.toInt();
         } catch (NumberFormatException e) {
             return other;
         }

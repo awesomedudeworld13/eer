@@ -42,7 +42,7 @@ void main() {
 
     print(a.sum(), a.max(), a.min(), list.sum(), list.max(), words.max(w -> w.length()));
     int small = a.sum();
-    bigint large = new long[] {Long.MAX_VALUE, 1}.sum();
+    bigint large = new long[] {long.max, 1}.sum();
     var people = List.of(new Person("Ann", 30), new Person("Bo", 25));
     print(small, large, people.sum(p -> p.age()), people.max(p -> p.age()).name());
 

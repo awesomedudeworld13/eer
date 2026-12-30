@@ -8,8 +8,8 @@ error: this is only a value, so nothing can refer to it
 error: this is only a value, so nothing can refer to it
  --> tests/errors/auto.eer:7:15
   |
-7 |     auto& b = Math.abs(i);
-  |               ^^^^^^^^^^^
+7 |     auto& b = abs(i);
+  |               ^^^^^^
   = help: write `auto b = ...` to keep the value
 
 error: the reference `c` needs a variable to stand for

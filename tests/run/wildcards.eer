@@ -28,7 +28,7 @@ void main() {
     List<?> pl = ps; print(pl, pl.contains(new P(3)), pl.contains("a"), pl.get(0));
     Visitor<?> v = x -> x * 2; print(v.twice(4));
     Visitor<String> vs = x -> "s" + x; v = vs; print(v.twice(4));
-    Comparator<?> c = Comparator.<Integer>naturalOrder();
+    Comparator<?> c = by((Integer x) -> x);
     Object o = new HashMap<String, int>(Map.of("a", 1));
     if (o instanceof Map m) print(m.size(), m.get("a"), m.get(5), m.remove("a", "b"));
     if (o instanceof Map<?, ?> m && m.get("a") instanceof Integer i) print(i + 1);

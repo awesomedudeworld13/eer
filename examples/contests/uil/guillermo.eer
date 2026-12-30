@@ -21,7 +21,7 @@ void main() {
             while (m.find()) {
                 int from = minutes(m.group(1)), to = minutes(m.group(2));
                 if (to <= from) to += DAY;
-                for (int t = from; t < to; t++) can[Math.floorMod(t - zone, DAY)] = true;
+                for (int t = from; t < to; t++) can[floorMod(t - zone, DAY)] = true;
             }
             for (int t = 0; t < DAY; t++) if (can[t]) free[t]++;
         }

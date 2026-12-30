@@ -1,7 +1,7 @@
 // ICPC, NWERC 2026, G: German Bureaucracy
 //
 // Four colors, so that the four neighbors of each cell always have different ones.
-int color(int row, int column) { return (row + column) / 2 % 2 * 2 + Math.floorDiv(row - column, 2) % 2 & 3; }
+int color(int row, int column) { return (row + column) / 2 % 2 * 2 + floorDiv(row - column, 2) % 2 & 3; }
 
 void main() {
     int h = input(), w = input();

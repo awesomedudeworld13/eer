@@ -86,7 +86,7 @@ void main() {
 }
 ```
 
-There is `toLong()`, too. Without a number to fall back on, text that is no number throws a `NumberFormatException`. `Integer.parseInt(text)` and the like work as in Java.
+There is `toLong()`, too. Without a number to fall back on, text that is no number throws a `NumberFormatException`. `int.parse("ff", 16)` reads a number in another base than 10, and `n.toString(16)` writes one.
 
 ## Random numbers
 
@@ -116,3 +116,31 @@ void main() {
 ```
 
 `round(x, places)` rounds the number that you see: `round(2.675, 2)` is 2.68, although the nearest `double` to 2.675 is a tiny bit smaller.
+
+## Limits and functions
+
+| Java | Eer |
+|---|---|
+| `Integer.MAX_VALUE`, `Long.MIN_VALUE` | `int.max`, `long.min`; the same for `byte` and `char` |
+| `Double.MAX_VALUE`, `-Double.MAX_VALUE` | `double.max`, `double.min` |
+| `Double.POSITIVE_INFINITY`, `Double.NaN` | `double.infinity`, `-double.infinity`, `double.nan` |
+| `Math.PI`, `Math.E` | `PI`, `E` |
+| `Math.sqrt(x)`, `Math.max(a, b)` and all others | `sqrt(x)`, `max(a, b)` |
+| `Integer.toBinaryString(n)`, `Integer.toString(n, 5)` | `n.toBinaryString()`, `n.toString(5)` |
+| `Integer.bitCount(n)`, `Character.isDigit(c)` | `n.bitCount()`, `c.isDigit()`, and so on |
+| `Integer.compare(a, b)` | `compare(a, b)` |
+| `System.nanoTime()`, `System.currentTimeMillis()` | `nanos()`, `millis()` |
+
+The forms on the left only work in `.java` files. In a `.eer` file, the compiler says what to write instead.
+
+```java
+void main() {
+    int best = int.max;
+    for (int x : new int[] {5, 3, 9}) best = min(best, x);
+    print(best, best.toString(2));
+
+    int digits = 0;
+    for (char c : "Room 101") if (c.isDigit()) digits++;
+    print(digits);
+}
+```

@@ -29,7 +29,7 @@ class Tree<T extends Comparable<T>> {
 
 int sum(Tree<Integer>.Node n) { return n == null ? 0 : n.value + sum(n.left) + sum(n.right); }
 
-int depth(Tree<?>.Node n) { return n == null ? 0 : 1 + Math.max(depth(n.left), depth(n.right)); }
+int depth(Tree<?>.Node n) { return n == null ? 0 : 1 + max(depth(n.left), depth(n.right)); }
 
 <T extends Comparable<T>> List<T> inOrder(Tree<T>.Node n) {
     var list = new ArrayList<T>();
@@ -63,7 +63,7 @@ void main() {
     queue.add(n);
     while (!queue.isEmpty()) {
         Tree<Integer>.Node top = queue.poll();
-        System.out.print(top.value + " ");
+        printf(top.value + " ");
         for (Tree<Integer>.Node next : new Tree<Integer>.Node[] {top.left, top.right}) if (next != null) queue.add(next);
     }
     print();

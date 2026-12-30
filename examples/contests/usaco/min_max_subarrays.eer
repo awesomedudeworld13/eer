@@ -16,7 +16,7 @@ void main() {
     int[] numbers = input();
     // With room for two walls on both sides.
     var a = new int[n + 4];
-    System.arraycopy(numbers, 0, a, 2, n);
+    copy(numbers, 0, a, 2, n);
     var before = new int[n + 4], after = new int[n + 4];
     for (int i = 0; i < n + 4; i++) {
         before[i] = max(i - 1, 0);

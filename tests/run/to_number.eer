@@ -23,15 +23,15 @@ void main() {
     check("one", random(3, 3) == 3 && random(2.5, 2.5) == 2.5);
     boolean hasNegative = false, hasPositive = false, isIn = true;
     for (int i = 0; i < 1000; i++) {
-        int any = random(Integer.MIN_VALUE, Integer.MAX_VALUE);
+        int any = random(int.min, int.max);
         if (any < 0) hasNegative = true; else hasPositive = true;
         double d = random(-1.0, 2.0), e = random();
-        isIn &= d >= -1 && d < 2 && e >= 0 && e < 1 && Math.random() < 1;
+        isIn &= d >= -1 && d < 2 && e >= 0 && e < 1 && random() < 1;
         long l = random(5_000_000_000L, 5_000_000_001L);
         isIn &= l == 5_000_000_000L || l == 5_000_000_001L;
-        isIn &= random(Integer.MAX_VALUE - 1, Integer.MAX_VALUE) >= Integer.MAX_VALUE - 1;
-        isIn &= random(Long.MAX_VALUE - 1, Long.MAX_VALUE) >= Long.MAX_VALUE - 1;
-        random(Long.MIN_VALUE, Long.MAX_VALUE);
+        isIn &= random(int.max - 1, int.max) >= int.max - 1;
+        isIn &= random(long.max - 1, long.max) >= long.max - 1;
+        random(long.min, long.max);
         isIn &= ThreadLocalRandom.current().nextInt(3) < 3;
     }
     check("whole range", hasNegative && hasPositive);
@@ -46,7 +46,7 @@ void main() {
     check("array", pick == 4 || pick == 5);
 
     // Threads do not repeat each other's numbers.
-    List<long> many = multithread(20_000, i -> random(0L, Long.MAX_VALUE));
+    List<long> many = multithread(20_000, i -> random(0L, long.max));
     check("threads", new HashSet<long>(many).size() == 20_000);
 
     // A variable may have the same name.

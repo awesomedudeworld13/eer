@@ -5,5 +5,5 @@ void main() {
     double[] a = input();
     double power = sum(a.map(x -> x * x)) / n;
     double factor = power == 0 ? 0 : sqrt(wish / power);
-    print(String.join(" ", a.map(x -> x * factor)));
+    print(a.map(x -> x * factor).join(" "));
 }

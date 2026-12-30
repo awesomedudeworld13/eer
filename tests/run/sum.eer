@@ -27,8 +27,8 @@ void main() {
     print(wide, mean);
 
     // Only the result has to fit. A `bigint` always does.
-    long[] longs = {Long.MAX_VALUE, Long.MAX_VALUE, 5};
-    print(sum(new long[] {Long.MAX_VALUE, 5, -5}), sum(new long[] {Long.MIN_VALUE, -1, 1}));
+    long[] longs = {long.max, long.max, 5};
+    print(sum(new long[] {long.max, 5, -5}), sum(new long[] {long.min, -1, 1}));
     try { print(sum(longs)); } catch (ArithmeticException e) { print(e.getMessage()); }
     bigint exact = sum(longs), more = sum(longs) + 1, least = sum(longs, x -> -x);
     show(exact);

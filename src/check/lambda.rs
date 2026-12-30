@@ -218,7 +218,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a type is a `Comparator` in code that is not Java's.
-    fn is_comparator(&self, ty: Ty) -> bool {
+    pub(crate) fn is_comparator(&self, ty: Ty) -> bool {
         let class = self.types.class_of(ty).map(|c| self.class(c).template);
         class.is_some() && class == self.special.comparator && !self.files[self.env.file].is_java
     }

@@ -44,14 +44,14 @@ void main() {
     int[] a = {3, 1, 2};
     double[] halves = a.map(x -> x / 2.0);
     print(halves, a.filter(x -> x > 1));                    // [1.5, 0.5, 1.0] [3, 2]
-    print(String.join(" ", a.map(x -> x * x)));             // 9 1 4
+    print(a.map(x -> x * x).join(" "));             // 9 1 4
     var list = a.toList();                                  // an ArrayList, which can grow
     list.add(9);
     print(list);                                            // [3, 1, 2, 9]
 }
 ```
 
-`String.join` and `join` take lists and arrays of anything, not only of text.
+`join` takes lists and arrays of anything, not only of text.
 
 A loop can have two variables. For a map they are the key and the value, for everything else the position and the value:
 
@@ -188,6 +188,7 @@ void main() {
 | `Collections.sort(x)`, `Arrays.sort(x)` | `sort(x)`, `sort(x, from, to)`, `sort(x, p -> p.age)` |
 | `Collections.reverse(x)`, `rotate`, `shuffle`, `swap` | `reverse(x)`, `rotate(x, 2)`, `shuffle(x)`, `swap(x, i, j)` |
 | `Collections.reverseOrder()` | `descending()`, `descending(p -> p.age)` |
+| `Comparator.comparing(Person::age).thenComparing(Person::name)` | `by(p -> p.age).then(p -> p.name)` |
 | `Collections.max(x)`, `frequency(x, v)`, `replaceAll(x, a, b)` | `max(x)`, `count(x, v)`, `replace(x, a, b)` |
 | `Collections.nCopies(3, v)` | `copies(v, 3)`, a list that can change |
 | `Collections.unmodifiableList(x)`, `synchronizedMap(x)` | `readOnly(x)`, `threadSafe(x)` |
@@ -204,7 +205,7 @@ void main() {
     int[] numbers = {1, 2, 3};
     var total = sum(numbers);                       // a long
     int small = sum(numbers);                       // an int; an ArithmeticException if it does not fit
-    long[] large = {Long.MAX_VALUE, 1};
+    long[] large = {long.max, 1};
     bigint exact = sum(large);                      // always right; as a long, this one would be an error
     print(total, small, exact);                     // 6 6 9223372036854775808
 }
@@ -212,6 +213,6 @@ void main() {
 
 The `sum()` of a stream goes past the largest number without a word, as in Java.
 
-`map` and `filter` give a new list. For longer chains, `stream()` is there as in Java. Everything in `Math` can be called without `Math.` in front.
+`map` and `filter` give a new list. For longer chains, `stream()` is there as in Java.
 
 A function of your own with the same name always comes first. In `.java` files, sorting and counting follow Java's rules.

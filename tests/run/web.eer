@@ -1,6 +1,6 @@
 // `fetch`, with the server in tests/support/server.rs.
 
-String server = System.getenv("EER_TEST_SERVER");
+String server = env("EER_TEST_SERVER");
 
 record Player(String name, int score = 1) {}
 

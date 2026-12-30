@@ -9,12 +9,12 @@ double simple(Matrix known, double[] y, double[] row, int k) {
         for (int i = 0; i < row.length; i++) sum += (row[i] - known[r, i]) * (row[i] - known[r, i]);
         squares[r] = sum;
     }
-    int[] nearest = IntStream.range(0, known.rows).boxed().sorted((a, b) -> Double.compare(squares[a], squares[b])).limit(k).mapToInt(r -> r).toArray();
+    int[] nearest = IntStream.range(0, known.rows).boxed().sorted((a, b) -> compare(squares[a], squares[b])).limit(k).mapToInt(r -> r).toArray();
     double all = 0, sum = 0;
     boolean isExact = squares[nearest[0]] == 0;
     double[] weights = new double[k];
     for (int i = 0; i < k; i++) {
-        double d = Math.sqrt(squares[nearest[i]]);
+        double d = sqrt(squares[nearest[i]]);
         weights[i] = isExact ? (d == 0 ? 1 : 0) : 1 / d;
         all += weights[i];
     }
@@ -24,13 +24,13 @@ double simple(Matrix known, double[] y, double[] row, int k) {
 
 int differences(Matrix known, Matrix asked, int k) {
     double[] y = new double[known.rows];
-    for (int i = 0; i < y.length; i++) y[i] = Math.sin(i);
+    for (int i = 0; i < y.length; i++) y[i] = sin(i);
     var model = new KNearest(k = k, weighted = true);
     model.fit(new Dataset(known, y));
     double[] found = model.predict(asked);
     int count = 0;
     for (int i = 0; i < found.length; i++) {
-        if (Double.doubleToLongBits(found[i]) != Double.doubleToLongBits(simple(known, y, asked.row(i), k))) count++;
+        if (found[i].doubleToLongBits() != (simple(known, y, asked.row(i), k)).doubleToLongBits()) count++;
     }
     return count;
 }
@@ -45,8 +45,8 @@ void main() {
     kinds["very close"] = (r, c) -> 1 + 1e-9 * random.nextInt(50);
     kinds["huge"] = (r, c) -> 1e30 * random.nextGaussian();
     kinds["tiny"] = (r, c) -> 1e-30 * random.nextGaussian();
-    kinds["both"] = (r, c) -> Math.pow(10, random.nextInt(60) - 30) * random.nextGaussian();
-    kinds["both by row"] = (r, c) -> Math.pow(10, r % 40 - 20) * random.nextGaussian();
+    kinds["both"] = (r, c) -> pow(10, random.nextInt(60) - 30) * random.nextGaussian();
+    kinds["both by row"] = (r, c) -> pow(10, r % 40 - 20) * random.nextGaussian();
     kinds["opposite"] = (r, c) -> (r % 2 == 0 ? 5e11 : -5e11) + random.nextInt(9);
     for (var kind : kinds.entrySet()) {
         int wrong = 0;

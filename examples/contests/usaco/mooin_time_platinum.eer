@@ -41,14 +41,14 @@ Part solve(int from, int to) {
     for (int i = 0; i < l; i++)
         for (int j = 0; j < l && i + j <= n; j++) {
             var best = new long[(n - i - j) / l + 1];
-            fill(best, Long.MAX_VALUE);
+            fill(best, long.max);
             // A moo can begin `cut` characters before the middle.
             for (int cut = 0; cut < l; cut++) {
                 int rest = cut == 0 ? 0 : l - cut;
                 auto a = left.best[i][cut], b = right.best[rest][j];
                 if (a != null && b != null) add(best, a, b, min(cut, 1), cut == 0 ? 0 : moo(middle - cut));
             }
-            if (best[0] == Long.MAX_VALUE) best[0] = 0;      // too short for the parts
+            if (best[0] == long.max) best[0] = 0;      // too short for the parts
             part.best[i][j] = best;
         }
     return part;

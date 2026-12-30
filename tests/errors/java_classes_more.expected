@@ -1,0 +1,64 @@
+error: `String.format` only exists in Java's code
+ --> tests/errors/java_classes_more.eer:5:11
+  |
+5 |     print(String.format("%d", 3), String.valueOf(3), String.join(", ", List.of("a")));
+  |           ^^^^^^^^^^^^^
+  = help: write `format("%.2f", x)`
+
+error: `String.valueOf` only exists in Java's code
+ --> tests/errors/java_classes_more.eer:5:35
+  |
+5 |     print(String.format("%d", 3), String.valueOf(3), String.join(", ", List.of("a")));
+  |                                   ^^^^^^^^^^^^^^
+  = help: write `"" + x`, or `new String(chars)` for an array of characters
+
+error: `String.join` only exists in Java's code
+ --> tests/errors/java_classes_more.eer:5:54
+  |
+5 |     print(String.format("%d", 3), String.valueOf(3), String.join(", ", List.of("a")));
+  |                                                      ^^^^^^^^^^^
+  = help: write `join(items, ", ")` or `items.join(", ")`
+
+error: `Objects.equals` only exists in Java's code
+ --> tests/errors/java_classes_more.eer:6:11
+  |
+6 |     print(Objects.equals("a", null), Objects.requireNonNull("a"), Objects.hash(1, 2));
+  |           ^^^^^^^^^^^^^^
+  = help: write `equal(a, b)`, which also works for `null` and arrays
+
+error: `Objects.requireNonNull` only exists in Java's code
+ --> tests/errors/java_classes_more.eer:6:38
+  |
+6 |     print(Objects.equals("a", null), Objects.requireNonNull("a"), Objects.hash(1, 2));
+  |                                      ^^^^^^^^^^^^^^^^^^^^^^
+  = help: leave it out: using `null` is an error anyway, which says what was null
+
+error: `Objects.hash` only exists in Java's code
+ --> tests/errors/java_classes_more.eer:6:67
+  |
+6 |     print(Objects.equals("a", null), Objects.requireNonNull("a"), Objects.hash(1, 2));
+  |                                                                   ^^^^^^^^^^^^
+  = help: write `hash(a, b)`, which also works for `null` and arrays
+
+error: `Comparator.comparing` only exists in Java's code
+ --> tests/errors/java_classes_more.eer:8:17
+  |
+8 |     people.sort(Comparator.comparing((Person p) -> p.name));
+  |                 ^^^^^^^^^^^^^^^^^^^^
+  = help: write `sort(people, p -> p.age)`, or `by(p -> p.age).then(p -> p.name)` for several keys
+
+error: `Integer::sum` only exists in Java's code
+  --> tests/errors/java_classes_more.eer:10:26
+   |
+10 |     counts.merge("a", 1, Integer::sum);
+   |                          ^^^^^^^^^^^^
+   = help: use a lambda: write `a + b`
+
+error: `Math::sqrt` only exists in Java's code
+  --> tests/errors/java_classes_more.eer:11:39
+   |
+11 |     var roots = List.of(1.0, 4.0).map(Math::sqrt);
+   |                                       ^^^^^^^^^^
+   = help: use a lambda: write `sqrt(...)`
+
+9 errors

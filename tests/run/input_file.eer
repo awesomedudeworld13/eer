@@ -1,6 +1,6 @@
 // `input()` can read from a file instead of the keyboard, and go back.
 void main() {
-    String dir = System.getProperty("java.io.tmpdir") + "/eer-input-" + System.nanoTime();
+    String dir = property("java.io.tmpdir") + "/eer-input-" + nanos();
     writeFile(dir + "-a", "\uFEFF3 numbers\r\n10 20\t30\n\n  -7 ünï　wörd 2.5\n1, 2,3\n1.5 2\nlast 😀 line");
     writeFile(dir + "-b", "5\n4 four\n9999999999 -9223372036854775808\n1 2\n1 2 x");
 

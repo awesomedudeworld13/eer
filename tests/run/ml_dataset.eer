@@ -9,7 +9,7 @@ class DatasetTest {
         matching();
         folds();
         search();
-        System.out.println(checks + " checks passed");
+        print(checks + " checks passed");
     }
 
     static void reading() {
@@ -61,7 +61,7 @@ class DatasetTest {
         expectError(() -> wrong.fit(numbers(10).withClasses()), "unknown objective \"squarred\"");
         XGBoost spoiled = new XGBoost();
         spoiled.baseScore = 0;
-        spoiled.loss = (y, p) -> Math.sqrt(p - y);
+        spoiled.loss = (y, p) -> sqrt(p - y);
         expectError(() -> spoiled.fit(numbers(10)), "in round 0, the loss of row 0 (y = 0.0, p = 0.0) "
                 + "has the derivatives Infinity and 1.0");
         NeuralNet wild = new NeuralNet();
@@ -107,7 +107,7 @@ class DatasetTest {
         double[] last = new double[1];
         boost.onRound = (round, trainError, validError) -> last[0] = validError - trainError;
         boost.fit(train);
-        expect(Math.abs(last[0]) < 0.05, true);       // the validation rows are also in the training data
+        expect(abs(last[0]) < 0.05, true);       // the validation rows are also in the training data
     }
 
     /** Rows with the features a = 0, 1, 2... and b = a * a, and the target a % 3. */
@@ -199,7 +199,7 @@ class DatasetTest {
 
     static void expect(Object got, Object wanted) {
         checks++;
-        if (!String.valueOf(got).equals(String.valueOf(wanted))) {
+        if ("" + got != "" + wanted) {
             throw new AssertionError("got " + got + " instead of " + wanted);
         }
     }

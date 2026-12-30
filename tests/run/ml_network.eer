@@ -12,10 +12,10 @@ class NetTest {
             check(new Activation(names[i]), new SoftmaxLoss(4), 4);
             check(new Activation(names[i]), new PoissonLoss(), 9);
         }
-        (Dual) -> Dual swish = x -> x / (1 + Math.exp(-x));
+        (Dual) -> Dual swish = x -> x / (1 + exp(-x));
         check(new Activation(swish), new SquaredLoss(), 0);
-        check(new Activation(swish), new FormulaLoss((y, p) -> Math.log(Math.cosh(p - y)), false), 0);
-        System.out.println(checks + " weights checked, the largest difference is " + worst);
+        check(new Activation(swish), new FormulaLoss((y, p) -> log(cosh(p - y)), false), 0);
+        print(checks + " weights checked, the largest difference is " + worst);
     }
 
     /** Two layers; the loss is the one of all rows plus the penalty l2 / 2 * w * w. */
@@ -83,8 +83,8 @@ class NetTest {
 
     static void expect(double got, double wanted) {
         checks++;
-        double error = Math.abs(got - wanted) / Math.max(1, Math.abs(wanted));
-        worst = Math.max(worst, error);
+        double error = abs(got - wanted) / max(1, abs(wanted));
+        worst = max(worst, error);
         if (!(error < 1e-7)) throw new AssertionError("the gradient is " + got + " instead of " + wanted);
     }
 }

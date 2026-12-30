@@ -82,7 +82,7 @@ If a class has a parent or an interface from your program, its name is written, 
 
 ```java
 interface Shape { double area(); }
-record Circle(double r) implements Shape { double area() -> Math.PI * r * r; }
+record Circle(double r) implements Shape { double area() -> PI * r * r; }
 record Square(double side) implements Shape { double area() -> side * side; }
 
 void main() {

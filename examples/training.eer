@@ -8,7 +8,7 @@ Dataset ring(int rows) {
     for (int i = 0; i < rows; i++) {
         x[i, 0] = rng.nextGaussian();
         x[i, 1] = rng.nextGaussian();
-        double radius = Math.hypot(x[i, 0], x[i, 1]) + 0.1 * rng.nextGaussian();
+        double radius = hypot(x[i, 0], x[i, 1]) + 0.1 * rng.nextGaussian();
         y[i] = radius > 0.8 && radius < 1.6 ? 1 : 0;
     }
     return new Dataset(x, y, classes = 2);
@@ -31,7 +31,7 @@ void main() {
         new NeuralNet(hidden = {16, 16}, epochs = 60, learningRate = 0.01));
     for (var model : models) {
         model.fit(data.train);
-        System.out.printf("%-20s %.3f%n", model.getClass().getSimpleName(), model.score(data.test));
+        printf("%-20s %.3f%n", model.getClass().getSimpleName(), model.score(data.test));
     }
 
     // Every part of the training can be a lambda. The gradients of the loss come by themselves.
@@ -39,11 +39,11 @@ void main() {
         rounds = 60,
         maxDepth = 4,
         validation = data.test,
-        learningRate = round -> 0.3 * Math.pow(0.98, round),
-        loss = (y, p) -> Math.log(1 + Math.exp(p)) - y * p,
-        weight = row -> Math.abs(row[0]) < 2 ? 1.0 : 0.5,
+        learningRate = round -> 0.3 * pow(0.98, round),
+        loss = (y, p) -> log(1 + exp(p)) - y * p,
+        weight = row -> abs(row[0]) < 2 ? 1.0 : 0.5,
         onRound = (round, train, valid) -> {
-            if (round % 20 == 0) print("round", round, "train", Math.round(train * 1000) / 1000.0);
+            if (round % 20 == 0) print("round", round, "train", round(train * 1000) / 1000.0);
         },
         stopWhen = (round, train, valid) -> valid < 0.1);
     precise.fit(data.train);

@@ -44,7 +44,7 @@ Dataset data(int rows, long seed, int classes) {
     Matrix x = points(rows, seed);
     double[] y = new double[rows];
     for (int r = 0; r < rows; r++) {
-        double v = x.get(r, 0) * 2 + x.get(r, 1) * x.get(r, 2) - Math.abs(x.get(r, 3));
+        double v = x.get(r, 0) * 2 + x.get(r, 1) * x.get(r, 2) - abs(x.get(r, 3));
         y[r] = classes == 0 ? v : classes == 2 ? (v > 0 ? 1 : 0) : v > 3 ? 2 : v > -3 ? 1 : 0;
     }
     Dataset data = new Dataset(x, y, classes);
@@ -90,17 +90,17 @@ void main() {
         check(new XGBoost(rounds = 5, objective = name), numbers);
     }
     Dataset counts = new Dataset(numbers.x, numbers.x.column(0).clone(), 0);
-    for (double& y : counts.y) y = Math.floor(Math.abs(y));
+    for (double& y : counts.y) y = floor(abs(y));
     check(new XGBoost(rounds = 5, objective = "poisson"), counts);
     check(new GradientBoost(rounds = 5, objective = "poisson"), counts);
 
     print("--- lambdas");
     check(new XGBoost(rounds = 5, loss = (y, p) -> (y - p) * (y - p)), numbers);
-    check(new XGBoost(rounds = 5, loss = (y, p) -> Math.log(1 + Math.exp(-p)) + (1 - y) * p), two);
+    check(new XGBoost(rounds = 5, loss = (y, p) -> log(1 + exp(-p)) + (1 - y) * p), two);
     check(new GradientBoost(rounds = 5, gradient = (y, p) -> p - y), numbers);
-    check(new KNearest(distance = (a, b) -> Math.abs(a[0] - b[0])), numbers, () -> new KNearest(distance = (a, b) -> Math.abs(a[0] - b[0])));
-    check(new NeuralNet(hidden = {4}, epochs = 3, activation = x -> x / (1 + Math.abs(x))), two,
-            () -> new NeuralNet(activation = x -> x / (1 + Math.abs(x))));
+    check(new KNearest(distance = (a, b) -> abs(a[0] - b[0])), numbers, () -> new KNearest(distance = (a, b) -> abs(a[0] - b[0])));
+    check(new NeuralNet(hidden = {4}, epochs = 3, activation = x -> x / (1 + abs(x))), two,
+            () -> new NeuralNet(activation = x -> x / (1 + abs(x))));
     fails(() -> { Model m = loadModel(folder + "/m.bin"); });
     MyForest mine = new MyForest(trees = 3, bonus = 100);
     check(mine, numbers, () -> new MyForest());
@@ -149,7 +149,7 @@ void main() {
     print(lowest.trees);
     print(bestModel(test, weak, strong) == strong, bestModel(m -> -m.score(test), weak, strong) == weak);
 
-    KNearest far = new KNearest(distance = (a, b) -> Math.abs(a[1] - b[1])), near = new KNearest();
+    KNearest far = new KNearest(distance = (a, b) -> abs(a[1] - b[1])), near = new KNearest();
     far.fit(two);
     near.fit(two);
     expModel(near, name = folder + "/near");

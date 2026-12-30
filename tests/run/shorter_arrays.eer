@@ -29,7 +29,7 @@ void main() {
     print(list, a, sum(a.map(x -> x * x)));
     Dog[] dogs = {new Dog("Rex", 3), new Dog("Bo", 5)};
     dogs.forEach(d -> print(d.name()));
-    print(dogs.map(d -> d.age()), String.join("+", dogs.map(d -> d.name())), dogs.filter(d -> d.age() > 4));
+    print(dogs.map(d -> d.age()), join(dogs.map(d -> d.name()), "+"), dogs.filter(d -> d.age() > 4));
     String[] none = {null, "x"};
     print(none.map(t -> t == null ? 0 : t.length()));
 
@@ -83,6 +83,6 @@ void assignments() {
     print(fib(60), x, i, list, s, c, m, n);
     (int) -> void put = k -> list[k] = 0;
     put(2);
-    printf("%s %.2f %s%n", list, 2.5, String.join(" ", list));
+    printf("%s %.2f %s%n", list, 2.5, list.join(" "));
     printf("done\n");
 }

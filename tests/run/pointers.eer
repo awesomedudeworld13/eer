@@ -3,7 +3,7 @@
 struct Point {
     double x, y;
     void move(double by) { x += by; }
-    double length() { return Math.sqrt(x * x + y * y); }
+    double length() { return sqrt(x * x + y * y); }
     unsafe Point* self() { return &this; }
 }
 
@@ -135,7 +135,7 @@ unsafe int* p(Item item) { return &item.id; }
 
 unsafe void casts() {
     float f = 1.0f;
-    print(Integer.toHexString(*(int*) &f));
+    print((*(int*) &f).toHexString());
     *(int*) &f = 0x40490fdb;
     print(f);
     int[] numbers = { 0x01020304, -1 };
@@ -148,7 +148,7 @@ unsafe void casts() {
     ulong address = (ulong) v;
     print(*(short*) address, *(ushort*) (address + 2));
     long high = (long) (byte*) 0xFE20_0000, all = (long) (void*) -1;
-    print(Long.toHexString(high), all);
+    print(high.toHexString(), all);
 
     // The bytes of a struct in a buffer that has nothing to do with it.
     ubyte[] buffer = new ubyte[32];
@@ -241,7 +241,7 @@ class Table<T> {
     int size;
     void add(T item) { items[size++] = item; }
     int indexOf(T item) {
-        for (int i = 0; i < size; i++) if (Objects.equals(items[i], item)) return i;
+        for (int i = 0; i < size; i++) if (equal(items[i], item)) return i;
         return -1;
     }
     Nullable<T> last() { return size == 0 ? null : items[size - 1]; }

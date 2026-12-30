@@ -13,9 +13,9 @@ class Tree {
         int n = ways.size();
         distance = new long[n];
         parent = new int[n];
-        fill(distance, Long.MAX_VALUE);
+        fill(distance, long.max);
         distance[0] = 0;
-        var next = new PriorityQueue<Step>((a, b) -> Long.compare(a.distance(), b.distance()));
+        var next = new PriorityQueue<Step>((a, b) -> compare(a.distance(), b.distance()));
         next.add(new Step(0, 0));
         while (!next.isEmpty()) {
             var step = next.poll();
@@ -100,5 +100,5 @@ void main() {
         if (shortcuts == 0 && sets.contains(all - before + code[0])) starts.add(i + 1);
     }, i -> change(i, false));
     print(starts.size());
-    print(String.join(" ", starts));
+    print(starts.join(" "));
 }

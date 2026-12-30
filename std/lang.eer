@@ -1322,6 +1322,8 @@ final class Integer extends Number implements Comparable<Integer> {
     static Integer valueOf(int value) { return value; }
     static Integer valueOf(String text) { return parseInt(text); }
     static Integer valueOf(String text, int base) { return parseInt(text, base); }
+    /// The number that a text says in another base than 10: `int.parse("ff", 16)`.
+    static int parse(String text, int base) { return parseInt(text, base); }
     static int parseInt(String text) { return parseInt(text, 10); }
     static int parseInt(String text, int base) { return (int) Long.parse(text, base, MIN_VALUE, MAX_VALUE); }
     static int parseInt(CharSequence text, int from, int to, int base) {
@@ -1393,6 +1395,8 @@ final class Long extends Number implements Comparable<Long> {
     static Long valueOf(long value) { return value; }
     static Long valueOf(String text) { return parseLong(text); }
     static Long valueOf(String text, int base) { return parseLong(text, base); }
+    /// The number that a text says in another base than 10: `long.parse("ff", 16)`.
+    static long parse(String text, int base) { return parseLong(text, base); }
     static long parseLong(String text) { return parse(text, 10, MIN_VALUE, MAX_VALUE); }
     static long parseLong(String text, int base) { return parse(text, base, MIN_VALUE, MAX_VALUE); }
     static long parseLong(CharSequence text, int from, int to, int base) {

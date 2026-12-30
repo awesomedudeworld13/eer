@@ -48,8 +48,8 @@ void main() {
 
     BiFunction<Integer, Integer, Integer> sum = (a, b) -> a + b;
     print(sum.andThen(x -> "=" + x).apply(2, 3));
-    BinaryOperator<Integer> larger = BinaryOperator.maxBy(Comparator.naturalOrder());
-    BinaryOperator<String> shorter = BinaryOperator.minBy(Comparator.comparing(String::length));
+    BinaryOperator<Integer> larger = BinaryOperator.maxBy(ascending());
+    BinaryOperator<String> shorter = BinaryOperator.minBy(by(String::length));
     print(larger.apply(3, 9), shorter.apply("abc", "de"));
     BiPredicate<String, Integer> has = (s, n) -> s.length() == n;
     print(has.negate().test("abc", 3), has.and((s, n) -> n > 2).test("abc", 3));
@@ -65,9 +65,9 @@ void main() {
     IntUnaryOperator inc = x -> x + 1;
     print(inc.andThen(x -> x * 2).applyAsInt(3), inc.compose(x -> x * 2).applyAsInt(3));
     DoubleUnaryOperator half = x -> x / 2;
-    print(half.andThen(Math::sqrt).applyAsDouble(18.0), DoubleUnaryOperator.identity().applyAsDouble(2.5));
+    print(half.andThen(x -> sqrt(x)).applyAsDouble(18.0), DoubleUnaryOperator.identity().applyAsDouble(2.5));
     ToIntFunction<String> size = String::length;
-    IntBinaryOperator most = Math::max;
+    IntBinaryOperator most = (a, b) -> max(a, b);
     print(size.applyAsInt("four"), most.applyAsInt(3, 8));
     Supplier<Person> make = () -> new Person("Eve", 1);
     print(make.get());
@@ -75,16 +75,16 @@ void main() {
     print(yes.getAsBoolean());
 
     Person[] people = {new Person("Bob", 30), new Person("Al", 25), new Person("Cid", 30), new Person("Al", 20)};
-    show(people, Comparator.comparing(Person::getName));
-    show(people, Comparator.comparing(Person::getName).thenComparing(Person::getAge));
-    show(people, Comparator.comparingInt(Person::getAge).reversed().thenComparing(Person::getName));
-    show(people, Comparator.comparing(Person::getAge, Comparator.reverseOrder()).thenComparing(p -> p.name));
-    show(people, Comparator.comparingDouble(Person::height).thenComparing(Person::getName, Comparator.reverseOrder()));
-    show(people, Comparator.comparing((Person p) -> p.age).thenComparing(Comparator.comparing(p -> p.name)));
+    show(people, by(Person::getName));
+    show(people, by(Person::getName).then(Person::getAge));
+    show(people, by(Person::getAge).reversed().then(Person::getName));
+    show(people, by(Person::getAge, descending()).then(p -> p.name));
+    show(people, by(Person::height).then(Person::getName, descending()));
+    show(people, by((Person p) -> p.age).then(by(p -> p.name)));
     String[] words = {"pear", null, "fig", "apple"};
-    sort(words, Comparator.nullsFirst(Comparator.naturalOrder()));
+    sort(words, nullsFirst(ascending()));
     print(words);
-    sort(words, Comparator.nullsLast(Comparator.comparing(String::length)));
+    sort(words, nullsLast(by(String::length)));
     print(words);
     print(map(people, Person::getName, String[]::new));
     print(map(people, p -> p.age * 2, Integer[]::new));

@@ -128,7 +128,18 @@ impl<'a> Checker<'a> {
                 return self.call_value(f, args, want, span);
             }
         }
-        let methods = self.find_callable(name, at);
+        let mut methods = self.find_callable(name, at);
+        // In a class with its own `max()`, `max(a, b)` is still the one that everybody has.
+        if !methods.found.is_empty() && !self.files[self.env.file].is_java && self.env.file != STD {
+            let all = self.global_functions(name);
+            let call = Call { name, at, explicit, args, want, span };
+            if !all.is_empty()
+                && self.quietly(|c| c.call_method(&methods.found, methods.object.clone(), None, call)).is_none()
+                && self.quietly(|c| c.call_method(&all, None, None, call)).is_some()
+            {
+                methods.found = Vec::new();
+            }
+        }
         if !methods.found.is_empty() {
             let call = Call { name, at, explicit, args, want, span };
             return self.call_method(&methods.found, methods.object, None, call);
@@ -253,10 +264,22 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         }
         let call = Call { name, at, explicit, args, want, span };
+        // In `by(p -> p.age).then(p -> p.name)`, what is wanted in the end tells what `p` is.
+        let is_order = matches!(name.as_str(), "then" | "thenComparing" | "reversed");
+        if let Some(want) = want.filter(|w| is_order && matches!(base.kind, Ast::Call { .. }) && self.is_comparator(*w)) {
+            let object = self.expr(base, Some(want));
+            if object.ty.is_error() {
+                self.check_anyway(args);
+                return Expr::error(span);
+            }
+            return self.call_on(object, call);
+        }
         match self.base(base) {
             Base::Error => {
+                // Even without a type for `p`, it is clear that this is an order.
+                let failed = self.failed.filter(|c| is_order && self.is_comparator(self.class(*c).ty));
                 self.check_anyway(args);
-                self.failed = None;
+                self.failed = failed;
                 Expr::error(span)
             }
             Base::Class(c) => {
@@ -323,7 +346,23 @@ impl<'a> Checker<'a> {
             self.error(at, format!("`{shown}` has no methods"));
             return Expr::error(span);
         };
-        let found = self.methods_named(c, name);
+        let mut found = self.methods_named(c, name);
+        // `c.isDigit()` and `n.toString(2)`, which are `Character.isDigit(c)` and so on in Java.
+        if self.wrapped(c).is_some() && !self.files[self.env.file].is_java && self.env.file != STD {
+            let (all, own): (Vec<_>, Vec<_>) = found.iter().partition(|m| self.template(**m).is_static);
+            let fits = |s: &mut Self| {
+                let object = object.clone();
+                s.quietly(|s| s.call_method(&own, Some(object), None, call)).is_some()
+            };
+            if !all.is_empty() && (own.is_empty() || !fits(self)) {
+                return self.with_hidden(object, |s, object| {
+                    let first = Arg { name: None, value: object };
+                    let args: Vec<Arg> = std::iter::once(first).chain(args.iter().cloned()).collect();
+                    s.call_method(&all, None, None, Call { args: &args, ..call })
+                });
+            }
+            found = own;
+        }
         // `list.sort()`, for which Java wants `null` as the order.
         let needs_more = name.as_str() == "sort" && args.is_empty() && !found.iter().any(|m| self.takes(*m, 0));
         if found.is_empty() || needs_more {
@@ -1996,6 +2035,7 @@ impl<'a> Checker<'a> {
 }
 
 /// The parts of a call that do not depend on what is called.
+#[derive(Clone, Copy)]
 pub(crate) struct Call<'c> {
     pub name: Sym,
     pub at: Span,

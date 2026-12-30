@@ -11,11 +11,11 @@ void main() {
             int[] x = slice(w, 2, 8).map(t -> t.toInt());
             students.add(new Student(w[0], w[1], x[0], x[1], x[2], x[3], x[4], x[5]));
         }
-        sort(students, Comparator.comparing((Student s) -> -(double) s.came() / s.classes())
-            .thenComparing(s -> s.e1() - s.e3())
-            .thenComparing(s -> -s.quizzes())
-            .thenComparing(s -> s.last())
-            .thenComparing(s -> s.first()));
+        sort(students, by((Student s) -> -(double) s.came() / s.classes())
+            .then(s -> s.e1() - s.e3())
+            .then(s -> -s.quizzes())
+            .then(s -> s.last())
+            .then(s -> s.first()));
         for (auto s : students) printf("%s %s %.2f\n", s.first(), s.last(), (s.e1() + s.e2() + s.e3()) / 3.0);
         print("*".repeat(10));
     }

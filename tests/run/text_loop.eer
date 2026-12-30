@@ -8,7 +8,7 @@ void main() {
     print();
     for (char c : "") print("never");
     string built = "abc";
-    for (char c : built) built += Character.toUpperCase(c);     // goes through the old text
+    for (char c : built) built += char.toUpperCase(c);     // goes through the old text
     print(built);
     outer:
     for (char a : "xyz") for (char b : "yz") { if (a == b) break outer; print(a, b); }

@@ -1,0 +1,24 @@
+2147483647 -2147483648 9223372036854775807 -9223372036854775808 127 -128
+1.7976931348623157E308 -1.7976931348623157E308 Infinity -Infinity NaN
+3 2147483647 2147483648 found
+the largest
+3.141592653589793 2.718281828459045
+5
+1010 a 2 10 1 11111111 true
+4 X true 7 false
+111 5 255 12 3
+false true true true
+true false 3968
+true
+[0, 0, 2, 3, 4, 0] [1, 1, 2, 3]
+true true null true true
+[Cy, Al, Bo]
+[Bo, Al, Cy]
+[Al, Bo, Cy] Person[name=Bo, age=30]
+-1
+Cy Al Bo 
+[a, b, aaa, ccc] [b, a, null]
+[null, a, b]
+8.0 20.0
+--- stderr
+not in the output

@@ -110,7 +110,7 @@ const CODE_WORDS: &str = "break case catch continue do else false final finally 
     switch this throw true try unsafe while";
 
 /// Classes and methods of the standard library that only it uses.
-const INTERNAL: &str = "AbstractEntry ActionTask Activation AnyFuture AnyTree Arrays ArraySource BackWalk BadRequest Bins Both \
+const INTERNAL: &str = "Math Objects StrictMath System AbstractEntry ActionTask Activation AnyFuture AnyTree Arrays ArraySource BackWalk BadRequest Bins Both \
     CartModel ClassStats Clocks Codes Collections CollectionSource Connection CopyWalk CsvReader Disk DistinctSource DoubleTotals Gathered IntTotals LongTotals \
     Division DropWhileSource Eigen Failure FilterSource FixedCollection FixedEntry FixedList FixedMap FixedSet \
     FixedWalk FlatSource Fn0 Fn1 Fn2 Fn3 FormulaLoss Globals GradientStats HalfRows Holder HttpText Inspector input InputBytes IteratorSource JoinSource \
@@ -290,6 +290,15 @@ impl<'a> Checker<'a> {
 
     /// `sort` and other functions that can stand after a list or an array.
     fn suggest_after_dot(&mut self, c: ClassId) {
+        if let Some(ty) = self.wrapped(c) {
+            // `c.isDigit()` calls a function of the class behind `char`.
+            for m in self.members(c).methods.clone() {
+                let is_open = self.template(m).is_static && self.template(m).ast.mods.vis != Visibility::Private;
+                if is_open && self.signature(m).params.first() == Some(&ty) {
+                    self.suggest_function(m, "method", 1);
+                }
+            }
+        }
         let is_array = self.types.elem(self.class(c).ty).is_some();
         for name in super::call::AFTER_DOT.iter().map(|n| Sym::new(n)) {
             if !self.may_stand_after(c, name) || (name.as_str() != "sort" && !self.methods_named(c, name).is_empty()) {
@@ -496,9 +505,28 @@ impl<'a> Checker<'a> {
         if !self.suggests() {
             return;
         }
+        let text = self.sources.text_of(base.span).to_string();
         let base = self.base(base);
         match base {
             access::Base::Error => {}
+            access::Base::Class(c) if self.wrapped(c).is_some_and(|ty| text == self.show(ty)) => {
+                self.start_members(c);
+                let ty = self.wrapped(c).unwrap();
+                let names: &[&str] = match ty {
+                    Ty::BOOL => &[],
+                    Ty::DOUBLE | Ty::FLOAT => &["max", "min", "infinity", "nan"],
+                    _ => &["max", "min"],
+                };
+                for name in names {
+                    self.suggest_variable(name, "constant", ty, String::new(), 0);
+                }
+                for m in self.members(c).methods.clone() {
+                    let is_open = self.template(m).is_static && self.template(m).ast.mods.vis != Visibility::Private;
+                    if is_open && self.signature(m).params.first() != Some(&ty) {
+                        self.suggest_function(m, "method", 1);
+                    }
+                }
+            }
             access::Base::Class(c) => {
                 self.start_members(c);
                 self.suggest_members(c, false, true, 1);

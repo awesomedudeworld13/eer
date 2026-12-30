@@ -194,12 +194,12 @@ void like() {
     print(s, s == "hello world", "hello world" == s, s != "x", s == s + "", s.compareTo("i") < 0);
     String nothing = null;
     print(s == nothing, s != nothing, s.hashCode() == "hello world".hashCode(), "é1".hashCode() == new string("é1").hashCode());
-    print(kind(s), kind("x"), kind(1), size(s), Integer.parseInt(new string("42")) + 1);
+    print(kind(s), kind("x"), kind(1), size(s), (new string("42")).toInt() + 1);
     switch (s) { case "hello world" -> print("yes"); default -> print("no"); }
     int n = 0;
     for (char c : s.toCharArray()) if (c == 'l') n++;
     for (int i = 0; i < s.length(); i++) if (s[i] == 'o') s[i] = '0';
-    print(n, s, String.format("%s|%5s", s, new string("ab")), new string('-', 5));
+    print(n, s, format("%s|%5s", s, new string("ab")), new string('-', 5));
     string a = "x";
     boolean same = a == (a += "y");
     print(same, a);

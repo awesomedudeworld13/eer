@@ -37,9 +37,9 @@ void main() {
             groups.add(group);
         }
         for (int i = 0; i < n; i++) if (found[i] == 0) visit(i);
-        var texts = groups.map(g -> new Pair(g.size(), "{" + String.join(", ", g) + "}"));
-        sort(texts, Comparator.comparing((Pair p) -> -p.size()).thenComparing(p -> p.text()));
-        print(String.join(", ", texts.map(p -> p.text())));
+        var texts = groups.map(g -> new Pair(g.size(), "{" + g.join(", ") + "}"));
+        sort(texts, by((Pair p) -> -p.size()).then(p -> p.text()));
+        print(join(texts.map(p -> p.text()), ", "));
     }
 }
 record Pair(int size, String text) {}

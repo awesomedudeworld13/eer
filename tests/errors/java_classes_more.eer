@@ -1,0 +1,12 @@
+// The rest of java_classes.eer.
+record Person(String name, int age) {}
+
+void main() {
+    print(String.format("%d", 3), String.valueOf(3), String.join(", ", List.of("a")));
+    print(Objects.equals("a", null), Objects.requireNonNull("a"), Objects.hash(1, 2));
+    var people = new ArrayList<Person>();
+    people.sort(Comparator.comparing((Person p) -> p.name));
+    Map<String, int> counts = new HashMap<>();
+    counts.merge("a", 1, Integer::sum);
+    var roots = List.of(1.0, 4.0).map(Math::sqrt);
+}
