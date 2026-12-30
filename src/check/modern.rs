@@ -215,7 +215,7 @@ fn of_types(name: &str) -> Option<&'static str> {
         "HttpServer" | "ServerSocket" => "write `serve(8080, request -> \"Hello!\")`",
         // What the language or another class does.
         "Dictionary" => "write `HashMap`",
-        "OptionalInt" | "OptionalLong" | "OptionalDouble" => "write `Integer`, `Long` or `Double`, which can be `null`",
+        "OptionalInt" | "OptionalLong" | "OptionalDouble" => "write `int?`, `long?` or `double?`, which can be `null`",
         "StrictMath" => "write `sqrt(x)` and so on; they give the same results everywhere",
         "Void" => "a function without a result is a `() -> void`",
         "CompletionStage" => "write `CompletableFuture`",
