@@ -1,0 +1,14 @@
+// Records that can hold others like them.
+record Node(int value, Node next) {}
+record Any(Object held) {}
+record Pair<A, B>(A first, B second) {}
+record Name(String first, int age) {}
+
+Node chain(int n) { return n == 0 ? null : new Node(n, chain(n - 1)); }
+
+void main() {
+    print(chain(3).equals(chain(3)), chain(3).equals(chain(4)), chain(3).hashCode() == chain(3).hashCode());
+    print(new Any(new Any("x")).equals(new Any(new Any("x"))), new Any(new Any("x")).equals(new Any("x")));
+    print(new Pair<>(1, new Pair<>("a", 2.5)).equals(new Pair<>(1, new Pair<>("a", 2.5))));
+    print(new Name("Ada", 36).equals(new Name("Ada", 36)), new Name("Ada", 36).equals(new Name("Bob", 36)), new Name(null, 1).equals(new Name(null, 1)));
+}

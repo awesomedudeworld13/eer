@@ -152,7 +152,14 @@ fn record(ast: &ClassDecl) -> ClassDecl {
             test
         };
         // Every part of a large program needs its code, so that no objects are made just for this.
-        let inline = if ast.components.len() <= 4 { "@Inline " } else { "" };
+        // That does not work for one that can hold another one like it.
+        let is_simple = |c: &Param| match c.ty.as_ref().map(|t| &t.kind) {
+            Some(TypeExprKind::Prim(_)) => true,
+            Some(TypeExprKind::Named { path, args }) => args.is_empty() && path.len() == 1 && path[0].as_str() == "String",
+            _ => false,
+        };
+        let is_short = ast.components.len() <= 4 && ast.components.iter().all(is_simple);
+        let inline = if is_short { "@Inline " } else { "" };
         let _ = match ast.type_params.len() {
             0 => writeln!(source, "{inline}public boolean equals(Object o) {{ return {}; }}", test(name.as_str())),
             // One with other type arguments can still hold the same.
