@@ -1,0 +1,56 @@
+// `a ?? b` is `a`, or `b` if that is `null`.
+class User { String name; User? boss; int? age; User(String name) { this.name = name; } }
+struct Point { int x, y; Point(int x, int y) { this.x = x; this.y = y; } }
+
+int calls = 0;
+int costly() { calls++; return 100; }
+int? maybe(int x) { calls++; return x > 0 ? x : null; }
+<T> T firstOr(List<T> items, T other) { T? first = items.isEmpty() ? null : items[0]; return first ?? other; }
+
+void main() {
+    int? none = null, some = 5;
+    print(none ?? 1, some ?? 1, (none ?? 2) + 1, some ?? none ?? 3, none ?? none ?? 3);
+    print(maybe(4) ?? costly(), calls);
+    print(maybe(-4) ?? costly(), calls);
+    print(none ?? some, none ?? none, some ?? 0.5, none ?? 0.5);
+    double? half = null;
+    var both = some ?? half, neither = none ?? half;
+    print(both, neither);
+
+    var ages = new HashMap<String, int>();
+    ages["Ada"] = 36;
+    int ada = ages["Ada"] ?? 0, bob = ages["Bob"] ?? 0;
+    print(ada, bob, ages.get("Eve") ?? -1);
+    String? text = null;
+    String shown = text ?? "nothing";
+    print(shown, text ?? "a" + "b", (text ?? "").length());
+
+    User user = new User("Tim");
+    print((user.boss ?? user).name, user.age ?? 18);
+    user.boss = new User("Ann");
+    print((user.boss ?? user).name);
+    Point? p = null;
+    Point q = p ?? new Point(1, 2);
+    p = q;
+    print(q.x, (p ?? new Point(8, 9)).y);
+
+    print(firstOr(new ArrayList<int>(), 7), firstOr(List.of("x"), "y"));
+    (int) -> int? find = x -> x == 1 ? 10 : null;
+    print(find(1) ?? 0, find(2) ?? 0);
+    (int) -> int? nothing = null;
+    (int) -> int? safe = nothing ?? x -> x * 3;
+    print(safe(5));
+    boolean isOn = none == null ? true : false;
+    print(isOn ? none ?? 4 : 5, isOn && (some ?? 1) > 3);
+    int[]? a = null;
+    for (int x : a ?? new int[] {1, 2}) printf("%d ", x);
+    print();
+    int once;
+    int r = some ?? (once = 4);
+    long big = none ?? 5_000_000_000L;
+    print(r, big);
+    List<int?> list = new ArrayList<>();
+    list.add(null); list.add(3);
+    print(list.map(x -> x ?? 0).sum());
+    print(List.of(3, 8).find(x -> x > 5) ?? 0, List.of(3, 8).find(x -> x > 9) ?? 0);
+}

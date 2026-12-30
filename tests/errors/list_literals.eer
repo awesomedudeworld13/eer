@@ -1,0 +1,17 @@
+class Dog {}
+void take(int[] a) {}
+void take(List<String> a) {}
+void main() {
+    var a = [];
+    var b = [null];
+    List<int> c = [1, "a"];
+    int d = [1, 2];
+    ArrayDeque<int> e = [1, 2];
+    Map<String, int> f = ["a", 1];
+    take([true]);
+    take([]);
+    int[] g = [1, 2.5];
+    List<Dog> h = [new Dog(), new Object()];
+    a = List.of(1, "a", new Dog());
+    print([1, "a"]);
+}

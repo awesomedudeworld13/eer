@@ -1,0 +1,26 @@
+error: `int` is never `null`, so nothing after `??` is ever used
+ --> tests/errors/or_else.eer:5:11
+  |
+5 |     print(x ?? 4);
+  |           ^
+
+error: cannot use `String` as `int`
+ --> tests/errors/or_else.eer:6:18
+  |
+6 |     int z = y ?? "text";
+  |                  ^^^^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: `once` might not have a value yet
+  --> tests/errors/or_else.eer:10:11
+   |
+10 |     print(once);
+   |           ^^^^
+
+error: this gives no value
+  --> tests/errors/or_else.eer:11:11
+   |
+11 |     print(nothing() ?? 3);
+   |           ^^^^^^^^^
+
+4 errors

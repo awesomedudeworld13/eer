@@ -1,0 +1,14 @@
+void nothing() {}
+void main() {
+    int x = 3;
+    int? y = null;
+    print(x ?? 4);
+    int z = y ?? "text";
+    var w = y ?? new int[3];
+    int once;
+    print(y ?? (once = 3));
+    print(once);
+    print(nothing() ?? 3);
+    int v = y ?? y;
+    print(null ?? 3);
+}

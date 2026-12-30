@@ -358,6 +358,8 @@ pub enum ExprKind {
     Binary(BinOp, Box<Expr>, Box<Expr>),
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
+    /// `a ?? b`: `b` if `a` is `null`
+    OrElse(Box<Expr>, Box<Expr>),
     /// condition, then, else
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
     Assign { target: Box<Expr>, op: Option<BinOp>, value: Box<Expr> },
@@ -377,6 +379,8 @@ pub enum ExprKind {
     ArrayLit(TypeExpr, Vec<Expr>),
     /// `{1, 2}` where the type comes from the declaration.
     ArrayInit(Vec<Expr>),
+    /// `[1, 2]`: a list, or whatever else is expected and can hold the values.
+    ListLit(Vec<Expr>),
     Lambda(Rc<Lambda>),
     MethodRef(Box<MethodRef>),
     Switch(Rc<Switch>),

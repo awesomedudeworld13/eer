@@ -509,6 +509,15 @@
         return count == items.length ? items : Arrays.copyOf(items, count);
     }
 
+    // For `[1, 2]`.
+    static <T> List<T> listOf(T[] items) { return ArrayList.filled(items, items.length); }
+    static <T> ArrayList<T> arrayListOf(T[] items) { return ArrayList.filled(items, items.length); }
+    static <T> HashSet<T> setOf(T[] items) {
+        HashSet<T> all = new HashSet<T>(items.length);
+        for (T item : items) all.add(item);
+        return all;
+    }
+
     // For chains that the compiler turns into a loop.
     static IntTotals ints() { return new IntTotals(); }
     static LongTotals longs() { return new LongTotals(); }

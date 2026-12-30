@@ -311,7 +311,7 @@ fn mentions(e: &Expr, name: Sym) -> bool {
         ExprKind::Name(n) => *n == name,
         ExprKind::Paren(a) | ExprKind::Unary(_, a) | ExprKind::Cast(_, a) => mentions(a, name),
         ExprKind::Field { base, .. } => mentions(base, name),
-        ExprKind::Binary(_, a, b) | ExprKind::And(a, b) | ExprKind::Or(a, b) => mentions(a, name) || mentions(b, name),
+        ExprKind::Binary(_, a, b) | ExprKind::And(a, b) | ExprKind::Or(a, b) | ExprKind::OrElse(a, b) => mentions(a, name) || mentions(b, name),
         ExprKind::Ternary(a, b, c) => [a, b, c].into_iter().any(|e| mentions(e, name)),
         _ => false,
     }

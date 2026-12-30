@@ -125,7 +125,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The type of what is in an array or a collection.
-    fn item_of(&mut self, ty: Ty) -> Option<Ty> {
+    pub(crate) fn item_of(&mut self, ty: Ty) -> Option<Ty> {
         let of = match self.types.elem(ty) {
             Some(elem) => elem,
             None => {
@@ -873,7 +873,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Calls a static method of the class `Streams`.
-    fn stream_helper(&mut self, name: &str, type_args: Vec<Ty>, args: Vec<Expr>, span: Span) -> Option<Expr> {
+    pub(crate) fn stream_helper(&mut self, name: &str, type_args: Vec<Ty>, args: Vec<Expr>, span: Span) -> Option<Expr> {
         let holder = *self.files[STD].classes.get(&Sym::new("Streams"))?;
         let holder = self.class_templates[holder.0 as usize].raw;
         let m = *self.methods_named(holder, Sym::new(name)).first()?;

@@ -1939,8 +1939,19 @@ impl Parser {
         Ok(self.make(ExprKind::Assign { target: Box::new(lhs), op, value: Box::new(value) }, span))
     }
 
+    /// `a ?? b ?? c`, which first tries `a`, then `b`.
+    fn or_else(&mut self) -> PResult<Expr> {
+        let first = self.binary(0)?;
+        if !self.eat(P::OrElse) {
+            return Ok(first);
+        }
+        let other = if self.at_lambda() { self.expr()? } else { self.or_else()? };
+        let span = first.span.to(other.span);
+        Ok(self.make(ExprKind::OrElse(Box::new(first), Box::new(other)), span))
+    }
+
     fn ternary(&mut self) -> PResult<Expr> {
-        let cond = self.binary(0)?;
+        let cond = self.or_else()?;
         if !self.eat(P::Question) {
             return Ok(cond);
         }
@@ -2351,6 +2362,28 @@ impl Parser {
                 let end = self.expect(P::RParen)?;
                 return Ok(self.make(ExprKind::Paren(Box::new(inner)), span.to(end)));
             }
+            Tok::P(P::LBracket) => {
+                let is_capture = match self.tok_at(1) {
+                    Tok::P(P::RBracket) => *self.tok_at(2) == Tok::P(P::LParen),
+                    Tok::P(P::Amp | P::Eq) => *self.tok_at(2) == Tok::P(P::RBracket),
+                    _ => false,
+                };
+                if is_capture {
+                    let d = Diagnostic::error(span, "a lambda has no `[ ]` in Eer")
+                        .help("write `(a, b) -> a + b` or `(a, b) -> { ... }`; it can use the variables around it");
+                    return self.fail(d);
+                }
+                self.bump();
+                let mut items = Vec::new();
+                while !self.at(P::RBracket) {
+                    items.push(self.expr()?);
+                    if !self.eat(P::Comma) {
+                        break;
+                    }
+                }
+                let end = self.expect(P::RBracket)?;
+                return Ok(self.make(ExprKind::ListLit(items), span.to(end)));
+            }
             Tok::Kw(Kw::Default) if *self.tok_at(1) == Tok::P(P::LParen) => {
                 self.bump();
                 self.bump();
@@ -2409,23 +2442,7 @@ impl Parser {
             }
             Tok::P(P::LBrace) => {
                 let d = Diagnostic::error(span, "expected a value, found `{`")
-                    .help("to create an array, write `new int[] {1, 2, 3}`");
-                return self.fail(d);
-            }
-            Tok::P(P::LBracket) => {
-                let is_capture = match self.tok_at(1) {
-                    Tok::P(P::RBracket) => *self.tok_at(2) == Tok::P(P::LParen),
-                    Tok::P(P::Amp | P::Eq) => *self.tok_at(2) == Tok::P(P::RBracket),
-                    _ => false,
-                };
-                if is_capture {
-                    let d = Diagnostic::error(span, "a lambda has no `[ ]` in Eer")
-                        .help("write `(a, b) -> a + b` or `(a, b) -> { ... }`; it can use the variables around it");
-                    return self.fail(d);
-                }
-                let d = Diagnostic::error(span, "expected a value, found `[`")
-                    .help("to create an array, write `{1, 2, 3}` or `new int[] {1, 2, 3}`")
-                    .help("to create a list, write `List.of(1, 2, 3)`");
+                    .help("to create a list or an array, write `[1, 2, 3]`");
                 return self.fail(d);
             }
             other => {

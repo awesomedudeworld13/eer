@@ -108,6 +108,7 @@ impl<'a> Checker<'a> {
             Ast::Unary(op, operand) => self.unary(*op, operand, want, span),
             Ast::Binary(op, l, r) => self.binary(*op, l, r, want, span),
             Ast::Ternary(c, a, b) => self.ternary(c, a, b, want, span),
+            Ast::OrElse(a, b) => self.or_else(a, b, want, span),
             Ast::Assign { target, op: None, value } => self.assign(target, value, span),
             Ast::Assign { target, op: Some(op), value } => self.op_assign(*op, target, value, span),
             Ast::IncDec { target, inc, prefix } => self.inc_dec(target, *inc, *prefix, span),
@@ -158,6 +159,7 @@ impl<'a> Checker<'a> {
                     Expr::error(span)
                 }
             },
+            Ast::ListLit(items) => self.list_literal(items, want, span),
             Ast::Lambda(lambda) => self.lambda(lambda, want, span),
             Ast::MethodRef(r) => self.method_ref(r, want, span),
             Ast::Switch(s) => self.switch_expr(s, Goal::About(want), span),
@@ -588,6 +590,53 @@ impl<'a> Checker<'a> {
         Expr::new(ExprKind::Cond(Box::new(c), Box::new(a), Box::new(b)), ty, span)
     }
 
+    /// `a ?? b`: `a`, or `b` if that is `null`.
+    fn or_else(&mut self, a: &ast::Expr, b: &ast::Expr, want: Option<Ty>, span: Span) -> Expr {
+        let a = self.expr(a, want.filter(|w| self.types.is_nullable(*w)));
+        if a.ty.is_error() {
+            self.expr(b, want);
+            return Expr::error(span);
+        }
+        if !self.types.is_nullable(a.ty) {
+            let shown = self.show(a.ty);
+            let mut d = Diagnostic::error(a.span, format!("`{shown}` is never `null`, so nothing after `??` is ever used"));
+            if a.ty == Ty::VOID {
+                d = Diagnostic::error(a.span, "this gives no value");
+            }
+            self.report(d);
+            self.expr(b, want);
+            return Expr::error(span);
+        }
+        let mut stmts = Vec::new();
+        let a = self.once_into(a, &mut stmts);
+        // What the variables hold if `b` does not run counts, too.
+        let before = self.cx().flow.clone();
+        let inner = self.types.unboxed(a.ty).unwrap_or(a.ty);
+        let b = self.scoped(|s| s.expr_like(b, want, |_| Some(inner)));
+        let after = std::mem::replace(&mut self.cx().flow, before.clone());
+        self.cx().flow = before.join(after);
+        if b.ty.is_error() {
+            return Expr::error(span);
+        }
+        let null = Expr::constant(Const::Null, a.ty, span);
+        let is_null = self.make_binary(BinOp::Eq, a.clone(), null, Ty::BOOL, span);
+        let there = if a.ty == b.ty { a } else { self.unbox(a) };
+        let Some(ty) = self.common_type(&there, &b, want) else {
+            let (x, y) = (self.show(there.ty), self.show(b.ty));
+            self.error(span, format!("the two results have different types: `{x}` and `{y}`"));
+            return Expr::error(span);
+        };
+        // If both can be `null`, so can the result, even if one of them is another kind of number.
+        let ty = if self.types.unboxed(b.ty).is_some() { self.types.boxed_if_prim(ty) } else { ty };
+        // Then only one of the two is wrong.
+        if let Some(want) = want.filter(|w| !ty.is_prim() && self.can_coerce(&there, *w) && !self.can_coerce(&b, *w)) {
+            return self.coerce(b, want);
+        }
+        let (there, b) = (self.coerce(there, ty), self.coerce(b, ty));
+        let result = Expr::new(ExprKind::Cond(Box::new(is_null), Box::new(b), Box::new(there)), ty, span);
+        super::call::after(stmts, result)
+    }
+
     /// The type that both values can take, as for the two results of `? :`.
     pub(crate) fn common_type(&mut self, a: &Expr, b: &Expr, want: Option<Ty>) -> Option<Ty> {
         if a.ty == b.ty {
@@ -773,6 +822,56 @@ impl<'a> Checker<'a> {
         }
         let items = items.iter().map(|i| self.expr_to(i, elem)).collect();
         Expr::new(ExprKind::ArrayLit(items), ty, span)
+    }
+
+    /// `[1, 2]`: a list that can change, or an array or a set where one is expected.
+    fn list_literal(&mut self, items: &[ast::Expr], want: Option<Ty>, span: Span) -> Expr {
+        let want = want.filter(|w| *w != Ty::VOID && !self.types.is_open(*w));
+        if let Some(ty) = want {
+            if ty.is_error() || self.types.elem(ty).is_some() || self.types.fixed(ty).is_some() {
+                return self.array_literal(ty, items, span);
+            }
+            // `Matrix m = [[1, 2], [3, 4]];`
+            let makers = self.implicit_constructors(ty);
+            if let Some((m, param)) = makers.into_iter().find(|(_, p)| self.types.elem(*p).is_some()) {
+                let array = self.array_literal(param, items, span);
+                return self.construct_implicitly(m, param, array, ty);
+            }
+        }
+        let known = want.and_then(|ty| self.item_of(ty));
+        let own = |c: &mut Self| c.own_array_type(items).and_then(|a| c.types.elem(a));
+        let Some(elem) = known.or_else(|| own(self)) else {
+            let mut is_wrong = false;
+            for i in items {
+                is_wrong |= self.expr(i, None).ty.is_error();
+            }
+            if !is_wrong {
+                let (what, help) = match items.is_empty() {
+                    true => ("what this list is for is not clear", "write its type: `List<int> numbers = [];`"),
+                    false => ("these values have no type in common", "write the type of the list: `List<Object> all = [1, \"a\"];`"),
+                };
+                self.report(Diagnostic::error(span, what).help(help));
+            }
+            return Expr::error(span);
+        };
+        let ty = self.types.array(elem);
+        let array = self.array_literal(ty, items, span);
+        for how in ["listOf", "arrayListOf", "setOf"] {
+            let made = self.stream_helper(how, vec![elem], vec![array.clone()], span);
+            if let Some(made) = made.filter(|m| want.is_none_or(|w| self.can_coerce(m, w))) {
+                return made;
+            }
+        }
+        let want = want.expect("a list fits everywhere else");
+        let shown = self.show(want);
+        let mut d = Diagnostic::error(span, format!("`[...]` cannot be used as `{shown}`"));
+        if known.is_some() {
+            d = d.help(format!("write `new {shown}([...])`"));
+        } else {
+            d = d.help("it can be a list, a set or an array");
+        }
+        self.report(d);
+        Expr::error(span)
     }
 
     fn is_bytes(&self, want: Option<Ty>) -> bool {

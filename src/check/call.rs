@@ -917,8 +917,11 @@ impl<'a> Checker<'a> {
         let mut values: Vec<Option<Expr>> = Vec::new();
         let mut hints = vec![Hint::None; args.len()];
         for (a, arg) in args.iter().enumerate() {
-            if let Ast::ArrayInit(items) = &arg.value.kind {
-                let ty = self.array_wanted(&list, a, items);
+            if let Ast::ArrayInit(items) | Ast::ListLit(items) = &strip_parens(&arg.value).kind {
+                let ty = match &strip_parens(&arg.value).kind {
+                    Ast::ListLit(_) => self.list_wanted(&list, a, items),
+                    _ => self.array_wanted(&list, a, items),
+                };
                 values.push(Some(self.expr(&arg.value, ty)));
                 continue;
             }
@@ -1085,6 +1088,54 @@ impl<'a> Checker<'a> {
         if let Some(ty) = self.expected(list, arg) {
             return Some(ty);
         }
+        let mut choices = self.choices(list, arg);
+        let own = self.own_array_type(items);
+        if own.is_some_and(|own| choices.iter().any(|t| *t == own || self.types.is_open(*t))) {
+            return own;
+        }
+        choices.retain(|t| self.array_fits(*t, items));
+        match choices[..] {
+            [one] => Some(one),
+            _ => own,
+        }
+    }
+
+    /// The same for `[1, 2]`, which is a list if it can be one.
+    fn list_wanted(&mut self, list: &[Candidate], arg: usize, items: &[ast::Expr]) -> Option<Ty> {
+        if let Some(ty) = self.expected(list, arg) {
+            return Some(ty);
+        }
+        let mut choices = self.choices(list, arg);
+        let own = self.own_array_type(items);
+        if let Some(elem) = own.and_then(|own| self.types.elem(own)) {
+            let made = self.stream_helper("listOf", vec![elem], Vec::new(), Span::default())?;
+            for &ty in &choices {
+                let is_list = match (self.types.is_open(ty), self.types.class_of(ty), self.types.class_of(made.ty)) {
+                    (true, Some(c), Some(list)) => self.super_instance(list, self.class(c).template).is_some(),
+                    (true, ..) => matches!(self.types.kind(ty), TyKind::Infer(_) | TyKind::Nullable(_)),
+                    _ => self.can_coerce(&made, ty),
+                };
+                if is_list {
+                    return Some(made.ty);
+                }
+            }
+        }
+        if own.is_some_and(|own| choices.iter().any(|t| *t == own || self.types.is_open(*t) && self.types.elem(*t).is_some())) {
+            return own;
+        }
+        choices.retain(|t| {
+            let of = if self.types.is_open(*t) { None } else { self.item_of(*t) };
+            let array = of.map(|of| self.types.array(of));
+            array.is_some_and(|array| self.array_fits(array, items))
+        });
+        match choices[..] {
+            [one] => Some(one),
+            _ => None,
+        }
+    }
+
+    /// The types that the functions of a call have for an argument.
+    fn choices(&mut self, list: &[Candidate], arg: usize) -> Vec<Ty> {
         let mut choices = Vec::new();
         for c in list {
             for (source, &ty) in c.map.iter().zip(&c.sig.params) {
@@ -1100,20 +1151,12 @@ impl<'a> Checker<'a> {
                 }
             }
         }
-        let own = self.own_array_type(items);
-        if own.is_some_and(|own| choices.iter().any(|t| *t == own || self.types.is_open(*t))) {
-            return own;
-        }
         choices.sort_by_key(|t| t.0);
         choices.dedup();
-        choices.retain(|t| self.array_fits(*t, items));
-        match choices[..] {
-            [one] => Some(one),
-            _ => own,
-        }
+        choices
     }
 
-    fn own_array_type(&mut self, items: &[ast::Expr]) -> Option<Ty> {
+    pub(crate) fn own_array_type(&mut self, items: &[ast::Expr]) -> Option<Ty> {
         let mut all: Option<Expr> = None;
         for i in items {
             let ty = match &i.kind {
@@ -2096,6 +2139,7 @@ pub(crate) fn is_flexible(e: &ast::Expr) -> bool {
     match &strip_parens(e).kind {
         Ast::Call { .. } | Ast::Switch(_) | Ast::NewArray { .. } => true,
         Ast::Ternary(_, a, b) => is_flexible(a) || is_flexible(b),
+        Ast::OrElse(_, b) => is_flexible(b),
         _ => false,
     }
 }

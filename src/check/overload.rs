@@ -134,6 +134,12 @@ impl<'a> Checker<'a> {
         want: Option<Ty>,
         other: impl FnOnce(&mut Self) -> Option<Ty>,
     ) -> ir::Expr {
+        // `map["x"] ?? []`
+        if let (None, ast::ExprKind::ListLit(_)) = (want, &crate::parser::strip_parens(e).kind) {
+            let other = self.scoped(|c| other(c)).filter(|t| !t.is_error() && !self.types.is_open(*t));
+            let other = other.filter(|t| self.item_of(*t).is_some());
+            return self.expr_wanted(e, other);
+        }
         if want.is_some() || !super::call::is_flexible(e) {
             return self.expr(e, want);
         }

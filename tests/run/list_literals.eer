@@ -1,0 +1,62 @@
+// `[1, 2]` is a list, or an array or a set where one is expected.
+class Shape { String name; Shape(String name) { this.name = name; } String toString() { return name; } }
+class Dot extends Shape { Dot() { super("dot"); } }
+class Line extends Shape { Line() { super("line"); } }
+
+int size(List<int> a) { return a.size(); }
+int total(int[] a) { return a.sum(); }
+String which(int[] a) { return "array"; }
+String which(List<int> a) { return "list"; }
+String texts(List<String> a) { return "texts " + a; }
+String texts(double[] a) { return "numbers " + a.length; }
+<T> T last(List<T> a) { return a[a.size() - 1]; }
+<T> int length(T[] a) { return a.length; }
+int many(int... a) { return a.length; }
+List<List<int>> pairs(int n) { return range(n).map(i -> [i, i * i]).toList(); }
+List<String> none() { return []; }
+
+void main() {
+    var a = [3, 1, 2];
+    a.add(4);
+    a[0] = 9;
+    print(a, a.sum(), [1, 2, 3].map(x -> x * 2));
+
+    List<double> d = [1, 2.5, 3];
+    int[] array = [4, 5];
+    int[][] grid = [[1, 2], [3], []];
+    Set<String> set = ["b", "a", "b"];
+    HashSet<int> numbers = [];
+    Collection<long> longs = [1, 2L];
+    List<int?> maybe = [1, null];
+    List<Shape> shapes = [new Dot(), new Line()];
+    var mixed = [new Dot(), new Line()];
+    print(d, array.length, grid[0][1] + grid[1][0] + grid[2].length, set, numbers, longs, maybe);
+    print(shapes, mixed, mixed[1].name);
+    List<List<int>> nested = [[1, 2], [], [3]];
+    nested[1].add(7);
+    print(nested, pairs(3), none());
+
+    print(size([1, 2]), total([1, 2, 3]), which([1]), texts(["a"]), texts([1, 2.5]));
+    print(last(["x", "y"]), last([1, 2]), length([1, 2, 3]), many([1, 2, 3]), many(1, 2));
+    print(sum([1, 2, 3]), max([4, 9, 2]), new ArrayDeque<int>([1, 2]), new TreeSet<String>(["b", "a"]));
+
+    for (String s : ["one", "two"]) printf("%s ", s);
+    for (int x : [5, 6,]) printf("%d ", x);
+    print();
+    var map = new HashMap<String, List<int>>();
+    map["even"] = [2, 4];
+    map["odd"] = [1];
+    print(map, (map["none"] ?? []).size());
+    boolean isLong = a.size() > 3;
+    List<int> chosen = isLong ? [1] : [];
+    a = [7];
+    print(chosen, a, [1, 2] == a, a.equals([7]), 7 == [7, 8][0]);
+    () -> List<int> make = () -> [1, 2];
+    print(make(), ["a", "b"].join("-"), "a b".split(" ").length);
+    Matrix m = [[1, 2], [3, 4]];
+    print(m[1, 0], List.of(1).equals([1]));
+    Object o = [1, 2];
+    print(o, o instanceof List<?> ? "list" : "other");
+    [1, 2].forEach(x -> printf("%d;", x));
+    print();
+}

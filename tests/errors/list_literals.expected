@@ -1,0 +1,72 @@
+error: what this list is for is not clear
+ --> tests/errors/list_literals.eer:5:13
+  |
+5 |     var a = [];
+  |             ^^
+  = help: write its type: `List<int> numbers = [];`
+
+error: these values have no type in common
+ --> tests/errors/list_literals.eer:6:13
+  |
+6 |     var b = [null];
+  |             ^^^^^^
+  = help: write the type of the list: `List<Object> all = [1, "a"];`
+
+error: cannot use `String` as `int`
+ --> tests/errors/list_literals.eer:7:23
+  |
+7 |     List<int> c = [1, "a"];
+  |                       ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: `[...]` cannot be used as `int`
+ --> tests/errors/list_literals.eer:8:13
+  |
+8 |     int d = [1, 2];
+  |             ^^^^^^
+  = help: it can be a list, a set or an array
+
+error: `[...]` cannot be used as `ArrayDeque<int>`
+ --> tests/errors/list_literals.eer:9:25
+  |
+9 |     ArrayDeque<int> e = [1, 2];
+  |                         ^^^^^^
+  = help: write `new ArrayDeque<int>([...])`
+
+error: `[...]` cannot be used as `Map<String, int>`
+  --> tests/errors/list_literals.eer:10:26
+   |
+10 |     Map<String, int> f = ["a", 1];
+   |                          ^^^^^^^^
+   = help: it can be a list, a set or an array
+
+error: no `take` takes these arguments: (List<boolean>)
+  --> tests/errors/list_literals.eer:11:5
+   |
+11 |     take([true]);
+   |     ^^^^^^^^^^^^
+   = help: there is `void take(int[] a)`
+   = help: there is `void take(List<String> a)`
+
+error: what this list is for is not clear
+  --> tests/errors/list_literals.eer:12:10
+   |
+12 |     take([]);
+   |          ^^
+   = help: write its type: `List<int> numbers = [];`
+
+error: cannot use `double` as `int`
+  --> tests/errors/list_literals.eer:13:19
+   |
+13 |     int[] g = [1, 2.5];
+   |                   ^^^ expected `int`, found `double`
+   = help: write `(int) value` to drop the fraction
+
+error: cannot use `Object` as `Dog`
+  --> tests/errors/list_literals.eer:14:31
+   |
+14 |     List<Dog> h = [new Dog(), new Object()];
+   |                               ^^^^^^^^^^^^ expected `Dog`, found `Object`
+   = help: if you know that it is one, write `(Dog) value`
+
+10 errors
