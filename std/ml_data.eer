@@ -774,6 +774,56 @@
         return new Dataset(narrower, y, names, classNames, texts);
     }
 
+    /// Leaves out the rows in which a feature is missing.
+    Dataset withoutMissing() {
+        int[] kept = new int[rows()];
+        int count = 0;
+        for (int r = 0; r < rows(); r++) if (!x.row(r).any(v -> Double.isNaN(v))) kept[count++] = r;
+        return select(slice(kept, 0, count));
+    }
+
+    /// Fills missing features with the mean, or for texts with the most common one. For test data, take
+    /// those of the training data, which is all that the model may know: test.fillMissing(train).
+    Dataset fillMissing(Dataset like = null) {
+        if (like == null) like = this;
+        Matrix filled = x.copy();
+        String[][] texts = categories.clone();
+        for (int c = 0; c < features(); c++) {
+            double[] values = x.column(c);
+            if (!values.any(v -> Double.isNaN(v))) continue;
+            int from = find(like.featureNames, featureNames[c]);
+            if ((like.categories[from] == null) != (texts[c] == null)) {
+                throw new IllegalArgumentException("the feature \"" + featureNames[c] + "\" holds texts in one dataset and numbers in the other");
+            }
+            double[] there = like.x.column(from).filter(v -> !Double.isNaN(v));
+            if (there.length == 0) {
+                throw new IllegalArgumentException("the feature \"" + featureNames[c] + "\" is missing in every row; leave it out with withoutFeature");
+            }
+            double value;
+            if (texts[c] == null) {
+                value = Globals.mean(there);
+            } else {
+                String text = like.categories[from][mostCommon(there)];
+                value = Globals.indexOf(texts[c], text);
+                if (value < 0) {
+                    // Only the other data has this text so far.
+                    value = texts[c].length;
+                    texts[c] = Arrays.copyOf(texts[c], texts[c].length + 1);
+                    texts[c][(int) value] = text;
+                }
+            }
+            for (int r = 0; r < rows(); r++) if (Double.isNaN(values[r])) filled.set(r, c, value);
+        }
+        return new Dataset(filled, y, featureNames, classNames, texts);
+    }
+
+    /// The first one of the text codes if several are equally common.
+    private static int mostCommon(double[] codes) {
+        int[] counts = new int[(int) Globals.max(codes) + 1];
+        for (double code : codes) counts[(int) code]++;
+        return Globals.indexOf(counts, Globals.max(counts));
+    }
+
     /// Turns a target of numbers, such as 0 and 1, into classes: one for every different value.
     Dataset withClasses() {
         if (classNames != null) return this;

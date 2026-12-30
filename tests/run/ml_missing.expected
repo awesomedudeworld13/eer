@@ -1,0 +1,25 @@
+5 rows, 2 features, 2 classes
+  size  color  -> target
+     1    red          a
+     4   blue          b
+     3   blue          a
+     8   blue          b
+     4   blue          a
+2 5 true
+3 rows, 2 features, 2 classes
+  size  color  -> target
+     5  green          a
+    15   blue          b
+     7  green          b
+2 rows, 2 features, 2 classes
+  size  color  -> target
+     1    red          a
+     2  green          b [red] Matrix 2 x 2
+  NaN 1.0
+  1.0 2.0
+the feature "empty" is missing in every row; leave it out with withoutFeature
+LogisticRegression (6 features, 3 classes) 8
+KNearest (6 features, 3 classes) 8
+NaiveBayes (6 features, 3 classes) 8
+NeuralNet (6 features, 3 classes) 8
+row 2 has a missing value in feature 3, which this model does not support; data.fillMissing() fills them, data.withoutMissing() leaves such rows out, and trees, forests and boosters can deal with them

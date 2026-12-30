@@ -47,7 +47,8 @@ class DatasetTest {
         expectError(() -> Dataset.parse("a,b\n1,2\n", "c"), "there is no column \"c\"");
         expectError(() -> new LinearRegression().fit(Dataset.parse("a,b\n1,2\n,3\n", "a")), "the target of row 1 is NaN");
         expectError(() -> new LinearRegression().fit(Dataset.parse("a,b\n1,2\n1,\n", "a")),
-                "row 1 has a missing value in feature 0, which this model does not support");
+                "row 1 has a missing value in feature 0, which this model does not support; data.fillMissing() fills them, "
+                + "data.withoutMissing() leaves such rows out, and trees, forests and boosters can deal with them");
         expectError(() -> numbers(10).row(0).get("z"), "there is no feature \"z\"");
         XGBoost impatient = new XGBoost();
         impatient.patience = 3;

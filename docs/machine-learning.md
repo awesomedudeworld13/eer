@@ -56,6 +56,21 @@ var adults = data
 print(adults);
 ```
 
+## Missing values
+
+Trees, forests and boosters deal with empty cells by themselves. The other models need complete rows:
+
+```java
+var parts = data.split(0.8);
+var train = parts.train.fillMissing();             // the mean of the column, or its most common text
+var test = parts.test.fillMissing(parts.train);    // the same values, not those of the test data
+var near = new KNearest();
+near.fit(train);
+print(near.score(test));
+
+print(data.withoutMissing().rows(), data.rows());  // or leave those rows out
+```
+
 ## Models
 
 | Class | For | Main settings and their defaults |

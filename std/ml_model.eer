@@ -229,7 +229,8 @@
         for (int i = 0; i < x.data.length; i++) {
             if (Double.isNaN(x.data[i])) {
                 throw new IllegalArgumentException("row " + i / x.cols + " has a missing value in feature "
-                        + i % x.cols + ", which this model does not support");
+                        + i % x.cols + ", which this model does not support; data.fillMissing() fills them, "
+                        + "data.withoutMissing() leaves such rows out, and trees, forests and boosters can deal with them");
             }
         }
     }
