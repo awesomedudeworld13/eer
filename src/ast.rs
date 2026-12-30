@@ -469,6 +469,8 @@ pub struct Declarator {
 
 #[derive(Debug, Clone)]
 pub struct ForEach {
+    /// `for (String key, int value : map)`, or the position in `for (int i, String s : list)`.
+    pub first: Option<(Option<TypeExpr>, Sym, Span)>,
     pub ty: Option<TypeExpr>,
     /// `for (auto& x : list)`: changing `x` changes the list.
     pub by_ref: bool,

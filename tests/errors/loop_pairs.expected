@@ -1,0 +1,62 @@
+error: `HashMap<String, int>` has keys and values, so the loop needs two variables
+ --> tests/errors/loop_pairs.eer:3:22
+  |
+3 |     for (var entry : ages) print(entry);
+  |                      ^^^^
+  = help: write `for (var key, entry : map)`
+
+error: cannot use `String` as `int`
+ --> tests/errors/loop_pairs.eer:4:14
+  |
+4 |     for (int name, int age : ages) print(name);
+  |              ^^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: cannot use `int` as `String`
+ --> tests/errors/loop_pairs.eer:5:17
+  |
+5 |     for (String i, int x : new int[3]) print(i, x);
+  |                 ^ expected `String`, found `int`
+  = help: write `String.valueOf(value)` to turn it into text
+
+error: `i` is `final`, so its value cannot change
+ --> tests/errors/loop_pairs.eer:6:43
+  |
+6 |     for (final int i, int x : new int[3]) i = 4;
+  |                                           ^
+note: it is declared here
+ --> tests/errors/loop_pairs.eer:6:20
+  |
+6 |     for (final int i, int x : new int[3]) i = 4;
+  |                    ^
+
+error: `i` is already declared
+ --> tests/errors/loop_pairs.eer:7:21
+  |
+7 |     for (int i, int i : new int[3]) print(i);
+  |                     ^
+note: the first declaration is here
+ --> tests/errors/loop_pairs.eer:7:14
+  |
+7 |     for (int i, int i : new int[3]) print(i);
+  |              ^
+
+error: a number cannot be gone through with `for`
+ --> tests/errors/loop_pairs.eer:8:25
+  |
+8 |     for (int i, int x : 5) print(i);
+  |                         ^
+  = help: to count, write `for (int x = 0; x < n; x++)`
+
+error: `age` is `final`, so its value cannot change
+ --> tests/errors/loop_pairs.eer:9:41
+  |
+9 |     for (String name, auto& age : ages) age = 3;
+  |                                         ^^^
+note: it is declared here
+ --> tests/errors/loop_pairs.eer:9:29
+  |
+9 |     for (String name, auto& age : ages) age = 3;
+  |                             ^^^
+
+7 errors

@@ -274,13 +274,30 @@ impl<'a> Checker<'a> {
     /// `for (int x : values)`
     fn for_each(&mut self, f: &ForEach, label: Option<Sym>, span: Span) -> Vec<Stmt> {
         let mut code = Vec::new();
+        if let Some((_, _, at)) = f.first.as_ref().filter(|_| self.files[self.env.file].is_java) {
+            self.error(*at, "a loop with two variables is not Java");
+        }
+        // Counts the values for `for (int i, String s : list)`. A map does without it.
+        let position = f.first.as_ref().map(|(_, _, at)| {
+            let i = self.new_local(Sym::new("position"), Ty::INT, false, *at);
+            self.cx().locals[i.0 as usize].mutated = true;
+            let zero = Expr::constant(Const::Int(0), Ty::INT, *at);
+            code.push(Stmt { kind: StmtKind::Let(i, Some(zero)), span: *at });
+            i
+        });
         if f.by_ref {
-            if let Some(result) = self.for_each_place(f, label, span) {
-                return result;
+            if let Some(result) = self.for_each_place(f, position, label, span) {
+                code.extend(result);
+                return code;
             }
         }
         let values = self.expr_part(&f.iter, None);
         let mut values = self.as_string(values);
+        let map = self.types.class_of(values.ty).zip(self.special.map);
+        let is_map = map.is_some_and(|(c, id)| self.super_instance(c, id).is_some());
+        if is_map && f.first.is_some() {
+            values = self.call_plain(values, "entrySet");
+        }
         if values.ty == Ty::STRING && !self.files[self.env.file].is_java {
             // `for (char c : text)`
             values = self.call_plain(values, "toCharArray");
@@ -319,7 +336,7 @@ impl<'a> Checker<'a> {
             let step = vec![Expr::new(next, Ty::INT, at)];
             let value = ExprKind::Index(Box::new(array), Box::new(index));
             let value = Expr::new(value, elem, at);
-            let (target, body) = self.for_each_body(f, value, label);
+            let (target, body) = self.for_each_body(f, value, position, false, label);
             let fresh = Vec::new();
             code.push(Stmt {
                 kind: StmtKind::Loop { target, cond: Some(cond), test_first: true, step, body, fresh },
@@ -335,13 +352,17 @@ impl<'a> Checker<'a> {
                 let shown = self.show(values.ty);
                 let mut d = Diagnostic::error(at, format!("`{shown}` cannot be gone through with `for`"))
                     .help("it works on arrays, texts and classes that implement `Iterable`");
+                if is_map {
+                    d = Diagnostic::error(at, format!("`{shown}` has keys and values, so the loop needs two variables"))
+                        .help(format!("write `for (var key, {} : map)`", f.name));
+                }
                 if values.ty.is_integral() {
                     d = Diagnostic::error(at, "a number cannot be gone through with `for`")
                         .help(format!("to count, write `for (int {0} = 0; {0} < n; {0}++)`", f.name));
                 }
                 self.report(d);
             }
-            self.for_each_body(f, Expr::error(at), label);
+            self.for_each_body(f, Expr::error(at), None, false, label);
             return code;
         };
         let iterator = self.call_plain(values, "iterator");
@@ -350,7 +371,7 @@ impl<'a> Checker<'a> {
         code.push(store(it, iterator));
         let cond = self.call_plain(local(it, ty), "hasNext");
         let value = self.call_plain(local(it, ty), "next");
-        let (target, body) = self.for_each_body(f, value, label);
+        let (target, body) = self.for_each_body(f, value, position, is_map, label);
         let (step, fresh) = (Vec::new(), Vec::new());
         code.push(Stmt {
             kind: StmtKind::Loop { target, cond: Some(cond), test_first: true, step, body, fresh },
@@ -360,15 +381,64 @@ impl<'a> Checker<'a> {
     }
 
     /// The body of a `for` loop over values, which starts by naming the current one.
-    pub(crate) fn for_each_body(&mut self, f: &ForEach, value: Expr, label: Option<Sym>) -> (TargetId, Vec<Stmt>) {
+    fn for_each_body(
+        &mut self,
+        f: &ForEach,
+        value: Expr,
+        position: Option<LocalId>,
+        is_entry: bool,
+        label: Option<Sym>,
+    ) -> (TargetId, Vec<Stmt>) {
         self.for_each_body_of(label, f.name_span, |c| {
+            let mut body = Vec::new();
+            let mut value = value;
+            match &f.first {
+                Some((ty, name, at)) if is_entry => {
+                    let entry = c.new_local(Sym::new("entry"), value.ty, true, *at);
+                    let place = Expr::new(ExprKind::Local(entry), value.ty, *at);
+                    body.push(Stmt { kind: StmtKind::Let(entry, Some(value)), span: *at });
+                    let key = c.call_plain(place.clone(), "getKey");
+                    c.name_first(ty.as_ref(), *name, key, *at, f.is_final, &mut body);
+                    value = c.call_plain(Expr { span: f.name_span, ..place }, "getValue");
+                }
+                _ => c.name_position(f, position, &mut body),
+            }
             let ty = f.ty.as_ref().map_or(value.ty, |t| c.resolve_value_type(t));
             let value = c.coerce(value, ty);
             let id = c.declare_local(f.name, ty, f.is_final || f.by_ref, f.name_span);
-            let mut body = vec![Stmt { kind: StmtKind::Let(id, Some(value)), span: f.name_span }];
+            body.push(Stmt { kind: StmtKind::Let(id, Some(value)), span: f.name_span });
             c.stmt(&f.body, None, &mut body);
             body
         })
+    }
+
+    /// The first variable of `for (int i, String s : list)`, and the step to the next position.
+    pub(crate) fn name_position(&mut self, f: &ForEach, position: Option<LocalId>, body: &mut Vec<Stmt>) {
+        let Some((ty, name, at)) = &f.first else { return };
+        let place = position.map(|i| Expr::new(ExprKind::Local(i), Ty::INT, *at));
+        let value = place.clone().unwrap_or_else(|| Expr::error(*at));
+        self.name_first(ty.as_ref(), *name, value, *at, f.is_final, body);
+        if let Some(place) = place {
+            let one = Expr::constant(Const::Int(1), Ty::INT, *at);
+            let (op, place, value) = (BinOp::Add, Box::new(place), Box::new(one));
+            let next = ExprKind::OpAssign { op, place, value, compute: Ty::INT, old: false };
+            body.push(Stmt { kind: StmtKind::Expr(Expr::new(next, Ty::INT, *at)), span: *at });
+        }
+    }
+
+    fn name_first(
+        &mut self,
+        ty: Option<&ast::TypeExpr>,
+        name: Sym,
+        value: Expr,
+        at: Span,
+        is_final: bool,
+        body: &mut Vec<Stmt>,
+    ) {
+        let ty = ty.map_or(value.ty, |t| self.resolve_value_type(t));
+        let value = self.coerce(value, ty);
+        let id = self.declare_local(name, ty, is_final, at);
+        body.push(Stmt { kind: StmtKind::Let(id, Some(value)), span: at });
     }
 
     pub(crate) fn for_each_body_of(

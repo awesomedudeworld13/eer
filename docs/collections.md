@@ -53,6 +53,20 @@ void main() {
 
 `String.join` and `join` take lists and arrays of anything, not only of text.
 
+A loop can have two variables. For a map they are the key and the value, for everything else the position and the value:
+
+```java
+void main() {
+    var ages = new TreeMap<String, int>();
+    ages["Ann"] = 31;
+    ages["Bob"] = 27;
+    for (String name, int age : ages) print(name, age);     // Ann 31, then Bob 27
+
+    String[] days = {"Mon", "Tue"};
+    for (int i, String day : days) print(i, day);           // 0 Mon, then 1 Tue
+}
+```
+
 An argument can be written as `{...}` without `new int[]`, because the parameter says what it has to be:
 
 ```java

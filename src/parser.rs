@@ -1452,6 +1452,15 @@ impl Parser {
         Ok((items, start.to(end)))
     }
 
+    /// The type of a variable of a loop over values, `None` for `var`.
+    fn each_type(&mut self) -> PResult<Option<TypeExpr>> {
+        if self.at_auto() {
+            self.bump();
+            return Ok(None);
+        }
+        Ok(Some(self.ty()?))
+    }
+
     fn for_stmt(&mut self) -> PResult<StmtKind> {
         if !self.at(P::LParen) {
             let d = Diagnostic::error(self.span(), "expected `(` after `for`")
@@ -1468,23 +1477,39 @@ impl Parser {
             }
             p.eat(P::Amp);
             p.expect_name("")?;
+            if p.eat(P::Comma) {
+                if *p.tok_at(1) != Tok::P(P::Colon) {
+                    if p.at_auto() { drop(p.bump()) } else { drop(p.ty()?) }
+                    p.eat(P::Amp);
+                }
+                p.expect_name("")?;
+            }
             Ok(p.at(P::Colon))
         });
         if is_each {
             let is_final = self.modifiers()?.is_final;
-            let ty = if self.at_auto() {
-                self.bump();
-                None
-            } else {
-                Some(self.ty()?)
-            };
-            let by_ref = self.eat(P::Amp);
-            let (name, name_span) = self.expect_name("a variable name")?;
+            let mut ty = self.each_type()?;
+            let amp = self.span();
+            let mut by_ref = self.eat(P::Amp);
+            let (mut name, mut name_span) = self.expect_name("a variable name")?;
+            let mut first = None;
+            if self.eat(P::Comma) {
+                if by_ref {
+                    let d = Diagnostic::error(amp, "the key or position cannot be changed")
+                        .help("only the second variable can have a `&`");
+                    return self.fail(d);
+                }
+                // `for (var key, value : map)`: one type for both.
+                let second = if *self.tok_at(1) == Tok::P(P::Colon) { ty.clone() } else { self.each_type()? };
+                first = Some((std::mem::replace(&mut ty, second), name, name_span));
+                by_ref = self.eat(P::Amp);
+                (name, name_span) = self.expect_name("a variable name")?;
+            }
             self.expect(P::Colon)?;
             let iter = self.expr()?;
             self.expect(P::RParen)?;
             let body = self.stmt_or_marked()?;
-            return Ok(StmtKind::ForEach(Box::new(ForEach { ty, by_ref, name, name_span, is_final, iter, body })));
+            return Ok(StmtKind::ForEach(Box::new(ForEach { first, ty, by_ref, name, name_span, is_final, iter, body })));
         }
         let mut init = Vec::new();
         if !self.at(P::Semi) {

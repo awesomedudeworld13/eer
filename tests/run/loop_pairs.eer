@@ -1,0 +1,44 @@
+// `for (String key, int value : map)` and `for (int position, String s : list)`.
+void main() {
+    var counts = new TreeMap<String, int>();
+    for (String w : "to be or not to be".split(" ")) counts[w] = counts.getOrDefault(w, 0) + 1;
+    for (String word, int count : counts) print(word, count);
+    for (var word, count : counts) if (count > 1) print(word.length() + count);
+    Map<Integer, List<String>> groups = new HashMap<>();
+    groups[2] = List.of("ab", "cd");
+    groups[1] = List.of("x");
+    for (int size, var words : groups) for (int i, String w : words) print(size, i, w);
+
+    String[] names = {"Ann", "Bob", "Cy"};
+    for (int i, String name : names) {
+        if (i == 1) continue;
+        print(i, name);
+    }
+    for (long i, char c : "eer") print(i, c);
+    for (int i, var x : new HashSet<int>(List.of(7, 5))) print(i, x);
+
+    // The second one can be another name for the item, and lambdas keep the position of their turn.
+    int[] squares = new int[4];
+    for (int i, int& x : squares) x = i * i;
+    var list = new ArrayList<int>(List.of(5, 5, 5));
+    for (int i, auto& x : list) x += i;
+    print(squares, list);
+    var tasks = new ArrayList<() -> int>();
+    for (int i, int x : squares) tasks.add(() -> i * 100 + x);
+    for (var task : tasks) print(task());
+
+    int[][] grid = {{1, 2}, {3, 4}};
+    search:
+    for (int r, int[] row : grid) {
+        for (int c, int value : row) {
+            if (value == 3) {
+                print("3 is at", r, c);
+                break search;
+            }
+        }
+    }
+    for (final var k, v : new HashMap<String, double>()) print("never", k, v);
+    Map<?, ?> any = counts;
+    for (var k, v : any) { print(k, v); break; }
+    for (int i = 0, j = 5; i < j; i++, j--) print(i, j);
+}

@@ -223,7 +223,7 @@ print(search.best, search.bestScore, best);
 var parts = data.split(0.8);
 var forest = new RandomForest();
 forest.fit(parts.train);
-for (var e : forest.importance().entrySet()) print(e.getKey(), round(e.getValue(), 3));  // the most important one first
+for (var name, share : forest.importance()) print(name, round(share, 3));  // the most important one first
 
 print(forest.importance(parts.test));              // works for every kind of model
 ```

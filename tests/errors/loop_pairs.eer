@@ -1,0 +1,10 @@
+void main() {
+    var ages = new HashMap<String, int>();
+    for (var entry : ages) print(entry);
+    for (int name, int age : ages) print(name);
+    for (String i, int x : new int[3]) print(i, x);
+    for (final int i, int x : new int[3]) i = 4;
+    for (int i, int i : new int[3]) print(i);
+    for (int i, int x : 5) print(i);
+    for (String name, auto& age : ages) age = 3;
+}

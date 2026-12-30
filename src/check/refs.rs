@@ -250,7 +250,13 @@ impl<'a> Checker<'a> {
 
     /// `for (auto& x : values)`, where `values` is an array or a list. Other things can only be
     /// read, which an ordinary loop does.
-    pub(crate) fn for_each_place(&mut self, f: &ForEach, label: Option<Sym>, span: Span) -> Option<Vec<Stmt>> {
+    pub(crate) fn for_each_place(
+        &mut self,
+        f: &ForEach,
+        position: Option<LocalId>,
+        label: Option<Sym>,
+        span: Span,
+    ) -> Option<Vec<Stmt>> {
         let ty = self.quietly(|c| c.expr_part(&f.iter, None).ty)?;
         let at = f.iter.span;
         let is_array = self.types.elem(ty).is_some() || self.types.fixed(ty).is_some();
@@ -314,6 +320,7 @@ impl<'a> Checker<'a> {
             }
             c.name_place(f.name, place, parts, ty, f.is_final, f.name_span);
             let mut body = Vec::new();
+            c.name_position(f, position, &mut body);
             c.stmt(&f.body, None, &mut body);
             body
         });
