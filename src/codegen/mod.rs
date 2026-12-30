@@ -229,7 +229,8 @@ impl<'a> Gen<'a> {
     fn maker_header(&self, id: FuncId, body: Option<&ir::Body>) -> String {
         let header = self.header(id, body);
         let (_, params) = header.split_once(&format!("{}(", self.func_name(id))).expect("it has a name");
-        format!("static void* {}(void* into, {params}", self.maker_name(id))
+        let inline = if self.program.funcs[id.0 as usize].inline { "EER_INLINE" } else { "static" };
+        format!("{inline} void* {}(void* into, {params}", self.maker_name(id))
     }
 
     pub(crate) fn maker_name(&self, id: FuncId) -> String {

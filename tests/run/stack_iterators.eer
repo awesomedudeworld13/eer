@@ -1,0 +1,97 @@
+// Objects that a function makes and returns can be on the stack of the function that calls it.
+
+class Walk implements Iterator<Integer> {
+    int at, end;
+    Walk(int end) { this.end = end; }
+    boolean hasNext() { return at < end; }
+    Integer next() { return at++; }
+}
+class Numbers implements Iterable<Integer> {
+    int end;
+    Walk last;
+    Numbers(int end) { this.end = end; }
+    Iterator<Integer> iterator() { return new Walk(end); }
+    Walk remembered() { last = new Walk(end); return last; }
+    Walk either(boolean isLong) { if (isLong) return new Walk(100); return remembered(); }
+    Walk indirect(int more) { end += more; return plain(); }
+    Walk plain() { return new Walk(end); }
+}
+class Vec {
+    double x, y;
+    Vec(double x, double y) { this.x = x; this.y = y; }
+    Vec operator+(Vec o) { return new Vec(x + o.x, y + o.y); }
+    Vec times(double f) { return f == 1 ? this : new Vec(x * f, y * f); }
+    Vec scaled(double f) { return new Vec(x * f, y * f); }
+    double length() { return sqrt(x * x + y * y); }
+    String toString() { return "(" + x + ", " + y + ")"; }
+}
+abstract class Animal {
+    abstract String sound();
+    Animal child() { return new Dog(); }
+}
+class Dog extends Animal { String sound() { return "wuff"; } }
+class Cat extends Animal {
+    String sound() { return "miau"; }
+    Animal child() { return new Cat(); }
+}
+
+Vec kept;
+Vec keep(Vec v) { kept = v; return v; }
+Walk endless(int n) { return n == 0 ? new Walk(3) : endless(n - 1); }
+Walk again(int n) { if (n > 0) return again(n - 1); return new Walk(4); }
+
+void disturb() { long[] some = new long[100]; for (int i = 0; i < 100; i++) some[i] = -i; new Vec(some[3], 7).length(); }
+
+int count(Iterator<Integer> it) { int n = 0; while (it.hasNext()) n += it.next(); return n; }
+
+void main() {
+    Numbers numbers = new Numbers(5);
+    int sum = 0;
+    for (int a : numbers) for (int b : numbers) sum += a * b;
+    print(sum, count(numbers.iterator()), count(numbers.plain()));
+
+    Walk w = numbers.remembered();
+    w.next();
+    disturb();
+    print(numbers.last.next(), count(numbers.either(true)), count(numbers.either(false)));
+    print(count(numbers.indirect(3)), numbers.end, count(endless(5)), count(again(5)));
+
+    Vec at = new Vec(0, 0);
+    for (int i = 0; i < 1000; i++) {
+        Vec step = new Vec(i, 1);
+        at = at + step.scaled(0.5);
+        Vec same = step.times(1), twice = step.times(2);
+        if (i % 250 == 0) { keep(at + twice); disturb(); printf("%s %s ", same, kept); }
+        double far = (at + step).length();
+        if (far < 0) print("never");
+    }
+    print();
+    print(at, kept);
+
+    Animal[] all = {new Dog(), new Cat()};
+    for (Animal a : all) { Animal child = a.child(); disturb(); printf("%s %s ", child.sound(), child.child().sound()); }
+    Cat cat = new Cat();
+    print(cat.child().sound());
+
+    // Going through collections while they change.
+    var list = new ArrayList<int>(List.of(1, 2, 3, 4));
+    var deque = new ArrayDeque<int>(list);
+    var map = new HashMap<String, int>();
+    for (int x : list) map["k" + x] = x;
+    var it = deque.iterator();
+    while (it.hasNext()) if (it.next() % 2 == 0) it.remove();
+    print(deque);
+    List<Map.Entry<String, int>> entries = new ArrayList<>();
+    for (var e : map.entrySet()) { if (e.getValue() > 2) entries.add(e); e.setValue(e.getValue() * 10); disturb(); }
+    print(entries, map);
+    var tree = new TreeMap<int, String>();
+    for (int x : list) tree[x] = "t" + x;
+    for (var e : tree.descendingMap().entrySet()) printf("%s ", e);
+    print();
+    try {
+        for (int x : list) if (x == 2) list.add(5);
+    } catch (e) { print(e); }
+    try {
+        for (int x : deque) deque.add(x);
+    } catch (e) { print(e); }
+}

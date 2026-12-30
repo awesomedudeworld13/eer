@@ -62,6 +62,23 @@ final class Order {
             a[j] = x;
         }
     }
+    /// Whether numbers are in order already, or are now because they only had to be turned around.
+    private static <T> boolean isSorted(T[] a, int from, int to) {
+        if (to - from < 2) return true;
+        int i = from + 1;
+        if (a[to - 1] < a[from]) {
+            while (i < to && a[i] < a[i - 1]) i++;
+            if (i < to) return false;
+            for (int j = to - 1; from < j; from++, j--) {
+                T x = a[from];
+                a[from] = a[j];
+                a[j] = x;
+            }
+            return true;
+        }
+        while (i < to && !(a[i] < a[i - 1])) i++;
+        return i == to;
+    }
     private static <T> void sortThree(T[] a, int i, int j, int k) {
         T x = a[i], y = a[j], z = a[k];
         if (y < x) { T t = x; x = y; y = t; }
@@ -94,6 +111,7 @@ final class Order {
         a[from + at] = x;
     }
     static <T> void sortNumbers(T[] a, int from, int to) {
+        if (isSorted(a, from, to)) return;
         sortNumbers(a, from, to, 2 * (32 - Integer.numberOfLeadingZeros(to - from)));
     }
 
@@ -110,7 +128,7 @@ final class Order {
             if (x == 0 && 1 / x < 0) minus++;
             i++;
         }
-        Order.<double>sortNumbers(a, from, end, 2 * (32 - Integer.numberOfLeadingZeros(end - from)));
+        if (!isSorted(a, from, end)) Order.<double>sortNumbers(a, from, end, 2 * (32 - Integer.numberOfLeadingZeros(end - from)));
         for (int i = zeros(a, from, end); minus > 0; i++, minus--) a[i] = -0.0;
     }
     /// The first position that does not have a number below 0.

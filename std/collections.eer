@@ -1477,13 +1477,13 @@
         }
     }
     static final class KeyWalk<K, V> extends Walk<K, V> implements Iterator<K> {
-        K next() { return map.keys[step()]; }
+        @Inline K next() { return map.keys[step()]; }
     }
     static final class ValueWalk<K, V> extends Walk<K, V> implements Iterator<V> {
-        V next() { return map.values[step()]; }
+        @Inline V next() { return map.values[step()]; }
     }
     static final class EntryWalk<K, V> extends Walk<K, V> implements Iterator<Map.Entry<K, V>> {
-        Map.Entry<K, V> next() { return new HashEntry<K, V>(map, step()); }
+        @Inline Map.Entry<K, V> next() { return new HashEntry<K, V>(map, step()); }
     }
 
     static final class HashEntry<K, V> extends AbstractEntry<K, V> {
@@ -1795,8 +1795,8 @@
             changes = deque.changes;
         }
 
-        boolean hasNext() { return at >= 0 && at < deque.size; }
-        T next() {
+        @Inline boolean hasNext() { return at >= 0 && at < deque.size; }
+        @Inline T next() {
             if (!hasNext()) throw new NoSuchElementException();
             if (deque.changes != changes) throw new ConcurrentModificationException();
             last = at;
