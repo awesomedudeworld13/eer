@@ -1,0 +1,250 @@
+// `search(start, v -> next[v])` finds the shortest way to every place that can be reached.
+
+/// Gives every place a small number, in the order in which they are found. This one is for places that are
+/// numbers themselves: small ones lead straight to an entry of a table.
+final class PlaceNumbers {
+    private int[] numbers = new int[64];    // one more than the number, or 0
+    private int count;
+    private HashMap<int, int> far;
+
+    /// -1 if there is none.
+    @Inline int find(int place) {
+        if (place >= 0 && place < numbers.length) return numbers[place] - 1;
+        return far == null ? -1 : far.getOrDefault(place, -1);
+    }
+    void add(int place, int number) {
+        count++;
+        if (place >= numbers.length) {
+            long size = Math.max(place + 1L, numbers.length * 2L);
+            if (size <= MemoTable.limit(count)) grow((int) size);
+        }
+        if (place >= 0 && place < numbers.length) {
+            numbers[place] = number + 1;
+            return;
+        }
+        if (far == null) far = new HashMap<int, int>();
+        far.put(place, number);
+    }
+    private void grow(int size) {
+        int old = numbers.length;
+        numbers = Arrays.copyOf(numbers, size);
+        if (far == null) return;
+        for (var entry : far.entrySet()) {
+            int place = entry.getKey();
+            if (place >= old && place < size) numbers[place] = entry.getValue() + 1;
+        }
+    }
+}
+
+/// What `search(...)` found: how far away every place is, and the way there.
+public final class Distances<T, D> {
+    // One of the two is null.
+    private final PlaceNumbers numbers;
+    private final HashMap<T, int> others;
+    T[] places = new T[16];
+    D[] distances = new D[16];
+    int[] before = new int[16];
+    int count;
+    /// The numbers of the places, the nearest first, if they were not found that way.
+    private int[] order;
+    private int finished;
+
+    Distances() {
+        boolean isNumber = (Object) places instanceof int[] || (Object) places instanceof Integer[];
+        numbers = isNumber ? new PlaceNumbers() : null;
+        others = isNumber ? null : new HashMap<T, int>();
+    }
+
+    @Inline int find(T place) {
+        if (numbers != null && place != null) return numbers.find((int) (Object) place);
+        return others == null ? -1 : others.getOrDefault(place, -1);
+    }
+
+    int add(T place, D distance, int from) {
+        int number = count++;
+        if (number == places.length) {
+            places = Arrays.copyOf(places, count * 2);
+            distances = Arrays.copyOf(distances, count * 2);
+            before = Arrays.copyOf(before, count * 2);
+        }
+        if (numbers != null) numbers.add((int) (Object) place, number);
+        else others.put(place, number);
+        places[number] = place;
+        distances[number] = distance;
+        before[number] = from;
+        return number;
+    }
+
+    void finish(int number) {
+        if (order == null) order = new int[16];
+        if (finished == order.length) order = Arrays.copyOf(order, finished * 2);
+        order[finished++] = number;
+    }
+
+    /// How far away a place is, or `null` if no way leads there.
+    public D? operator[](T place) {
+        int number = find(place);
+        return number < 0 ? null : distances[number];
+    }
+    /// Whether a way leads there.
+    public boolean contains(T place) { return find(place) >= 0; }
+
+    /// All places on a shortest way, from the start to this one. It is empty if there is none.
+    public List<T> path(T end) {
+        var way = new ArrayList<T>();
+        for (int at = find(end); at >= 0; at = before[at]) way.add(places[at]);
+        Collections.reverse(way);
+        return way;
+    }
+    /// How many places can be reached, including the start.
+    public int size() { return count; }
+
+    /// All places that can be reached, the nearest first.
+    public List<T> places() {
+        var all = new ArrayList<T>(count);
+        for (int i = 0; i < count; i++) all.add(places[order == null ? i : order[i]]);
+        return all;
+    }
+
+    /// `{a=0, b=2}`, the nearest first.
+    public String toString() {
+        var text = new StringBuilder("{");
+        for (T place : places()) {
+            if (text.length() > 1) text.append(", ");
+            text.append(place).append('=').append(distances[find(place)]);
+        }
+        return text.append('}').toString();
+    }
+}
+
+/// The places that are not finished yet, the nearest on top. A place can be in it several times.
+final class NearestFirst<D> {
+    private D[] distances = new D[64];
+    private int[] places = new int[64];
+    private final (D, D) -> boolean isLess;
+    int size;
+
+    NearestFirst((D, D) -> boolean isLess) { this.isLess = isLess; }
+
+    void add(D distance, int place) {
+        if (size == places.length) {
+            distances = Arrays.copyOf(distances, size * 2);
+            places = Arrays.copyOf(places, size * 2);
+        }
+        int at = size++;
+        while (at > 0) {
+            int parent = (at - 1) >> 2;
+            if (!isLess(distance, distances[parent])) break;
+            distances[at] = distances[parent];
+            places[at] = places[parent];
+            at = parent;
+        }
+        distances[at] = distance;
+        places[at] = place;
+    }
+    D nearest() { return distances[0]; }
+
+    /// Takes the nearest one out.
+    int poll() {
+        int first = places[0];
+        size--;
+        D distance = distances[size];
+        int place = places[size];
+        int at = 0;
+        while (true) {
+            int child = at * 4 + 1;
+            if (child >= size) break;
+            int end = Math.min(child + 4, size);
+            for (int i = child + 1; i < end; i++) if (isLess(distances[i], distances[child])) child = i;
+            if (!isLess(distances[child], distance)) break;
+            distances[at] = distances[child];
+            places[at] = places[child];
+            at = child;
+        }
+        distances[at] = distance;
+        places[at] = place;
+        return first;
+    }
+}
+
+final class Searches {
+    private Searches() {}
+
+    static <T> Distances<T, int> steps(T start, (T) -> Iterable<? extends T> next) {
+        var paths = new Distances<T, int>();
+        paths.add(start, 0, -1);
+        for (int at = 0; at < paths.count; at++) {
+            int distance = paths.distances[at] + 1;
+            for (T place : next(paths.places[at])) if (paths.find(place) < 0) paths.add(place, distance, at);
+        }
+        return paths;
+    }
+    static <T> Distances<T, int> stepsOfArrays(T start, (T) -> T[] next) {
+        var paths = new Distances<T, int>();
+        paths.add(start, 0, -1);
+        for (int at = 0; at < paths.count; at++) {
+            int distance = paths.distances[at] + 1;
+            for (T place : next(paths.places[at])) if (paths.find(place) < 0) paths.add(place, distance, at);
+        }
+        return paths;
+    }
+
+    static void negative() { throw new IllegalArgumentException("`search` needs costs that are not below zero"); }
+
+    static <T, R> Distances<T, long> costs(T start, (T) -> Iterable<? extends R> roads, (R) -> T end, (T, R) -> long cost) {
+        var paths = new Distances<T, long>();
+        var open = new NearestFirst<long>((a, b) -> a < b);
+        open.add(0, paths.add(start, 0, -1));
+        while (open.size > 0) {
+            long distance = open.nearest();
+            int at = open.poll();
+            if (distance > paths.distances[at]) continue;
+            paths.finish(at);
+            T from = paths.places[at];
+            for (R road : roads(from)) {
+                long price = cost(from, road);
+                if (price < 0) negative();
+                long total = distance + price;
+                T to = end(road);
+                int number = paths.find(to);
+                if (number < 0) {
+                    number = paths.add(to, total, at);
+                } else {
+                    if (total >= paths.distances[number]) continue;
+                    paths.distances[number] = total;
+                    paths.before[number] = at;
+                }
+                open.add(total, number);
+            }
+        }
+        return paths;
+    }
+    static <T, R> Distances<T, double> costsWithFractions(T start, (T) -> Iterable<? extends R> roads, (R) -> T end, (T, R) -> double cost) {
+        var paths = new Distances<T, double>();
+        var open = new NearestFirst<double>((a, b) -> a < b);
+        open.add(0, paths.add(start, 0, -1));
+        while (open.size > 0) {
+            double distance = open.nearest();
+            int at = open.poll();
+            if (distance > paths.distances[at]) continue;
+            paths.finish(at);
+            T from = paths.places[at];
+            for (R road : roads(from)) {
+                double price = cost(from, road);
+                if (!(price >= 0)) negative();
+                double total = distance + price;
+                T to = end(road);
+                int number = paths.find(to);
+                if (number < 0) {
+                    number = paths.add(to, total, at);
+                } else {
+                    if (total >= paths.distances[number]) continue;
+                    paths.distances[number] = total;
+                    paths.before[number] = at;
+                }
+                open.add(total, number);
+            }
+        }
+        return paths;
+    }
+}

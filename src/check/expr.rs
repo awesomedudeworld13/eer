@@ -1186,8 +1186,25 @@ impl<'a> Checker<'a> {
         Expr { span, ..self.cast_value(value, to, span) }
     }
 
+    /// `(int) (Object) x` is `x` if that is an `int`, as it can be in generic code. No object is needed
+    /// on the way.
+    fn unwrapped(&mut self, value: Expr, to: Ty) -> Result<Expr, Expr> {
+        let ExprKind::Upcast(object) = &value.kind else { return Err(value) };
+        let ExprKind::Box(inner) = &object.kind else { return Err(value) };
+        if inner.ty != to || !to.is_prim() {
+            return Err(value);
+        }
+        let ExprKind::Upcast(object) = value.kind else { unreachable!() };
+        let ExprKind::Box(inner) = object.kind else { unreachable!() };
+        Ok(*inner)
+    }
+
     /// `(to) value`
     pub(crate) fn cast_value(&mut self, value: Expr, to: Ty, span: Span) -> Expr {
+        let value = match self.unwrapped(value, to) {
+            Ok(number) => return number,
+            Err(value) => value,
+        };
         let from = value.ty;
         let target = self.types.unboxed(to).unwrap_or(to);
         let source = self.types.unboxed(from).unwrap_or(from);

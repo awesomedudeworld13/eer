@@ -1,0 +1,70 @@
+// `search(start, v -> ...)` finds the shortest way to every place.
+record Road(int end, int length) {}
+record Place(int row, int column) {}
+record Flight(String to, double price) {}
+List<Integer> neighbours(int v) { return v < 20 ? [v + 1, v * 2] : []; }
+
+void main() {
+    List<int>[] next = [[1, 2], [3], [3], [4], [], [0]];
+    var steps = search(0, v -> next[v]);
+    print(steps[4], steps[5], steps[5] ?? -1, steps.path(4), steps.path(5), steps.size(), steps.contains(3));
+    print(steps, steps.places());
+    int[][] rows = [[1, 2], [3], [3], [4], [], [0]];
+    print(search(5, v -> rows[v]), search(1, neighbours)[20], search(1, neighbours).path(20));
+
+    // Roads with a length.
+    var roads = new HashMap<int, List<Road>>();
+    roads[0] = [new Road(1, 7), new Road(2, 9), new Road(5, 14)];
+    roads[1] = [new Road(2, 10), new Road(3, 15)];
+    roads[2] = [new Road(3, 11), new Road(5, 2)];
+    roads[3] = [new Road(4, 6)];
+    roads[5] = [new Road(4, 9)];
+    var far = search(0, v -> roads[v] ?? [], road -> road.end, road -> road.length);
+    print(far, far.path(4), far[7]);
+    long total = far[4] ?? 0;
+    print(total);
+    Road[][] table = [[new Road(1, 5), new Road(2, 1)], [], [new Road(1, 1)]];
+    print(search(0, v -> table[v], r -> r.end, r -> r.length));
+
+    // Costs between two places.
+    double[][] cost = [[0, 0.5, 2], [0.5, 0, 0.25], [2, 0.25, 0]];
+    var cheap = search(0, v -> [0, 1, 2], (a, b) -> cost[a][b]);
+    print(cheap, cheap.path(2));
+    print(search(2, v -> range(3), (a, b) -> cost[a][b])[0]);
+    int[][] whole = [[0, 5, 1], [5, 0, 1], [1, 1, 0]];
+    print(search(0, v -> range(3), (a, b) -> whole[a][b]));
+
+    // Other places than numbers.
+    var flights = new HashMap<String, List<Flight>>();
+    flights["Rome"] = [new Flight("Oslo", 99.5), new Flight("Bern", 20)];
+    flights["Bern"] = [new Flight("Oslo", 60.25)];
+    var prices = search("Rome", city -> flights[city] ?? [], f -> f.to, f -> f.price);
+    print(prices["Oslo"], prices.path("Oslo"), prices["Paris"]);
+
+    String[] maze = ["S.#.",
+                     ".##.",
+                     "...E"];
+    var way = search(new Place(0, 0), p -> {
+        var found = new ArrayList<Place>();
+        for (int d : range(4)) {
+            int row = p.row + [0, 1, 0, -1].get(d), column = p.column + [1, 0, -1, 0].get(d);
+            if (all(row, column) >= 0 && row < 3 && column < 4 && maze[row][column] != '#') found.add(new Place(row, column));
+        }
+        return found;
+    });
+    print(way[new Place(2, 3)], way[new Place(0, 3)], way.size());
+
+    // Without a table that is known before: the fewest steps from 1 to 1000 with +1 and *2.
+    print(search(1, x -> x > 1000 ? new int[0] : [x + 1, x * 2])[1000]);
+    print(search(-5, x -> x < 5 ? [x + 1] : [])[5], search(2_000_000_000, x -> x > 1 ? [x / 2] : [])[1]);
+    print(search(1L << 40, x -> x > 1 ? [x / 2] : [])[1L], search('a', c -> c < 'e' ? [(char) (c + 1)] : []));
+    print(search([0, 0], p -> p.get(0) < 2 ? [[p.get(0) + 1, 1], [p.get(0), 1]] : []).size());
+    Object mixed = 1;
+    print(search(mixed, o -> o instanceof Integer ? ["one", 2.5] : new ArrayList<Object>()));
+    print(search(3, x -> [x * 1_000_000, x + 1].filter(y -> y > 0 && y < 9_000_000)).size() > 1000);
+    try {
+        search(0, v -> [1], (a, b) -> -1);
+    } catch (IllegalArgumentException e) {
+        print(e.getMessage());
+    }
+}

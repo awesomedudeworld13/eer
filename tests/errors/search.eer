@@ -1,0 +1,14 @@
+record Road(int end, int length) {}
+class Dog {}
+void main() {
+    List<Road>[] roads = [[new Road(0, 1)]];
+    print(search(0, v -> roads[v]));
+    print(search(0, v -> v + 1));
+    print(search("a", v -> [1]));
+    print(search(0, v -> roads[v], r -> r.end, r -> "far"));
+    print(search(0, v -> roads[v], r -> r.ends, r -> r.length));
+    print(search(0));
+    print(search(0, (a, b) -> [a]));
+    var found = search(0, v -> [v]);
+    int x = found["a"];
+}

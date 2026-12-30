@@ -1,0 +1,62 @@
+error: cannot use `Road` as `int`
+ --> tests/errors/search.eer:5:32
+  |
+5 |     print(search(0, v -> roads[v]));
+  |                                ^ expected `int`, found `Road`
+
+error: cannot use `int` as `Road`
+ --> tests/errors/search.eer:5:18
+  |
+5 |     print(search(0, v -> roads[v]));
+  |                  ^ expected `Road`, found `int`
+
+error: cannot use `int` as `Iterable<int?>`
+ --> tests/errors/search.eer:6:26
+  |
+6 |     print(search(0, v -> v + 1));
+  |                          ^^^^^ expected `Iterable<int?>`, found `int`
+
+error: cannot use `String` as `int`
+ --> tests/errors/search.eer:7:18
+  |
+7 |     print(search("a", v -> [1]));
+  |                  ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: cannot use `String` as `long`
+ --> tests/errors/search.eer:8:53
+  |
+8 |     print(search(0, v -> roads[v], r -> r.end, r -> "far"));
+  |                                                     ^^^^^ expected `long`, found `String`
+  = help: to read a number from text, write `text.toLong()`
+
+error: `Road` has no field `ends`
+ --> tests/errors/search.eer:9:43
+  |
+9 |     print(search(0, v -> roads[v], r -> r.ends, r -> r.length));
+  |                                           ^^^^
+  = help: did you mean `end`?
+
+error: no `search` takes 1 argument like these
+  --> tests/errors/search.eer:10:11
+   |
+10 |     print(search(0));
+   |           ^^^^^^^^^
+   = help: there is `Distances<T, int> search(T start, (T) -> Iterable<? extends T> next)`
+   = help: there is `Distances<T, long> search(T start, (T) -> Iterable<? extends T> next, (T, T) -> long cost)`
+   = help: there is `Distances<T, long> search(T start, (T) -> Iterable<? extends R> roads, (R) -> T end, (R) -> long cost)`
+
+error: this lambda has 2 parameters, but `(int?) -> Iterable<int?>` needs 1 parameter
+  --> tests/errors/search.eer:11:21
+   |
+11 |     print(search(0, (a, b) -> [a]));
+   |                     ^^^^^^^^^^^^^
+
+error: cannot use `String` as `int`
+  --> tests/errors/search.eer:13:19
+   |
+13 |     int x = found["a"];
+   |                   ^^^ expected `int`, found `String`
+   = help: to read a number from text, write `text.toInt()`
+
+9 errors

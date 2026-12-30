@@ -171,6 +171,7 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | Comparing several values | `a > 0 && b > 0 && c > 0`, `x == left \|\| x == right` | `all(a, b, c) > 0`, `x == any(left, right)` ([more](docs/numbers.md#comparing-several-values)) |
 | Passing a function on | `people.filter(p -> isAdult(p) && !isBanned(p))` | `people.filter(isAdult && !isBanned)` ([more](docs/references.md#functions-as-values)) |
 | Dynamic programming | a recursive method, an array for the results, and a check in front | `memo (int) -> long fib = n -> n < 2 ? n : fib(n - 1) + fib(n - 2);` ([more](docs/references.md#lambdas-that-remember)) |
+| Shortest ways | a queue, an array of distances and a loop; with costs a `PriorityQueue` | `var steps = search(start, v -> next[v]);` ([more](docs/references.md#shortest-ways)) |
 | Certain values | `int fib(int n) { if (n == 0) return 0; ... }` | `int fib(0) -> 0;` above `int fib(int n) -> ...;` ([more](docs/references.md#cases-for-certain-values)) |
 | Calculated numbers | `Math.abs(total - 0.3) <= 1e-9` | `total == 0.3 within 1e-9` ([more](docs/numbers.md#nearly-equal)) |
 | Assigning and testing in one step | `if (d < dist[v]) { dist[v] = d; queue.add(v); }` | `if (changed(dist[v] .= min(d))) queue.add(v);` ([more](docs/text.md#did-it-change)) |

@@ -36,6 +36,43 @@
         return (a, b, c, d) -> memo.get(new MemoFour<A, B, C, D>(a, b, c, d));
     }
 
+    // ----- searching for the shortest way -----
+
+    /// `search(start, v -> next[v])` finds out how many steps every place is away from the start. The function
+    /// says where one can go from a place, as a list or an array. Of the result, `[place]` is the distance, or
+    /// `null` if no way leads there, and `path(place)` is the way. The compiler chooses one of those below.
+    static <T> Distances<T, int> search(T start, (T) -> Iterable<? extends T> next) { return Searches.steps(start, next); }
+
+    /// The same where a step from one place to another has a cost: `search(0, v -> next[v], (a, b) -> cost[a][b])`.
+    static <T> Distances<T, long> search(T start, (T) -> Iterable<? extends T> next, (T, T) -> long cost) {
+        return Searches.costs(start, next, to -> to, cost);
+    }
+
+    /// The same for roads that know where they lead: `search(0, v -> roads[v], road -> road.end, road -> road.length)`.
+    static <T, R> Distances<T, long> search(T start, (T) -> Iterable<? extends R> roads, (R) -> T end, (R) -> long cost) {
+        return Searches.costs(start, roads, end, (from, road) -> cost(road));
+    }
+
+    static <T> Distances<T, int> $searchArray(T start, (T) -> T[] next) { return Searches.stepsOfArrays(start, next); }
+    static <T> Distances<T, long> $searchArray(T start, (T) -> T[] next, (T, T) -> long cost) {
+        return Searches.costs(start, v -> Arrays.asList(next(v)), to -> to, cost);
+    }
+    static <T, R> Distances<T, long> $searchArray(T start, (T) -> R[] roads, (R) -> T end, (R) -> long cost) {
+        return Searches.costs(start, v -> Arrays.asList(roads(v)), end, (from, road) -> cost(road));
+    }
+    static <T> Distances<T, double> $searchFractions(T start, (T) -> Iterable<? extends T> next, (T, T) -> double cost) {
+        return Searches.costsWithFractions(start, next, to -> to, cost);
+    }
+    static <T, R> Distances<T, double> $searchFractions(T start, (T) -> Iterable<? extends R> roads, (R) -> T end, (R) -> double cost) {
+        return Searches.costsWithFractions(start, roads, end, (from, road) -> cost(road));
+    }
+    static <T> Distances<T, double> $searchArrayFractions(T start, (T) -> T[] next, (T, T) -> double cost) {
+        return Searches.costsWithFractions(start, v -> Arrays.asList(next(v)), to -> to, cost);
+    }
+    static <T, R> Distances<T, double> $searchArrayFractions(T start, (T) -> R[] roads, (R) -> T end, (R) -> double cost) {
+        return Searches.costsWithFractions(start, v -> Arrays.asList(roads(v)), end, (from, road) -> cost(road));
+    }
+
     // ----- threads -----
 
     /// `multithread(1000, i -> ...)` calls the function with 0 to 999, on all processors at the same time,

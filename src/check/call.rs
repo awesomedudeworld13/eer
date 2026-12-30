@@ -194,6 +194,14 @@ impl<'a> Checker<'a> {
             let call = Call { name, at, explicit, args, want, span };
             return self.from_json(call);
         }
+        if name.as_str() == "search" && !self.files[self.env.file].is_java && (2..=4).contains(&args.len()) {
+            let variant = self.quietly(|c| c.search_variant(args)).flatten();
+            let (variant, types) = variant.unwrap_or(("search", Vec::new()));
+            let explicit = if explicit.is_empty() { &types[..] } else { explicit };
+            let found = self.global_functions(Sym::new(variant));
+            let call = Call { name, at, explicit, args, want, span };
+            return self.call_method(&found, None, None, call);
+        }
         if name.as_str() == "$memo" {
             return self.memo(args, want, span);
         }
@@ -423,6 +431,59 @@ impl<'a> Checker<'a> {
         }
         let collection = self.files[STD].classes[&Sym::new("Collection")];
         self.types.elem(self.class(c).ty).is_some() || self.super_instance(c, collection).is_some()
+    }
+
+    /// Which function of the library is behind `search(start, v -> next[v])`: that depends on whether the
+    /// function gives a list or an array, and on whether the costs are whole numbers.
+    /// Also gives the types of the places and roads.
+    fn search_variant(&mut self, args: &[Arg]) -> Option<(&'static str, Vec<Ty>)> {
+        let start = self.expr(&args[0].value, None).ty;
+        let next = self.result_of(&args[1].value, &[start])?;
+        let array_of = self.types.elem(next);
+        let item = match array_of {
+            Some(item) => item,
+            None => {
+                let list = self.super_instance(self.types.class_of(next)?, self.special.iterable?)?;
+                *self.class(list).args.first()?
+            }
+        };
+        let item = self.types.unboxed(item).unwrap_or(item);
+        let (types, cost) = match args {
+            [_, _] => (vec![item], None),
+            [_, _, cost] => (vec![item], self.result_of(&cost.value, &[item, item])),
+            [_, _, end, cost] => {
+                let place = self.result_of(&end.value, &[item])?;
+                (vec![place, item], self.result_of(&cost.value, &[item]))
+            }
+            _ => return None,
+        };
+        let is_fraction = cost.is_some_and(|t| self.types.unboxed(t).unwrap_or(t).is_floating());
+        let name = match (array_of.is_some(), is_fraction) {
+            (false, false) => "search",
+            (false, true) => "$searchFractions",
+            (true, false) => "$searchArray",
+            (true, true) => "$searchArrayFractions",
+        };
+        Some((name, types))
+    }
+
+    /// What a function gives for values of these types.
+    fn result_of(&mut self, e: &ast::Expr, params: &[Ty]) -> Option<Ty> {
+        match &strip_parens(e).kind {
+            Ast::Lambda(l) if l.params.len() == params.len() => self.lambda_result(l, params, e.span),
+            Ast::Lambda(_) => None,
+            Ast::MethodRef(r) if r.is_function() => {
+                let found = self.functions_called(r.name, e.span);
+                let id = found.into_iter().find(|m| self.takes(*m, params.len()))?;
+                Some(self.signature(id).ret)
+            }
+            Ast::MethodRef(_) => None,
+            _ => {
+                let ty = self.expr(e, None).ty;
+                let f = self.types.class_of(ty).and_then(|c| self.function_of(c))?;
+                Some(f.ret)
+            }
+        }
     }
 
     /// `memo (int) -> long f = n -> ...;`

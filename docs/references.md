@@ -150,3 +150,46 @@ It works for variables in functions, in classes and in files, with one to four p
 - Lists, records and texts are compared by what is in them, but arrays are not. Don't change a list after passing it.
 - The results stay in memory as long as the lambda does.
 - Only one thread at a time may use it.
+
+## Shortest ways
+
+`search` takes a start and a function that says where one can go from a place. It finds the shortest way to every place that can be reached:
+
+```java
+void main() {
+    int[][] next = [[1, 2], [3], [3], [4], [], [0]];
+    var steps = search(0, v -> next[v]);
+    print(steps[4]);                       // 3
+    print(steps[5]);                       // null: no way leads there
+    print(steps[5] ?? -1);                 // -1
+    print(steps.path(4));                  // [0, 1, 3, 4]
+}
+```
+
+A place can be anything that works as a key of a map: a number, a text, a record such as `new Place(row, column)`. The function can work out the next places as it goes, so no list of them is needed beforehand:
+
+```java
+void main() {
+    print(search(1, x -> x > 1000 ? new int[0] : [x + 1, x * 2])[1000]);   // 14
+}
+```
+
+If the steps have costs, one more function gives the cost of going from one place to another. For roads that know where they lead, there are two: where it ends, and what it costs.
+
+```java
+record Road(int end, int length) {}
+
+void main() {
+    int[][] cost = [[0, 5, 1], [5, 0, 1], [1, 1, 0]];
+    print(search(0, v -> range(3), (a, b) -> cost[a][b]));                 // {0=0, 2=1, 1=2}
+
+    Road[][] roads = [[new Road(1, 5), new Road(2, 1)], [], [new Road(1, 1)]];
+    var far = search(0, v -> roads[v], road -> road.end, road -> road.length);
+    print(far[1], far.path(1));                                           // 2 [0, 2, 1]
+}
+```
+
+- Without costs the distances are `int`, with whole costs `long`, with others `double`. Costs below zero are not allowed.
+- `found.contains(place)` tells whether a way leads there, `found.places()` lists all places, the nearest first, and `found.size()` counts them.
+- The search only ends if the number of places that can be reached is limited.
+- `int` places are fastest. With a million of them, `search` takes about 1.5 times as long as the same loop written by hand without costs, and 1.2 times as long with costs.
