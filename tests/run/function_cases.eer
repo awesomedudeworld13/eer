@@ -1,0 +1,63 @@
+// `int f(0) { ... }` is what a function does for a certain value.
+long ways(0, int c) { return 1; }
+long ways(int r, 0) { return 1; }
+long ways(int r, int c) { return ways(r - 1, c) + ways(r, c - 1); }
+
+int fib(0) -> 0;
+int fib(1) -> 1;
+int fib(int n) -> fib(n - 1) + fib(n - 2);
+
+String name(-1) { return "minus one"; }
+String name(0) { return "zero"; }
+String name(int n) { return n > 0 ? "many" : "less"; }
+String name(String s) { return "text " + s; }
+
+void greet("", int times) { print("nobody"); }
+void greet(null, int times) { print("null"); }
+void greet(String who, 0) { print("not", who); }
+void greet(String who, int times) {
+    for (int i = 0; i < times; i++) print("hi", who);
+}
+boolean flip(true) -> false;
+boolean flip(boolean b) -> true;
+String kind('a') -> "first";
+String kind(char c) { return c + "?"; }
+double half(0.5) -> 0.25;
+double half(double x) { return x / 2; }
+<T> int size(null, int extra) { return extra; }
+<T> int size(List<T> list, int extra) { return list.size() + extra; }
+void raise(int& x, 0) { x = -1; }
+void raise(int& x, int by) { x += by; }
+
+class Shape {
+    int sides = 4;
+    static int area(0) -> 0;
+    static int area(int side) -> side * side;
+    String show(1) { return "one of " + sides; }
+    String show(int n) { return n + " of " + sides; }
+}
+class Triangle extends Shape {
+    Triangle() { sides = 3; }
+    String show(2) { return "a pair"; }
+    String show(int n) { return "triangle: " + super.show(n); }
+}
+
+void main() {
+    print(ways(3, 4), ways(0, 5), ways(5, 0), fib(20));
+    print(name(-1), name(0), name(7), name(-5), name("x"));
+    greet("", 3);
+    greet(null, 3);
+    greet("Al", 0);
+    greet("Bo", 2);
+    print(flip(true), flip(false), kind('a'), kind('b'), half(0.5), half(3));
+    List<int>? nothing = null;
+    print(size(nothing, 2), size([1, 2], 2));
+    int x = 5;
+    raise(x, 3);
+    print(x);
+    raise(x, 0);
+    print(x);
+    Shape s = new Triangle();
+    print(Shape.area(0), Shape.area(3), s.show(1), s.show(2), new Shape().show(1), new Shape().show(2));
+    print([0, 1, 5].map(fib));
+}

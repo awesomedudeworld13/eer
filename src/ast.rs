@@ -104,6 +104,9 @@ pub struct FuncDecl {
     /// `None` for abstract, interface and native functions.
     pub body: Option<Block>,
     pub mods: Modifiers,
+    /// The names in `int f(0, int x)`, which is a part of this function: that of the function and
+    /// those of its parameters. Next to each is the one here.
+    pub cases: Vec<(Span, Span)>,
 }
 
 #[derive(Debug, Clone)]

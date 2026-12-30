@@ -793,7 +793,10 @@ impl<'a> Checker<'a> {
         let Some(ask) = &self.ask else { return };
         let (file, offset) = (ask.file, ask.offset);
         let is_here = |s: Span| s.file == file && s.lo <= offset && offset <= s.hi;
-        let function = (0..self.templates.len()).rev().find(|i| is_here(self.templates[*i].ast.name_span));
+        let is_function = |ast: &ast::FuncDecl| {
+            is_here(ast.name_span) || ast.cases.iter().any(|(case, own)| *own == ast.name_span && is_here(*case))
+        };
+        let function = (0..self.templates.len()).rev().find(|i| is_function(&self.templates[*i].ast));
         let global = self.globals.iter().position(|g| is_here(g.span));
         let class = self.class_templates.iter().position(|t| is_here(t.ast.name_span) && t.base.is_none());
         let mut field = None;
@@ -804,7 +807,9 @@ impl<'a> Checker<'a> {
         if let Some(id) = function {
             forget(self);
             let id = TemplateId(id as u32);
-            self.explain_function(id, None, self.template(id).ast.name_span);
+            let ast = self.template(id).ast.clone();
+            let case = ast.cases.iter().map(|c| c.0).find(|s| is_here(*s));
+            self.explain_function(id, None, case.unwrap_or(ast.name_span));
         }
         if let Some((c, i)) = field.filter(|(c, i)| !self.class(*c).fields[*i as usize].name.as_str().contains(' ')) {
             forget(self);

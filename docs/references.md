@@ -102,3 +102,25 @@ void main() {
 ```
 
 `isAdult && !isBanned` is short for `p -> isAdult(p) && !isBanned(p)`, and just as fast. All parts have to be names of functions or variables with functions. If a variable has the same name as a function, the variable comes first.
+
+## Cases for certain values
+
+A value in place of a parameter says what a function does for exactly that value:
+
+```java
+long ways(0, int c) { return 1; }
+long ways(int r, 0) { return 1; }
+long ways(int r, int c) { return ways(r - 1, c) + ways(r, c - 1); }
+
+int fib(0) -> 0;
+int fib(1) -> 1;
+int fib(int n) -> fib(n - 1) + fib(n - 2);
+
+void main() {
+    print(ways(3, 4), fib(20));    // 35 6765
+}
+```
+
+The cases are tried from top to bottom, and the function for all other values comes right after them. The other parameters have the same types and names everywhere. It is still one function, as if it began with `if (r == 0) { ... }`, and just as fast.
+
+The values can be numbers, texts, characters, `true`, `false` and `null`. Methods can have cases, too; constructors cannot.

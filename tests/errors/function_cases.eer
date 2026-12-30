@@ -1,0 +1,29 @@
+int f(0) { return 1; }
+int f(0) { return 2; }
+int f(int x) { return x; }
+int g(0, int y) { return 1; }
+int h(int x) { return x; }
+int i(0, int b) { return 1; }
+int i(int x, int c) { return x; }
+long j(0) { return 1; }
+int j(int x) { return x; }
+int k(0) { }
+int k(int x) { return x; }
+int l("a") { return 1; }
+int l(int x) { return x; }
+int m(0, int b) { return 1; }
+int m(int a, 0) { return 1; }
+int m(0, 0) { return 1; }
+int m(int a, int b) { return a; }
+class Dog {
+    Dog(0) {}
+    int age(1);
+    int age(int x) { return x; }
+    int last(1) { return 2; }
+}
+record Cat(3) {}
+int n(x) { return 1; }
+void main() {
+    int local(0) { return 1; }
+    print(f("a"));
+}
