@@ -1,6 +1,9 @@
 /* Strings. */
 
 #include "internal.h"
+#ifdef __SSE2__
+#include <emmintrin.h>
+#endif
 
 EerString *eer_string_alloc(i32 size, i32 length) {
     /* Text that is not ASCII has room for a mark at the end, see `mark_of`. */
@@ -306,25 +309,58 @@ i32 eer_String_compareTo(const EerString *a, const EerString *b) {
     return (i32) decode(a->data + i) - (i32) decode(b->data + i);
 }
 
-/* Like `memmem`, for a `part` that is not empty. That one first looks at the whole part to be ready
- * for the worst case, which takes longer than finding a short word that is not far away. */
+/* Like `memmem`, for a `part` that is not empty. This looks for places where both the first and the
+ * last byte fit, 16 at a time. If that misleads it too often, `memmem` goes on, which is ready for the
+ * worst case. */
 static const u8 *find_bytes(const u8 *start, const u8 *end, const u8 *part, i32 size) {
-    for (int tries = 0; tries < 16; tries++) {
-        if (end - start < size) return NULL;
-        const u8 *at = memchr(start, part[0], (size_t) (end - start - size + 1));
-        if (!at) return NULL;
-        if (at[size - 1] == part[size - 1] && !memcmp(at, part, (size_t) size)) return at;
-        start = at + 1;
+    if (end - start < size) return NULL;
+    const u8 *last = end - size; /* the last place where it can be */
+    u8 a = part[0], z = part[size - 1];
+#ifdef __SSE2__
+    __m128i as = _mm_set1_epi8((char) a), zs = _mm_set1_epi8((char) z);
+    if (last - start < 15) {
+        /* Reading beyond the end does no harm as long as it stays in the same page of memory. */
+        const u8 *ends = start + size - 1;
+        if (((uintptr_t) start & 4095) <= 4080 && ((uintptr_t) ends & 4095) <= 4080) {
+            __m128i x = _mm_loadu_si128((const __m128i *) start), y = _mm_loadu_si128((const __m128i *) ends);
+            u32 fits = (u32) _mm_movemask_epi8(_mm_and_si128(_mm_cmpeq_epi8(x, as), _mm_cmpeq_epi8(y, zs)));
+            for (fits &= (2u << (last - start)) - 1; fits; fits &= fits - 1) {
+                const u8 *at = start + __builtin_ctz(fits);
+                if (size <= 2 || !memcmp(at + 1, part + 1, (size_t) size - 2)) return at;
+            }
+            return NULL;
+        }
+    } else {
+        i32 misses = 0;
+        for (const u8 *p = start;; p += 16) {
+            /* The last 16 places can overlap with the ones before. */
+            if (last - p < 15) p = last - 15;
+            __m128i x = _mm_loadu_si128((const __m128i *) p), y = _mm_loadu_si128((const __m128i *) (p + size - 1));
+            u32 fits = (u32) _mm_movemask_epi8(_mm_and_si128(_mm_cmpeq_epi8(x, as), _mm_cmpeq_epi8(y, zs)));
+            for (; fits; fits &= fits - 1) {
+                const u8 *at = p + __builtin_ctz(fits);
+                if (size <= 2 || !memcmp(at + 1, part + 1, (size_t) size - 2)) return at;
+                if (++misses > 64 + (at - start) / 16) return memmem(p, (size_t) (end - p), part, (size_t) size);
+            }
+            if (last - p <= 15) return NULL;
+        }
     }
-    return memmem(start, (size_t) (end - start), part, (size_t) size);
+#else
+    if (last - start >= 64) return memmem(start, (size_t) (end - start), part, (size_t) size);
+#endif
+    for (const u8 *p = start; p <= last; p++) {
+        if (*p == a && p[size - 1] == z && (size <= 2 || !memcmp(p + 1, part + 1, (size_t) size - 2))) return p;
+    }
+    return NULL;
 }
 
 i32 eer_String_find(const EerString *s, const EerString *part, i32 from) {
-    i32 length = eer_string_length(s);
+    i32 length = eer_string_length(s), size = eer_string_size(part);
     if (from < 0) from = 0;
     if (from > length) from = length;
-    i32 start = byte_at(s, from), size = eer_string_size(part);
     if (size == 0) return from;
+    if (size > eer_string_size(s)) return -1;
+    i32 start = byte_at(s, from);
     const u8 *at = find_bytes(s->data + start, s->data + eer_string_size(s), part->data, size);
     return at ? char_index(s, (i32) (at - s->data)) : -1;
 }
@@ -383,7 +419,7 @@ EerString *eer_String_replaceAllText(const EerString *s, const EerString *from, 
     if (from_size == 0) return (EerString *) s;
     i32 count = 0;
     const u8 *end = s->data + size, *p = s->data, *at;
-    while ((at = memmem(p, (size_t) (end - p), from->data, (size_t) from_size))) {
+    while ((at = find_bytes(p, end, from->data, from_size))) {
         count++;
         p = at + from_size;
     }
@@ -392,7 +428,7 @@ EerString *eer_String_replaceAllText(const EerString *s, const EerString *from, 
         eer_string_length(s) + count * (eer_string_length(to) - eer_string_length(from)));
     u8 *q = out->data;
     p = s->data;
-    while ((at = memmem(p, (size_t) (end - p), from->data, (size_t) from_size))) {
+    while ((at = find_bytes(p, end, from->data, from_size))) {
         memcpy(q, p, (size_t) (at - p));
         q += at - p;
         memcpy(q, to->data, (size_t) to_size);

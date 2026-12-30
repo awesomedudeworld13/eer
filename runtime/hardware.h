@@ -54,6 +54,8 @@ static inline void eer_Cpu_pause(void) {
 }
 
 static inline void eer_Cpu_fence(void) { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
+/* What this thread wrote before can be seen by whoever sees what it writes after this. */
+static inline void eer_publish(void) { __atomic_thread_fence(__ATOMIC_RELEASE); }
 static inline void eer_Cpu_prefetch(void *p) { __builtin_prefetch(p); }
 i32 eer_Cpu_pageSize(void);
 i32 eer_Cpu_count(void);

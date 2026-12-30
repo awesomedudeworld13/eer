@@ -62,6 +62,8 @@
         return null;
     }
 
+    @Symbol("eer_publish") private static native void publish();
+
     /// Sets the value of a key, or removes it. `old` is what `find` gives. This needs the lock.
     private void store(K key, int hash, Node<K, V> old, Nullable<V> value) {
         if (old == null && value == null) return;
@@ -69,7 +71,7 @@
         int at = hash & table.length - 1;
         Node<K, V> next = value == null ? old.next : new Node<K, V>(hash, key, (V) value, old == null ? null : old.next);
         // Other threads must not see the entry before its fields.
-        Cpu.fence();
+        publish();
         if (table[at] == old) {
             table[at] = next;
         } else {
@@ -771,7 +773,8 @@
     private T result;
     private Throwable error;
     private Thread runner;
-    private int state; // 0: waiting, 1: running, 2: done, 3: cancelled
+    /// The last thing that changes, so that whoever sees 2 or more needs no lock for the rest.
+    private volatile int state; // 0: waiting, 1: running, 2: done, 3: cancelled
 
     FutureTask(Callable<T> task) { this.task = Objects.requireNonNull(task); }
     FutureTask(Runnable task, T result) {
@@ -809,9 +812,16 @@
     /// Called at the end, for classes that extend this one.
     protected void done() {}
 
-    synchronized T get() {
-        while (state < 2) wait();
+    T get() {
+        if (!isSoonDone()) synchronized (this) { while (state < 2) wait(); }
         return finish();
+    }
+    /// Falling asleep and being woken takes longer than many a task, so this waits a moment without that.
+    private boolean isSoonDone() {
+        if (state >= 2) return true;
+        if (Thread.currentThread().isInterrupted()) return false;
+        for (int i = 0; i < 200 && state < 2; i++) Cpu.pause();
+        return state >= 2;
     }
     synchronized T get(long time, TimeUnit unit) {
         long end = System.nanoTime() + unit.toNanos(time);
@@ -833,8 +843,8 @@
         state = 2;
         notifyAll();
     }
-    synchronized boolean isDone() { return state >= 2; }
-    synchronized boolean isCancelled() { return state == 3; }
+    boolean isDone() { return state >= 2; }
+    boolean isCancelled() { return state == 3; }
     boolean cancel(boolean mayInterrupt) {
         synchronized (this) {
             if (state >= 2) return false;
@@ -1018,13 +1028,8 @@
         Thread self = Thread.currentThread();
         boolean isFinished = false;
         try {
-            while (task != null || (task = next()) != null) {
-                synchronized (this) {
-                    busy.add(self);
-                    // An interrupt that was meant for the pool must not hit a task.
-                    if (state < 2) Thread.interrupted();
-                    else self.interrupt();
-                }
+            if (task != null) synchronized (this) { begin(self); }
+            while (task != null || (task = next(self)) != null) {
                 Throwable error = null;
                 try {
                     beforeExecute(self, task);
@@ -1035,15 +1040,12 @@
                 } finally {
                     afterExecute(task, error);
                     task = null;
-                    synchronized (this) {
-                        busy.remove(self);
-                        completed++;
-                    }
                 }
             }
             isFinished = true;
         } finally {
             synchronized (this) {
+                end(self);
                 workers.remove(self);
                 // Something was thrown, which ends this thread. Another one goes on with the rest.
                 if (!isFinished && state < 2 && (!queue.isEmpty() || workers.size() < coreSize && state == 0)) addWorker(null);
@@ -1055,18 +1057,37 @@
             }
         }
     }
+    // Call these two with the lock.
+    private void begin(Thread self) {
+        busy.add(self);
+        // An interrupt that was meant for the pool must not hit a task.
+        if (state < 2) Thread.interrupted();
+        else self.interrupt();
+    }
+    private void end(Thread self) { if (busy.remove(self)) completed++; }
+
     /// The next task, or `null` if this thread is not needed any more.
-    private Runnable next() {
+    private Runnable next(Thread self) {
         while (true) {
             boolean mayEnd;
             synchronized (this) {
+                end(self);
+                // Usually another task is there already.
+                Runnable task = state < 2 ? (Runnable) queue.poll() : null;
+                if (task != null) {
+                    begin(self);
+                    return task;
+                }
                 if (state == 2 || state == 1 && queue.isEmpty()) return null;
                 mayEnd = coreMayEnd || workers.size() > coreSize;
             }
             try {
                 Runnable task = mayEnd ? (Runnable) queue.poll(keepAlive, TimeUnit.NANOSECONDS) : queue.take();
-                if (task != null) return task;
                 synchronized (this) {
+                    if (task != null) {
+                        begin(self);
+                        return task;
+                    }
                     if (queue.isEmpty() && (coreMayEnd || workers.size() > coreSize)) {
                         workers.remove(Thread.currentThread());
                         return null;

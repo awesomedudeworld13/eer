@@ -1,0 +1,62 @@
+// Searching in texts looks at 16 places at once. This compares it with a simple search.
+int slowly(String text, String part, int from) {
+    for (int i = from; i + part.length() <= text.length(); i++) {
+        boolean fits = true;
+        for (int k = 0; k < part.length() && fits; k++) fits = text.charAt(i + k) == part.charAt(k);
+        if (fits) return i;
+    }
+    return -1;
+}
+String some(Random random, int length, String letters) {
+    string b = "";
+    for (int i = 0; i < length; i++) b += letters.charAt(random.nextInt(letters.length()));
+    return b;
+}
+int fails(int n) { throw new IllegalStateException("task " + n); }
+
+void main() {
+    var random = new Random(5);
+    int found = 0, wrong = 0;
+    for (int round = 0; round < 60_000; round++) {
+        String letters = round % 3 == 0 ? "ab" : round % 3 == 1 ? "abc" : "aé😀";
+        String text = some(random, random.nextInt(round % 40 == 0 ? 400 : 60), letters);
+        String part = some(random, 1 + random.nextInt(round % 5 == 0 ? 20 : 4), letters);
+        int from = random.nextInt(text.length() + 1), at = slowly(text, part, from);
+        if (text.indexOf(part, from) != at) wrong++;
+        if (text.contains(part) != (slowly(text, part, 0) >= 0)) wrong++;
+        if (at >= 0) found++;
+        string replaced = "";
+        int done = 0;
+        for (int i = slowly(text, part, 0); i >= 0; i = slowly(text, part, done)) {
+            replaced += text.substring(done, i) + "<->";
+            done = i + part.length();
+        }
+        replaced += text.substring(done);
+        String expected = replaced;
+        if (!text.replace(part, "<->").equals(expected)) wrong++;
+    }
+    print(found > 10_000, wrong);
+    String many = "a".repeat(100_000);
+    print(many.contains("a".repeat(300) + "b"), many.indexOf("b" + "a".repeat(300)), (many + "b").indexOf("aab"));
+    print("".contains("a"), "".contains(""), "abc".contains(""), "abc".indexOf("", 9), "abc".replace("abc", ""), "x".replace("xy", "z"));
+
+    // Tasks of a pool, and what waits for them.
+    var pool = new Pool(3);
+    var results = new ArrayList<Future<int>>();
+    for (int i : range(2000)) results.add(pool.start(() -> i * 2));
+    int sum = 0;
+    for (var r : results) sum += r.join();
+    print(sum);
+    var bad = pool.start(() -> fails(3));
+    try { bad.join(); } catch (e) { print(e.getCause() == null ? e : e.getCause()); }
+    var slow = pool.start(() -> { sleep(30); return 7; });
+    print(slow.isDone(), slow.join(), slow.isDone());
+    pool.close();
+
+    // Several threads change the same entries.
+    var counts = new ConcurrentHashMap<String, Integer>();
+    multithread(8, t -> { for (int i = 0; i < 20_000; i++) counts.merge("k" + i % 100, 1, (a, b) -> a + b); });
+    int total = 0;
+    for (var e : counts.entrySet()) total += e.getValue();
+    print(counts.size(), total, counts.get("k7"));
+}
