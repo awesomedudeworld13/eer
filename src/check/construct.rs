@@ -207,8 +207,18 @@ impl<'a> Checker<'a> {
         let name = self.class(class).name.clone();
         let d = match ast.kind {
             ClassKind::Interface => {
+                let usual = match ast.name.as_str() {
+                    "List" | "Collection" => Some("ArrayList"),
+                    "Map" => Some("HashMap"),
+                    "Set" => Some("HashSet"),
+                    "Queue" | "Deque" => Some("ArrayDeque"),
+                    _ => None,
+                };
                 Diagnostic::error(span, format!("`{name}` is an interface, so it has no objects of its own"))
-                    .help("create a class that implements it, or add its methods in braces")
+                    .help(match usual {
+                        Some(usual) => format!("the usual class for it is `{usual}`: `new {usual}<>()`"),
+                        None => "create a class that implements it, or add its methods in braces".into(),
+                    })
             }
             ClassKind::Enum => {
                 Diagnostic::error(span, format!("the constants of `{name}` are its only objects"))

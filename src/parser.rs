@@ -1181,6 +1181,11 @@ impl Parser {
             let mut d = Diagnostic::error(e.span, "this value is not used");
             match &e.kind {
                 ExprKind::Binary(BinOp::Eq, ..) => d = d.help("`==` compares; use `=` to assign"),
+                ExprKind::Binary(BinOp::Shl | BinOp::Shr, left, _) => match first_shifted(left) {
+                    Some("cout" | "cerr") => d = d.help("to print, write `print(a, b);`"),
+                    Some("cin") => d = d.help("to read numbers and words, write `input(a, b);`"),
+                    _ => {}
+                },
                 ExprKind::Lambda(l) if matches!(&l.params[..], [p] if p.ty.is_none()) => {
                     let name = l.params[0].name;
                     d = d.help(format!("this is a lambda; what a pointer points at is `{name}.field`"));
@@ -1931,7 +1936,7 @@ impl Parser {
                 }
                 return self.postfix();
             }
-            Tok::Ident(s) if s.as_str() == "not" && matches!(self.tok_at(1), Tok::Ident(_)) => {
+            Tok::Ident(s) if s.as_str() == "not" && matches!(self.tok_at(1), Tok::Ident(_) | Tok::Kw(Kw::True | Kw::False)) => {
                 let d = Diagnostic::error(start, "`not` is not an operator").help("use `!`");
                 return self.fail(d);
             }
@@ -2184,6 +2189,17 @@ impl Parser {
                     let end = self.expect(P::RParen)?;
                     return Ok(self.make(ExprKind::Sizeof(ty), span.to(end)));
                 }
+                if let ("f", Tok::Str(_)) = (name.as_str(), self.tok_at(1)) {
+                    let d = Diagnostic::error(span, "a text cannot have values inside it")
+                        .help("join them: `\"x is \" + x`")
+                        .help("to choose the digits, write `\"%.2f\".formatted(x)`");
+                    return self.fail(d);
+                }
+                if let ("std", Tok::P(P::ColonColon)) = (name.as_str(), self.tok_at(1)) {
+                    let d = Diagnostic::error(span, "`std::` is not used in Eer")
+                        .help("the standard library needs no prefix: `ArrayList<int>`, `sort(list)`, `print(x)`");
+                    return self.fail(d);
+                }
                 // `ArrayList<String>::new`
                 if *self.tok_at(1) == Tok::P(P::Lt) {
                     if let Some(e) = self.type_method_ref(span) {
@@ -2220,6 +2236,16 @@ impl Parser {
                 return self.fail(d);
             }
             Tok::P(P::LBracket) => {
+                let is_capture = match self.tok_at(1) {
+                    Tok::P(P::RBracket) => *self.tok_at(2) == Tok::P(P::LParen),
+                    Tok::P(P::Amp | P::Eq) => *self.tok_at(2) == Tok::P(P::RBracket),
+                    _ => false,
+                };
+                if is_capture {
+                    let d = Diagnostic::error(span, "a lambda has no `[ ]` in Eer")
+                        .help("write `(a, b) -> a + b` or `(a, b) -> { ... }`; it can use the variables around it");
+                    return self.fail(d);
+                }
                 let d = Diagnostic::error(span, "expected a value, found `[`")
                     .help("to create an array, write `{1, 2, 3}` or `new int[] {1, 2, 3}`")
                     .help("to create a list, write `List.of(1, 2, 3)`");
@@ -2227,7 +2253,16 @@ impl Parser {
             }
             other => {
                 let msg = format!("expected a value, found {}", other.describe());
-                return self.fail(Diagnostic::error(span, msg));
+                let mut d = Diagnostic::error(span, msg);
+                let before = self.pos.checked_sub(1).map(|i| &self.toks[i].tok);
+                match (before, &other) {
+                    (Some(Tok::P(P::EqEq)), Tok::P(P::Eq)) => d = d.help("to compare, write `==`"),
+                    (Some(Tok::P(P::Ne)), Tok::P(P::Eq)) | (Some(Tok::P(P::Lt)), Tok::P(P::Gt)) => {
+                        d = d.help("to compare, write `!=`");
+                    }
+                    _ => {}
+                }
+                return self.fail(d);
             }
         };
         self.bump();
@@ -2419,4 +2454,13 @@ fn expr_as_type(e: &Expr) -> Option<TypeExpr> {
         return None;
     }
     Some(TypeExpr { kind: TypeExprKind::Named { path: names, args: Vec::new() }, span: e.span })
+}
+
+/// The name at the start of `cout << a << b`.
+fn first_shifted(e: &Expr) -> Option<&'static str> {
+    match &e.kind {
+        ExprKind::Binary(BinOp::Shl | BinOp::Shr, left, _) => first_shifted(left),
+        ExprKind::Name(name) => Some(name.as_str()),
+        _ => None,
+    }
 }

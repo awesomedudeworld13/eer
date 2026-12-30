@@ -1,0 +1,20 @@
+// Habits from C++ and Python, and what to write instead.
+void main() {
+    List<int> a = new List<int>();
+    Map<String, int> m = new Map<>();
+    vector<int> v;
+    unordered_map<int, int> u;
+    let x = 3;
+    ArrayList<int> empty;
+    empty.add(3);
+    StringBuilder text;
+    text.append("a");
+    int[] array = {1, 2};
+    array.push(3);
+    print(len(array), str(3));
+    var ages = new HashMap<String, int>();
+    ages.add("a", 1);
+    var grid = new Matrix(2, 2);
+    print(grid[0][0]);
+    int n = 5;
+}

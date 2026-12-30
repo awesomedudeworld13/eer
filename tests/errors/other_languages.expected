@@ -1,0 +1,85 @@
+error: `List<int>` is an interface, so it has no objects of its own
+ --> tests/errors/other_languages.eer:3:23
+  |
+3 |     List<int> a = new List<int>();
+  |                       ^^^^^^^^^
+  = help: the usual class for it is `ArrayList`: `new ArrayList<>()`
+
+error: `Map<?, ?>` is an interface, so it has no objects of its own
+ --> tests/errors/other_languages.eer:4:30
+  |
+4 |     Map<String, int> m = new Map<>();
+  |                              ^^^^^
+  = help: the usual class for it is `HashMap`: `new HashMap<>()`
+
+error: there is no type `vector`
+ --> tests/errors/other_languages.eer:5:5
+  |
+5 |     vector<int> v;
+  |     ^^^^^^^^^^^
+  = help: did you mean `ArrayList`?
+
+error: there is no type `unordered_map`
+ --> tests/errors/other_languages.eer:6:5
+  |
+6 |     unordered_map<int, int> u;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^
+  = help: did you mean `HashMap`?
+
+error: there is no type `let`
+ --> tests/errors/other_languages.eer:7:5
+  |
+7 |     let x = 3;
+  |     ^^^
+  = help: did you mean `var`?
+
+error: `empty` might not have a value yet
+ --> tests/errors/other_languages.eer:9:5
+  |
+9 |     empty.add(3);
+  |     ^^^^^
+  = help: an object has to be created: `ArrayList<int> empty = new ArrayList<int>(...);`
+
+error: `text` might not have a value yet
+  --> tests/errors/other_languages.eer:11:5
+   |
+11 |     text.append("a");
+   |     ^^^^
+   = help: an object has to be created: `StringBuilder text = new StringBuilder(...);`
+
+error: `int[]` has no method `push`
+  --> tests/errors/other_languages.eer:13:11
+   |
+13 |     array.push(3);
+   |           ^^^^
+   = help: an array keeps its length; use an `ArrayList` for one that grows
+
+error: there is no function called `len`
+  --> tests/errors/other_languages.eer:14:11
+   |
+14 |     print(len(array), str(3));
+   |           ^^^
+   = help: it is `text.length()`, `array.length` or `list.size()`
+
+error: there is no function called `str`
+  --> tests/errors/other_languages.eer:14:23
+   |
+14 |     print(len(array), str(3));
+   |                       ^^^
+   = help: to make a text, write `"" + x`
+
+error: `HashMap<String, int>` has no method `add`
+  --> tests/errors/other_languages.eer:16:10
+   |
+16 |     ages.add("a", 1);
+   |          ^^^
+   = help: did you mean `put`?
+
+error: `Matrix` has no elements for an index of `int`
+  --> tests/errors/other_languages.eer:18:11
+   |
+18 |     print(grid[0][0]);
+   |           ^^^^^^^
+   = help: it takes two at once: `x[row, column]`
+
+12 errors

@@ -459,6 +459,17 @@ impl<'a> Checker<'a> {
             self.suggest_names();
         }
         let mut d = Diagnostic::error(span, format!("there is no {what} called `{name}`"));
+        let help = match name.as_str() {
+            "len" => Some("it is `text.length()`, `array.length` or `list.size()`"),
+            "range" => Some("to count, write `for (int i = 0; i < n; i++)`"),
+            "str" => Some("to make a text, write `\"\" + x`"),
+            "endl" => Some("`print` ends the line by itself"),
+            _ => None,
+        };
+        if let Some(help) = help {
+            self.report(d.help(help));
+            return;
+        }
         let instead = match name.as_str() {
             "None" | "nil" | "nullptr" | "NULL" | "undefined" => Some("null"),
             "True" => Some("true"),

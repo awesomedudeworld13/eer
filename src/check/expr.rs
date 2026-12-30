@@ -240,7 +240,16 @@ impl<'a> Checker<'a> {
                 if cx.flow.live && (cx.flow.unset.contains(&id) || is_early) {
                     // Report it once per variable.
                     cx.flow.unset.remove(&id);
-                    self.error(span, format!("`{name}` might not have a value yet"));
+                    let mut d = Diagnostic::error(span, format!("`{name}` might not have a value yet"));
+                    let class = self.types.class_of(ty).filter(|_| !is_early && self.types.elem(ty).is_none());
+                    if let Some(c) = class {
+                        let ast = self.class_template(c).ast.clone();
+                        if ast.kind == ast::ClassKind::Class && !ast.mods.is_abstract && c != ClassId::STRING {
+                            let shown = self.show(ty);
+                            d = d.help(format!("an object has to be created: `{shown} {name} = new {shown}(...);`"));
+                        }
+                    }
+                    self.report(d);
                 }
                 self.variable_value(id, span)
             }

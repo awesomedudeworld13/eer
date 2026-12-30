@@ -221,7 +221,12 @@ impl<'a> Lexer<'a> {
             self.pos += ch.len_utf8();
             let mut d = Diagnostic::error(self.span_from(start), format!("unexpected character `{ch}`"));
             if ch == '#' {
-                d = d.help("comments start with `//`");
+                let is_include = self.src[self.pos..].trim_start().starts_with("include");
+                d = d.help(match is_include {
+                    true => "the standard library is always there; `import file;` takes in a file of yours",
+                    false => "comments start with `//`",
+                });
+                self.skip_line();
             }
             self.diags.push(d);
             return self.next_token();

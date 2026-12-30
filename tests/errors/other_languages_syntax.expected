@@ -1,0 +1,93 @@
+error: unexpected character `#`
+ --> tests/errors/other_languages_syntax.eer:1:1
+  |
+1 | #include <iostream>
+  | ^
+  = help: the standard library is always there; `import file;` takes in a file of yours
+
+error: unexpected character `#`
+ --> tests/errors/other_languages_syntax.eer:2:1
+  |
+2 | # a comment
+  | ^
+  = help: comments start with `//`
+
+error: unexpected character `#`
+ --> tests/errors/other_languages_syntax.eer:3:36
+  |
+3 | int twice(int x) { return 2 * x; } # another one
+  |                                    ^
+  = help: comments start with `//`
+
+error: this value is not used
+ --> tests/errors/other_languages_syntax.eer:6:5
+  |
+6 |     cout << "n is " << n << endl;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: to print, write `print(a, b);`
+
+error: this value is not used
+ --> tests/errors/other_languages_syntax.eer:7:5
+  |
+7 |     cin >> n;
+  |     ^^^^^^^^
+  = help: to read numbers and words, write `input(a, b);`
+
+error: a lambda has no `[ ]` in Eer
+ --> tests/errors/other_languages_syntax.eer:9:26
+  |
+9 | void lambda() { auto f = [](int x) { return x; }; }
+  |                          ^
+  = help: write `(a, b) -> a + b` or `(a, b) -> { ... }`; it can use the variables around it
+
+error: a lambda has no `[ ]` in Eer
+  --> tests/errors/other_languages_syntax.eer:10:28
+   |
+10 | void captures() { auto f = [&](int x) { return x; }; }
+   |                            ^
+   = help: write `(a, b) -> a + b` or `(a, b) -> { ... }`; it can use the variables around it
+
+error: a text cannot have values inside it
+  --> tests/errors/other_languages_syntax.eer:11:21
+   |
+11 | void text() { print(f"{3}"); }
+   |                     ^
+   = help: join them: `"x is " + x`
+   = help: to choose the digits, write `"%.2f".formatted(x)`
+
+error: expected a value, found `=`
+  --> tests/errors/other_languages_syntax.eer:12:25
+   |
+12 | void same() { print(1 === 1); }
+   |                         ^
+   = help: to compare, write `==`
+
+error: expected a value, found `=`
+  --> tests/errors/other_languages_syntax.eer:13:30
+   |
+13 | void different() { print(1 !== 1); }
+   |                              ^
+   = help: to compare, write `!=`
+
+error: expected a value, found `>`
+  --> tests/errors/other_languages_syntax.eer:14:35
+   |
+14 | void less_or_greater() { print(1 <> 1); }
+   |                                   ^
+   = help: to compare, write `!=`
+
+error: `std::` is not used in Eer
+  --> tests/errors/other_languages_syntax.eer:15:17
+   |
+15 | void prefix() { std::vector<int> v; }
+   |                 ^^^
+   = help: the standard library needs no prefix: `ArrayList<int>`, `sort(list)`, `print(x)`
+
+error: `not` is not an operator
+  --> tests/errors/other_languages_syntax.eer:16:23
+   |
+16 | void opposite() { if (not true) print(1); }
+   |                       ^^^
+   = help: use `!`
+
+13 errors

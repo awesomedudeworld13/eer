@@ -1,0 +1,17 @@
+#include <iostream>
+# a comment
+int twice(int x) { return 2 * x; } # another one
+void cout_and_cin() {
+    int n = 5;
+    cout << "n is " << n << endl;
+    cin >> n;
+}
+void lambda() { auto f = [](int x) { return x; }; }
+void captures() { auto f = [&](int x) { return x; }; }
+void text() { print(f"{3}"); }
+void same() { print(1 === 1); }
+void different() { print(1 !== 1); }
+void less_or_greater() { print(1 <> 1); }
+void prefix() { std::vector<int> v; }
+void opposite() { if (not true) print(1); }
+void main() { }

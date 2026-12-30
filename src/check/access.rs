@@ -413,6 +413,7 @@ impl<'a> Checker<'a> {
             return Place::Error;
         }
         let mut sigs: Vec<_> = getters.into_iter().map(|m| self.signature(m)).collect();
+        let takes_two = sigs.iter().all(|s| s.params.len() == 2);
         sigs.retain(|s| s.params.len() == index.len());
         if let [sig] = &sigs[..] {
             let index = index.iter().zip(&sig.params).map(|(i, ty)| self.expr_to(i, *ty)).collect();
@@ -425,7 +426,11 @@ impl<'a> Checker<'a> {
         let Some(sig) = sigs.into_iter().find(|s| self.all_fit(&index, &s.params)) else {
             let types: Vec<String> = index.iter().map(|i| self.show(i.ty)).collect();
             let given = types.join(", ");
-            self.error(span, format!("`{shown}` has no elements for an index of `{given}`"));
+            let mut d = Diagnostic::error(span, format!("`{shown}` has no elements for an index of `{given}`"));
+            if takes_two && index.len() == 1 {
+                d = d.help("it takes two at once: `x[row, column]`");
+            }
+            self.report(d);
             return Place::Error;
         };
         let index = index.into_iter().zip(&sig.params).map(|(i, ty)| self.coerce(i, *ty)).collect();

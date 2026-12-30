@@ -1796,7 +1796,13 @@ impl<'a> Checker<'a> {
                 self.report(d);
                 return;
             }
+            "push" | "add" | "append" | "push_back" | "remove" | "pop" if is_array => {
+                d = d.help("an array keeps its length; use an `ArrayList` for one that grows");
+                self.report(d);
+                return;
+            }
             "length" | "len" | "count" if names.contains(&"size") => Some("size"),
+            "add" | "set" | "insert" if names.contains(&"put") => Some("put"),
             "size" | "len" | "count" if names.contains(&"length") => Some("length"),
             "push" | "append" | "push_back" if names.contains(&"add") => Some("add"),
             "has" | "includes" if names.contains(&"contains") => Some("contains"),

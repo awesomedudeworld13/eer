@@ -689,6 +689,15 @@ impl<'a> Checker<'a> {
             "i64" | "int64_t" => Some("long"),
             "f32" => Some("float"),
             "f64" => Some("double"),
+            "let" | "val" => Some("var"),
+            "vector" | "list" => Some("ArrayList"),
+            "dict" | "unordered_map" => Some("HashMap"),
+            "unordered_set" => Some("HashSet"),
+            "map" => Some("TreeMap"),
+            "set" => Some("TreeSet"),
+            "deque" | "queue" => Some("ArrayDeque"),
+            "stack" => Some("Stack"),
+            "priority_queue" => Some("PriorityQueue"),
             _ => {
                 let mut known = vec![
                     "boolean", "char", "byte", "int", "long", "ubyte", "uint", "ulong", "double",

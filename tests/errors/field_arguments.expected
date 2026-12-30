@@ -39,6 +39,7 @@ error: `Matrix` has no elements for an index of `int`
    |
 15 |     print(m[0]);
    |           ^^^^
+   = help: it takes two at once: `x[row, column]`
 
 error: arrays take one index at a time
   --> tests/errors/field_arguments.eer:17:19
