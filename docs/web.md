@@ -55,8 +55,8 @@ Everything else has a name, and can be left out:
 ```java
 String key = "secret";
 fetch("https://api.example.com/echo",
-    query = Map.of("city", "São Paulo"),      // goes to the end of the address, as ?city=S%C3%A3o%20Paulo
-    headers = Map.of("Authorization", "Bearer " + key),
+    query = ["city": "São Paulo"],            // goes to the end of the address, as ?city=S%C3%A3o%20Paulo
+    headers = ["Authorization": "Bearer " + key],
     method = "PUT",                           // otherwise GET, or POST with a body
     body = "some text",
     timeout = 5);                             // in seconds, for all of it; otherwise 30

@@ -174,6 +174,7 @@ impl<'a> Checker<'a> {
                 }
             },
             Ast::ListLit(items) => self.list_literal(items, want, span),
+            Ast::MapLit(entries) => self.map_literal(entries, want, span),
             Ast::Lambda(lambda) => self.lambda(lambda, want, span),
             Ast::MethodRef(r) => self.method_ref(r, want, span),
             Ast::Switch(s) => self.switch_expr(s, Goal::About(want), span),
@@ -1316,6 +1317,14 @@ impl<'a> Checker<'a> {
             }
         }
         let known = want.and_then(|ty| self.item_of(ty));
+        if want.is_some_and(|ty| self.entry_of(ty).is_some()) {
+            if items.is_empty() {
+                return self.map_literal(&[], want, span);
+            }
+            let d = Diagnostic::error(span, "a map needs a key for each value");
+            self.report(d.help("write `[\"a\": 1, \"b\": 2]`"));
+            return Expr::error(span);
+        }
         let own = |c: &mut Self| c.own_array_type(items).and_then(|a| c.types.elem(a));
         let Some(elem) = known.or_else(|| own(self)) else {
             let mut is_wrong = false;
@@ -1346,6 +1355,75 @@ impl<'a> Checker<'a> {
             d = d.help(format!("write `new {shown}([...])`"));
         } else {
             d = d.help("it can be a list, a set or an array");
+        }
+        self.report(d);
+        Expr::error(span)
+    }
+
+    /// The types of the keys and the values in a map.
+    pub(crate) fn entry_of(&mut self, ty: Ty) -> Option<(Ty, Ty)> {
+        let map = self.files[STD].classes[&Sym::new("Map")];
+        let map = self.super_instance(self.types.class_of(ty)?, map)?;
+        let [key, value] = self.class(map).args[..] else { return None };
+        Some((key, value))
+    }
+
+    /// `["a": 1, "b": 2]`: a map that can change.
+    fn map_literal(&mut self, entries: &[(ast::Expr, ast::Expr)], want: Option<Ty>, span: Span) -> Expr {
+        let want = want.filter(|w| *w != Ty::VOID && !w.is_error() && !self.types.is_open(*w));
+        let known = want.and_then(|ty| self.entry_of(ty)).filter(|(k, v)| !self.types.is_any(*k) && !self.types.is_any(*v));
+        let own = |c: &mut Self| {
+            let keys: Vec<ast::Expr> = entries.iter().map(|e| e.0.clone()).collect();
+            let values: Vec<ast::Expr> = entries.iter().map(|e| e.1.clone()).collect();
+            let (keys, values) = (c.own_array_type(&keys)?, c.own_array_type(&values)?);
+            Some((c.types.elem(keys)?, c.types.elem(values)?))
+        };
+        let Some((key, value)) = known.or_else(|| own(self)) else {
+            let mut is_wrong = false;
+            for (k, v) in entries {
+                is_wrong |= self.expr(k, None).ty.is_error() | self.expr(v, None).ty.is_error();
+            }
+            if !is_wrong {
+                let d = Diagnostic::error(span, "these keys or values have no type in common");
+                self.report(d.help("write the type of the map: `Map<String, Object> all = [\"a\": 1, \"b\": \"x\"];`"));
+            }
+            return Expr::error(span);
+        };
+        let mut seen: Vec<&Ast> = Vec::new();
+        for (k, _) in entries {
+            let is_same = |a: &Ast| match (a, &k.kind) {
+                (Ast::Str(a), Ast::Str(b)) => a == b,
+                (Ast::Char(a), Ast::Char(b)) => a == b,
+                (Ast::Int { value: a, .. }, Ast::Int { value: b, .. }) => a == b,
+                _ => false,
+            };
+            if seen.iter().any(|a| is_same(a)) {
+                self.error(k.span, "this key is already in the map");
+            }
+            if entries.len() <= 1000 {
+                seen.push(&k.kind);
+            }
+        }
+        let size = Expr::constant(Const::Int(entries.len() as i128), Ty::INT, span);
+        for how in ["mapOf", "linkedMapOf", "treeMapOf"] {
+            let made = self.stream_helper(how, vec![key, value], vec![size.clone()], span);
+            let Some(made) = made.filter(|m| want.is_none_or(|w| self.can_coerce(m, w))) else { continue };
+            let mut stmts = Vec::new();
+            let map = self.store("map", made, &mut stmts);
+            for (k, v) in entries {
+                let (k, v) = (self.expr_to(k, key), self.expr_to(v, value));
+                if k.ty.is_error() || v.ty.is_error() {
+                    continue;
+                }
+                let put = self.call_known(map.clone(), "put", vec![k, v]);
+                stmts.push(Stmt { kind: StmtKind::Expr(put), span });
+            }
+            return super::call::after(stmts, map);
+        }
+        let shown = self.show(want.expect("a map fits everywhere else"));
+        let mut d = Diagnostic::error(span, format!("a map cannot be used as `{shown}`"));
+        if known.is_some() {
+            d = d.help(format!("write `new {shown}([...])`"));
         }
         self.report(d);
         Expr::error(span)

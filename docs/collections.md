@@ -25,6 +25,26 @@ void main() {
 }
 ```
 
+## Maps with values
+
+With a `:` between key and value, `[ ]` is a map, which can change and keeps the order in which the keys came:
+
+```java
+void main() {
+    var ages = ["Al": 30, "Bo": 12];                        // a HashMap<String, int>
+    ages["Cy"] = 41;
+    print(ages, ages["Di"] ?? 0);                           // {Al=30, Bo=12, Cy=41} 0
+
+    TreeMap<String, int> sorted = ["b": 2, "a": 1];
+    Map<String, List<int>> next = ["a": [1, 2], "b": []];
+    Map<String, Object> person = ["name": "Al", "age": 30]; // values of different types need a type
+    Map<int, int> none = [];                                // so does an empty map
+    print(sorted, next["a"], toJson(person), none.size());  // {a=1, b=2} [1, 2] {"name":"Al","age":30} 0
+}
+```
+
+If two keys turn out to be equal, the later value counts. Writing the same text or number twice is an error.
+
 ## Sort by a value
 
 Where Java needs a `Comparator`, a lambda with one parameter says what to sort by:

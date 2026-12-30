@@ -512,6 +512,9 @@
     // For `[1, 2]`.
     static <T> List<T> listOf(T[] items) { return ArrayList.filled(items, items.length); }
     static <T> ArrayList<T> arrayListOf(T[] items) { return ArrayList.filled(items, items.length); }
+    static <K, V> HashMap<K, V> mapOf(int size) { return new HashMap<K, V>(size); }
+    static <K, V> LinkedHashMap<K, V> linkedMapOf(int size) { return new LinkedHashMap<K, V>(size); }
+    static <K, V> TreeMap<K, V> treeMapOf(int size) { return new TreeMap<K, V>(); }
     static <T> HashSet<T> setOf(T[] items) {
         HashSet<T> all = new HashSet<T>(items.length);
         for (T item : items) all.add(item);

@@ -1,0 +1,45 @@
+// `["a": 1, "b": 2]` is a map that can change.
+record Point(int x, int y) {}
+class Shop { Map<String, double> prices = ["tea": 2.5, "milk": 1]; Map<String, int> none = []; }
+Map<String, int> ages() { return ["Al": 30, "Bo": 12]; }
+int total(Map<String, int> all) { return (int) sum(all.values()); }
+<K, V> String first(Map<K, V> all) { for (var e : all.entrySet()) return e.getKey() + "->" + e.getValue(); return "none"; }
+String show(Object x) { return x.getClass().getSimpleName() + x; }
+int noted(int x) { print("  " + x); return x; }
+
+void main() {
+    var ages = ["Al": 30, "Bo": 12];
+    ages["Cy"] = 41;
+    ages["Al"]++;
+    print(ages, ages["Bo"], ages["Di"] ?? -1, ages.size(), ages());
+    print(new Shop().prices, new Shop().none, total(["a": 1, "b": 2]), total([]), first(['x': 2.5]), show([1: "one"]));
+    HashMap<String, int> hash = ["a": 1];
+    TreeMap<String, int> tree = ["b": 2, "a": 1, "c": 3,];
+    LinkedHashMap<int, int> linked = [2: 4, 1: 2];
+    SortedMap<int, String> sorted = [2: "two", 1: "one"];
+    print(hash, tree, linked, sorted, tree.firstKey());
+    Map<String, List<int>> next = ["a": [1, 2], "b": [], "c": [3]];
+    next["b"].add(9);
+    print(next, ["x": ["y": 1]]["x"]["y"]);
+    Map<String, (int, int) -> int> math = ["+": (a, b) -> a + b, "*": (a, b) -> a * b, "max": max];
+    print(math["+"](3, 4), math["*"](3, 4), math["max"](3, 4));
+    Map<String, Object> mixed = ["name": "Al", "age": 30, "tags": ["x", "y"], "home": new Point(1, 2)];
+    print(mixed, toJson(mixed));
+    Map<long, double> wide = [1: 2, 3_000_000_000: 4];
+    Map<Point, String> places = [new Point(1, 2): "home", new Point(0, 0): "start"];
+    print(wide, places[new Point(0, 0)]);
+    boolean yes = ages.size() > 2;
+    var chosen = [yes ? "p" : "q": yes ? 1 : 2, "r": 3];
+    print(chosen, yes ? ["a": 1] : ["b": 2]);
+    print([noted(1): noted(2), noted(3): noted(4)]);
+    int x = 1;
+    print([x: "first", x + 0: "last"]);
+    Map<String, int>? maybe = null;
+    print((maybe ?? ["z": 0]), (maybe ?? []).size());
+    ages = ["new": 1];
+    print(ages, ["b": 2] == ages, ["new": 1].equals(ages));
+    String s = "";
+    for (var e : ["a": 1, "b": 2].entrySet()) s += e.getKey() + e.getValue();
+    print(s, ["k": null, "l": "x"], ["a": 1, "b": 2.5], Map.of("a", 1));
+    print(["a": 1, "b": 2].keySet().toList(), new TreeMap<String, int>(["b": 1, "a": 2]));
+}

@@ -33,12 +33,12 @@ error: `[...]` cannot be used as `ArrayDeque<int>`
   |                         ^^^^^^
   = help: write `new ArrayDeque<int>([...])`
 
-error: `[...]` cannot be used as `Map<String, int>`
+error: a map needs a key for each value
   --> tests/errors/list_literals.eer:10:26
    |
 10 |     Map<String, int> f = ["a", 1];
    |                          ^^^^^^^^
-   = help: it can be a list, a set or an array
+   = help: write `["a": 1, "b": 2]`
 
 error: no `take` takes these arguments: (List<boolean>)
   --> tests/errors/list_literals.eer:11:5

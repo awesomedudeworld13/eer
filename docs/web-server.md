@@ -76,7 +76,7 @@ void main() {
     var server = new WebServer(port = 0);     // any port that is free
     server.post("/price", request -> {
         House house = fromJson(request);
-        return Map.of("price", model.predict(house.size(), house.rooms()));
+        return ["price": model.predict(house.size(), house.rooms())];
     });
     server.start();
 

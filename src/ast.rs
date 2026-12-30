@@ -399,6 +399,8 @@ pub enum ExprKind {
     ArrayInit(Vec<Expr>),
     /// `[1, 2]`: a list, or whatever else is expected and can hold the values.
     ListLit(Vec<Expr>),
+    /// `["a": 1, "b": 2]`
+    MapLit(Vec<(Expr, Expr)>),
     Lambda(Rc<Lambda>),
     MethodRef(Box<MethodRef>),
     Switch(Rc<Switch>),

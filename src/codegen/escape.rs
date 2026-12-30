@@ -406,6 +406,27 @@ impl<'a> Finder<'a> {
         }
     }
 
+    /// The value of a part that only runs under some condition can be a variable from inside of it. An
+    /// object in there would be gone with its block, while the value is still needed.
+    fn leaves_block(&mut self, e: &Expr) {
+        let mut e = e;
+        let mut is_inside = false;
+        loop {
+            e = match &e.kind {
+                ExprKind::Upcast(a) | ExprKind::Downcast(a) | ExprKind::Copy(a) => a,
+                ExprKind::Block(_, value) => {
+                    is_inside = true;
+                    value
+                }
+                ExprKind::Local(id) if is_inside => {
+                    self.copied.insert((self.func, *id));
+                    return;
+                }
+                _ => return,
+            };
+        }
+    }
+
     fn expr(&mut self, e: &'a Expr, fate: Fate) {
         // Code that only runs under some condition has a block of its own in C.
         let inner = match fate {
@@ -420,6 +441,8 @@ impl<'a> Finder<'a> {
             ExprKind::Downcast(a) | ExprKind::Copy(a) => self.expr(a, inner),
             ExprKind::Cond(c, a, b) => {
                 self.expr(c, Fate::Used);
+                self.leaves_block(a);
+                self.leaves_block(b);
                 self.all([&**a, b], inner);
             }
             ExprKind::And(a, b) | ExprKind::Or(a, b) => self.all([&**a, b], Fate::Used),

@@ -1,0 +1,8 @@
+void main() {
+    Map<String, int> a = [1: 1];
+    Map<String, int> b = ["x": "y"];
+    List<int> d = ["x": 1];
+    Map<String, int> e = [1, 2];
+    var f = ["x": 1, "x": 2];
+    int g = [1: 2];
+}

@@ -2730,14 +2730,27 @@ impl Parser {
                 }
                 self.bump();
                 let mut items = Vec::new();
+                let mut entries = Vec::new();
                 while !self.at(P::RBracket) {
-                    items.push(self.expr()?);
+                    let item = self.expr()?;
+                    let is_entry = self.at(P::Colon);
+                    if !(items.is_empty() && entries.is_empty()) && is_entry == entries.is_empty() {
+                        let d = Diagnostic::error(item.span, "this mixes a list and a map");
+                        return self.fail(d.help("write `[1, 2]` for a list, and `[\"a\": 1, \"b\": 2]` for a map"));
+                    }
+                    if is_entry {
+                        self.bump();
+                        entries.push((item, self.expr()?));
+                    } else {
+                        items.push(item);
+                    }
                     if !self.eat(P::Comma) {
                         break;
                     }
                 }
                 let end = self.expect(P::RBracket)?;
-                return Ok(self.make(ExprKind::ListLit(items), span.to(end)));
+                let kind = if entries.is_empty() { ExprKind::ListLit(items) } else { ExprKind::MapLit(entries) };
+                return Ok(self.make(kind, span.to(end)));
             }
             Tok::Kw(Kw::Default) if *self.tok_at(1) == Tok::P(P::LParen) => {
                 self.bump();

@@ -1,0 +1,40 @@
+error: cannot use `int` as `String`
+ --> tests/errors/map_literal_types.eer:2:27
+  |
+2 |     Map<String, int> a = [1: 1];
+  |                           ^ expected `String`, found `int`
+  = help: write `String.valueOf(value)` to turn it into text
+
+error: cannot use `String` as `int`
+ --> tests/errors/map_literal_types.eer:3:32
+  |
+3 |     Map<String, int> b = ["x": "y"];
+  |                                ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: a map cannot be used as `List<int>`
+ --> tests/errors/map_literal_types.eer:4:19
+  |
+4 |     List<int> d = ["x": 1];
+  |                   ^^^^^^^^
+
+error: a map needs a key for each value
+ --> tests/errors/map_literal_types.eer:5:26
+  |
+5 |     Map<String, int> e = [1, 2];
+  |                          ^^^^^^
+  = help: write `["a": 1, "b": 2]`
+
+error: this key is already in the map
+ --> tests/errors/map_literal_types.eer:6:22
+  |
+6 |     var f = ["x": 1, "x": 2];
+  |                      ^^^
+
+error: a map cannot be used as `int`
+ --> tests/errors/map_literal_types.eer:7:13
+  |
+7 |     int g = [1: 2];
+  |             ^^^^^^
+
+6 errors
