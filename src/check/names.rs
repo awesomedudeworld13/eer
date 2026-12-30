@@ -477,7 +477,7 @@ impl<'a> Checker<'a> {
             "self" => Some("this"),
             "BigInteger" => Some("bigint"),
             "BigDecimal" => Some("decimal"),
-            "println" | "echo" | "puts" | "cout" | "printf" => Some("print"),
+            "println" | "echo" | "puts" | "cout" => Some("print"),
             "nextInt" | "nextLong" | "nextDouble" | "nextLine" | "readInt" => Some("input"),
             "cin" | "scanf" | "readLine" | "readln" | "gets" => Some("input"),
             "readWord" | "nextWord" | "inputToken" => Some("inputWord"),

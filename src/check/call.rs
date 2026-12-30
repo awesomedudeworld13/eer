@@ -8,7 +8,7 @@ use super::*;
 use crate::ast::{Arg, BinOp, ExprKind as Ast, FuncKind, StmtKind as AstStmt, TypeExpr};
 use crate::ast::UnOp as AstUnOp;
 use crate::diag::closest;
-use crate::ir::{Callee, Expr, ExprKind, Stmt, UnOp};
+use crate::ir::{Const, Callee, Expr, ExprKind, Stmt, UnOp};
 use crate::parser::strip_parens;
 
 /// Where the value of one parameter comes from.
@@ -169,6 +169,9 @@ impl<'a> Checker<'a> {
         }
         if name.as_str() == "print" {
             return self.print(args, span);
+        }
+        if name.as_str() == "printf" && !self.is_format(args) {
+            return self.print_on(args, span);
         }
         if matches!(name.as_str(), "fromJson" | "$fromJson") {
             let call = Call { name, at, explicit, args, want, span };
@@ -725,6 +728,44 @@ impl<'a> Checker<'a> {
             }
         }
         Expr::new(ExprKind::Print(parts, sep, end), Ty::VOID, span)
+    }
+
+    /// Whether the first argument of `printf` says how to write the others, as in
+    /// `printf("%.2f %s", price, name)`. Only a `%` in the source counts: the value of a
+    /// variable, such as "100%", must not change what the call does.
+    fn is_format(&mut self, args: &[Arg]) -> bool {
+        let Some((first, rest)) = args.split_first() else { return false };
+        if rest.iter().all(|a| a.name.is_some()) {
+            return false;
+        }
+        fn has_percent(e: &ast::Expr) -> bool {
+            match &strip_parens(e).kind {
+                Ast::Str(text) => text.contains('%'),
+                Ast::Binary(_, a, b) => has_percent(a) || has_percent(b),
+                _ => false,
+            }
+        }
+        has_percent(&first.value)
+            || self.quietly(|c| c.expr(&first.value, None)).is_some_and(
+                |e| matches!(&e.kind, ExprKind::Const(Const::Str(text)) if text.contains('%')),
+            )
+    }
+
+    /// `printf(a, b)` prints like `print`, but stays on the line.
+    fn print_on(&mut self, args: &[Arg], span: Span) -> Expr {
+        let mut args = args.to_vec();
+        if let Some(first) = args.first_mut() {
+            // Alone, a text is no format, but these two mean the same in every `printf`.
+            if let Ast::Str(text) = &strip_parens(&first.value).kind {
+                let text = text.replace("%%", "%").replace("%n", "\n");
+                first.value = node(Ast::Str(text.into()), first.value.span);
+            }
+        }
+        let mut result = self.print(&args, span);
+        if let ExprKind::Print(_, _, end @ None) = &mut result.kind {
+            *end = Some(Box::new(Expr::constant(Const::Str("".into()), Ty::STRING, span)));
+        }
+        result
     }
 
     /// `input("Your age: ")` gives the type that is needed where it stands, or else text.

@@ -1,0 +1,43 @@
+// `print` ends the line, `printf` stays on it.
+void show(int[] row) {
+    for (int x : row) printf(x, "");
+    print();
+}
+
+void main() {
+    printf("a");
+    printf("b");
+    print("c");
+
+    for (int i = 0; i < 5; i++) printf(i);
+    print();
+    show(new int[] {3, 1, 2});
+    printf(1, 2.5, 'x', true, null, new int[] {1, 2});
+    print();
+    for (String s : List.of("x", "y")) printf(s, end = ", ");
+    printf(1, 2, 3, sep = "-");
+    print();
+    printf();
+
+    // A % in the source says how the other values look.
+    int n = 7;
+    double price = 2.5;
+    printf("%d for %.2f\n", n, price);
+    printf("%5d|%-5s|%05.1f%n", n, "ab", price);
+    printf("%" + n + "d\n", n);
+    final String FORMAT = "%s and %s";
+    printf(FORMAT, 1, 2);
+    print();
+
+    // A % in a value does not.
+    String full = "100%";
+    printf(full, "done", n);
+    print();
+    printf(full + "\n");
+    printf("50%\n");
+    printf("50%% off%n");
+    string text = "loading";
+    printf(text);
+    text += "...";
+    print(text);
+}

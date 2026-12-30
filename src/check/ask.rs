@@ -127,7 +127,7 @@ const INTERNAL: &str = "AbstractEntry ActionTask Activation AnyFuture AnyTree Ar
 
 /// What the functions that the compiler knows itself look like.
 const BUILT_IN: [(&str, &str, &str); 3] = [
-    ("print", "void print(... values, String sep = \" \", String end = \"\\n\")", "Prints any number of values, with spaces between them."),
+    ("print", "void print(... values, String sep = \" \", String end = \"\\n\")", "Prints any number of values, with spaces between them, and ends the line."),
     ("input", "T input(String question = \"\")", "Reads what the user types, as the type that is needed: `int age = input(\"Age? \");`"),
     ("fromJson", "T fromJson(String json)", "Turns JSON into an object of the type that is needed: `Player p = fromJson(text);`"),
 ];

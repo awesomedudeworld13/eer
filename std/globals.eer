@@ -31,8 +31,11 @@
         return new ArrayList<R>(Arrays.asList(results));
     }
 
-    /// Prints text with the values in the places that are marked with `%`: `printf("%.2f %s\n", price, name)`.
-    static void printf(String format, Object... values) { System.out.printf(format, values); }
+    /// Prints values and stays on the line: `printf(i, "")`. A text with `%` in it says how the others look:
+    /// `printf("%.2f %s\n", price, name)`.
+    static void printf(String format, Object... values) {
+        System.out.printf(format, values);
+    }
 
     /// Waits for a number of milliseconds.
     static void sleep(long milliseconds) { Thread.sleep(milliseconds); }

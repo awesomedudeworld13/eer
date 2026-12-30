@@ -170,6 +170,7 @@ unsafe {
 | Rounding, Base64 | `Math.round(x * 100) / 100.0`, `Base64.getEncoder().encodeToString(bytes)` | `round(x, 2)`, `Base64.encode(bytes)` |
 | Function types | An interface for each shape, called as `f.apply(x)` | `(int) -> int`, called as `f(x)`; Java's interfaces work too |
 | Functions inside functions | Not possible | `int twice(int x) { return 2 * x; }` in the middle of another one; it sees the variables around it |
+| Output that stays on the line | `System.out.print(x)` | `printf(x)`; `print(x)` ends the line |
 | Formatted output | `System.out.printf("%.2f\n", x)` | `printf("%.2f\n", x)` |
 | Captured variables | Must never change | Can change |
 | Exceptions | Many must be declared with `throws` | None have to be |
