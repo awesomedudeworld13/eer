@@ -1,0 +1,58 @@
+// Short functions for what Java has in `Arrays` and `Collections`.
+class Person { String name; int age; Person(String name, int age) { this.name = name; this.age = age; } String toString() -> name + age; }
+
+void fails(String name, () -> void action) {
+    try { action(); print(name, "worked"); }
+    catch (Exception e) { print(name, e.getClass().getSimpleName(), e.getMessage()); }
+}
+
+void main() {
+    int[] a = {1, 2, 3, 4, 5};
+    rotate(a, 2); print(a);
+    a.rotate(-2); print(a);
+    a.rotate(12); print(a);
+    a.rotate(-7); a.reverse(); print(a);
+    int[] none = {}; none.rotate(3); none.reverse(); print(none);
+    var list = new ArrayList<Integer>(List.of(1, 2, 3, 4));
+    list.rotate(1); print(list); list.reverse(); print(list);
+    List<int> plain = new ArrayList<int>(); for (int x : a) plain.add(x);
+    reverse(plain); rotate(plain, -1); print(plain);
+
+    print(a.slice(1, 3), slice(a, 3), a.slice(5), list.slice(1, 3), slice(list, 2), "text".substring(1));
+    fails("slice", () -> a.slice(3, 9));
+    fails("slice back", () -> list.slice(3, 1));
+    fails("slice below", () -> slice(a, -1));
+    var part = list.slice(0, 2); part.add(9); print(part, list);
+    print(a.resized(7), resized(a, 2), resized({"x"}, 2));
+
+    print(equal({1, 2}, {1, 2}), a.equal(a.clone()), equal({1, 2}, {1, 3}), equal({{1}, {2, 3}}, {{1}, {2, 3}}), equal({"a", null}, {"a", null}));
+    print(hash({1, 2}) == hash({1, 2}), hash({{1}, {2}}) == hash({{1}, {3}}), firstDifference({1, 2, 3}, {1, 5, 3}), firstDifference({1}, {1}));
+    print(compare(2, 3), compare("b", "a"), compare(2.5, 2.5), compare({1, 2}, {1, 1}) > 0, compare({"a"}, {"a", "b"}) < 0);
+
+    int[] b = {4, 1, 4, 2};
+    b.replace(4, 0); print(b);
+    list.replace(4, 40); print(list);
+    b.fill(1, 3, 8); print(b);
+    fill(b, i -> i * i); print(b);
+    String[] names = new String[3]; names.fill(i -> "n" + i); print(names);
+    int[] c = {9, 8, 7, 6, 5}; sort(c, 1, 4); print(c); c.sort(0, 5, x -> -x); print(c);
+    fails("sort", () -> sort(c, 2, 9));
+    c.sort();
+    print(binarySearch(c, 7), c.binarySearch(4), List.of("a", "c").binarySearch("b"), binarySearch({9, 5, 1}, 1, descending()));
+
+    sort(names, descending()); print(names);
+    var people = new ArrayList<Person>(List.of(new Person("Al", 3), new Person("Bo", 9), new Person("Cy", 5)));
+    people.sort(descending(p -> p.age)); print(people);
+    var queue = new PriorityQueue<Integer>(descending()); for (int x : a) queue.add(x); print(queue.poll(), queue.poll());
+
+    var zeros = copies(0, 3); zeros.add(1); print(zeros, copies("ab", 2), copies(1, 0));
+    fails("copies", () -> copies(1, -1));
+    var view = readOnly(list); list.add(77); print(view);
+    fails("view", () -> view.add(1));
+    print(readOnly(Map.of("a", 1)), readOnly(Set.of(2)), threadSafe(new HashMap<String, int>()));
+    List<int> shared = threadSafe(new ArrayList<int>());
+    multithread(1000, i -> { shared.add(i); });
+    print(shared.size(), sum(shared));
+    int[] x = {1, 2, 3, 4, 5, 6}, y = x.clone();
+    shuffle(x, new Random(5)); y.shuffle(new Random(5)); print(equal(x, y), sum(x));
+}

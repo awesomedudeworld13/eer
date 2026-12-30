@@ -64,7 +64,7 @@ void main() {
     while (!queue.isEmpty()) {
         Tree<Integer>.Node top = queue.poll();
         System.out.print(top.value + " ");
-        for (Tree<Integer>.Node next : Arrays.asList(top.left, top.right)) if (next != null) queue.add(next);
+        for (Tree<Integer>.Node next : new Tree<Integer>.Node[] {top.left, top.right}) if (next != null) queue.add(next);
     }
     print();
     Tree<Integer>.Node[] all = {n, made};

@@ -13,7 +13,7 @@
 [3, 4, 5, 6] true true
 add to List.of -> java.lang.UnsupportedOperationException
 set in List.of -> java.lang.UnsupportedOperationException
-remove from asList -> java.lang.UnsupportedOperationException
+remove from of -> java.lang.UnsupportedOperationException
 get(5) worked
 get(-1) -> java.lang.IndexOutOfBoundsException: Index -1 out of bounds for length 0
 add(9, 1) -> java.lang.IndexOutOfBoundsException: Index: 9, Size: 6
@@ -59,10 +59,10 @@ add null -> java.lang.NullPointerException
 [9, 3, 4, 1] 9 9 true [4, 1]
 an item without an order -> java.lang.ClassCastException: a Point is not a Comparable<Point>
 --- arrays
-[0, 0, 1, 3, 4] [0, 1, 3, 4, 0, 0] 3 -4 true
+[0, 0, 1, 3, 4] [0, 1, 3, 4] 3 -4 true
 [0, 10, 20] [0, 7, 7, 3, 4] 30121 [x, y]
 [e, h, l, l, o] ehllo
 [a, b, C] 1
 [[1, 2], [3]] true true
-copyOfRange -> java.lang.IllegalArgumentException: 3 > 1
+copyOfRange -> java.lang.IndexOutOfBoundsException: there is no part from 3 to 1 with a length of 3
 sort -> java.lang.ArrayIndexOutOfBoundsException: Array index out of range: 9

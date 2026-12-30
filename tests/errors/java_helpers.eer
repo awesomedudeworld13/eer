@@ -1,0 +1,17 @@
+// Java's helper classes are for `.java` files.
+import static java.util.Arrays.fill;
+
+void main() {
+    var list = new ArrayList<Integer>(List.of(3, 1, 2));
+    int[] a = {3, 1, 2};
+    Collections.sort(list);
+    Collections.reverse(list);
+    Collections.rotate(list, 1);
+    java.util.Arrays.sort(a);
+    print(Arrays.toString(a), Arrays.copyOf(a, 2), Arrays.equals(a, a));
+    list.forEach(x -> Arrays.fill(a, x));
+    var rows = new ArrayList<int[]>().map(Arrays::toString);
+    List<Integer> none = Collections.emptyList();
+    Collections.indexOfSubList(list, list);
+    Collections.nothing(list);
+}

@@ -1,0 +1,36 @@
+[4, 5, 1, 2, 3]
+[1, 2, 3, 4, 5]
+[4, 5, 1, 2, 3]
+[5, 4, 3, 2, 1]
+[]
+[4, 1, 2, 3]
+[3, 2, 1, 4]
+[2, 3, 4, 5, 1]
+[4, 3] [2, 1] [] [2, 1] [1, 4] ext
+slice IndexOutOfBoundsException there is no part from 3 to 9 with a length of 5
+slice back IndexOutOfBoundsException there is no part from 3 to 1 with a length of 4
+slice below IndexOutOfBoundsException there is no part from -1 to 5 with a length of 5
+[3, 2, 9] [3, 2, 1, 4]
+[5, 4, 3, 2, 1, 0, 0] [5, 4] [x, null]
+true true false true true
+true false 1 -1
+-1 1 0 true true
+[0, 1, 0, 2]
+[3, 2, 1, 40]
+[0, 8, 8, 2]
+[0, 1, 4, 9]
+[n0, n1, n2]
+[9, 6, 7, 8, 5]
+[9, 8, 7, 6, 5]
+sort ArrayIndexOutOfBoundsException Array index out of range: 9
+2 -1 -2 2
+[n2, n1, n0]
+[Bo9, Cy5, Al3]
+5 4
+[0, 0, 0, 1] [ab, ab] []
+copies IllegalArgumentException there cannot be -1 copies
+[3, 2, 1, 40, 77]
+view UnsupportedOperationException null
+{a=1} [2] {}
+1000 499500
+true 21

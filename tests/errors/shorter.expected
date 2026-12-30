@@ -7,6 +7,8 @@ error: no `sort` takes these arguments: (ArrayList<A>)
   = help: there is `void sort(List<T> items)`
   = help: there is `void sort(T[] items, Comparator<? super T> order)`
   = help: there is `void sort(List<T> items, Comparator<? super T> order)`
+  = help: there is `void sort(T[] items, int from, int to)`
+  = help: and 1 more
 
 error: cannot use `String` as `int`
  --> tests/errors/shorter.eer:7:26
@@ -24,6 +26,8 @@ error: no `sort` takes these arguments: (ArrayList<A>, a function)
   = help: there is `void sort(List<T> items)`
   = help: there is `void sort(T[] items, Comparator<? super T> order)`
   = help: there is `void sort(List<T> items, Comparator<? super T> order)`
+  = help: there is `void sort(T[] items, int from, int to)`
+  = help: and 1 more
 
 error: no `sort` takes these arguments: (int)
  --> tests/errors/shorter.eer:9:5
@@ -34,6 +38,8 @@ error: no `sort` takes these arguments: (int)
   = help: there is `void sort(List<T> items)`
   = help: there is `void sort(T[] items, Comparator<? super T> order)`
   = help: there is `void sort(List<T> items, Comparator<? super T> order)`
+  = help: there is `void sort(T[] items, int from, int to)`
+  = help: and 1 more
 
 error: `String` has no method `foo`
   --> tests/errors/shorter.eer:11:23

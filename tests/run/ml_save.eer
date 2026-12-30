@@ -14,11 +14,11 @@ void check(Model model, Dataset data, () -> Model fresh = null) {
     for (String type : List.of("json", "bin")) {
         Path path = expModel(model, type, name = folder + "/m");
         Model again = fresh == null ? loadModel(path + "") : loadModel(path + "", fresh());
-        boolean isSame = Arrays.equals(before, all(again, data.x)) && again.score(data) == model.score(data);
+        boolean isSame = equal(before, all(again, data.x)) && again.score(data) == model.score(data);
         isSame &= again.toString().equals(model.toString());
-        isSame &= Arrays.equals(again.featureNames, model.featureNames) && Arrays.equals(again.classNames, model.classNames);
+        isSame &= equal(again.featureNames, model.featureNames) && equal(again.classNames, model.classNames);
         Path twice = expModel(again, type, name = folder + "/twice");
-        isSame &= Arrays.equals(readBytes(path + ""), readBytes(twice + ""));
+        isSame &= equal(readBytes(path + ""), readBytes(twice + ""));
         if (!isSame) failed++;
         print(ModelFile.typeOf(model), type, isSame ? "same" : "DIFFERENT");
     }
@@ -117,16 +117,16 @@ void main() {
     pca.fit(numbers.x);
     expModel(pca, name = folder + "/pca");
     PCA samePca = loadModel(folder + "/pca", new PCA());
-    print(Arrays.equals(pca.transform(two.x).data, samePca.transform(two.x).data));
+    print(equal(pca.transform(two.x).data, samePca.transform(two.x).data));
     KMeans groups = new KMeans(clusters = 3);
     groups.fit(numbers.x);
     expModel(groups, "bin", folder + "/groups");
     KMeans sameGroups = loadModel(folder + "/groups", new KMeans());
-    print(Arrays.equals(groups.predict(two.x), sameGroups.predict(two.x)), groups.inertia == sameGroups.inertia);
+    print(equal(groups.predict(two.x), sameGroups.predict(two.x)), groups.inertia == sameGroups.inertia);
     StandardScaler scaler = new StandardScaler();
     scaler.fit(numbers.x);
     expModel(scaler, name = folder + "/scaler");
-    print(Arrays.equals(scaler.mean, loadModel(folder + "/scaler", new StandardScaler()).mean));
+    print(equal(scaler.mean, loadModel(folder + "/scaler", new StandardScaler()).mean));
 
     print("--- the best one");
     String best = folder + "/best";
@@ -138,9 +138,9 @@ void main() {
     print(expBest(weak, test, name = best), expBest(strong, test, name = best));
     double[] before = strong.predict(test.x), weakBefore = weak.predict(test.x);
     print(expBest(weak, test, name = best), expBest(strong, test, name = best));
-    print(Arrays.equals(weakBefore, weak.predict(test.x)), weak.trees);
+    print(equal(weakBefore, weak.predict(test.x)), weak.trees);
     RandomForest winner = loadModel(best);
-    print(Arrays.equals(before, winner.predict(test.x)), winner.trees);
+    print(equal(before, winner.predict(test.x)), winner.trees);
     LogisticRegression other = new LogisticRegression();
     other.fit(two);
     print(expBest(other, test, name = best) == other.score(test) > strong.score(test));
@@ -195,7 +195,7 @@ void main() {
     int refused = 0, tries = 0;
     byte[] whole = readBytes(folder + "/both.bin");
     for (int cut = 0; cut < whole.length; cut += whole.length / 50) {
-        writeFile(folder + "/cut.bin", Arrays.copyOf(whole, cut));
+        writeFile(folder + "/cut.bin", resized(whole, cut));
         tries++;
         try { Model m = loadModel(folder + "/cut.bin"); } catch (IllegalArgumentException e) { refused++; }
     }

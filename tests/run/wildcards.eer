@@ -20,7 +20,7 @@ void main() {
     print(group(l));
     addTwice(l);
     print(l);
-    Collections.reverse(l); Collections.shuffle(l, new Random(5)); Collections.swap(l, 0, 1);
+    reverse(l); shuffle(l, new Random(5)); swap(l, 0, 1);
     print(l.size());
     for (var x : l) print(x, end=" ");
     print();
@@ -37,7 +37,7 @@ void main() {
     m.forEach((a, b) -> print(a, b));
     for (var e : m.entrySet()) print(e.getKey(), e.getValue());
     print(m.values().stream().map(x -> x.toString() + "!").collect(Collectors.toList()));
-    print(m.equals(o), m.hashCode() == o.hashCode(), Collections.unmodifiableMap(m), Collections.max(List.of(3, 9)));
+    print(m.equals(o), m.hashCode() == o.hashCode(), readOnly(m), max(List.of(3, 9)));
     Optional<?> op = Optional.of(4); print(op.isPresent(), op.get(), op.map(x -> x + "?").orElse("no"));
     Optional<? extends Number> on = Optional.of(4); print(on.get().doubleValue());
     List<? extends List<?>> ll = List.of(List.of(1), List.of("b")); print(ll.get(1).get(0), ll);

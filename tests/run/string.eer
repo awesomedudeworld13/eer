@@ -107,9 +107,9 @@ void copies() {
     string[] other = array.clone();
     other[0] += "1"; array[1][0] = 'T'; array[2].append("3");
     print(array[0], array[1], array[2], other[0], other[1], other[2]);
-    string[] more = Arrays.copyOf(array, 4);
+    string[] more = resized(array, 4);
     more[0][0] = 'O'; more[3] += "new"; array[2] += "?";
-    print(Arrays.toString(array), Arrays.toString(more));
+    print(array.toString(), more.toString());
     Name[] names = {n, m};
     Name[] again = names.clone();
     again[0].first += " again"; names[1].first += " names";
@@ -183,7 +183,7 @@ void collections() {
     Set<string> set = new TreeSet<>(List.of("b", "a", "c"));
     print(set, list.stream().filter(x -> x.length() < 4).map(x -> x + ".").toList());
     var sb = new StringBuilder(); sb.append(key).append('-').append(mine); print(sb);
-    Collections.sort(list); print(list.get(19).length());
+    sort(list); print(list.get(19).length());
 }
 
 void like() {

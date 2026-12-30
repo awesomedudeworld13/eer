@@ -13,7 +13,7 @@ class Tree {
         int n = ways.size();
         distance = new long[n];
         parent = new int[n];
-        Arrays.fill(distance, Long.MAX_VALUE);
+        fill(distance, Long.MAX_VALUE);
         distance[0] = 0;
         var next = new PriorityQueue<Step>((a, b) -> Long.compare(a.distance(), b.distance()));
         next.add(new Step(0, 0));

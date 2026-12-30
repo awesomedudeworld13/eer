@@ -11,7 +11,7 @@ void main() {
     data.save(file.toString(), target = "label");
     print(readFile(file.toString()));
     var again = Dataset.load(file.toString(), target = "label");
-    print(again.describe().equals(data.describe()), Arrays.equals(again.y, data.y), again.x.equals(data.x));
+    print(again.describe().equals(data.describe()), equal(again.y, data.y), again.x.equals(data.x));
     new Dataset(new double[][] {{1, 2}, {3, 4.5}}, new double[] {0.1, 1e20}).save(file.toString());
     print(readFile(file.toString()));
     deleteFile(file.toString());

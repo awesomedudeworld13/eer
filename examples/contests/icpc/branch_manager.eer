@@ -4,7 +4,7 @@ void main() {
     int[] parents = input();
     // The most nodes from a node on, after each number of cuts above it.
     var size = new double[n + 1][k + 1];
-    for (auto s : size) Arrays.fill(s, 1);
+    for (auto s : size) fill(s, 1);
     for (int node = n; node > 1; node--) {
         // First the cuts further up, then all others at the branch itself.
         var branch = new double[k + 1];

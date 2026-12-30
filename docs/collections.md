@@ -84,7 +84,7 @@ Streams work as in Java. If the compiler sees the whole chain and its lambdas, i
 ```java
 void main() {
     int[] numbers = {1, 2, 3, 4};
-    print(Arrays.stream(numbers).filter(x -> x % 2 == 0).map(x -> x * 3).sum());    // 18
+    print(IntStream.of(numbers).filter(x -> x % 2 == 0).map(x -> x * 3).sum());    // 18
 }
 ```
 
@@ -137,7 +137,7 @@ void main() {
 }
 ```
 
-All of these can also stand after the list or the array, whichever you find easier to read. The names are `sort`, `sorted`, `reverse`, `shuffle`, `swap`, `fill`, `sum`, `mean`, `max`, `min`, `count`, `any`, `all`, `groupBy`, `join`, `indexOf`, `contains`, and for lists `toIntArray`, `toLongArray` and `toDoubleArray`:
+All of these can also stand after the list or the array, whichever you find easier to read. The names are `sort`, `sorted`, `reverse`, `rotate`, `shuffle`, `swap`, `fill`, `replace`, `slice`, `resized`, `equal`, `binarySearch`, `sum`, `mean`, `max`, `min`, `count`, `any`, `all`, `groupBy`, `join`, `indexOf`, `contains`, and for lists `toIntArray`, `toLongArray` and `toDoubleArray`:
 
 ```java
 void main() {
@@ -163,6 +163,39 @@ void main() {
 ```
 
 If a class has a method of that name itself, the call means that one.
+
+### Instead of `Arrays` and `Collections`
+
+Java's `Arrays` and `Collections` only exist in `.java` files. In Eer, short functions do the same for lists and arrays, and if you write `Collections.sort(list)`, the error says which one:
+
+```java
+void main() {
+    int[] a = {1, 2, 3, 4, 5};
+    a.rotate(2);
+    print(a, a.slice(1, 3), a.slice(3));            // [4, 5, 1, 2, 3] [5, 1] [2, 3]
+    a.fill(i -> i * i);
+    print(a, a.resized(3));                         // [0, 1, 4, 9, 16] [0, 1, 4]
+    print(equal(a, a.clone()), compare("a", "b"));  // true -1
+
+    String[] names = {"Al", "Cy", "Bo"};
+    sort(names, descending());
+    print(names);                                   // [Cy, Bo, Al]
+}
+```
+
+| Java | Eer |
+|---|---|
+| `Collections.sort(x)`, `Arrays.sort(x)` | `sort(x)`, `sort(x, from, to)`, `sort(x, p -> p.age)` |
+| `Collections.reverse(x)`, `rotate`, `shuffle`, `swap` | `reverse(x)`, `rotate(x, 2)`, `shuffle(x)`, `swap(x, i, j)` |
+| `Collections.reverseOrder()` | `descending()`, `descending(p -> p.age)` |
+| `Collections.max(x)`, `frequency(x, v)`, `replaceAll(x, a, b)` | `max(x)`, `count(x, v)`, `replace(x, a, b)` |
+| `Collections.nCopies(3, v)` | `copies(v, 3)`, a list that can change |
+| `Collections.unmodifiableList(x)`, `synchronizedMap(x)` | `readOnly(x)`, `threadSafe(x)` |
+| `Arrays.toString(a)`, `Arrays.deepToString(a)` | `print(a)`, `a.toString()` |
+| `Arrays.equals(a, b)`, `deepEquals`, `hashCode`, `mismatch` | `equal(a, b)`, `hash(a)`, `firstDifference(a, b)` |
+| `Arrays.copyOf(a, n)`, `copyOfRange(a, i, j)` | `resized(a, n)`, `slice(a, i, j)` |
+| `Arrays.fill(a, v)`, `Arrays.setAll(a, i -> ...)` | `fill(a, v)`, `fill(a, i -> ...)` |
+| `Arrays.asList(1, 2)`, `Arrays.stream(a).sum()` | `List.of(1, 2)`, `sum(a)` |
 
 `sum` never gives a wrong number. The sum of `int`s is a `long`, where it always fits. If you need another type, the variable decides, as with `input()`:
 

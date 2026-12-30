@@ -194,7 +194,7 @@ unsafe {
 | Going through a list with the position | A `for` loop with `get(i)` | `for (int i, String name : names)` |
 | Counting | `map.merge(word, 1, Integer::sum)` | `map[word]++` |
 | Grouping | `list.stream().collect(Collectors.groupingBy(p -> p.city()))` | `list.groupBy(p -> p.city)`; also `list.any(...)`, `list.all(...)`, `list.toIntArray()` |
-| Everyday functions | `Math.max(a, b)`, `Arrays.stream(a).sum()` | `max(a, b)`, `sum(a)` |
+| Everyday functions | `Math.max(a, b)`, `Arrays.stream(a).sum()`, `Collections.reverse(list)`, `Arrays.equals(a, b)` | `max(a, b)`, `sum(a)`, `reverse(list)`, `equal(a, b)` ([more](docs/collections.md)) |
 | Dates | `LocalDate.now()`, `a.isBefore(b)`, `LocalDate.parse(s, DateTimeFormatter.ofPattern("dd.MM.yyyy"))` | `today()`, `a < b`, `LocalDate.parse(s, "dd.MM.yyyy")` ([more](docs/dates.md)) |
 | Timers | `new Timer().schedule(new TimerTask() { public void run() { ... } }, 500)` | `after(500, () -> ...)`, `every(1000, () -> ...)` ([more](docs/threads.md#later-or-again-and-again)) |
 | Rounding, Base64 | `Math.round(x * 100) / 100.0`, `Base64.getEncoder().encodeToString(bytes)` | `round(x, 2)`, `Base64.encode(bytes)` |

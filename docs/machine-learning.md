@@ -187,12 +187,12 @@ class AlwaysTheMean extends Model {
 
     void fit(Matrix x, double[] y, int classes) {
         begin(x, y, classes);
-        mean = Arrays.stream(y).average().orElse(0);
+        mean = mean(y);
     }
 
     double[] predictValues(Matrix x) {
         var all = new double[x.rows];
-        Arrays.fill(all, mean);
+        fill(all, mean);
         return all;
     }
 }

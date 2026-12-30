@@ -25,7 +25,7 @@ void main() {
         String[] w = input();
         int from = number[w[0]], to = number[w[1]], fuel = w[2].toInt();
         var far = new double[n];
-        Arrays.fill(far, Double.MAX_VALUE);
+        fill(far, Double.MAX_VALUE);
         far[from] = 0;
         var queue = new PriorityQueue<Way>(p -> p.length());
         queue.add(new Way(from, 0));

@@ -7,8 +7,8 @@ void main() {
             var x = new int[n][];
             for (int i = 0; i < n; i++) x[i] = new int[] {random.nextInt(100), i};
             var y = x.clone();
-            Arrays.sort(x, a -> a[0]);
-            Arrays.parallelSort(y, a -> a[0]);
+            sort(x, a -> a[0]);
+            parallelSort(y, a -> a[0]);
             boolean isSame = true;
             for (int i = 0; i < n; i++) isSame &= x[i] == y[i];
             print(threads, n, isSame);

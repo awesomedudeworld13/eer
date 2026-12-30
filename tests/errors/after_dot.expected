@@ -7,6 +7,8 @@ error: no `sort` takes these arguments: (ArrayList<Point>)
   = help: there is `void sort(List<T> items)`
   = help: there is `void sort(T[] items, Comparator<? super T> order)`
   = help: there is `void sort(List<T> items, Comparator<? super T> order)`
+  = help: there is `void sort(T[] items, int from, int to)`
+  = help: and 1 more
 
 error: no `swap` takes 2 arguments like these
  --> tests/errors/after_dot.eer:7:5

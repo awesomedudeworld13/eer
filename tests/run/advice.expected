@@ -15,7 +15,7 @@ help: this list never changes, like those of `List.of` and the `toList()` of a s
 Exception in thread "asList" UnsupportedOperationException
     at ArrayList.add
     at lambda(advice.eer:13)
-help: this list always keeps its size, like those of `Arrays.asList`; `new ArrayList<>(list)` makes a copy that can grow
+help: this list never changes, like those of `List.of` and the `toList()` of a stream; `new ArrayList<>(list)` makes a copy that can
 Exception in thread "unmodifiable" UnsupportedOperationException
     at FixedList.clear
     at lambda(advice.eer:14)

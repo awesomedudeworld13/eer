@@ -119,7 +119,7 @@ void main() {
     change();
     change();
     print(table[0][0], names[1], text.clone());
-    print(Arrays.stream(table[1].clone()).sum(), fill(3));
+    print(table[1].clone().sum(), fill(3));
 
     // The collector finds what is in them.
     String kept[100];

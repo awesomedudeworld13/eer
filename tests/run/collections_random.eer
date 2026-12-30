@@ -125,7 +125,7 @@ void queues(int steps) {
             queue.add(item);
             slow.add(item);
         } else if (choice < 8) {
-            Integer smallest = slow.isEmpty() ? null : (Integer) Collections.min(slow);
+            Integer smallest = slow.isEmpty() ? null : (Integer) min(slow);
             check(Objects.equals(queue.poll(), smallest), "poll", step);
             if (smallest != null) slow.remove(smallest);
         } else if (choice == 8) {
@@ -143,7 +143,7 @@ void queues(int steps) {
                 }
             }
             seen.removeIf(x -> x % 5 == 0);
-            Collections.sort(seen);
+            sort(seen);
             slow.sort(null);
             check(seen.equals(slow), "the iterator", step);
         }
@@ -185,10 +185,10 @@ void sorting() {
                 halves[i] = numbers[i] / 2.0;
             }
 
-            Arrays.sort(numbers);
-            Arrays.sort(cards);
-            Collections.sort(list);
-            Arrays.sort(halves);
+            sort(numbers);
+            sort(cards);
+            sort(list);
+            sort(halves);
             for (int i = 0; i < size; i++) {
                 counts.merge(numbers[i], -1, Integer::sum);
                 check(cards[i].value == numbers[i] && list.get(i) == numbers[i] && halves[i] == numbers[i] / 2.0, "sorting", size);
@@ -198,7 +198,7 @@ void sorting() {
             }
             for (int count : counts.values()) check(count == 0, "keeping the numbers", size);
 
-            Arrays.sort(cards, Comparator.comparingInt((Card c) -> c.position).reversed());
+            sort(cards, Comparator.comparingInt((Card c) -> c.position).reversed());
             for (int i = 0; i < size; i++) check(cards[i].position == size - 1 - i, "a comparator", size);
         }
     }

@@ -55,6 +55,12 @@
     /// Sorts by a value: `sort(people, p -> p.age)`, or by comparing two: `sort(people, (a, b) -> b.age - a.age)`.
     static <T> void sort(T[] items, Comparator<? super T> order) { Arrays.sort(items, order); }
     static <T> void sort(List<T> items, Comparator<? super T> order) { items.sort(order); }
+    /// The same on all processors, which is worth it for many elements.
+    static <T extends Comparable<? super T>> void parallelSort(T[] items) { Arrays.parallelSort(items); }
+    static <T> void parallelSort(T[] items, Comparator<? super T> order) { Arrays.parallelSort(items, order); }
+    /// Sorts only from one position up to, but not including, another one.
+    static <T extends Comparable<? super T>> void sort(T[] items, int from, int to) { Arrays.sort(items, from, to); }
+    static <T> void sort(T[] items, int from, int to, Comparator<? super T> order) { Arrays.sort(items, from, to, order); }
 
     /// A sorted copy: `for (String name : names.sorted())`. That of a set or another collection is a list.
     static <T extends Comparable<? super T>> T[] sorted(T[] items) { T[] all = items.clone(); Arrays.sort(all); return all; }
@@ -80,6 +86,10 @@
 
     /// Puts the same value everywhere, also in all rows of a grid.
     static <T> void fill(T[] items, T value) { Arrays.fill(items, value); }
+    /// Only from one position up to, but not including, another one.
+    static <T> void fill(T[] items, int from, int to, T value) { Arrays.fill(items, from, to, value); }
+    /// `fill(squares, i -> i * i)` works out each element from its position.
+    static <T> void fill(T[] items, (int) -> T make) { for (int i = 0; i < items.length; i++) items[i] = make(i); }
     static <T> void fill(T[][] rows, T value) { for (T[] row : rows) Arrays.fill(row, value); }
     static <T> void fill(List<T> items, T value) { Collections.fill(items, value); }
 
@@ -142,8 +152,87 @@
         }
     }
     static <T> void reverse(List<T> items) { Collections.reverse(items); }
-    static <T> void shuffle(T[] items) {
-        var source = ThreadLocalRandom.current();
+
+    /// Moves everything to the right by some places. What falls off the end comes in at the start.
+    /// A number below 0 moves to the left.
+    static <T> void rotate(T[] items, int places) {
+        if (items.length == 0) return;
+        int first = Math.floorMod(-places, items.length);
+        T[] turned = new T[items.length];
+        System.arraycopy(items, first, turned, 0, items.length - first);
+        System.arraycopy(items, 0, turned, items.length - first, first);
+        System.arraycopy(turned, 0, items, 0, items.length);
+    }
+    static <T> void rotate(List<T> items, int places) { Collections.rotate(items, places); }
+
+    /// A copy of a part: from one position up to, but not including, another one or the end.
+    static <T> T[] slice(T[] items, int from) { return slice(items, from, items.length); }
+    static <T> T[] slice(T[] items, int from, int to) {
+        checkPart(from, to, items.length);
+        return Arrays.copyOfRange(items, from, to);
+    }
+    static <T> ArrayList<T> slice(List<T> items, int from) { return slice(items, from, items.size()); }
+    static <T> ArrayList<T> slice(List<T> items, int from, int to) {
+        checkPart(from, to, items.size());
+        ArrayList<T> part = new ArrayList<>(to - from);
+        for (int i = from; i < to; i++) part.add(items.get(i));
+        return part;
+    }
+    private static void checkPart(int from, int to, int size) {
+        if (from < 0 || from > to || to > size) {
+            throw new IndexOutOfBoundsException("there is no part from " + from + " to " + to + " with a length of " + size);
+        }
+    }
+    /// A copy with another length: it is cut off, or goes on with zeros.
+    static <T> T[] resized(T[] items, int length) { return Arrays.copyOf(items, length); }
+
+    /// Whether two arrays have the same elements, also in the arrays inside them.
+    static <T> boolean equal(T[] a, T[] b) { return Arrays.deepEquals(a, b); }
+    /// A number that is the same for arrays with the same elements.
+    static <T> int hash(T[] items) { return Arrays.deepHashCode(items); }
+    /// Below 0 if `a` comes before `b`, above 0 if it comes after it, and 0 if they are equal.
+    static <T extends Comparable<? super T>> int compare(T a, T b) { return a.compareTo(b); }
+    static <T extends Comparable<? super T>> int compare(T[] a, T[] b) { return Arrays.compare(a, b); }
+    /// The first position where two arrays differ, or -1.
+    static <T> int firstDifference(T[] a, T[] b) { return Arrays.mismatch(a, b); }
+
+    /// Replaces everything that equals `old`.
+    static <T> void replace(T[] items, T old, T with) {
+        for (int i = 0; i < items.length; i++) if (Objects.equals(items[i], old)) items[i] = with;
+    }
+    static <T> void replace(List<T> items, T old, T with) { Collections.replaceAll(items, old, with); }
+
+    /// Where a value is in something sorted. If it is not there, the result is `-place - 1` for the
+    /// place where it belongs.
+    static <T extends Comparable<? super T>> int binarySearch(T[] items, T value) { return Arrays.binarySearch(items, value); }
+    static <T extends Comparable<? super T>> int binarySearch(List<T> items, T value) { return Collections.binarySearch(items, value); }
+    static <T> int binarySearch(T[] items, T value, Comparator<? super T> order) { return Arrays.binarySearch(items, value, order); }
+    static <T> int binarySearch(List<T> items, T value, Comparator<? super T> order) { return Collections.binarySearch(items, value, order); }
+
+    /// From the largest to the smallest: `sort(names, descending())`.
+    static <T extends Comparable<? super T>> Comparator<T> descending() { return Collections.reverseOrder(); }
+    static <T> Comparator<T> descending(Comparator<T> order) { return Collections.reverseOrder(order); }
+
+    /// A list with the same value many times.
+    static <T> ArrayList<T> copies(T value, int count) {
+        if (count < 0) throw new IllegalArgumentException("there cannot be " + count + " copies");
+        ArrayList<T> all = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) all.add(value);
+        return all;
+    }
+
+    /// The same collection for others to look at. They cannot change it, but see all changes.
+    static <T> List<T> readOnly(List<T> items) { return Collections.unmodifiableList(items); }
+    static <T> Set<T> readOnly(Set<T> items) { return Collections.unmodifiableSet(items); }
+    static <K, V> Map<K, V> readOnly(Map<K, V> map) { return Collections.unmodifiableMap(map); }
+    /// The same collection, but several threads can use it at the same time.
+    static <T> List<T> threadSafe(List<T> items) { return Collections.synchronizedList(items); }
+    static <T> Set<T> threadSafe(Set<T> items) { return Collections.synchronizedSet(items); }
+    static <K, V> Map<K, V> threadSafe(Map<K, V> map) { return Collections.synchronizedMap(map); }
+
+    static <T> void shuffle(T[] items) { shuffle(items, ThreadLocalRandom.current()); }
+    /// With `new Random(5)`, the order is the same every time.
+    static <T> void shuffle(T[] items, Random source) {
         for (int i = items.length - 1; i > 0; i--) {
             int j = source.nextInt(i + 1);
             T item = items[i];
@@ -152,6 +241,7 @@
         }
     }
     static <T> void shuffle(List<T> items) { Collections.shuffle(items, ThreadLocalRandom.current()); }
+    static <T> void shuffle(List<T> items, Random source) { Collections.shuffle(items, source); }
 
     /// All numbers added up. The sum of `int`s is a `long`. `int n = sum(numbers)` works as well, and
     /// `bigint n = sum(longs)`. A sum that does not fit is an error, not a wrong number.

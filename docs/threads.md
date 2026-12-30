@@ -119,7 +119,7 @@ Reading a `ConcurrentHashMap` never waits. There are also `ConcurrentLinkedQueue
 - A program ends when all threads have ended, except for those with `setDaemon(true)`.
 - A thread has room for calls of 16 MB. `new Thread(null, job, "name", bytes)` sets another size.
 - There are no virtual threads yet.
-- Java's `parallelStream()`, `stream.parallel()` and `Arrays.parallelSort` use all processors, too: `map`, `filter`, `forEach`, `reduce`, `sum` and the like run at the same time, and the results keep their order. What a collector such as `groupingBy` calls itself runs on one thread, so do the hard work in a `map` before it. For most things, `multithread(list, x -> ...)` is shorter.
+- `parallelSort(array)` and Java's `parallelStream()` and `stream.parallel()` use all processors, too: `map`, `filter`, `forEach`, `reduce`, `sum` and the like run at the same time, and the results keep their order. What a collector such as `groupingBy` calls itself runs on one thread, so do the hard work in a `map` before it. For most things, `multithread(list, x -> ...)` is shorter.
 
 ## Later, or again and again
 

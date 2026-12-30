@@ -66,7 +66,7 @@ enum Rule {
 
 /// The functions of `Globals` for a list or an array that can also be written after it.
 pub(crate) const AFTER_DOT: &[&str] = &[
-    "sort", "sorted", "reverse", "shuffle", "swap", "fill", "sum", "mean", "dot", "max", "min", "count", "join", "indexOf", "contains",
+    "sort", "sorted", "reverse", "shuffle", "swap", "rotate", "fill", "replace", "slice", "resized", "equal", "binarySearch", "sum", "mean", "dot", "max", "min", "count", "join", "indexOf", "contains",
     "any", "all", "groupBy", "toIntArray", "toLongArray", "toDoubleArray",
 ];
 
@@ -259,6 +259,7 @@ impl<'a> Checker<'a> {
             Base::Class(c) => {
                 let found = self.methods_named(c, name);
                 if !found.is_empty() {
+                    self.check_modern(c, name, base.span.to(at));
                     return self.call_method(&found, None, None, call);
                 }
                 if let Some(id) = self.find_static(c, name) {

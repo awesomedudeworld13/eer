@@ -40,11 +40,11 @@ void main() {
             int width = all.length / asked.rows, wrong = 0;
             for (int r = 0; r < asked.rows; r++) {
                 double[] one = ask(model, asked.selectRows(new int[]{r}), classes);
-                if (hash(one) != hash(Arrays.copyOfRange(all, r * width, (r + 1) * width))) wrong++;
+                if (hash(one) != hash(slice(all, r * width, (r + 1) * width))) wrong++;
             }
             for (int rows : new int[]{0, 7, 8, 9, 600}) {
                 double[] some = ask(model, asked.selectRows(Rng.range(rows)), classes);
-                if (hash(some) != hash(Arrays.copyOf(all, rows * width))) wrong++;
+                if (hash(some) != hash(resized(all, rows * width))) wrong++;
             }
             same += wrong == 0 ? "." : "X";
         }

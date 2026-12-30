@@ -12,7 +12,7 @@ class Animal implements Cloneable {
     Animal(String name) { this.name = name; print("made", name); }
     Animal clone() { return super.clone(); }
     String toString() {
-        return getClass().getSimpleName() + " " + name + " " + notes + " " + Arrays.toString(weights) + " " + inPlace[1] + " " + pair.a + pair.text;
+        return getClass().getSimpleName() + " " + name + " " + notes + " " + weights.toString() + " " + inPlace[1] + " " + pair.a + pair.text;
     }
 }
 

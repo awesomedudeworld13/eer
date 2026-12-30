@@ -4,7 +4,7 @@ String show(Dataset d) {
     long h = 7;
     for (double v : d.x.data) h = h * 31 + Double.doubleToRawLongBits(v);
     for (double v : d.y) h = h * 31 + Double.doubleToRawLongBits(v);
-    return d.x.rows + " rows, " + d.x.cols + " columns, " + h + " " + d.classNames + " " + Arrays.toString(d.categories[4]);
+    return d.x.rows + " rows, " + d.x.cols + " columns, " + h + " " + d.classNames + " " + d.categories[4].toString();
 }
 
 void main() {
@@ -57,7 +57,7 @@ void main() {
     for (String text : List.of("a,b\n1,2\n3,x", "a,b\n1,2\n3,x\n", "\uFEFFa,b\r1,2\r\r3,x\r", "a\n", "a,b\n,\n")) {
         writeFile(path, text);
         Dataset d = Dataset.load(path);
-        print(d.x, d.featureNames, Arrays.deepToString(d.categories));
+        print(d.x, d.featureNames, d.categories.toString());
     }
     deleteFile(path);
 }

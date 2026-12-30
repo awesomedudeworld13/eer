@@ -16,7 +16,7 @@ void main() {
     var c = reverse(a);
     print("x" + s.reverse());
     if (s.reverse() == "cba") print(1);
-    first(Arrays.fill(a, 1));
+    first(fill(a, 1));
     print(team.name.clear());
     print("abc".toCharArray().sort());
     print(nothing(1));

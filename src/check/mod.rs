@@ -16,6 +16,7 @@ mod fused;
 mod infer;
 mod json;
 mod lambda;
+mod modern;
 mod names;
 mod numbers;
 mod overload;
@@ -589,6 +590,7 @@ impl<'a> Checker<'a> {
                     self.error(import.span, format!("there is no class `{name}`"));
                     continue;
                 };
+                self.check_modern(class, *last, import.span);
                 let is_known = last.as_str() == "*"
                     || self.find_static(class, *last).is_some()
                     || !self.static_methods(class, *last).is_empty()

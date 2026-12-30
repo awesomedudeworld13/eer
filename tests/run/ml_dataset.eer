@@ -22,12 +22,12 @@ class DatasetTest {
         Dataset data = Dataset.parse(csv, "plan");
         expect(data.rows(), 4);
         expect(data.features(), 4);
-        expect(Arrays.toString(data.featureNames), "[name, age, city, country, score]");
-        expect(Arrays.toString(data.classNames), "[free, pro]");
-        expect(Arrays.toString(data.y), "[1.0, 0.0, 0.0, 1.0]");
-        expect(Arrays.toString(data.column("age")), "[31.0, NaN, 7.0, 0.01]");
-        expect(Arrays.toString(data.column("score")), "[1500.0, -0.5, 2.0, NaN]");
-        expect(Arrays.toString(data.column("name")), "[0.0, 1.0, 2.0, 3.0]");
+        expect(data.featureNames.toString(), "[name, age, city, country, score]");
+        expect(data.classNames.toString(), "[free, pro]");
+        expect(data.y.toString(), "[1.0, 0.0, 0.0, 1.0]");
+        expect(data.column("age").toString(), "[31.0, NaN, 7.0, 0.01]");
+        expect(data.column("score").toString(), "[1500.0, -0.5, 2.0, NaN]");
+        expect(data.column("name").toString(), "[0.0, 1.0, 2.0, 3.0]");
         expect(data.row(0).text("name"), "Ann \"A\" Lee");
         expect(data.row(1).text("city, country"), "two\nlines");
         expect(data.row(2).text("city, country"), "Oslo, Norway");
@@ -35,10 +35,10 @@ class DatasetTest {
         expect(data.row(3).isMissing("city, country"), true);
         Dataset numbers = Dataset.parse("a,b\n1,2\n3,4\n", "a");
         expect(numbers.classes(), 0);
-        expect(Arrays.toString(numbers.y), "[1.0, 3.0]");
+        expect(numbers.y.toString(), "[1.0, 3.0]");
         Dataset flags = Dataset.parse("a,b\n1,5\n0,6\n1,7\n", "a").withClasses();
-        expect(Arrays.toString(flags.classNames), "[0, 1]");
-        expect(Arrays.toString(flags.y), "[1.0, 0.0, 1.0]");
+        expect(flags.classNames.toString(), "[0, 1]");
+        expect(flags.y.toString(), "[1.0, 0.0, 1.0]");
     }
 
     static void errors() {
@@ -81,22 +81,22 @@ class DatasetTest {
     static void matching() {
         Dataset train = Dataset.parse("city,size,plan\nRome,1,b\nOslo,2,c\nRome,3,b\nOslo,4,c\nBonn,5,a\nBonn,6,a\n", "plan");
         Dataset test = Dataset.parse("extra,plan,size,city\n9,c,2,Oslo\n9,b,1,Rome\n9,d,1,Rome\n9,b,1,Paris\n", "plan");
-        expect(Arrays.toString(train.column("city")), "[2.0, 1.0, 2.0, 1.0, 0.0, 0.0]");
-        expect(Arrays.toString(test.column("city")), "[0.0, 2.0, 2.0, 1.0]");
+        expect(train.column("city").toString(), "[2.0, 1.0, 2.0, 1.0, 0.0, 0.0]");
+        expect(test.column("city").toString(), "[0.0, 2.0, 2.0, 1.0]");
         Matrix matched = test.featuresFor(train.featureNames, train.categories);
-        expect(Arrays.toString(matched.data), "[1.0, 2.0, 2.0, 1.0, 2.0, 1.0, NaN, 1.0]");
-        expect(Arrays.toString(test.targetFor(train.classNames)), "[2.0, 1.0, -1.0, 1.0]");
+        expect(matched.data.toString(), "[1.0, 2.0, 2.0, 1.0, 2.0, 1.0, NaN, 1.0]");
+        expect(test.targetFor(train.classNames).toString(), "[2.0, 1.0, -1.0, 1.0]");
         DecisionTree tree = new DecisionTree();
         tree.fit(train);
-        expect(Arrays.toString(Arrays.copyOf(tree.predict(test), 3)), "[2.0, 1.0, 1.0]");
+        expect(resized(tree.predict(test), 3).toString(), "[2.0, 1.0, 1.0]");
         Dataset unknown = Dataset.parse("size,city\n2,Oslo\n1,Rome\n", null);
-        expect(Arrays.toString(tree.predict(unknown)), "[2.0, 1.0]");
+        expect(tree.predict(unknown).toString(), "[2.0, 1.0]");
         expectError(() -> tree.fit(unknown), "the target of row 0 is NaN");
         tree.fit(train);
         expect(tree.score(test.select(new int[] {0, 1, 2})), 2.0 / 3);
         expect(train.featuresFor(train.featureNames, train.categories) == train.x, true);
         Dataset flags = Dataset.parse("a,b\n1,0\n2,1\n3,0\n4,1\n", "b").withClasses();
-        expect(Arrays.toString(Dataset.parse("a,b\n1,1\n2,1\n", "b").targetFor(flags.classNames)), "[1.0, 1.0]");
+        expect(Dataset.parse("a,b\n1,1\n2,1\n", "b").targetFor(flags.classNames).toString(), "[1.0, 1.0]");
         Dataset texts = Dataset.parse("city,size,plan\n1,2,c\n", "plan");
         expectError(() -> tree.predict(texts), "the feature \"city\" holds texts in one dataset and numbers in the other");
         expectError(() -> tree.predict(flags), "there is no column \"city\"");
@@ -125,7 +125,7 @@ class DatasetTest {
     static void operations() {
         Dataset data = numbers(100);
         Dataset large = data.filter(row -> row.get("a") >= 90 && row.target() == 0);
-        expect(Arrays.toString(large.column("a")), "[90.0, 93.0, 96.0, 99.0]");
+        expect(large.column("a").toString(), "[90.0, 93.0, 96.0, 99.0]");
         Dataset wider = data.withFeature("sum", row -> row.get("a") + row.get("b"));
         expect(wider.row(7).get("sum"), 56.0);
         expect(wider.withoutFeature("a").featureNames.length, 2);
@@ -138,15 +138,15 @@ class DatasetTest {
         for (int r = 0; r < 20; r++) seen[(int) split.test.x.get(r, 0)] = true;
         for (int r = 0; r < 100; r++) expect(seen[r], true);
         for (int r = 0; r < 20; r++) expect(split.test.y[r], split.test.x.get(r, 0) % 3);
-        expect(Arrays.equals(data.shuffle(3).y, data.shuffle(3).y), true);
-        expect(Arrays.equals(data.shuffle(3).y, data.shuffle(4).y), false);
+        expect(equal(data.shuffle(3).y, data.shuffle(3).y), true);
+        expect(equal(data.shuffle(3).y, data.shuffle(4).y), false);
     }
 
     static void folds() {
         Split[] folds = numbers(10).folds(3);
-        expect(Arrays.toString(folds[0].test.column("a")), "[0.0, 1.0, 2.0, 3.0]");
-        expect(Arrays.toString(folds[1].test.column("a")), "[4.0, 5.0, 6.0]");
-        expect(Arrays.toString(folds[2].train.column("a")), "[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]");
+        expect(folds[0].test.column("a").toString(), "[0.0, 1.0, 2.0, 3.0]");
+        expect(folds[1].test.column("a").toString(), "[4.0, 5.0, 6.0]");
+        expect(folds[2].train.column("a").toString(), "[0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0]");
         Split[] byClass = numbers(90).withClasses().folds(5);
         for (int i = 0; i < 5; i++) {
             Matrix counts = Metrics.confusion(byClass[i].test.y, byClass[i].test.y);

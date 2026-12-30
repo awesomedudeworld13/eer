@@ -69,10 +69,10 @@ void lists() {
     print(words);
     words.sort(Comparator.comparing(String::length));
     print(words, words.toArray(new String[0]).length, words.toArray(String[]::new));
-    List<double> half = new ArrayList<>(Arrays.asList(0.5, 1.5));
-    print(half, half[0] + half[1], new ArrayList<Integer>(Arrays.asList(1, null, 3)));
+    List<double> half = new ArrayList<>(List.of(0.5, 1.5));
+    print(half, half[0] + half[1], new Integer[] {1, null, 3}.toList());
     List<List<int>> table = new ArrayList<>();
-    for (int i = 0; i < 3; i++) table.add(new ArrayList<>(Collections.nCopies(i, i)));
+    for (int i = 0; i < 3; i++) table.add(copies(i, i));
     table[2].add(9);
     table[0].add(1);
     print(table, table[2][1]);
@@ -81,7 +81,7 @@ void lists() {
     List<Integer> fixed = List.of(1, 2, 3);
     fails("add to List.of", () -> fixed.add(4));
     fails("set in List.of", () -> fixed.set(0, 4));
-    fails("remove from asList", () -> Arrays.asList(1, 2).remove(0));
+    fails("remove from of", () -> List.of(1, 2).remove(0));
     fails("get(5)", () -> xs.get(5));
     fails("get(-1)", () -> new ArrayList<String>().get(-1));
     fails("add(9, 1)", () -> xs.add(9, 1));
@@ -89,8 +89,8 @@ void lists() {
     fails("getFirst", () -> new ArrayList<int>().getFirst());
     fails("changing a list in a loop", () -> { for (int x : xs) xs.add(x); });
     String[] names = {"b", "a"};
-    Arrays.asList(names).set(0, "c");
-    print(names, Arrays.asList(names));
+    names[0] = "c";
+    print(names, names.toList());
 }
 
 void maps() {
@@ -190,8 +190,8 @@ void queues() {
     jobs.add(new int[] {2, 4});
     jobs.add(new int[] {3, 6});
     while (!jobs.isEmpty()) print(jobs.poll());
-    PriorityQueue<Integer> large = new PriorityQueue<>(Collections.reverseOrder());
-    Collections.addAll(large, 3, 9, 4, 1);
+    PriorityQueue<Integer> large = new PriorityQueue<>(descending());
+    large.addAll(List.of(3, 9, 4, 1));
     print(large, large.peek(), large.remove(), large.remove(3), large);
     fails("an item without an order", () -> new PriorityQueue<Point>().add(new Point(1, 1)));
 }
@@ -199,22 +199,22 @@ void queues() {
 void arrays() {
     print("--- arrays");
     int[] a = {4, 1, 3};
-    int[] b = Arrays.copyOf(a, 5);
-    Arrays.sort(b);
-    print(b, Arrays.copyOfRange(b, 1, 7), Arrays.binarySearch(b, 3), Arrays.binarySearch(b, 2), Arrays.equals(a, new int[] {4, 1, 3}));
-    Arrays.setAll(a, i -> i * 10);
-    Arrays.fill(b, 1, 3, 7);
-    print(a, b, Arrays.hashCode(a), Arrays.asList("x", "y"));
+    int[] b = resized(a, 5);
+    sort(b);
+    print(b, slice(b, 1, 5), binarySearch(b, 3), binarySearch(b, 2), equal(a, new int[] {4, 1, 3}));
+    fill(a, i -> i * 10);
+    fill(b, 1, 3, 7);
+    print(a, b, hash(a), List.of("x", "y"));
     char[] letters = "hello".toCharArray();
-    Arrays.sort(letters);
+    sort(letters);
     print(letters, new String(letters));
     String[] words = {"b", "C", "a"};
-    Arrays.sort(words, (x, y) -> x.compareToIgnoreCase(y));
-    print(words, Arrays.compare(words, new String[] {"a", "b"}));
+    sort(words, (x, y) -> x.compareToIgnoreCase(y));
+    print(words, compare(words, new String[] {"a", "b"}));
     int[][] grid = {{1, 2}, {3}};
-    print(Arrays.deepToString(grid), Arrays.deepEquals(grid, new int[][] {{1, 2}, {3}}), Arrays.equals(grid, grid.clone()));
-    fails("copyOfRange", () -> Arrays.copyOfRange(a, 3, 1));
-    fails("sort", () -> Arrays.sort(a, 1, 9));
+    print(grid.toString(), equal(grid, new int[][] {{1, 2}, {3}}), equal(grid, grid.clone()));
+    fails("copyOfRange", () -> slice(a, 3, 1));
+    fails("sort", () -> sort(a, 1, 9));
 }
 
 void main() {

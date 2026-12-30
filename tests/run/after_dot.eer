@@ -20,7 +20,7 @@ void main() {
     print(list, a, words);
     a.sort((p, q) -> q - p);
     words.sort(w -> w.length());
-    list.sort(Collections.reverseOrder());
+    list.sort(descending());
     print(list, a, words);
 
     // Copies, which leave the original alone.
@@ -54,7 +54,7 @@ void main() {
     grid.fill(-1);
     grid[1].fill(7);
     list.fill(0);
-    print(Arrays.deepToString(grid), list);
+    print(grid.toString(), list);
 
     print(gcd(12, 18), gcd(-4, 6), gcd(0, 0), gcd(1L << 40, 1L << 35), lcm(4, 6), lcm(0, 3), gcd(big("12"), big("8")), lcm(big("4"), big("6")));
     try { print(lcm(2_000_000_000, 1_999_999_999)); } catch (ArithmeticException e) { print(e.getMessage()); }

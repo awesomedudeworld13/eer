@@ -50,9 +50,9 @@ error: this gives no value, which `==` needs
 error: this gives no value that could be passed on
   --> tests/errors/no_value.eer:19:11
    |
-19 |     first(Arrays.fill(a, 1));
-   |           ^^^^^^^^^^^^^^^^^
-   = help: `fill` changes `a` itself; write `Arrays.fill(a, 1);` before this, and then use `a`
+19 |     first(fill(a, 1));
+   |           ^^^^^^^^^^
+   = help: `fill` changes `a` itself; write `fill(a, 1);` before this, and then use `a`
 
 error: this gives no value to print
   --> tests/errors/no_value.eer:20:11

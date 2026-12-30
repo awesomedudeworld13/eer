@@ -86,7 +86,7 @@ void main() {
     print(numbers[0], calls, first);
     for (auto& n : numbers) n *= 2;
     for (int& n : numbers) if (n == 4) continue; else n++;
-    print(Arrays.toString(numbers));
+    print(numbers.toString());
     auto& same = first;
     auto old = numbers;
     numbers = new int[] {0};
@@ -97,7 +97,7 @@ void main() {
     auto& row = grid[1];
     row[2] = 5;
     row = new int[] {4};
-    print(Arrays.toString(grid[1]));
+    print(grid[1].toString());
 
     // Lists, also with structs and texts in them.
     List<int> list = new ArrayList<>(List.of(1, 2, 3));

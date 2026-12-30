@@ -85,7 +85,7 @@ void main() {
     sort(events, Comparator.comparing(Event::time));
 
     var best = new long[STATES], next = new long[STATES];
-    Arrays.fill(best, NEVER);
+    fill(best, NEVER);
     best[NOBODY] = 0;
     var period = new long[SIZE], square = new long[SIZE];
     for (int e = 0; e < events.size(); ) {

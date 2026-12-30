@@ -14,7 +14,7 @@ void compare(String name, double[] found, double[] wanted, double tolerance) {
 
 /// Compares the first five rows and the mean of all; every row has `width` numbers.
 void check(String name, double[] predicted, int width, double tolerance) {
-    compare(name, Arrays.copyOf(predicted, 5 * width), expected[name + " rows"], tolerance);
+    compare(name, resized(predicted, 5 * width), expected[name + " rows"], tolerance);
     compare(name, new Matrix(predicted.length / width, width, predicted).mean(), expected[name + " mean"], tolerance);
 }
 
@@ -47,7 +47,7 @@ void extremeBoosting(Dataset value, Dataset flag, Dataset kind) {
     var lambdas = new XGBoost(
         rounds = 100,
         maxDepth = 3,
-        baseScore = Arrays.stream(value.y).average().getAsDouble(),
+        baseScore = mean(value.y),
         loss = (y, p) -> (p - y) * (p - y) / 2,
         learningRate = round -> 0.3,
         weight = row -> 1,
@@ -94,13 +94,13 @@ void linearModels(Dataset value, Dataset flag) {
         "Lasso", new Lasso(alpha = 0.1, tolerance = 1e-13));
     models.forEach((name, model) -> {
         model.fit(value);
-        var found = Arrays.copyOf(model.coefficients, 4);
+        var found = resized(model.coefficients, 4);
         found[3] = model.intercept;
         compare(name, found, expected[name], 1e-8);
     });
     var logistic = new LogisticRegression();
     logistic.fit(flag);
-    var found = Arrays.copyOf(logistic.coefficients.row(0), 4);
+    var found = resized(logistic.coefficients.row(0), 4);
     found[3] = logistic.intercepts[0];
     compare("LogisticRegression", found, expected["LogisticRegression"], 1e-8);
     double[] predicted = logistic.predict(flag), p = logistic.predictProba(flag).column(1);
@@ -135,7 +135,7 @@ void others(Dataset value, Dataset flag) {
 void main() {
     for (var line : Files.readAllLines("tests/data/ml/expected.csv")) {
         var parts = line.split(",");
-        expected[parts[0]] = Arrays.stream(parts).skip(1).mapToDouble(Double::parseDouble).toArray();
+        expected[parts[0]] = slice(parts, 1).map(x -> x.toDouble());
     }
     var file = "tests/data/ml/small.csv";
     var value = Dataset.load(file, target = "value").withoutFeature("flag").withoutFeature("kind");

@@ -77,7 +77,7 @@ class NetTest {
 
     static double[] ones(int count) {
         double[] ones = new double[count];
-        Arrays.fill(ones, 1);
+        fill(ones, 1);
         return ones;
     }
 

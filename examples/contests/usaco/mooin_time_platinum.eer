@@ -41,7 +41,7 @@ Part solve(int from, int to) {
     for (int i = 0; i < l; i++)
         for (int j = 0; j < l && i + j <= n; j++) {
             var best = new long[(n - i - j) / l + 1];
-            Arrays.fill(best, Long.MAX_VALUE);
+            fill(best, Long.MAX_VALUE);
             // A moo can begin `cut` characters before the middle.
             for (int cut = 0; cut < l; cut++) {
                 int rest = cut == 0 ? 0 : l - cut;
