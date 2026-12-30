@@ -165,7 +165,10 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | All processors | `ForkJoinPool`, `parallelStream()` | `multithread(images, i -> resize(i));` ([more](docs/threads.md)) |
 | Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
 | Sorting | `list.sort(Comparator.comparing(p -> p.age()))` | `list.sort(p -> p.age())` or `sort(list, p -> p.age())`; `list.sort()` for the usual order ([more](docs/collections.md)) |
-| An array as an argument | `queue.add(new int[] {r, c})` | `queue.add({r, c})` |
+| A list with values | `new ArrayList<>(List.of(1, 2, 3))` | `[1, 2, 3]`; also for sets and arrays: `int[] a = [1, 2];` ([more](docs/collections.md#lists-with-values)) |
+| An array as an argument | `queue.add(new int[] {r, c})` | `queue.add([r, c])` |
+| A number that may be missing | `Integer age = null;` | `int? age = null;` ([more](docs/numbers.md#numbers-that-may-be-missing)) |
+| What to use instead of `null` | `name != null ? name : "nobody"` | `name ?? "nobody"` |
 | Going through a map | `for (var e : map.entrySet())` with `e.getKey()` and `e.getValue()` | `for (String key, int value : map)` ([more](docs/collections.md)) |
 | Going through a list with the position | A `for` loop with `get(i)` | `for (int i, String name : names)` |
 | Counting | `map.merge(word, 1, Integer::sum)` | `map[word]++` |
@@ -247,4 +250,5 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 33. [Short functions](docs/collections.md#instead-of-arrays-and-collections) instead of `Arrays` and `Collections`
 - [x] 34. The same for streams: `numbers.filter(...).sum()` without `stream()`, just as fast
 - [x] 35. [108 single operations](bench/README.md#operations) timed against Java
-- [ ] 36. Faster wherever Eer is behind: short-lived objects, `try` in loops, collections shared by threads
+- [x] 36. Faster where Eer was behind: short-lived objects, sorted numbers, searching in texts, collections shared by threads
+- [x] 37. `int?`, `a ?? b` and `[1, 2, 3]`

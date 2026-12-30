@@ -9,7 +9,7 @@ void main() {
     int[] squares = new int[1000];
     multithread(1000, i -> { squares[i] = i * i; });        // calls this with 0 to 999
 
-    var names = List.of("ann", "bo", "cleo");
+    var names = ["ann", "bo", "cleo"];
     multithread(names, name -> save(name));                 // with everything in a list
 
     List<int> sizes = multithread(names, name -> name.length());
@@ -118,7 +118,7 @@ The forms on the left only exist in `.java` files.
 
 ```java
 void main() {
-    var words = List.of("to", "be", "or", "not", "to", "be");
+    var words = ["to", "be", "or", "not", "to", "be"];
     var counts = new ConcurrentHashMap<String, int>();
     multithread(words, w -> counts.merge(w, 1, (a, b) -> a + b));
     print(counts["to"], counts["not"]);

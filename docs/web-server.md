@@ -18,7 +18,7 @@ With a `WebServer`, each address gets a lambda of its own:
 record Player(String name, int score = 0) {}
 
 void main() {
-    var players = new ArrayList<Player>(List.of(new Player("Ada", 36)));
+    var players = [new Player("Ada", 36)];
 
     var server = new WebServer(8080);
     server.get("/", request -> Response.html("<h1>Players</h1>"));

@@ -6,7 +6,7 @@
 class Player {
     String name;
     int score = 100;
-    List<String> items = new ArrayList<>();
+    List<String> items = [];
 
     Player(String name) { this.name = name; }
 }
@@ -86,7 +86,7 @@ record Circle(double r) implements Shape { double area() -> PI * r * r; }
 record Square(double side) implements Shape { double area() -> side * side; }
 
 void main() {
-    List<Shape> shapes = List.of(new Circle(1), new Square(2));
+    List<Shape> shapes = [new Circle(1), new Square(2)];
     String text = toJson(shapes);
     print(text);                              // [{"class":"Circle","r":1.0},{"class":"Square","side":2.0}]
 

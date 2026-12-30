@@ -2,12 +2,12 @@
 
 | Type | Holds | Can be `null` as |
 |---|---|---|
-| `byte` | -128 to 127 | `Byte` |
-| `int` | whole numbers up to about 2 billion | `Integer` |
-| `long` | whole numbers up to about 9 * 10^18 | `Long` |
-| `bigint` | whole numbers of any size | `BigInt` |
-| `double` | numbers with a fraction, to about 16 digits | `Double` |
-| `decimal` | numbers with a fraction, exactly | `Decimal` |
+| `byte` | -128 to 127 | `byte?` |
+| `int` | whole numbers up to about 2 billion | `int?` |
+| `long` | whole numbers up to about 9 * 10^18 | `long?` |
+| `bigint` | whole numbers of any size | `bigint?` |
+| `double` | numbers with a fraction, to about 16 digits | `double?` |
+| `decimal` | numbers with a fraction, exactly | `decimal?` |
 
 Use `int` and `double` unless you have a reason not to. They work as in Java. `ubyte`, `uint` and `ulong` are the same sizes without negative numbers.
 
@@ -72,6 +72,31 @@ void main() {
 
 Files that end in `.java` have all of Java's types: `short` and `float` everywhere, and `BigInteger` and `BigDecimal` with their methods. The methods exist for `bigint` and `decimal`, too. One thing is different: `equals` says that 1.5 and 1.50 are the same `decimal`, while in Java they are not.
 
+## Numbers that may be missing
+
+An `int` always holds a number. An `int?` holds a number or `null`, and `a ?? b` is `a`, or `b` if `a` is `null`:
+
+```java
+int? find(List<String> names, String name) {
+    for (int i, String n : names) if (n == name) return i;
+    return null;
+}
+
+void main() {
+    var names = ["Ann", "Bo"];
+    int? at = find(names, "Bo"), none = find(names, "Cy");
+    print(at, none, none == null);                 // 1 null true
+    print(at + 1, none ?? -1);                     // 2 -1
+
+    var ages = new HashMap<String, int>();
+    int age = ages["Ann"] ?? 18;                   // there is no such key
+    String? city = null;                           // for a class, the `?` only says so: every object can be `null`
+    print(age, city ?? "nowhere");                 // 18 nowhere
+}
+```
+
+`b` only runs if it is needed. Calculating with an `int?` that is `null` ends the program with a message that names it. `int?` is the same type as Java's `Integer`.
+
 ## Numbers from text
 
 ```java
@@ -95,7 +120,7 @@ void main() {
     int die = random(1, 6);                 // 1, 2, 3, 4, 5 or 6
     double height = random(1.5, 2.0);       // anything between the two
     double chance = random();               // from 0 up to 1
-    String name = random(List.of("ann", "bo", "cleo"));     // one of them; arrays work, too
+    String name = random(["ann", "bo", "cleo"]);            // one of them; arrays work, too
     print(die >= 1, height < 2, chance < 1, name.length() > 1);
 }
 ```

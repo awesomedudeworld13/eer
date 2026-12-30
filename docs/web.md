@@ -88,8 +88,8 @@ else print(answer.status, answer.body());     // 404, and what the server says a
 `fetch` waits for the answer. With [`multithread`](threads.md), several requests run at the same time:
 
 ```java
-List<String> pages = List.of("hello", "players", "houses.csv");
-List<Integer> sizes = multithread(pages, page -> fetch("https://api.example.com/" + page).text().length());
+List<String> pages = ["hello", "players", "houses.csv"];
+List<int> sizes = multithread(pages, page -> fetch("https://api.example.com/" + page).text().length());
 print(sizes);
 ```
 

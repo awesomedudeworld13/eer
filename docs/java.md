@@ -59,7 +59,7 @@ Files that end in `.java` keep the old forms, because they are Java. An old form
 | `Scanner` | `input()` ([more](input.md)) | Replaced |
 | `StringTokenizer`, `StringJoiner`, `Formatter`, `HexFormat` | `split`, `join`, `format`, `n.toString(16)` | Replaced |
 | `Vector`, `Hashtable`, `Dictionary`, `Enumeration` | `ArrayList`, `HashMap`, `HashMap`, `for` | Replaced |
-| `OptionalInt`, `OptionalLong`, `OptionalDouble` | `Integer`, `Long`, `Double`, or `null` | Replaced |
+| `OptionalInt`, `OptionalLong`, `OptionalDouble` | `int?`, `long?`, `double?` | Replaced |
 | `TimerTask`, `timer.schedule(...)` | `after(500, f)`, `every(500, f)`, which give a `Timer` to stop them | Replaced |
 | `Date`, `Calendar`, `TimeZone` | `today()`, `now()` ([more](dates.md)) | Replaced |
 | `Observable`, `Observer` | a list of functions | Left out |

@@ -2,6 +2,29 @@
 
 `ArrayList`, `HashMap`, `PriorityQueue` and the others work as in Java. Common things take fewer words.
 
+## Lists with values
+
+Values in `[ ]` are a list, which can change. Where a set or an array is expected, they are that:
+
+```java
+void main() {
+    var numbers = [3, 1, 2];                                // a List<int>
+    numbers.add(4);
+    print(numbers, [1, 2, 3].sum());                        // [3, 1, 2, 4] 6
+
+    Set<String> names = ["Al", "Bo", "Al"];
+    int[][] grid = [[1, 2], [3, 4]];
+    List<double> none = [];                                 // an empty one needs a type
+    print(names, grid[1][0], none.size());                  // [Al, Bo] 3 0
+
+    var groups = new HashMap<String, List<int>>();
+    groups["even"] = [2, 4];
+    print(groups["odd"] ?? []);                             // []
+    for (String s : ["a", "b"]) print(s);
+    var queue = new ArrayDeque<int>([1, 2]);                // the same for all other collections
+}
+```
+
 ## Sort by a value
 
 Where Java needs a `Comparator`, a lambda with one parameter says what to sort by:
@@ -10,7 +33,7 @@ Where Java needs a `Comparator`, a lambda with one parameter says what to sort b
 record Person(String name, int age, double height) {}
 
 void main() {
-    var people = new ArrayList<Person>(List.of(new Person("Ann", 30, 1.62), new Person("Bo", 25, 1.95)));
+    var people = [new Person("Ann", 30, 1.62), new Person("Bo", 25, 1.95)];
 
     sort(people, p -> p.age());                             // youngest first
     sort(people, p -> -p.height());                         // tallest first
@@ -27,8 +50,8 @@ With two parameters it compares two items, and may return any kind of number. Ja
 ```java
 void main() {
     var pq = new PriorityQueue<double[]>((a, b) -> a[1] - b[1]);
-    pq.add(new double[] {1, 0.5});
-    pq.add(new double[] {2, 0.2});
+    pq.add([1, 0.5]);
+    pq.add([2, 0.2]);
     print(pq.poll()[0]);                                    // 2.0
 }
 ```
@@ -91,7 +114,7 @@ void main() {
     for (int i : range(3)) printf(i, "");                   // 0 1 2
     print();
 
-    var lines = List.of("to be or", "not to be");
+    var lines = ["to be or", "not to be"];
     var words = lines.map(l -> l.split(" ")).flatten();
     print(words.distinct(), words.countBy(w -> w));         // [to, be, or, not] {to=2, be=2, or=1, not=1}
     print(words.find(w -> w.length() > 2));                 // not
@@ -167,7 +190,7 @@ void main() {
     print(numbers);                                         // [3, 2, 1]
     shuffle(numbers);
 
-    var words = List.of("sun", "moon", "star");
+    var words = ["sun", "moon", "star"];
     print(words.map(w -> w.length()));                      // [3, 4, 4]
     print(words.filter(w -> w.length() > 3));               // [moon, star]
     print(count(words, w -> w.length() == 4));              // 2, how many pass the test
@@ -186,13 +209,13 @@ void main() {
     a.swap(0, 2);
     print(a, a.sum(), a.max(), a.contains(2));      // [3, 2, 1] 6 3 true
 
-    var names = new HashSet<String>(List.of("Cy", "Al", "Bo"));
+    var names = new HashSet<String>(["Cy", "Al", "Bo"]);
     for (String name : names.sorted()) print(name); // Al, Bo, Cy; sorted() makes a copy
     print(names.sorted().join(" < "));              // Al < Bo < Cy
 
     var groups = names.groupBy(name -> name.length());
     print(groups, names.any(n -> n == "Bo"));       // {2=[Cy, Al, Bo]} true
-    var list = new ArrayList<Integer>(List.of(4, 5));
+    var list = [4, 5];
     int[] plain = list.toIntArray();
 
     int[][] distance = new int[3][3];
@@ -236,7 +259,7 @@ void main() {
 | `Arrays.equals(a, b)`, `deepEquals`, `hashCode`, `mismatch` | `equal(a, b)`, `hash(a)`, `firstDifference(a, b)` |
 | `Arrays.copyOf(a, n)`, `copyOfRange(a, i, j)` | `resized(a, n)`, `slice(a, i, j)` |
 | `Arrays.fill(a, v)`, `Arrays.setAll(a, i -> ...)` | `fill(a, v)`, `fill(a, i -> ...)` |
-| `Arrays.asList(1, 2)`, `Arrays.stream(a).sum()` | `List.of(1, 2)`, `sum(a)` |
+| `Arrays.asList(1, 2)`, `Arrays.stream(a).sum()` | `[1, 2]`, `sum(a)` |
 
 `sum` never gives a wrong number. The sum of `int`s is a `long`, where it always fits. If you need another type, the variable decides, as with `input()`:
 

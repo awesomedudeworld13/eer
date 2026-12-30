@@ -50,7 +50,7 @@ A type that can be `null` gives `null` when there is nothing left. This adds up 
 ```java
 void main() {
     int sum = 0;
-    Integer n;
+    int? n;
     while ((n = input()) != null) sum += n;
     print(sum);
 }
@@ -82,7 +82,7 @@ void main() {
 |---|---|
 | one number, maybe with more behind it | `int n = input();` |
 | a line of unknown length | `int[] row = input();` or `String[] words = input();` |
-| numbers until the end, on any lines | `Integer n; while ((n = input()) != null)` |
+| numbers until the end, on any lines | `int? n; while ((n = input()) != null)` |
 | lines until the end | `String line; while ((line = input()) != null)` |
 | words until the end, on any lines | `String word; while ((word = inputWord()) != null)` |
 

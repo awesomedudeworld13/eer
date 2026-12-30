@@ -23,7 +23,7 @@ void main() {
     for (auto& n : numbers) n *= 10;
     print(numbers[2]);                // 30
 
-    List<Point> points = new ArrayList<>(List.of(new Point(1, 2), new Point(3, 4)));
+    List<Point> points = [new Point(1, 2), new Point(3, 4)];
     for (auto& p : points) p.move(1);
     points[0].x = 7;                  // works without a reference, too
     print(points);                    // [Point[x=7.0, y=3.0], Point[x=4.0, y=5.0]]

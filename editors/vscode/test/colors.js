@@ -25,6 +25,7 @@ const samples = {
     'Json operator[](int i) { return this; }': [['operator', 'operator'], ['return', 'control'], ['this', 'variable.language']],
     'list.forEach(System.out::println);': [['forEach', 'function'], ['println', 'function']],
     'Thread.yield(); yield x;': [['yield', 'control']],
+    'bigint? b = find([1, 2]) ?? 3;': [['bigint', 'primitive'], ['?', 'operator'], ['b', 'variable.other'], ['find', 'function'], ['??', 'operator'], ['3', 'numeric']],
     '"never closed': [['never closed', 'string']],
     'int after = 1;': [['int', 'primitive']],
 };

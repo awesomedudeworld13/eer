@@ -10,7 +10,7 @@ void main() {
     print(readFile("notes.txt"));                       // all of it as a String
     for (String line : readLines("notes.txt")) print("-", line);
 
-    writeFile("numbers.txt", List.of(1, 2, 3));         // each on a line of its own
+    writeFile("numbers.txt", [1, 2, 3]);                // each on a line of its own
     if (fileExists("numbers.txt")) deleteFile("numbers.txt");
     deleteFile("notes.txt");
 }
@@ -51,9 +51,9 @@ With [`multithread`](threads.md#multithread), many files are read at the same ti
 void main() {
     writeFile("a.txt", "one");
     writeFile("b.txt", "two");
-    List<String> texts = multithread(List.of("a.txt", "b.txt"), path -> readFile(path));
+    List<String> texts = multithread(["a.txt", "b.txt"], path -> readFile(path));
     print(texts);                                       // [one, two]
-    multithread(List.of("a.txt", "b.txt"), path -> deleteFile(path));
+    multithread(["a.txt", "b.txt"], path -> deleteFile(path));
 }
 ```
 
