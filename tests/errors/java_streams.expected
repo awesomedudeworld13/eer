@@ -19,14 +19,14 @@ error: `int[]` has no method `limit`
   |                             ^^^^^
   = help: write `take(3)`
 
-error: `List<Integer>` has no method `flatMap`
+error: `List<int?>` has no method `flatMap`
  --> tests/errors/java_streams.eer:7:44
   |
 7 |     print(a.map(x -> x + 1).limit(2), list.flatMap(x -> List.of(x)), list.anyMatch(x -> x > 1));
   |                                            ^^^^^^^
   = help: write `items.map(x -> ...).flatten()`
 
-error: `List<Integer>` has no method `anyMatch`
+error: `List<int?>` has no method `anyMatch`
  --> tests/errors/java_streams.eer:7:75
   |
 7 |     print(a.map(x -> x + 1).limit(2), list.flatMap(x -> List.of(x)), list.anyMatch(x -> x > 1));
@@ -54,7 +54,7 @@ error: `int[]` has no method `mapToInt`
   |                                                                ^^^^^^^^
   = help: `map(...)` works for every type
 
-error: `List<Integer>` has no method `average`
+error: `List<int?>` has no method `average`
  --> tests/errors/java_streams.eer:8:87
   |
 8 |     print(list.map(x -> x + 1).collect(Collectors.toList()), a.mapToInt(x -> x), list.average());
@@ -75,7 +75,7 @@ error: `Stream` only exists in Java's code
    |     ^^^^^^^^^^^
    = help: arrays, lists and `range(1, 10)` have `map`, `filter`, `take`, `sum` and so on themselves
 
-error: `Integer` has no method `size`
+error: `int?` has no method `size`
   --> tests/errors/java_streams.eer:11:27
    |
 11 |     print(list.map(x -> x.size()).sum());

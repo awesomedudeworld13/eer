@@ -1,0 +1,44 @@
+// `int?` is a number or `null`.
+struct Point { int x, y; Point(int x, int y) { this.x = x; this.y = y; } }
+class Dog { String name; int? age; Dog(String name, int? age) { this.name = name; this.age = age; } }
+record Entry(String name, double? price) {}
+
+int? indexOf(int[] a, int x) { for (int i : range(a.length)) if (a[i] == x) return i; return null; }
+<T> T? first(List<T> items) { return items.isEmpty() ? null : items[0]; }
+int count(int?... all) { int n = 0; for (int? x : all) if (x != null) n++; return n; }
+Point? corner(boolean isThere) { return isThere ? new Point(3, 4) : null; }
+int? global;
+
+void main() {
+    int[] a = {5, 6, 7};
+    int? at = indexOf(a, 6), none = indexOf(a, 9);
+    print(at, none, at + 1, none == null, at != null ? at * 2 : -1);
+    boolean flag = at == 1;
+    print(flag ? a : null, flag?1:2, (flag ? at : none));
+    List<int?> list = new ArrayList<>();
+    list.add(1); list.add(null); list.add(at);
+    print(list, count(1, null, 3), first(list), first(new ArrayList<int>()));
+    int?[] boxes = new int?[3];
+    boxes[1] = 4;
+    print(boxes[0], boxes[1], boxes.length);
+    Map<String, List<double?>> map = new HashMap<>();
+    map["a"] = new ArrayList<double?>();
+    map["a"].add(null);
+    print(map);
+    Point? p = corner(true), q = corner(false);
+    print(p.x + p.y, q == null);
+    String? text = null;
+    print(text);
+    (int?) -> int? twice = x -> x == null ? null : x * 2;
+    print(twice(4), twice(null), global);
+    Object o = new Dog("Rex", null);
+    print(o instanceof Dog ? 1 : 2, o instanceof Dog d ? d.name : "?", o instanceof String ? a : null);
+    int? age = o instanceof Dog d ? d.age : 0;
+    print(age);
+    print(new Entry("tea", null), new Dog("Ada", 3).age);
+    global = (int?) 8;
+    global++;
+    print(global, a.length < 4 ? 1 : 2);
+    boolean? maybe = null; char? c = 'x'; long? big = 5L;
+    print(maybe, c, big);
+}

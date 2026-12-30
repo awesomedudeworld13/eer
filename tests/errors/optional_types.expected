@@ -1,0 +1,33 @@
+error: `int` is never `null`
+ --> tests/errors/optional_types.eer:1:23
+  |
+1 | void main() { int x = null; int? y = "a"; List<int?> z = 5; int? w = 3; w.foo(); Point? q; }
+  |                       ^^^^
+  = help: `int?` can also be `null`
+
+error: cannot use `String` as `int?`
+ --> tests/errors/optional_types.eer:1:38
+  |
+1 | void main() { int x = null; int? y = "a"; List<int?> z = 5; int? w = 3; w.foo(); Point? q; }
+  |                                      ^^^ expected `int?`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: cannot use `int` as `List<int?>`
+ --> tests/errors/optional_types.eer:1:58
+  |
+1 | void main() { int x = null; int? y = "a"; List<int?> z = 5; int? w = 3; w.foo(); Point? q; }
+  |                                                          ^ expected `List<int?>`, found `int`
+
+error: `int?` has no method `foo`
+ --> tests/errors/optional_types.eer:1:75
+  |
+1 | void main() { int x = null; int? y = "a"; List<int?> z = 5; int? w = 3; w.foo(); Point? q; }
+  |                                                                           ^^^
+
+error: there is no type `Point`
+ --> tests/errors/optional_types.eer:1:82
+  |
+1 | void main() { int x = null; int? y = "a"; List<int?> z = 5; int? w = 3; w.foo(); Point? q; }
+  |                                                                                  ^^^^^
+
+5 errors

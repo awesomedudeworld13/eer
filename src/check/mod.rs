@@ -1083,6 +1083,7 @@ impl<'a> Checker<'a> {
             TyKind::Class(c) | TyKind::Struct(c) => self.show_class(*c),
             TyKind::Boxed(s) if self.big_number(*s) == Some(Big::Int) => "BigInt".into(),
             TyKind::Boxed(s) if self.big_number(*s) == Some(Big::Decimal) => "Decimal".into(),
+            TyKind::Boxed(t) | TyKind::Nullable(t) if !self.files[self.env.file].is_java => format!("{}?", self.show(*t)),
             TyKind::Boxed(s) if self.types.is_struct(*s) => format!("Nullable<{}>", self.show(*s)),
             TyKind::Boxed(p) => wrapper_name(*p).to_string(),
             TyKind::Nullable(t) => self.show(*t),

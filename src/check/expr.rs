@@ -596,6 +596,13 @@ impl<'a> Checker<'a> {
         if a.ty == Ty::VOID || b.ty == Ty::VOID {
             return None;
         }
+        // `int? x = isKnown ? age : 0;` stays `null` if `age` is.
+        if let Some(want) = want.filter(|w| self.types.unboxed(*w).is_some() && !self.files[self.env.file].is_java) {
+            let may_be_null = [a, b].iter().any(|e| self.types.is_nullable(e.ty));
+            if may_be_null && self.can_coerce(a, want) && self.can_coerce(b, want) {
+                return Some(want);
+            }
+        }
         // As in Java, an `Integer` beside an `int` is unboxed.
         let prim = |c: &Self, t: Ty| c.types.unboxed(t).unwrap_or(t);
         let (x, y) = (prim(self, a.ty), prim(self, b.ty));

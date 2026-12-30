@@ -76,7 +76,7 @@ error: `Point` is never `null`
    |
 39 |     p = null;
    |         ^^^^
-   = help: `Nullable<Point>` can also be `null`
+   = help: `Point?` can also be `null`
 
 error: `==` does not work on `Point` and `null`
   --> tests/errors/structs.eer:40:11

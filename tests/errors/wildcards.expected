@@ -39,18 +39,18 @@ error: cannot use `ArrayList<String>` as `List<? extends Number>`
    |                                ^^^^^^^^^^^^^^^^^^^^^^^ expected `List<? extends Number>`, found `ArrayList<String>`
    = help: `String` does not fit `? extends Number`
 
-error: a `List<? super Integer>` only takes values of the type `Integer`
+error: a `List<? super int?>` only takes values of the type `int?`
   --> tests/errors/wildcards.eer:15:11
    |
 15 |     s.add("x");
    |           ^^^
 
-error: cannot use `Object` as `Integer`
+error: cannot use `Object` as `int?`
   --> tests/errors/wildcards.eer:17:17
    |
 17 |     Integer i = s.get(0);
-   |                 ^^^^^^^^ expected `Integer`, found `Object`
-   = help: if you know that it is one, write `(Integer) value`
+   |                 ^^^^^^^^ expected `int?`, found `Object`
+   = help: if you know that it is one, write `(int?) value`
 
 error: `value` can only be read, because the type of the object has a `?`
   --> tests/errors/wildcards.eer:19:5

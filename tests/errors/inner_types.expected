@@ -1,25 +1,25 @@
-error: cannot use `Tree<Integer>.Node` as `Tree<String>.Node`
+error: cannot use `Tree<int?>.Node` as `Tree<String>.Node`
  --> tests/errors/inner_types.eer:9:31
   |
 9 |     Tree<String>.Node wrong = numbers.root;
-  |                               ^^^^^^^^^^^^ expected `Tree<String>.Node`, found `Tree<Integer>.Node`
-  = help: write the type as `Tree<Integer>.Node`
+  |                               ^^^^^^^^^^^^ expected `Tree<String>.Node`, found `Tree<int?>.Node`
+  = help: write the type as `Tree<int?>.Node`
 
-error: cannot use `Tree<Integer>.Node` as `Tree.Node`
+error: cannot use `Tree<int?>.Node` as `Tree.Node`
   --> tests/errors/inner_types.eer:10:22
    |
 10 |     Tree.Node open = numbers.root;
-   |                      ^^^^^^^^^^^^ expected `Tree.Node`, found `Tree<Integer>.Node`
-   = help: write the type as `Tree<Integer>.Node`
+   |                      ^^^^^^^^^^^^ expected `Tree.Node`, found `Tree<int?>.Node`
+   = help: write the type as `Tree<int?>.Node`
 
-error: `Count` does not belong to a certain `Tree<Integer>`
+error: `Count` does not belong to a certain `Tree<int?>`
   --> tests/errors/inner_types.eer:11:5
    |
 11 |     Tree<Integer>.Count count = null;
    |     ^^^^^^^^^^^^^^^^^^^
    = help: write `Tree.Count`, without the type arguments in front of it
 
-error: `Tree<Integer>` has no class `Leaf` inside
+error: `Tree<int?>` has no class `Leaf` inside
   --> tests/errors/inner_types.eer:12:19
    |
 12 |     Tree<Integer>.Leaf leaf = null;

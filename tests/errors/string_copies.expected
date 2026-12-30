@@ -99,7 +99,7 @@ error: this would only change a copy
   --> tests/errors/string_copies.eer:23:5
    |
 23 |     new HashMap<int, string>().get(1).append("x");
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this gives a copy of the `Nullable<string>`
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this gives a copy of the `string?`
    = help: put the copy into a variable, change it there, and store it again
 
 12 errors

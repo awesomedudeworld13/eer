@@ -94,7 +94,7 @@ error: `int` is never `null`
    |
 16 |     int n = null;
    |             ^^^^
-   = help: `Integer` can also be `null`
+   = help: `int?` can also be `null`
 
 error: `null` alone does not say which type the variable has
   --> tests/errors/types.eer:17:13

@@ -1,35 +1,35 @@
-error: `Integer` does not fit `? extends CharSequence`
+error: `int?` does not fit `? extends CharSequence`
   --> tests/errors/wildcard_arguments.eer:10:5
    |
 10 |     c2(a);
    |     ^^^^^
 
-error: `Integer` does not fit `? super CharSequence`
+error: `int?` does not fit `? super CharSequence`
   --> tests/errors/wildcard_arguments.eer:11:5
    |
 11 |     c3(a);
    |     ^^^^^
 
-error: `Integer` does not fit `? extends A`
+error: `int?` does not fit `? extends A`
   --> tests/errors/wildcard_arguments.eer:12:5
    |
 12 |     c4(a);
    |     ^^^^^
 
-error: `Integer` does not fit `? super B`
+error: `int?` does not fit `? super B`
   --> tests/errors/wildcard_arguments.eer:13:5
    |
 13 |     c5(a);
    |     ^^^^^
 
-error: cannot use `ArrayList<Integer>` as `List<? extends CharSequence>`
+error: cannot use `ArrayList<int?>` as `List<? extends CharSequence>`
   --> tests/errors/wildcard_arguments.eer:16:38
    |
 16 |     List<? extends CharSequence> l = a;
-   |                                      ^ expected `List<? extends CharSequence>`, found `ArrayList<Integer>`
-   = help: `Integer` does not fit `? extends CharSequence`
+   |                                      ^ expected `List<? extends CharSequence>`, found `ArrayList<int?>`
+   = help: `int?` does not fit `? extends CharSequence`
 
-error: `Integer` does not implement `CharSequence`, which `T` requires
+error: `int?` does not implement `CharSequence`, which `T` requires
  --> tests/errors/wildcard_arguments.eer:9:5
   |
 9 |     c1(a);

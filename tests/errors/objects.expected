@@ -71,7 +71,7 @@ error: `int` is never `null`
    |
 31 |     int n = null;
    |             ^^^^
-   = help: `Integer` can also be `null`
+   = help: `int?` can also be `null`
 
 error: `Point` takes 0 arguments, but got 2
   --> tests/errors/objects.eer:32:25

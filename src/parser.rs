@@ -21,6 +21,8 @@ pub struct Parser {
     quiet: usize,
     /// True in `case` labels, where `x ->` starts the body and not a lambda.
     in_case_label: bool,
+    /// True in the type after `instanceof`, where `?` asks what the test found.
+    in_test: bool,
     /// The unfinished name that an editor asks about, with what stands before it.
     marked: Option<Expr>,
     /// The parts of the file, as positions of tokens, that may use `short` and `float`.
@@ -93,7 +95,7 @@ enum Member {
 
 impl Parser {
     fn new(toks: Vec<Token>) -> Parser {
-        Parser { toks, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false, marked: None, hardware: Vec::new() }
+        Parser { toks, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false, in_test: false, marked: None, hardware: Vec::new() }
     }
 
     /// `short`, `ushort` and `float` only exist for code that has to match hardware or C, where
@@ -1109,6 +1111,14 @@ impl Parser {
 
     /// The rest of `<int, String>` after the `<`.
     fn type_args(&mut self) -> PResult<Vec<TypeExpr>> {
+        // `x instanceof List<int?>` is clear.
+        let outside = std::mem::replace(&mut self.in_test, false);
+        let args = self.type_arg_list();
+        self.in_test = outside;
+        args
+    }
+
+    fn type_arg_list(&mut self) -> PResult<Vec<TypeExpr>> {
         let mut args = vec![self.type_arg()?];
         while self.eat(P::Comma) {
             args.push(self.type_arg()?);
@@ -1139,10 +1149,23 @@ impl Parser {
                 let end = self.bump().span;
                 let span = ty.span.to(end);
                 ty = TypeExpr { kind: TypeExprKind::Ptr(Box::new(ty), false), span };
+            } else if self.at(P::Question) && self.may_be_optional() {
+                // `int?`: a value or `null`.
+                ty = optional(ty, self.bump().span);
             } else {
                 return Ok(ty);
             }
         }
+    }
+
+    /// Whether the `?` here belongs to the type before it, and does not ask, as in `x instanceof Dog ? 1 : 2`.
+    fn may_be_optional(&self) -> bool {
+        let next = match self.tok_at(1) {
+            Tok::Ident(_) => true,
+            Tok::P(p) => matches!(p, P::Gt | P::Comma | P::RParen | P::LBracket | P::Star | P::Arrow | P::Ellipsis),
+            _ => false,
+        };
+        next && !self.in_test
     }
 
     // ----- statements -----
@@ -1785,7 +1808,10 @@ impl Parser {
             let (name, span) = self.expect_name("a name")?;
             return Ok(Pattern::Var(name, span, is_final));
         }
-        let ty = self.ty()?;
+        let outside = std::mem::replace(&mut self.in_test, true);
+        let ty = self.ty();
+        self.in_test = outside;
+        let ty = ty?;
         if self.eat(P::LParen) {
             let mut parts = Vec::new();
             while !self.at(P::RParen) {
@@ -2436,6 +2462,9 @@ impl Parser {
             let span = ty.span.to(end);
             ty = TypeExpr { kind: TypeExprKind::Ptr(Box::new(ty), false), span };
         }
+        if self.at(P::Question) && *self.tok_at(1) == Tok::P(P::LBracket) {
+            ty = optional(ty, self.bump().span);
+        }
         if self.at(P::LBracket) {
             let mut dims = Vec::new();
             let mut extra_dims = 0;
@@ -2583,6 +2612,12 @@ fn make_pointee_volatile(ty: &mut TypeExpr) -> bool {
         *volatile = true;
     }
     true
+}
+
+/// `int?`: a value or `null`.
+fn optional(ty: TypeExpr, mark: Span) -> TypeExpr {
+    let span = ty.span.to(mark);
+    TypeExpr { kind: TypeExprKind::Named { path: vec![Sym::new("Nullable")], args: vec![ty] }, span }
 }
 
 /// Reads `a.b.C` as a type name, for method references.

@@ -26,7 +26,7 @@ error: no `sum` takes these arguments: (String)
   |           ^^^^^^^^^^
   = help: there is `long sum(int[] numbers)`
   = help: there is `long sum(Collection<int> numbers)`
-  = help: there is `long sum(Collection<Integer> numbers)`
+  = help: there is `long sum(Collection<int?> numbers)`
   = help: there is `long sum(long[] numbers)`
   = help: there is `long sum(Collection<long> numbers)`
   = help: and 10 more

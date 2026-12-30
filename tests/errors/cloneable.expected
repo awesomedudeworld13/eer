@@ -5,7 +5,7 @@ error: `Dog` has no `clone()` that can be used here
   |                     ^^^^^
   = help: the class can implement `Cloneable` and have its own: `Dog clone() { return super.clone(); }`
 
-error: `List<Integer>` has no `clone()` that can be used here
+error: `List<int?>` has no `clone()` that can be used here
  --> tests/errors/cloneable.eer:7:21
   |
 7 |     var copy = list.clone();
