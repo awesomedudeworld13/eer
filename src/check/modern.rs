@@ -158,7 +158,7 @@ fn of_types(name: &str) -> Option<&'static str> {
             "write `multithread(() -> left(), () -> right())`, also inside of another one"
         }
         "FutureTask" | "RunnableFuture" => "write `Future<int> answer = start(() -> 6 * 7);`",
-        "ThreadFactory" | "ThreadGroup" => "leave it out: `start` and `new Pool(4)` make their threads themselves",
+        "ThreadFactory" | "ThreadGroup" | "RejectedExecutionHandler" => "leave it out: `start` and `new Pool(4)` make their threads themselves",
         "ThreadLocalRandom" => "write `random()`, `random(1, 6)` or `random(list)`, which work in every thread",
         // Collections and text that better ones have replaced.
         "Vector" => "write `ArrayList`, or `threadSafe(new ArrayList<int>())` for several threads",
@@ -193,6 +193,52 @@ fn of_types(name: &str) -> Option<&'static str> {
         }
         "IOException" => "write `catch (e)`, or `FileException` for files only; nobody has to catch or declare it",
         "UncheckedIOException" | "FileNotFoundException" => "write `catch (e)`, or `FileException` for files only",
+        "InputStream" | "ByteArrayInputStream" | "DataInputStream" | "FileChannel" | "RandomAccessFile" => {
+            "write `readBytes(path)`, which gives a `byte[]`"
+        }
+        "OutputStream" | "ByteArrayOutputStream" | "DataOutputStream" => {
+            "collect the bytes in an `ArrayList<byte>` or a `byte[]`, and write `writeFile(path, bytes)`"
+        }
+        "Closeable" => "write `AutoCloseable`",
+        "Console" | "IO" => "write `print(x)` and `String name = input(\"Your name: \");`",
+        "Serializable" | "Externalizable" | "ObjectOutputStream" | "ObjectInputStream" => {
+            "write `toJson(x)` and `fromJson(text)`; they work with every class as it is"
+        }
+        // Dates.
+        "Date" | "Calendar" | "GregorianCalendar" | "SimpleDateFormat" | "DateFormat" | "TimeZone" => {
+            "write `today()` or `now()`, which give a `LocalDate` or a `LocalDateTime`"
+        }
+        // The web.
+        "URL" | "URI" | "URLConnection" | "HttpURLConnection" | "HttpClient" | "HttpRequest" | "HttpResponse" => {
+            "write `fetch(\"https://...\")`"
+        }
+        "HttpServer" | "ServerSocket" => "write `serve(8080, request -> \"Hello!\")`",
+        // What the language or another class does.
+        "Dictionary" => "write `HashMap`",
+        "OptionalInt" | "OptionalLong" | "OptionalDouble" => "write `Integer`, `Long` or `Double`, which can be `null`",
+        "StrictMath" => "write `sqrt(x)` and so on; they give the same results everywhere",
+        "Void" => "a function without a result is a `() -> void`",
+        "CompletionStage" => "write `CompletableFuture`",
+        "StructuredTaskScope" => "write `multithread(() -> left(), () -> right())`",
+        "ThreadLocal" | "InheritableThreadLocal" | "ScopedValue" => {
+            "pass the value on to the lambda, which can use every variable around it"
+        }
+        "Phaser" | "Exchanger" => "write `CyclicBarrier`, or use a `LinkedBlockingQueue`",
+        "LazyConstant" => "write a `static final` field, which is worked out when it is first needed",
+        "Observable" | "Observer" | "PropertyChangeListener" => {
+            "keep a list of functions, such as `ArrayList<(String) -> void>`, and call each one"
+        }
+        "SplittableRandom" => "write `random(1, 6)`, or `new Random(5)` for the same numbers every time",
+        "NumberFormat" | "MessageFormat" | "CompactNumberFormat" => "write `format(\"%,.2f\", x)`",
+        "HexFormat" => "write `n.toString(16)` or `format(\"%02x\", b)`",
+        "Spliterator" | "Spliterators" | "Gatherer" | "Gatherers" => {
+            "write a loop, or `multithread(list, x -> ...)` for all processors"
+        }
+        "Unsafe" | "MemorySegment" | "Arena" | "ByteBuffer" | "IntBuffer" | "DoubleBuffer" => {
+            "write `unsafe { ... }`, where pointers such as `int* p` lead to any memory"
+        }
+        "MethodHandle" | "MethodHandles" | "VarHandle" => "write a function type such as `(int) -> int`, or an `AtomicInteger`",
+        "SecurityManager" | "AccessController" => "leave it out: Java itself has given it up",
         "Runtime" => "`multithread` uses all processors by itself; `processors()` counts them",
         _ => return None,
     })
@@ -279,6 +325,11 @@ const OLD: [&str; 14] = [
 ];
 
 impl Checker<'_> {
+    /// What to write instead of a class of Java that Eer does not even have.
+    pub(crate) fn help_for_missing(&self, name: Sym) -> Option<&'static str> {
+        of_types(name.as_str()).filter(|_| !self.files[self.env.file].is_java)
+    }
+
     /// Reports a method such as `list.stream()`, if it is one of the library.
     pub(crate) fn check_stream(&mut self, found: &[TemplateId], name: Sym, at: Span) {
         if self.env.file == STD || self.files[self.env.file].is_java {

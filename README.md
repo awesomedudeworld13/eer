@@ -139,6 +139,8 @@ unsafe {
 
 ## Where it differs from Java
 
+This is the short list. [From Java 26 to Eer](docs/java.md) goes through all packages: what is replaced, what is left out, and what works as before.
+
 | | Java | Eer |
 |---|---|---|
 | A program starts with | `public static void main(String[] args)` in a class | `void main()` |

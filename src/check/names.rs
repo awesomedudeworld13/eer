@@ -463,10 +463,14 @@ impl<'a> Checker<'a> {
         if super::ask::is_mark(name) {
             self.suggest_names();
         }
+        if let Some(help) = self.help_for_missing(name) {
+            self.report(Diagnostic::error(span, format!("`{name}` only exists in Java's code")).help(help));
+            return;
+        }
         let mut d = Diagnostic::error(span, format!("there is no {what} called `{name}`"));
         let help = match name.as_str() {
             "len" => Some("it is `text.length()`, `array.length` or `list.size()`"),
-            "range" => Some("to count, write `for (int i = 0; i < n; i++)`"),
+            "range" => Some("it is `range(10)` or `range(1, 11)`"),
             "str" => Some("to make a text, write `\"\" + x`"),
             "endl" => Some("`print` ends the line by itself"),
             _ => None,

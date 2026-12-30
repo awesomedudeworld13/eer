@@ -1,0 +1,64 @@
+error: `Serializable` only exists in Java's code
+ --> tests/errors/java_missing.eer:2:24
+  |
+2 | class Saved implements Serializable { int x; }
+  |                        ^^^^^^^^^^^^
+  = help: write `toJson(x)` and `fromJson(text)`; they work with every class as it is
+
+error: `SimpleDateFormat` only exists in Java's code
+ --> tests/errors/java_missing.eer:5:5
+  |
+5 |     SimpleDateFormat day = null;
+  |     ^^^^^^^^^^^^^^^^
+  = help: write `today()` or `now()`, which give a `LocalDate` or a `LocalDateTime`
+
+error: `URI` only exists in Java's code
+ --> tests/errors/java_missing.eer:6:15
+  |
+6 |     var url = URI.create("https://example.com");
+  |               ^^^
+  = help: write `fetch("https://...")`
+
+error: `HttpClient` only exists in Java's code
+ --> tests/errors/java_missing.eer:7:18
+  |
+7 |     var client = HttpClient.newHttpClient();
+  |                  ^^^^^^^^^^
+  = help: write `fetch("https://...")`
+
+error: `ThreadLocal` only exists in Java's code
+ --> tests/errors/java_missing.eer:8:5
+  |
+8 |     ThreadLocal<int> own = null;
+  |     ^^^^^^^^^^^^^^^^
+  = help: pass the value on to the lambda, which can use every variable around it
+
+error: `Date` only exists in Java's code
+ --> tests/errors/java_missing.eer:9:15
+  |
+9 |     print(new Date());
+  |               ^^^^
+  = help: write `today()` or `now()`, which give a `LocalDate` or a `LocalDateTime`
+
+error: `IO` only exists in Java's code
+  --> tests/errors/java_missing.eer:10:5
+   |
+10 |     IO.println("hello");
+   |     ^^
+   = help: write `print(x)` and `String name = input("Your name: ");`
+
+error: `Phaser` only exists in Java's code
+  --> tests/errors/java_missing.eer:11:5
+   |
+11 |     Phaser phaser = null;
+   |     ^^^^^^
+   = help: write `CyclicBarrier`, or use a `LinkedBlockingQueue`
+
+error: `MemorySegment` only exists in Java's code
+  --> tests/errors/java_missing.eer:12:5
+   |
+12 |     MemorySegment memory = null;
+   |     ^^^^^^^^^^^^^
+   = help: write `unsafe { ... }`, where pointers such as `int* p` lead to any memory
+
+9 errors

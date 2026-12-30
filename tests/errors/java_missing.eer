@@ -1,0 +1,13 @@
+// Classes of Java that Eer does not have, because something shorter does their work.
+class Saved implements Serializable { int x; }
+
+void main() {
+    SimpleDateFormat day = null;
+    var url = URI.create("https://example.com");
+    var client = HttpClient.newHttpClient();
+    ThreadLocal<int> own = null;
+    print(new Date());
+    IO.println("hello");
+    Phaser phaser = null;
+    MemorySegment memory = null;
+}

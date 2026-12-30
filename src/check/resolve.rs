@@ -673,6 +673,10 @@ impl<'a> Checker<'a> {
             self.suggest_type_in(path);
         }
         let name = path.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(".");
+        if let Some(help) = path.last().and_then(|n| self.help_for_missing(*n)) {
+            self.report(Diagnostic::error(span, format!("`{name}` only exists in Java's code")).help(help));
+            return;
+        }
         let mut d = Diagnostic::error(span, format!("there is no type `{name}`"));
         // Names from other languages that are not close to the right one.
         let instead = match name.as_str() {
