@@ -175,6 +175,136 @@
     static <T> String join(T[] items, CharSequence between = "") { return String.join(between, items); }
     static String join(Iterable<?> items, CharSequence between = "") { return String.join(between, items); }
 
+    // ----- parts of a chain, such as `range(1, 100).filter(x -> x % 3 == 0).take(5).sum()` -----
+
+    /// The numbers from 0, or from the first one, up to, but not including, the last one.
+    static int[] range(int to) { return range(0, to); }
+    static int[] range(int from, int to) {
+        int[] all = new int[Math.toIntExact(Math.max(0L, (long) to - from))];
+        for (int i = 0; i < all.length; i++) all[i] = from + i;
+        return all;
+    }
+    /// With steps of another size: `range(10, 0, -2)` is 10, 8, 6, 4, 2.
+    static int[] range(int from, int to, int step) {
+        if (step == 0) throw new IllegalArgumentException("a range cannot have steps of 0");
+        long count = step > 0 ? ((long) to - from + step - 1) / step : ((long) from - to - step - 1) / -(long) step;
+        int[] all = new int[Math.toIntExact(Math.max(0L, count))];
+        for (int i = 0; i < all.length; i++) all[i] = from + i * step;
+        return all;
+    }
+
+    /// The first items, or all but the first ones.
+    static <T> T[] take(T[] items, int count) { return Arrays.copyOf(items, Math.min(checkCount(count), items.length)); }
+    static <T> List<T> take(Collection<T> items, int count) {
+        var some = new ArrayList<T>(Math.min(checkCount(count), items.size()));
+        if (count > 0) for (T item : items) { some.add(item); if (some.size() == count) break; }
+        return some;
+    }
+    static <T> T[] skip(T[] items, int count) { return Arrays.copyOfRange(items, Math.min(checkCount(count), items.length), items.length); }
+    static <T> List<T> skip(Collection<T> items, int count) {
+        var rest = new ArrayList<T>(Math.max(items.size() - checkCount(count), 0));
+        for (T item : items) if (count-- <= 0) rest.add(item);
+        return rest;
+    }
+    private static int checkCount(int count) {
+        if (count < 0) throw new IllegalArgumentException("there cannot be " + count + " items");
+        return count;
+    }
+    /// The items before the first one that fails a test, or those from there on.
+    static <T> T[] takeWhile(T[] items, (T) -> boolean test) {
+        int count = 0;
+        while (count < items.length && test(items[count])) count++;
+        return Arrays.copyOf(items, count);
+    }
+    static <T> List<T> takeWhile(Collection<T> items, (T) -> boolean test) {
+        var some = new ArrayList<T>();
+        for (T item : items) { if (!test(item)) break; some.add(item); }
+        return some;
+    }
+    static <T> T[] skipWhile(T[] items, (T) -> boolean test) {
+        int count = 0;
+        while (count < items.length && test(items[count])) count++;
+        return Arrays.copyOfRange(items, count, items.length);
+    }
+    static <T> List<T> skipWhile(Collection<T> items, (T) -> boolean test) {
+        var rest = new ArrayList<T>();
+        boolean isStarted = false;
+        for (T item : items) if (isStarted || (isStarted = !test(item))) rest.add(item);
+        return rest;
+    }
+    /// Every item once, in the order in which they come.
+    static <T> T[] distinct(T[] items) {
+        var seen = new HashSet<T>();
+        return items.filter(x -> seen.add(x));
+    }
+    static <T> List<T> distinct(Collection<T> items) {
+        var seen = new HashSet<T>();
+        return items.filter(x -> seen.add(x));
+    }
+    /// The items of all inner lists or arrays: `lines.map(l -> l.split(" ")).flatten()`.
+    static <T> T[] flatten(T[][] all) {
+        int count = 0;
+        for (T[] items : all) count = Math.addExact(count, items.length);
+        T[] together = new T[count];
+        int at = 0;
+        for (T[] items : all) {
+            System.arraycopy(items, 0, together, at, items.length);
+            at += items.length;
+        }
+        return together;
+    }
+    static <T> List<T> flatten(Collection<T[]> all) {
+        var together = new ArrayList<T>();
+        for (T[] items : all) for (T item : items) together.add(item);
+        return together;
+    }
+    static <T, C extends Collection<T>> List<T> flatten(Collection<C> all) {
+        var together = new ArrayList<T>();
+        for (var items : all) for (var item : items) together.add(item);
+        return together;
+    }
+    static <T> List<T> flatten(List<T>[] all) {
+        var together = new ArrayList<T>();
+        for (var items : all) together.addAll(items);
+        return together;
+    }
+    /// Puts everything together, one item after the other: `reduce(numbers, 1, (a, b) -> a * b)`.
+    static <T, R> R reduce(T[] items, R start, (R, T) -> R add) { for (T item : items) start = add(start, item); return start; }
+    static <T, R> R reduce(Collection<T> items, R start, (R, T) -> R add) { for (T item : items) start = add(start, item); return start; }
+    /// The first item that passes a test, or `null`.
+    static <T> Nullable<T> find(T[] items, (T) -> boolean test) { for (T item : items) if (test(item)) return item; return null; }
+    static <T> Nullable<T> find(Collection<T> items, (T) -> boolean test) { for (T item : items) if (test(item)) return item; return null; }
+
+    /// A list of its own, which can grow.
+    static <T> ArrayList<T> toList(Collection<T> items) { return new ArrayList<T>(items); }
+    static <T> HashSet<T> toSet(T[] items) { var all = new HashSet<T>(); for (T item : items) all.add(item); return all; }
+    static <T> HashSet<T> toSet(Collection<T> items) { return new HashSet<T>(items); }
+    /// A map with a key and a value for each item: `people.toMap(p -> p.name, p -> p.age)`. If two
+    /// have the same key, the later one stays.
+    static <T, K, V> HashMap<K, V> toMap(T[] items, (T) -> K key, (T) -> V value) {
+        var map = new HashMap<K, V>();
+        for (T item : items) map.put(key(item), value(item));
+        return map;
+    }
+    static <T, K, V> HashMap<K, V> toMap(Collection<T> items, (T) -> K key, (T) -> V value) {
+        var map = new HashMap<K, V>();
+        for (T item : items) map.put(key(item), value(item));
+        return map;
+    }
+    /// How many items have each key: `words.countBy(w -> w.length())`.
+    static <T, K> HashMap<K, int> countBy(T[] items, (T) -> K key) {
+        var counts = new HashMap<K, int>();
+        for (T item : items) counts[key(item)]++;
+        return counts;
+    }
+    static <T, K> HashMap<K, int> countBy(Collection<T> items, (T) -> K key) {
+        var counts = new HashMap<K, int>();
+        for (T item : items) counts[key(item)]++;
+        return counts;
+    }
+
+    // ----- places and order -----
+
     /// Where a value is for the first time, or -1.
     static <T> int indexOf(T[] items, T value) {
         for (int i = 0; i < items.length; i++) if (Objects.equals(items[i], value)) return i;
@@ -340,7 +470,7 @@
     }
     static <T, R extends Number> double mean(T[] items, (T) -> R number) { return mean(items.map(number)); }
     static <T, R extends Number> double mean(Collection<T> items, (T) -> R number) { return mean(items.map(number)); }
-    private static int countOf(int count) {
+    static int countOf(int count) {
         if (count == 0) throw new NoSuchElementException("nothing has no mean");
         return count;
     }
@@ -366,7 +496,7 @@
     private static bigint bigSum(long[] numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.exact(); }
     private static bigint bigSum(Collection<long> numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.exact(); }
     private static bigint bigSum(Collection<Long> numbers) { var sum = new LongSum(); for (long x : numbers) sum.add(x); return sum.exact(); }
-    private static int toInt(long sum) {
+    static int toInt(long sum) {
         if ((int) sum != sum) throw new ArithmeticException("the sum " + sum + " does not fit an int; use a long for it");
         return (int) sum;
     }
@@ -393,6 +523,7 @@
     static <T> T min(T[] items, Comparator<? super T> order) { return best(items, (a, b) -> order.compare(a, b) < 0); }
     static <T> T max(Collection<T> items, Comparator<? super T> order) { return Collections.max(items, order); }
     static <T> T min(Collection<T> items, Comparator<? super T> order) { return Collections.min(items, order); }
+    static void checkFound(boolean isFound) { if (!isFound) throw new NoSuchElementException("there are no items"); }
     private static <T> T best(T[] items, (T, T) -> boolean isBetter) {
         if (items.length == 0) throw new NoSuchElementException("the array is empty");
         T best = items[0];

@@ -9,7 +9,7 @@ double simple(Matrix known, double[] y, double[] row, int k) {
         for (int i = 0; i < row.length; i++) sum += (row[i] - known[r, i]) * (row[i] - known[r, i]);
         squares[r] = sum;
     }
-    int[] nearest = IntStream.range(0, known.rows).boxed().sorted((a, b) -> compare(squares[a], squares[b])).limit(k).mapToInt(r -> r).toArray();
+    int[] nearest = range(known.rows).sorted((a, b) -> compare(squares[a], squares[b])).take(k);
     double all = 0, sum = 0;
     boolean isExact = squares[nearest[0]] == 0;
     double[] weights = new double[k];

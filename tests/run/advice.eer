@@ -7,7 +7,7 @@ void fails(String name, () -> void task) {
 }
 
 void main() {
-    var doubled = List.of(3, 1, 2).stream().map(x -> x * 2).toList();
+    var doubled = readOnly(List.of(3, 1, 2).map(x -> x * 2));
     try { doubled.add(1); } catch (UnsupportedOperationException e) { print(e, e.getMessage()); }
     fails("sort", () -> sort(doubled));
     fails("asList", () -> List.of(1, 2).add(3));
@@ -17,6 +17,6 @@ void main() {
     fails("view", () -> readOnly(new HashMap<>(Map.of("a", 1))).put("b", 2));
     fails("own", () -> { throw new UnsupportedOperationException("not yet"); });
     fails("cause", () -> { throw new RuntimeException("no", new UnsupportedOperationException()); });
-    var list = doubled.stream().collect(Collectors.toList());
+    var list = doubled.toList();
     for (int x : list) if (x == 6) list.remove(0);
 }

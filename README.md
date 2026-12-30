@@ -160,13 +160,14 @@ unsafe {
 | Numbers from text | `Integer.parseInt(text)` | `text.toInt()`, or `text.toInt(0)` in case it is none ([more](docs/numbers.md#numbers-from-text)) |
 | Random numbers | `new Random().nextInt(6) + 1` | `random(1, 6)` ([more](docs/numbers.md#random-numbers)) |
 | In the background | `Executors.newFixedThreadPool(4)`, `CompletableFuture.supplyAsync(...)` | `start(() -> load())`, `new Pool(4)` ([more](docs/threads.md#in-the-background)) |
-| All processors | `ExecutorService`, `parallelStream()` | `multithread(images, i -> resize(i));` ([more](docs/threads.md)) |
+| All processors | `ForkJoinPool`, `parallelStream()` | `multithread(images, i -> resize(i));` ([more](docs/threads.md)) |
 | Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
 | Sorting | `list.sort(Comparator.comparing(p -> p.age()))` | `list.sort(p -> p.age())` or `sort(list, p -> p.age())`; `list.sort()` for the usual order ([more](docs/collections.md)) |
 | An array as an argument | `queue.add(new int[] {r, c})` | `queue.add({r, c})` |
 | Going through a map | `for (var e : map.entrySet())` with `e.getKey()` and `e.getValue()` | `for (String key, int value : map)` ([more](docs/collections.md)) |
 | Going through a list with the position | A `for` loop with `get(i)` | `for (int i, String name : names)` |
 | Counting | `map.merge(word, 1, Integer::sum)` | `map[word]++` |
+| Chains | `list.stream().filter(f).map(g).toList()`, `IntStream.range(0, n)` | `list.filter(f).map(g)`, `range(n)`; also `take`, `distinct`, `flatten`, `find` and more, all in one loop ([more](docs/collections.md#chains)) |
 | Grouping | `list.stream().collect(Collectors.groupingBy(p -> p.city()))` | `list.groupBy(p -> p.city)`; also `list.any(...)`, `list.all(...)`, `list.toIntArray()` |
 | The largest `int` | `Integer.MAX_VALUE` | `int.max`; also `int.min`, `double.infinity`, `double.nan` ([more](docs/numbers.md#limits-and-functions)) |
 | What a value is | `Character.isDigit(c)`, `Integer.toString(n, 2)` | `c.isDigit()`, `n.toString(2)` |
@@ -242,6 +243,6 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 31. [Windows](#install): everything works as on Linux, without WSL
 - [x] 32. Streams and loops over lists that become plain loops
 - [x] 33. [Short functions](docs/collections.md#instead-of-arrays-and-collections) instead of `Arrays` and `Collections`
-- [ ] 34. The same for streams: `numbers.filter(...).sum()` without `stream()`, just as fast
+- [x] 34. The same for streams: `numbers.filter(...).sum()` without `stream()`, just as fast
 - [x] 35. [108 single operations](bench/README.md#operations) timed against Java
 - [ ] 36. Faster wherever Eer is behind: short-lived objects, `try` in loops, collections shared by threads

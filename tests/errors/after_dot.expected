@@ -30,6 +30,7 @@ error: `int[]` has no method `average`
   |
 9 |     a.average();
   |       ^^^^^^^
+  = help: write `mean()`
 
 error: `String` has no method `sort`
   --> tests/errors/after_dot.eer:10:12

@@ -37,10 +37,11 @@ pub fn parse(tokens: Vec<Token>, all_types: bool) -> (Module, Vec<Diagnostic>) {
                 && t[0].tok != Tok::P(P::Dot)
         })
     };
-    let (own_stream, own_iterator) = (declares("stream"), declares("iterator"));
+    let own_steps = ["stream", "map", "filter", "forEach"].into_iter().filter(|n| declares(n)).map(Sym::new).collect();
+    let own_iterator = declares("iterator");
     let mut p = Parser::new(tokens);
     let mut module = p.module();
-    (module.own_stream, module.own_iterator) = (own_stream, own_iterator);
+    (module.own_steps, module.own_iterator) = (own_steps, own_iterator);
     if !all_types && p.diags.is_empty() {
         p.reject_exact_types();
         p.reject_old_words();

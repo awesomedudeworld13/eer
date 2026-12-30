@@ -36,7 +36,7 @@ void main() {
     Map<?, ?> m = (Map<?, ?>) o;
     m.forEach((a, b) -> print(a, b));
     for (var e : m.entrySet()) print(e.getKey(), e.getValue());
-    print(m.values().stream().map(x -> x.toString() + "!").collect(Collectors.toList()));
+    print(m.values().map(x -> x.toString() + "!"));
     print(m.equals(o), m.hashCode() == o.hashCode(), readOnly(m), max(List.of(3, 9)));
     Optional<?> op = Optional.of(4); print(op.isPresent(), op.get(), op.map(x -> x + "?").orElse("no"));
     Optional<? extends Number> on = Optional.of(4); print(on.get().doubleValue());

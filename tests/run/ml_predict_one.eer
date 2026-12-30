@@ -20,7 +20,7 @@ void test(Dataset data, List<Model> models) {
         boolean isSame = true;
         for (int i = 0; i < data.x.rows; i++) isSame &= abs(m.predict(data.x.row(i)) - all[i]) < 1e-9;
         List<Boolean> many = multithread(2000, i -> abs(m.predict(data.x[i % 80, 0], data.x[i % 80, 1]) - all[i % 80]) < 1e-9);
-        print(m.getClass().getSimpleName(), isSame, many.stream().allMatch(b -> b));
+        print(m.getClass().getSimpleName(), isSame, many.all(b -> b));
         try {
             print(m.predict(1));
         } catch (Exception e) {

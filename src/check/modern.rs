@@ -181,9 +181,33 @@ fn of_types(name: &str) -> Option<&'static str> {
             "write `print(x)`, `writeFile(path, text)` or `appendFile(path, text)`"
         }
         "FileOutputStream" | "BufferedOutputStream" => "write `writeFile(path, bytes)`",
+        // Chains.
+        "Stream" | "IntStream" | "LongStream" | "DoubleStream" | "StreamSupport" => {
+            "arrays, lists and `range(1, 10)` have `map`, `filter`, `take`, `sum` and so on themselves"
+        }
+        "Collectors" | "Collector" => {
+            "write `toList()`, `toSet()`, `toMap(key, value)`, `groupBy(key)`, `countBy(key)` or `join(\", \")`"
+        }
+        "IntSummaryStatistics" | "LongSummaryStatistics" | "DoubleSummaryStatistics" => {
+            "write `sum(items)`, `mean(items)`, `min(items)` and `max(items)`"
+        }
         "IOException" => "write `catch (e)`, or `FileException` for files only; nobody has to catch or declare it",
         "UncheckedIOException" | "FileNotFoundException" => "write `catch (e)`, or `FileException` for files only",
         "Runtime" => "`multithread` uses all processors by itself; `processors()` counts them",
+        _ => return None,
+    })
+}
+
+/// Instead of a method that gives a stream.
+fn of_streams(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "stream" => "leave it out: `list.filter(x -> x > 0).map(x -> x * 2).sum()` is a single loop",
+        "parallelStream" => "write `multithread(list, x -> ...)`, which gives a list of the results",
+        "chars" | "codePoints" => "write `for (char c : text)`, or `text.toCharArray().map(...)`",
+        "lines" => "write `text.split(\"\\n\")`",
+        "ints" | "longs" | "doubles" => "write `range(10).map(i -> random(1, 6))`",
+        "splitAsStream" => "write `text.split(\",\")`",
+        "results" => "write a loop with `find()`",
         _ => return None,
     })
 }
@@ -255,6 +279,17 @@ const OLD: [&str; 14] = [
 ];
 
 impl Checker<'_> {
+    /// Reports a method such as `list.stream()`, if it is one of the library.
+    pub(crate) fn check_stream(&mut self, found: &[TemplateId], name: Sym, at: Span) {
+        if self.env.file == STD || self.files[self.env.file].is_java {
+            return;
+        }
+        let (Some(help), Some(m)) = (of_streams(name.as_str()), found.first()) else { return };
+        if self.template(*m).env.file == STD {
+            self.report(Diagnostic::error(at, format!("`{name}()` only exists in Java's code")).help(help));
+        }
+    }
+
     /// Reports a class such as `Vector` or `Runnable`, for which Eer has something better.
     pub(crate) fn check_old_type(&mut self, path: &[Sym], span: Span) {
         let file = &self.files[self.env.file];

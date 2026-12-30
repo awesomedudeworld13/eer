@@ -91,10 +91,10 @@ void collections() {
     List<bigint> list = new ArrayList<>();
     for (int i = 0; i < 5; i++) list.add(((bigint) 10).pow(12 * i) * (i % 2 == 0 ? 1 : -1));
     sort(list);
-    print(list, largest(list), list.contains(1), list.stream().reduce((bigint) 0, (a, b) -> a + b));
+    print(list, largest(list), list.contains(1), list.sum());
     print(new TreeMap<decimal, int>(Map.of((decimal) 2.5, 1, (decimal) -1, 2)));
     List<Item> items = List.of(new Item("pen", 1.20, 3), new Item("book", 19.99, 1));
-    decimal net = items.stream().map(i -> i.total()).reduce(decimal.ZERO, (a, b) -> a + b);
+    decimal net = items.map(i -> i.total()).sum();
     print(net, (net * VAT).round(2), (net * (1 + VAT)).round(2), items[0]);
     (bigint, bigint) -> bigint power = (b, m) -> b.modPow(65537, m);
     print(power(42, 1000000007), max((bigint) 3, 5), abs((decimal) -1.5));

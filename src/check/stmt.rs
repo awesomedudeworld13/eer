@@ -303,6 +303,17 @@ impl<'a> Checker<'a> {
             values = self.call_plain(values, "toCharArray");
         }
         let at = values.span;
+        if let Some((from, to)) = self.range_of(&values) {
+            let i = self.store_changing("i", from, &mut code);
+            let to = self.store("to", to, &mut code);
+            let cond = ExprKind::Binary(BinOp::Lt, Box::new(i.clone()), Box::new(to));
+            let cond = Expr::new(cond, Ty::BOOL, at);
+            let step = vec![super::fused::add_to(&i, Expr::constant(Const::Int(1), Ty::INT, at))];
+            let (target, body) = self.for_each_body(f, i, position, false, label);
+            let kind = StmtKind::Loop { target, cond: Some(cond), test_first: true, step, body, fresh: Vec::new() };
+            code.push(Stmt { kind, span });
+            return code;
+        }
         let local = |id, ty| Expr::new(ExprKind::Local(id), ty, at);
         let store = |id, e| Stmt { kind: StmtKind::Let(id, Some(e)), span: at };
         let fixed = self.types.fixed(values.ty).map(|(elem, _)| elem);

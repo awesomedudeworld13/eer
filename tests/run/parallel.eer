@@ -26,7 +26,7 @@ void main() {
     print(total);
 
     // Loops in loops.
-    print(Parallel.map(20, i -> Parallel.map(20, k -> i * k).stream().mapToInt(x -> x).sum()));
+    print(Parallel.map(20, i -> Parallel.map(20, k -> i * k).sum()));
 
     // The first exception ends the loop.
     try {
@@ -46,7 +46,7 @@ void main() {
         int nodes = 0;
         for (int round = 0; round < 10; round++) nodes += Node.tree(12).count();
         return nodes;
-    }).stream().distinct().toList());
+    }).distinct());
 
     // Many threads.
     List<Thread> threads = new ArrayList<>();

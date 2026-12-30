@@ -1,0 +1,12 @@
+// Java's streams, and what to write instead.
+void main() {
+    var list = List.of(3, 1, 2);
+    int[] a = {3, 1, 2};
+    print(list.stream().map(x -> x + 1).toList());
+    print(IntStream.range(0, 5).sum());
+    print(a.map(x -> x + 1).limit(2), list.flatMap(x -> List.of(x)), list.anyMatch(x -> x > 1));
+    print(list.map(x -> x + 1).collect(Collectors.toList()), a.mapToInt(x -> x), list.average());
+    print("ab".chars().count());
+    Stream<int> own = null;
+    print(list.map(x -> x.size()).sum());
+}

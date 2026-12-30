@@ -57,9 +57,9 @@
     default void clear() { removeIf(item -> true); }
 
     /// The results of a function for all items: `people.map(p -> p.name)`.
-    default <R> List<R> map(Function<? super T, ? extends R> change) {
+    default <R> List<R> map((T) -> R change) {
         var results = new ArrayList<R>(size());
-        for (T item : this) results.add(change.apply(item));
+        for (T item : this) results.add(change(item));
         return results;
     }
     /// The items for which this is true: `people.filter(p -> p.age > 17)`.

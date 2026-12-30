@@ -8,7 +8,7 @@ boolean isBuilding(int x, long y) {
 void main() {
     int w = input();
     long h = input();
-    var columns = IntStream.rangeClosed(1, w).toArray();
+    var columns = range(1, w + 1);
     shuffle(columns);                           // so that the best one rarely changes
     long best = 0;
     int where = 1;

@@ -38,7 +38,7 @@ void main() {
         return true;
     }
 
-    var ring = IntStream.range(0, n).filter(s -> start[s] == 0).boxed().toList();
+    var ring = range(n).filter(s -> start[s] == 0).toList();
     for (int way = 0; way < 2; way++) {
         for (int s : ring) start[s] = 0;
         int first = ring[0], here = way == 0 ? streets[first].u() : streets[first].v();

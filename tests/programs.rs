@@ -292,7 +292,7 @@ fn suggestions_for_editors() {
         ("print(dog.na|me);", "\"text\":\"String Dog.name\",\"doc\":\"On the collar.\",\"declared\":{\"file\""),
         ("players.map(p -> p.sc|ore());", "\"text\":\"int score()\""),
         ("players.forEach(p|q -> print(pq));", "\"text\":\"Player pq\""),
-        ("var o|ther = players.map(p -> p.score());", "\"text\":\"List<Integer> other\""),
+        ("var o|ther = players.map(p -> p.score());", "\"text\":\"List<int> other\""),
         ("Dog.cou|nt = 3;", "\"text\":\"int Dog.count\""),
         ("print(| 1);", "null"),
     ];

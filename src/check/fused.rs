@@ -6,10 +6,14 @@
 //!
 //! The order in which everything runs stays the same. What is not known here, such as `sorted()`,
 //! gives its values as before, and the loop starts behind it.
+//!
+//! In Eer, `a.filter(f).map(g).sum()` needs no stream: `filter` gives an array or a list. Only what
+//! the last step gives is ever created, if the code shows the whole chain. Until that last step is
+//! known, each one is turned into a loop of its own, and `Chain` remembers what it came from.
 
 use super::*;
 use crate::ast::BinOp;
-use crate::ir::{Callee, Const, Expr, ExprKind, New, Stmt, StmtKind, TargetId, UnOp};
+use crate::ir::{Callee, Const, Expr, ExprKind, LocalId, New, Stmt, StmtKind, TargetId, UnOp};
 
 /// A lambda in a chain: the code that creates it, and the function that it runs.
 struct Function {
@@ -54,7 +58,8 @@ enum End {
     /// Something of the class `Streams` collects the values: how to create it, and which of its
     /// methods gives the result.
     Collect(&'static str, &'static str),
-    Count,
+    /// The number of values as a `long`, or else as an `int`.
+    Count(bool),
     Each(Function),
     /// Looks for a value for which the function gives the first; the result is then the second.
     Search(Function, bool, bool),
@@ -63,13 +68,266 @@ enum End {
     /// Something that `Collectors` describes.
     Collector(Expr),
     First,
+    /// The first value, or `null`.
+    FirstOrNull,
+}
+
+/// Where the value of a variable comes from that the compiler made for a chain.
+#[derive(Clone)]
+pub(crate) struct Chain {
+    pub(crate) local: LocalId,
+    from: Expr,
+    /// The variable is the first one of a loop, and not one that holds the items themselves.
+    is_loop: bool,
+    /// Whether a loop has taken its place, so that nothing needs the variable any more.
+    is_replaced: bool,
 }
 
 impl<'a> Checker<'a> {
     /// Turns a call that ends a chain of streams into a loop, if possible.
     pub(crate) fn fuse(&mut self, call: Expr) -> Expr {
-        self.fused(&call).unwrap_or(call)
+        if let Some(loop_) = self.fused(&call) {
+            return loop_;
+        }
+        self.fused_items(&call).unwrap_or(call)
     }
+
+    // ----- chains without streams -----
+
+    /// Like `with_hidden`, for the array or the collection before the dot in `items.sum()`.
+    pub(crate) fn with_items(&mut self, items: Expr, f: impl FnOnce(&mut Self, ast::Expr) -> Expr) -> Expr {
+        let span = items.span;
+        let name = Sym::new("hidden value");
+        let local = self.new_local(name, items.ty, true, span);
+        let from = self.origin(&items).cloned().unwrap_or_else(|| items.clone());
+        self.cx().chains.push(Chain { local, from, is_loop: false, is_replaced: false });
+        let result = self.scoped(|c| {
+            c.cx().scopes.last_mut().unwrap().push((name, local));
+            f(c, super::call::node(ast::ExprKind::Name(name), span))
+        });
+        if self.cx().chains.iter().any(|c| c.local == local && c.is_replaced) {
+            return result;
+        }
+        super::call::after(vec![Stmt { kind: StmtKind::Let(local, Some(items)), span }], result)
+    }
+
+    /// What a loop or a variable stands for that was made from a chain.
+    fn origin(&mut self, e: &Expr) -> Option<&Expr> {
+        let (local, is_loop) = match &e.kind {
+            ExprKind::Local(id) => (*id, false),
+            ExprKind::Block(code, _) => match code.first()?.kind {
+                StmtKind::Let(id, _) => (id, true),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        self.cx().chains.iter().find(|c| c.local == local && c.is_loop == is_loop).map(|c| &c.from)
+    }
+
+    /// The type of what is in an array or a collection.
+    fn item_of(&mut self, ty: Ty) -> Option<Ty> {
+        let of = match self.types.elem(ty) {
+            Some(elem) => elem,
+            None => {
+                let class = self.class_for(ty)?;
+                let iterable = self.super_instance(class, self.special.iterable?)?;
+                *self.class(iterable).args.first()?
+            }
+        };
+        (!self.types.is_open(of) && !self.types.is_any(of)).then_some(of)
+    }
+
+    /// The two ends of `range(10)` or `range(1, 11)`.
+    pub(crate) fn range_of(&self, e: &Expr) -> Option<(Expr, Expr)> {
+        match self.stream_call(e)? {
+            ("Globals", "range", [to]) => Some((Expr::constant(Const::Int(0), Ty::INT, e.span), to.clone())),
+            ("Globals", "range", [from, to]) => Some((from.clone(), to.clone())),
+            _ => None,
+        }
+    }
+
+    fn fused_items(&mut self, call: &Expr) -> Option<Expr> {
+        let (class, name, args) = self.stream_call(call)?;
+        if !matches!(class, "Globals" | "Collection" | "Iterable" | "Array") || self.files[self.env.file].is_java {
+            return None;
+        }
+        let items = args.first()?;
+        let mut of = self.item_of(items.ty)?;
+        let mut steps = Vec::new();
+        let is_array = self.types.elem(call.ty).is_some();
+        let whole = || Some(End::Collect("gather", if is_array { "toArray" } else { "toOwnList" }));
+        let mut numbers = |c: &mut Self, f: &[Expr]| {
+            if let [f] = f {
+                let f = c.known_function(f)?;
+                of = c.funcs[f.func.0 as usize].ret;
+                steps.push(Step::Map(f, of));
+            }
+            Some(match of {
+                Ty::INT => "Int",
+                Ty::LONG => "Long",
+                Ty::DOUBLE => "Double",
+                _ => return None,
+            })
+        };
+        let mut start = items;
+        let end = match (name, &args[1..]) {
+            ("sum" | "intSum" | "longSum" | "bigSum", f @ ([] | [_])) => {
+                let how = match numbers(self, f)? {
+                    "Int" => "sumOfInts",
+                    "Long" => "sumOfLongs",
+                    _ => "sumOfDoubles",
+                };
+                Some(End::Collect(how, match name {
+                    "intSum" => "small",
+                    "bigSum" => "exact",
+                    _ => "total",
+                }))
+            }
+            ("mean", f @ ([] | [_])) => {
+                numbers(self, f)?;
+                Some(End::Collect("meanOf", "result"))
+            }
+            ("max" | "min", []) => {
+                let how = match numbers(self, &[])? {
+                    "Int" => "limitsOfInts",
+                    "Long" => "limitsOfLongs",
+                    _ => "limitsOfDoubles",
+                };
+                Some(End::Collect(how, if name == "max" { "most" } else { "least" }))
+            }
+            ("count", [test]) => {
+                steps.push(Step::Filter(self.known_function(test)?));
+                Some(End::Count(false))
+            }
+            ("any", [f]) => Some(End::Search(self.known_function(f)?, true, true)),
+            ("all", [f]) => Some(End::Search(self.known_function(f)?, false, false)),
+            ("find", [f]) => {
+                steps.push(Step::Filter(self.known_function(f)?));
+                Some(End::FirstOrNull)
+            }
+            ("forEach", [f]) if !self.has_own("forEach") => Some(End::Each(self.known_function(f)?)),
+            ("reduce", [first, f]) => {
+                of = call.ty;
+                Some(End::Reduce(first.clone(), self.known_function(f)?))
+            }
+            ("toSet", []) => {
+                of = self.item_of(call.ty)?;
+                Some(End::Collect("seen", ""))
+            }
+            ("toList", []) => Some(End::Collect("gather", "toGrowing")),
+            ("toIntArray" | "toLongArray" | "toDoubleArray", []) => {
+                let of = self.types.elem(call.ty)?;
+                steps.push(Step::Convert(of));
+                Some(End::Collect("gather", "toArray"))
+            }
+            ("map" | "filter" | "take" | "skip" | "takeWhile" | "distinct", _) => {
+                start = call;
+                whole()
+            }
+            _ => None,
+        }?;
+        if matches!(end, End::Collect("gather", _)) {
+            of = self.item_of(call.ty)?;
+        }
+        let own = steps.len();
+        let from = self.unfold_items(start, &mut steps)?;
+        steps.reverse();
+        // A single step is as fast in the library.
+        let least = match name {
+            _ if std::ptr::eq(start, call) => 2,
+            "sum" | "intSum" | "longSum" | "bigSum" | "mean" => 1,
+            _ => own + 1,
+        };
+        if steps.len() < least && matches!(from, Start::Array(_) | Start::Collection(_)) {
+            return None;
+        }
+        let result = self.loop_over(from, steps, end, of, call)?;
+        // The variables that this makes superfluous.
+        let mut at = items;
+        while let ExprKind::Upcast(inner) = &at.kind {
+            at = inner;
+        }
+        if let ExprKind::Local(id) = at.kind {
+            for c in &mut self.cx().chains {
+                c.is_replaced |= c.local == id;
+            }
+        }
+        if let ExprKind::Block(code, _) = &result.kind {
+            if let Some(StmtKind::Let(local, _)) = code.first().map(|s| &s.kind) {
+                let (local, from) = (*local, self.resolved(call));
+                self.cx().chains.push(Chain { local, from, is_loop: true, is_replaced: false });
+            }
+        }
+        Some(result)
+    }
+
+    /// The call with what its items came from in place of the variable for them.
+    fn resolved(&mut self, call: &Expr) -> Expr {
+        let mut call = call.clone();
+        if let ExprKind::Call(_, args) = &mut call.kind {
+            let mut at = &mut args[0];
+            while matches!(at.kind, ExprKind::Upcast(_)) {
+                let ExprKind::Upcast(inner) = &mut at.kind else { unreachable!("it was just seen") };
+                at = inner;
+            }
+            if let Some(from) = self.origin(at) {
+                *at = from.clone();
+            }
+        }
+        call
+    }
+
+    /// Takes a chain on arrays and collections apart, from its end to its start.
+    fn unfold_items(&mut self, e: &Expr, steps: &mut Vec<Step>) -> Option<Start> {
+        let mut e = e;
+        while let ExprKind::Upcast(inner) = &e.kind {
+            e = inner;
+        }
+        if let Some(from) = self.origin(e) {
+            let from = from.clone();
+            return self.unfold_items(&from, steps);
+        }
+        // `a.take(3)`, whose `a` stands in a variable.
+        if let ExprKind::Block(code, inner) = &e.kind {
+            if let ([Stmt { kind: StmtKind::Let(id, _), .. }], ExprKind::Call(..)) = (&code[..], &inner.kind) {
+                if self.cx().chains.iter().any(|c| c.local == *id && !c.is_loop) {
+                    let count = steps.len();
+                    let start = self.unfold_items(inner, steps)?;
+                    if steps.len() > count {
+                        return Some(start);
+                    }
+                }
+            }
+        }
+        if let Some((from, to)) = self.range_of(e) {
+            return Some(Start::Range(from, to, false));
+        }
+        let of = self.item_of(e.ty)?;
+        let step = match self.stream_call(e) {
+            Some(("Collection" | "Array", "map", [_, f])) if !self.has_own("map") => {
+                self.known_function(f).map(|f| Step::Map(f, of))
+            }
+            Some(("Collection" | "Array", "filter", [_, f])) if !self.has_own("filter") => {
+                self.known_function(f).map(Step::Filter)
+            }
+            Some(("Globals", "take", [_, n])) => Some(Step::Limit(self.cast_number(n.clone(), Ty::LONG))),
+            Some(("Globals", "skip", [_, n])) => Some(Step::Skip(self.cast_number(n.clone(), Ty::LONG))),
+            Some(("Globals", "takeWhile", [_, f])) => self.known_function(f).map(Step::TakeWhile),
+            Some(("Globals", "distinct", [_])) => Some(Step::Distinct(None)),
+            _ => None,
+        };
+        if let (Some(step), ExprKind::Call(_, args)) = (step, &e.kind) {
+            self.item_of(args[0].ty)?;
+            steps.push(step);
+            return self.unfold_items(&args[0], steps);
+        }
+        Some(match self.types.elem(e.ty).is_some() {
+            true => Start::Array(e.clone()),
+            false => Start::Collection(e.clone()),
+        })
+    }
+
+    // ----- streams -----
 
     fn fused(&mut self, call: &Expr) -> Option<Expr> {
         let (class, name, args) = self.stream_call(call)?;
@@ -92,7 +350,7 @@ impl<'a> Checker<'a> {
             },
             ("toList", []) => collect("gather", "toList"),
             ("toArray", []) if !numbers.is_empty() => collect("gather", "toArray"),
-            ("count", []) => Some(End::Count),
+            ("count", []) => Some(End::Count(true)),
             ("findFirst" | "findAny", []) => Some(End::First),
             ("forEach" | "forEachOrdered", [f]) => Some(End::Each(self.known_function(f)?)),
             ("anyMatch", [f]) => Some(End::Search(self.known_function(f)?, true, true)),
@@ -107,7 +365,7 @@ impl<'a> Checker<'a> {
         steps.reverse();
         // If it is known how many values there are, `count()` does not run the chain.
         let is_known = |s: &Step| !s.leaves_out() || matches!(s, Step::Limit(_) | Step::Skip(_));
-        if matches!(end, End::Count) && steps.iter().all(is_known) {
+        if matches!(end, End::Count(_)) && steps.iter().all(is_known) {
             return None;
         }
         // Nothing to gain.
@@ -125,7 +383,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         let (class, name) = func.name.split_once('.')?;
-        let classes = ["IntStream", "LongStream", "DoubleStream", "Stream", "Arrays", "Collection", "Collectors"];
+        let classes = ["Globals", "Collection", "Iterable", "Array", "IntStream", "LongStream", "DoubleStream", "Stream", "Arrays", "Collectors"];
         let class = classes.into_iter().find(|c| *c == class)?;
         Some((class, Sym::new(name).as_str(), args))
     }
@@ -157,7 +415,7 @@ impl<'a> Checker<'a> {
     fn unfold(&mut self, e: &Expr, steps: &mut Vec<Step>) -> Option<Start> {
         let (class, name, args) = self.stream_call(e)?;
         let step = match (class, name, args) {
-            ("Collection", "stream", [items]) if !self.has_own_streams() => {
+            ("Collection", "stream", [items]) if !self.has_own("stream") => {
                 return Some(Start::Collection(items.clone()));
             }
             ("Arrays", "stream", [array]) => return Some(Start::Array(array.clone())),
@@ -199,7 +457,7 @@ impl<'a> Checker<'a> {
     fn is_one_thread(&self, e: &Expr) -> bool {
         let Some((class, name, args)) = self.stream_call(e) else { return false };
         match (class, name) {
-            ("Collection", "stream") => !self.has_own_streams(),
+            ("Collection", "stream") => !self.has_own("stream"),
             ("Arrays", "stream") => true,
             (_, "of" | "range" | "rangeClosed" | "iterate" | "generate" | "empty" | "ofNullable") => true,
             (_, "parallel" | "concat" | "onClose") => false,
@@ -207,11 +465,11 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Whether the program has a method `stream()`, which may take the place of the usual one.
-    fn has_own_streams(&self) -> bool {
+    /// Whether the program has a method of that name, which may take the place of the usual one.
+    fn has_own(&self, name: &str) -> bool {
         // The accessor of a record is not in the tokens.
-        let name = Sym::new("stream");
-        self.own_stream || self.templates.iter().any(|t| t.owner.is_some() && t.env.file != STD && t.ast.name == name)
+        let name = Sym::new(name);
+        self.own_steps.contains(&name) || self.templates.iter().any(|t| t.owner.is_some() && t.env.file != STD && t.ast.name == name)
     }
 
     /// Gets ready to go through a collection: what tells whether there is another value, and what
@@ -353,14 +611,15 @@ impl<'a> Checker<'a> {
                     "gather" => vec![if is_whole { size } else { no_size }],
                     _ => Vec::new(),
                 };
-                let of = if how == "gather" { vec![of] } else { Vec::new() };
+                let of = if matches!(how, "gather" | "seen") { vec![of] } else { Vec::new() };
                 let made = self.stream_helper(how, of, args, span)?;
                 let all = self.store_changing("all", made, &mut state);
-                (Last::Add(all.clone()), self.call_plain(all, result))
+                let result = if result.is_empty() { all.clone() } else { self.call_plain(all.clone(), result) };
+                (Last::Add(all), self.upcast(result, call.ty))
             }
-            End::Count => {
+            End::Count(is_long) => {
                 let n = self.store_changing("n", Expr::constant(Const::Int(0), Ty::LONG, span), &mut state);
-                (Last::Count(n.clone()), n)
+                (Last::Count(n.clone()), if is_long { n } else { self.cast_number(n, Ty::INT) })
             }
             End::Each(f) => {
                 let f = self.ready(f, &mut code);
@@ -393,7 +652,7 @@ impl<'a> Checker<'a> {
                 let result = self.call_known(finish, "apply", vec![made.clone()]);
                 (Last::Accept(add, made, takes), result)
             }
-            End::ReduceAll(_) | End::First => {
+            End::ReduceAll(_) | End::First | End::FirstOrNull => {
                 let zero = match of {
                     Ty::BOOL => Const::Bool(false),
                     ty if ty.is_floating() => Const::Float(0.0),
@@ -402,6 +661,7 @@ impl<'a> Checker<'a> {
                     ty if self.types.elem(ty).is_some() => Const::Null,
                     _ => return None,
                 };
+                let or_null = matches!(end, End::FirstOrNull);
                 let f = match end {
                     End::ReduceAll(f) => Some(self.ready(f, &mut code)),
                     _ => None,
@@ -409,6 +669,7 @@ impl<'a> Checker<'a> {
                 let found = self.store_changing("found", yes(false), &mut state);
                 let result = self.store_changing("result", Expr::constant(zero, of, span), &mut state);
                 let (how, args) = match of {
+                    _ if or_null => ("orNull", vec![of]),
                     Ty::INT => ("maybeInt", Vec::new()),
                     Ty::LONG => ("maybeLong", Vec::new()),
                     Ty::DOUBLE => ("maybeDouble", Vec::new()),
@@ -581,14 +842,14 @@ impl<'a> Checker<'a> {
 
     // ----- helpers -----
 
-    fn store(&mut self, name: &str, value: Expr, out: &mut Vec<Stmt>) -> Expr {
+    pub(crate) fn store(&mut self, name: &str, value: Expr, out: &mut Vec<Stmt>) -> Expr {
         let (ty, span) = (value.ty, value.span);
         let id = self.new_local(Sym::new(name), ty, true, span);
         out.push(Stmt { kind: StmtKind::Let(id, Some(value)), span });
         Expr::new(ExprKind::Local(id), ty, span)
     }
 
-    fn store_changing(&mut self, name: &str, value: Expr, out: &mut Vec<Stmt>) -> Expr {
+    pub(crate) fn store_changing(&mut self, name: &str, value: Expr, out: &mut Vec<Stmt>) -> Expr {
         let e = self.store(name, value, out);
         let ExprKind::Local(id) = e.kind else { unreachable!("it was just stored") };
         self.cx().locals[id.0 as usize].mutated = true;
@@ -642,7 +903,7 @@ fn set(place: &Expr, value: Expr) -> Expr {
     Expr::new(ExprKind::Assign(Box::new(place.clone()), Box::new(value)), ty, place.span)
 }
 
-fn add_to(place: &Expr, value: Expr) -> Expr {
+pub(crate) fn add_to(place: &Expr, value: Expr) -> Expr {
     let ty = place.ty;
     let kind = ExprKind::OpAssign {
         op: BinOp::Add,

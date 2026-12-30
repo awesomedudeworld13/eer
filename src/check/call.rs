@@ -67,7 +67,8 @@ enum Rule {
 /// The functions of `Globals` for a list or an array that can also be written after it.
 pub(crate) const AFTER_DOT: &[&str] = &[
     "sort", "sorted", "reverse", "shuffle", "swap", "rotate", "fill", "replace", "slice", "resized", "equal", "binarySearch", "sum", "mean", "dot", "max", "min", "count", "join", "indexOf", "contains",
-    "any", "all", "groupBy", "toIntArray", "toLongArray", "toDoubleArray",
+    "any", "all", "groupBy", "countBy", "toIntArray", "toLongArray", "toDoubleArray", "toSet", "toMap",
+    "take", "skip", "takeWhile", "skipWhile", "distinct", "flatten", "toList", "reduce", "find",
 ];
 
 impl<'a> Checker<'a> {
@@ -347,6 +348,7 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         };
         let mut found = self.methods_named(c, name);
+        self.check_stream(&found, name, at);
         // `c.isDigit()` and `n.toString(2)`, which are `Character.isDigit(c)` and so on in Java.
         if self.wrapped(c).is_some() && !self.files[self.env.file].is_java && self.env.file != STD {
             let (all, own): (Vec<_>, Vec<_>) = found.iter().partition(|m| self.template(**m).is_static);
@@ -368,7 +370,7 @@ impl<'a> Checker<'a> {
         if found.is_empty() || needs_more {
             if self.may_stand_after(c, name) {
                 let all = self.global_functions(name);
-                return self.with_hidden(object, |s, object| {
+                return self.with_items(object, |s, object| {
                     let first = Arg { name: None, value: object };
                     let args: Vec<Arg> = std::iter::once(first).chain(args.iter().cloned()).collect();
                     s.call_method(&all, None, None, Call { args: &args, ..call })
@@ -1491,6 +1493,7 @@ impl<'a> Checker<'a> {
             self.is_loose(&args[*a].value) && !(want.is_some() && gives == Some(ret))
         });
         open.extend(loose);
+        let mistakes = self.diags.len();
         for (a, ty) in &open {
             if values[*a].is_none() {
                 let e = &args[*a].value;
@@ -1507,6 +1510,11 @@ impl<'a> Checker<'a> {
                 self.relate(&c.sig.relations, &mut c.bounds);
                 values[*a] = Some(value);
             }
+        }
+        // After a mistake in a lambda, nobody knows what `list.map(x -> ...)` gives.
+        let known_ret = self.subst(ret, &known(&c.bounds));
+        if self.diags.len() > mistakes && want.is_none() && self.types.is_open(known_ret) {
+            return None;
         }
         if let Some(want) = want {
             self.unify_result(ret, want, &mut c.bounds, true);
@@ -1870,6 +1878,26 @@ impl<'a> Checker<'a> {
             }
         }
         let is_array = self.types.elem(self.class(c).ty).is_some();
+        if self.may_stand_after(c, Sym::new("take")) {
+            // What is called differently with Java's streams.
+            let help = match name.as_str() {
+                "limit" => "write `take(3)`",
+                "dropWhile" => "write `skipWhile(...)`",
+                "flatMap" => "write `items.map(x -> ...).flatten()`",
+                "anyMatch" => "write `any(...)`",
+                "allMatch" => "write `all(...)`",
+                "noneMatch" => "write `!items.any(...)`",
+                "findFirst" | "findAny" => "write `find(x -> ...)`, which gives `null` if there is none",
+                "mapToInt" | "mapToLong" | "mapToDouble" | "mapToObj" | "boxed" => "`map(...)` works for every type",
+                "average" => "write `mean()`",
+                "collect" => "write `toList()`, `toSet()`, `toMap(key, value)`, `groupBy(key)`, `countBy(key)` or `join(\", \")`",
+                "peek" => "write `forEach(...)`, or print inside of `map`",
+                _ => "",
+            };
+            if !help.is_empty() {
+                return self.report(d.help(help));
+            }
+        }
         // The names that other languages and other classes use for the same thing.
         let instead = match name.as_str() {
             "length" | "size" | "len" | "count" if is_array => {

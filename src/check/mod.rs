@@ -226,6 +226,8 @@ pub(crate) struct FnCtx {
     pub locals: Vec<ir::Local>,
     pub info: Vec<LocalInfo>,
     pub scopes: Vec<Vec<(Sym, LocalId)>>,
+    /// The variables that the compiler made for chains such as `a.map(f).sum()`.
+    pub chains: Vec<fused::Chain>,
     pub flow: Flow,
     /// All variables that were given a value so far, in the order of the source.
     pub assigned: Vec<LocalId>,
@@ -296,7 +298,7 @@ pub struct Checker<'a> {
     /// some type arguments, such methods may have the same parameters.
     twins: HashSet<Sym>,
     /// Whether the program has methods with the names `stream` and `iterator`.
-    own_stream: bool,
+    own_steps: Vec<Sym>,
     own_iterator: bool,
     /// How many pieces of code are being tried out, one inside the other.
     trials: u32,
@@ -409,7 +411,7 @@ pub fn check_and_ask(
         queue: VecDeque::new(),
         dormant: HashSet::new(),
         twins: HashSet::new(),
-        own_stream: false,
+        own_steps: Vec::new(),
         own_iterator: false,
         trials: 0,
         late_diags: Vec::new(),
@@ -606,7 +608,7 @@ impl<'a> Checker<'a> {
         let index = if self.sources.file(file).is_std {
             STD
         } else {
-            self.own_stream |= module.own_stream;
+            self.own_steps.extend(&module.own_steps);
             self.own_iterator |= module.own_iterator;
             self.files.push(FileScope { is_java: self.sources.file(file).is_java(), ..FileScope::default() });
             self.files.len() - 1
@@ -1037,6 +1039,7 @@ impl<'a> Checker<'a> {
             locals: Vec::new(),
             info: Vec::new(),
             scopes: vec![Vec::new()],
+            chains: Vec::new(),
             flow: Flow::start(),
             assigned: Vec::new(),
             targets: Vec::new(),

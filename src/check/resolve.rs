@@ -829,6 +829,11 @@ impl<'a> Checker<'a> {
             arg.is_error()
                 || self.types.is_open(*arg)
                 || p.bounds.iter().all(|b| {
+                    // Even if it is not known of what, an array is no `Collection`.
+                    let is_generic = matches!(&b.kind, TypeExprKind::Named { args, .. } if !args.is_empty());
+                    if is_generic && self.types.elem(*arg).is_some() {
+                        return false;
+                    }
                     mentions(b, &unknown) || self.in_env(env.clone(), |c| c.satisfies(*arg, b))
                 })
         })

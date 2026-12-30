@@ -23,7 +23,7 @@ void main() {
     var server = new WebServer(port = 0, maxBody = 200_000);
     server.get("/", r -> Response.html("<h1>Hello</h1>"));
     server.get("/players", r -> players);
-    server.get("/players/{name}", r -> players.stream().filter(p -> p.name().equals(r["name"])).findFirst().orElse(null));
+    server.get("/players/{name}", r -> players.find(p -> p.name() == r["name"]));
     server.get("/players/best", r -> "the best");
     server.post("/players", r -> {
         Player p = fromJson(r);
@@ -100,7 +100,7 @@ void main() {
     show("/static/style.css", "x", "POST");
 
     print("--- many at once");
-    print(multithread(300, i -> fetch(at + "/add/" + i + "/1").text().toInt()).stream().mapToInt(n -> n).sum());
+    print(multithread(300, i -> fetch(at + "/add/" + i + "/1").text().toInt()).sum());
     server.stop();
     try {
         print(fetch(at, timeout = 20).status);
@@ -123,7 +123,7 @@ void main() {
     for (Thread t : clients) t.start();
     for (Thread t : clients) t.join();
     print(counter);
-    print(multithread(200, i -> fetch(there).text().toInt()).stream().distinct().count());
+    print(multithread(200, i -> fetch(there).text().toInt()).distinct().size());
     int port = wide.port();
     fails(() -> { try { new WebServer(port).get("/", q -> 1).start(); } catch (WebException e) { throw new WebException(e.getMessage().replace("" + port, "PORT")); } });
     wide.stop();

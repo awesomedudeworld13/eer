@@ -77,22 +77,62 @@ void main() {
 }
 ```
 
-## Streams
+## Chains
 
-Streams work as in Java. If the compiler sees the whole chain and its lambdas, it turns the chain into one loop, so it costs no more than a loop written by hand:
+Arrays, lists, sets and ranges have functions that can stand one after the other. Java needs streams for that; here you just write them down:
 
 ```java
 void main() {
-    int[] numbers = {1, 2, 3, 4};
-    print(IntStream.of(numbers).filter(x -> x % 2 == 0).map(x -> x * 3).sum());    // 18
+    int[] a = {5, 3, 8, 1, 9, 2};
+    print(a.filter(x -> x > 2).map(x -> x * 10));           // [50, 30, 80, 90]
+    print(a.filter(x -> x > 2).map(x -> x * 10).sum());     // 250
+    print(range(1, 101).filter(x -> x % 3 == 0).take(4));   // [3, 6, 9, 12]
+    print(range(5), range(10, 0, -3));                      // [0, 1, 2, 3, 4] [10, 7, 4, 1]
+    for (int i : range(3)) printf(i, "");                   // 0 1 2
+    print();
+
+    var lines = List.of("to be or", "not to be");
+    var words = lines.map(l -> l.split(" ")).flatten();
+    print(words.distinct(), words.countBy(w -> w));         // [to, be, or, not] {to=2, be=2, or=1, not=1}
+    print(words.find(w -> w.length() > 2));                 // not
+    print(words.toMap(w -> w, w -> w.length()));            // {to=2, be=2, or=2, not=3}
 }
 ```
 
-This works for arrays, collections, `range` and `of`, with `filter`, the kinds of `map`, `peek`, `limit`, `skip`, `distinct`, `takeWhile` and `boxed`, up to `sum`, `count`, `average`, `min()`, `max()`, `reduce`, `forEach`, `anyMatch` and its like, `findFirst`, `collect`, `toList` and `toArray()`. Other steps, such as `sorted()`, run as before, and what follows them becomes a loop. A stream in a variable and a parallel one are left as they are.
+If the compiler sees the whole chain and its lambdas, it makes one loop of it, without the arrays and lists in between. So it costs no more than a loop written by hand, and each item goes through all steps before the next one starts. `range(1, 1_000_000_000).filter(...).take(3)` stops after the third.
+
+| Step | Gives |
+|---|---|
+| `map(x -> ...)`, `filter(x -> ...)` | the results, or the items that pass the test |
+| `take(3)`, `skip(3)`, `takeWhile(...)`, `skipWhile(...)` | the first items, or the rest |
+| `distinct()`, `sorted()`, `sorted(p -> p.age)`, `flatten()` | each item once, in order, or what is in the inner lists |
+
+| End | Gives |
+|---|---|
+| `sum()`, `mean()`, `max()`, `min()`, `count(...)` | a number or an item |
+| `any(...)`, `all(...)`, `find(...)` | whether some or all pass, and the first one that does, or `null` |
+| `reduce(1, (a, b) -> a * b)` | everything put together |
+| `join(", ")`, `groupBy(...)`, `countBy(...)` | a text or a map |
+| `toList()`, `toSet()`, `toMap(key, value)`, `toIntArray()` | another collection |
+| `forEach(x -> ...)` | nothing; it does something with each item |
+
+An array gives arrays, and every collection gives lists. `multithread(list, x -> ...)` does the work of `map` [on all processors](threads.md).
+
+`Stream`, `IntStream` and `Collectors` only exist in `.java` files, where the compiler turns them into loops in the same way. In Eer, the error says what to write:
+
+| Java | Eer |
+|---|---|
+| `list.stream().map(f).toList()` | `list.map(f)` |
+| `IntStream.range(0, n)`, `rangeClosed(1, n)` | `range(n)`, `range(1, n + 1)` |
+| `limit(3)`, `dropWhile(f)`, `anyMatch(f)`, `average()` | `take(3)`, `skipWhile(f)`, `any(f)`, `mean()` |
+| `flatMap(x -> x.items().stream())` | `map(x -> x.items).flatten()` |
+| `filter(f).findFirst().orElse(null)` | `find(f)` |
+| `collect(Collectors.joining(", "))` | `join(", ")` |
+| `collect(Collectors.groupingBy(f, Collectors.counting()))` | `countBy(f)` |
 
 ## Lists that never change
 
-As in Java, `List.of(...)`, `Set.of(...)`, `Map.of(...)` and the `toList()` of a stream never change. A program that ends because it tried says what to do:
+As in Java, `List.of(...)`, `Set.of(...)` and `Map.of(...)` never change. A program that ends because it tried says what to do:
 
 ```
 UnsupportedOperationException
@@ -210,9 +250,5 @@ void main() {
     print(total, small, exact);                     // 6 6 9223372036854775808
 }
 ```
-
-The `sum()` of a stream goes past the largest number without a word, as in Java.
-
-`map` and `filter` give a new list. For longer chains, `stream()` is there as in Java.
 
 A function of your own with the same name always comes first. In `.java` files, sorting and counting follow Java's rules.

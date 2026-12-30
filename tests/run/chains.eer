@@ -1,0 +1,91 @@
+// Functions one after the other on arrays, collections and ranges. The compiler makes one loop of them.
+record Player(String name, String team, int points) {}
+
+int calls = 0;
+int noted(int x) { calls++; return x; }
+
+void numbers() {
+    int[] a = {5, 3, 8, 1, 9, 2};
+    print(a.filter(x -> x > 2).map(x -> x * 10));
+    print(a.filter(x -> x > 2).map(x -> x * 10).sum(), a.map(x -> x + 1).max(), a.map(x -> -x).min());
+    print(a.map(x -> x / 2.0).sum(), a.map(x -> x / 2.0).mean(), a.map(x -> x / 2.0).max(), a.filter(x -> x > 1).mean());
+    print(a.take(2), a.skip(4), a.take(100), a.take(0), a.skip(100));
+    print(a.take(4).skip(1).map(x -> x * x), a.skip(1).take(3).sum(), a.take(3).sum());
+    print(a.takeWhile(x -> x != 1), a.skipWhile(x -> x != 1), a.map(x -> x + 1).takeWhile(x -> x > 2).count(x -> x % 2 == 0));
+    print(a.map(x -> x % 3).distinct(), a.map(x -> x % 3).distinct().sum(), a.map(x -> x % 3).toSet());
+    print(a.filter(x -> x > 5).any(x -> x == 9), a.filter(x -> x > 5).all(x -> x > 8));
+    print(a.filter(x -> x % 2 == 0).find(x -> x > 4), a.map(x -> x + 1).find(x -> x > 100), a.find(x -> x < 3));
+    print(a.map(x -> x + 1).reduce(1, (x, y) -> x * y), a.map(x -> x + 1).reduce("", (text, x) -> text + x));
+    print(a.filter(x -> x > 2).sorted().take(2), a.sorted().map(x -> x + 0.5), a.sorted().take(3).join("-"));
+    a.filter(x -> x < 4).forEach(x -> printf("<" + x + ">"));
+    print();
+    long[] large = {long.max, 1, -1};
+    print(large.filter(x -> x > -5).sum());
+    try { print(large.filter(x -> x > 0).sum()); } catch (ArithmeticException e) { print(e.getMessage()); }
+    bigint exact = large.filter(x -> x > 0).sum();
+    int small = a.filter(x -> x > 2).sum();
+    print(exact, small);
+    try { print(a.filter(x -> x > 100).max()); } catch (NoSuchElementException e) { print("none:", e.getMessage()); }
+    try { print(a.filter(x -> x > 100).mean()); } catch (NoSuchElementException e) { print("none:", e.getMessage()); }
+    try { print(a.take(-1)); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+}
+
+void ranges() {
+    print(range(5), range(2, 6), range(10, 0, -3), range(0, 10, 4), range(5, 2), range(1, 1, 1));
+    print(range(1, 101).sum(), range(1, 6).map(x -> x * x), range(20).filter(x -> x % 7 == 0));
+    print(range(1, 1_000_000_000).filter(x -> x % 1001 == 0).take(3));
+    for (int i : range(3)) printf(i, "");
+    for (var i : range(5, 8)) { if (i == 6) continue; printf(i, ""); }
+    for (int at, int x : range(7, 9)) printf(at + ":" + x, "");
+    print();
+    int n = 4;
+    print(range(n).map(i -> range(n).map(j -> i * j).sum()));
+    int[][] table = range(3).map(i -> range(3).map(j -> i + j));
+    print(table, range(3).map(i -> "" + i).join("+"));
+}
+
+void objects() {
+    var players = List.of(new Player("Ada", "red", 5), new Player("Bo", "blue", 7), new Player("Cy", "red", 9),
+        new Player("Di", "green", 7));
+    print(players.map(p -> p.points).sum(), sum(players, p -> p.points), players.sum(p -> p.points), players.mean(p -> p.points));
+    print(players.filter(p -> p.points > 5).map(p -> p.name), players.map(p -> p.team).distinct());
+    print(players.filter(p -> p.team == "red").map(p -> p.name).join(" and "));
+    print(players.map(p -> p.name).toMap(n -> n, n -> n.length()), players.toMap(p -> p.name, p -> p.points));
+    print(players.countBy(p -> p.team), players.groupBy(p -> p.points).size());
+    print(players.sorted(by(p -> p.points)).map(p -> p.name).skip(1), players.find(p -> p.points == 7).name);
+    print(players.find(p -> p.points > 100) == null, players.filter(p -> p.points > 6).max(by(p -> p.name)));
+    print(players.map(p -> List.of(p.name, p.team)).flatten().take(5), players.map(p -> p.name.split("")).flatten().take(3));
+    var grown = players.map(p -> p.points).toList();
+    grown.add(1);
+    int[] plain = players.map(p -> p.points).filter(x -> x > 5).toIntArray();
+    print(grown, plain, players.map(p -> p.points).toSet());
+    var words = new TreeSet<String>(List.of("pear", "fig", "apple"));
+    print(words.map(w -> w.length()), words.filter(w -> w.length() > 3).map(w -> w.toUpperCase()), words.take(2), words.skip(1));
+    var ages = new HashMap<String, int>();
+    ages["Ada"] = 36;
+    ages["Bo"] = 12;
+    print(ages.values().map(x -> x + 1).sum(), ages.keySet().map(k -> k + "!"), ages.entrySet().filter(e -> e.getValue() > 18).map(e -> e.getKey()));
+    List<Integer> boxed = List.of(1, 2, 3);
+    print(boxed.map(x -> x * 2).sum(), boxed.filter(x -> x > 1).sum(), boxed.filter(x -> x > 1).max());
+}
+
+void order() {
+    // One item after the other, and only as many as are needed.
+    print(range(1, 100).map(x -> noted(x)).filter(x -> x % 2 == 0).take(3), calls);
+    calls = 0;
+    (int) -> int own = x -> noted(x) + 1;
+    int[] a = {1, 2, 3};
+    print(a.map(own).map(x -> x * 2).sum(), calls);
+    int factor = 3;
+    print(a.map(x -> x * factor).filter(x -> { int y = x + 1; return y % 2 == 0; }).sum());
+    int[] none = null;
+    try { print(none.map(x -> x + 1).sum()); } catch (NullPointerException e) { print("null"); }
+}
+
+
+void main() {
+    numbers();
+    ranges();
+    objects();
+    order();
+}

@@ -181,7 +181,7 @@ void collections() {
     string mine = texts.get(1); mine += "y";
     print(got, mine, texts, texts.get(2));
     Set<string> set = new TreeSet<>(List.of("b", "a", "c"));
-    print(set, list.stream().filter(x -> x.length() < 4).map(x -> x + ".").toList());
+    print(set, list.filter(x -> x.length() < 4).map(x -> x + "."));
     string sb = ""; sb += key; sb += '-'; sb += mine; print(sb);
     sort(list); print(list.get(19).length());
 }

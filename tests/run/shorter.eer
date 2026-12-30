@@ -13,9 +13,9 @@ void main() {
     sort(people, p -> { return p.name().length(); });
     print(people.map(p -> p.name()));
     print(max(people, p -> p.age()).name(), min(people, p -> p.height()).name());
-    print(people.stream().sorted(p -> p.name()).map(p -> p.name()).toList());
+    print(people.sorted(p -> p.name()).map(p -> p.name()));
     Comparator<Person> byAge = p -> p.age();
-    print(people.stream().max(byAge).get().name());
+    print(people.max(byAge).name());
     var byLength = new TreeMap<String, int>(s -> s.length());
     byLength["ccc"] = 3;
     byLength["a"] = 1;

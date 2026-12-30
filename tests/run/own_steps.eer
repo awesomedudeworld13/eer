@@ -1,0 +1,25 @@
+// A class with its own `map` or `iterator`, and values that need care when a chain becomes a loop.
+class Mine extends ArrayList<int> {
+    <R> List<R> map((int) -> R change) { return List.of(change(7), change(8)); }
+}
+void show(List<int> a) { print(a.map(x -> x + 1), a.map(x -> x + 1).sum()); }
+class Twice extends ArrayList<int> {
+    Iterator<int> iterator() { List<int> sizes = List.of(size(), size()); return sizes.iterator(); }
+}
+
+void main() {
+    List<int> a = new Mine();
+    a.add(1);
+    show(a);
+    // Classes inside a function count too.
+    class Inner extends ArrayList<int> {
+        <R> List<R> map((int) -> R change) { return List.of(change(9)); }
+    }
+    show(new Inner());
+    print(List.of("a", "bc").map(x -> { string t = x; t += "!"; return t; }).filter(t -> t.length() > 2));
+    print(List.of(3, 4).map(x -> new bigint(x) << 70).take(1), List.of(1, 2).map(x -> { if (x > 1) return "big"; return "small"; }).skip(1));
+    List<int> t = new Twice();
+    t.add(5); t.add(6); t.add(7);
+    for (int x : t) print(x, end=" ");
+    print(t.get(0), t.map(x -> x * 2).sum(), t.filter(x -> x > 1).map(x -> x * 2));
+}

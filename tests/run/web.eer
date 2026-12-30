@@ -101,7 +101,7 @@ void main() {
     }
 
     print("--- many at once");
-    print(multithread(200, i -> fetch(server + "/echo", body = "n" + i).text().split("n").length).stream().mapToInt(n -> n).sum());
+    print(multithread(200, i -> fetch(server + "/echo", body = "n" + i).text().split("n").length).sum());
     AtomicInteger good = new AtomicInteger();
     List<Thread> threads = new ArrayList<>();
     for (int t = 0; t < 8; t++) {
@@ -112,7 +112,7 @@ void main() {
     for (Thread t : threads) t.start();
     // The garbage collector interrupts them again and again.
     long made = 0;
-    while (threads.stream().anyMatch(t -> t.isAlive())) made += new int[1000].length;
+    while (threads.any(t -> t.isAlive())) made += new int[1000].length;
     for (Thread t : threads) t.join();
     print(good, made > 0);
 }

@@ -24,7 +24,7 @@ void main() {
     server.get("/", request -> Response.html("<h1>Players</h1>"));
     server.get("/players", request -> players);
     server.get("/players/{name}", request ->
-        players.stream().filter(p -> p.name().equals(request["name"])).findFirst().orElse(null));
+        players.find(p -> p.name() == request["name"]));
     server.post("/players", request -> {
         Player player = fromJson(request);
         players.add(player);

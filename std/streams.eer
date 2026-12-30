@@ -514,6 +514,14 @@
     static LongTotals longs() { return new LongTotals(); }
     static DoubleTotals doubles() { return new DoubleTotals(); }
     static <T> HashSet<T> seen() { return new HashSet<T>(); }
+    static IntSum sumOfInts() { return new IntSum(); }
+    static LongSum sumOfLongs() { return new LongSum(); }
+    static DoubleSum sumOfDoubles() { return new DoubleSum(); }
+    static MeanOf meanOf() { return new MeanOf(); }
+    static IntLimits limitsOfInts() { return new IntLimits(); }
+    static LongLimits limitsOfLongs() { return new LongLimits(); }
+    static DoubleLimits limitsOfDoubles() { return new DoubleLimits(); }
+    static <T> Nullable<T> orNull(boolean isFound, T x) { return isFound ? x : null; }
     static <T> Gathered<T> gather(int size) { return new Gathered<T>(size); }
     static OptionalInt maybeInt(boolean isFound, int x) { return isFound ? OptionalInt.of(x) : OptionalInt.empty(); }
     static OptionalLong maybeLong(boolean isFound, long x) { return isFound ? OptionalLong.of(x) : OptionalLong.empty(); }
@@ -592,6 +600,58 @@
     @Inline OptionalDouble min() { return count == 0 ? OptionalDouble.empty() : OptionalDouble.of(least); }
     @Inline OptionalDouble max() { return count == 0 ? OptionalDouble.empty() : OptionalDouble.of(most); }
 }
+// The same for chains without streams, where a sum that does not fit is an error.
+@Package("eer") struct IntSum {
+    private long sum = 0;
+    @Inline void add(int x) { sum += x; }
+    @Inline long total() { return sum; }
+    int small() { return Globals.toInt(sum); }
+}
+@Package("eer") struct DoubleSum {
+    private double sum = 0;
+    @Inline void add(double x) { sum += x; }
+    @Inline double total() { return sum; }
+}
+@Package("eer") struct MeanOf {
+    private double sum = 0;
+    private int count = 0;
+    @Inline void add(double x) { sum += x; count++; }
+    double result() { return sum / Globals.countOf(count); }
+}
+@Package("eer") struct IntLimits {
+    private boolean isFound = false;
+    private int least = Integer.MAX_VALUE, most = Integer.MIN_VALUE;
+    @Inline void add(int x) {
+        isFound = true;
+        least = Math.min(least, x);
+        most = Math.max(most, x);
+    }
+    int least() { Globals.checkFound(isFound); return least; }
+    int most() { Globals.checkFound(isFound); return most; }
+}
+@Package("eer") struct LongLimits {
+    private boolean isFound = false;
+    private long least = Long.MAX_VALUE, most = Long.MIN_VALUE;
+    @Inline void add(long x) {
+        isFound = true;
+        least = Math.min(least, x);
+        most = Math.max(most, x);
+    }
+    long least() { Globals.checkFound(isFound); return least; }
+    long most() { Globals.checkFound(isFound); return most; }
+}
+@Package("eer") struct DoubleLimits {
+    private boolean isFound = false;
+    private double least = 0, most = 0;
+    // `NaN` is the largest, as in the order that `sort` uses.
+    @Inline void add(double x) {
+        if (!isFound || Double.compare(x, least) < 0) least = x;
+        if (!isFound || Double.compare(x, most) > 0) most = x;
+        isFound = true;
+    }
+    double least() { Globals.checkFound(isFound); return least; }
+    double most() { Globals.checkFound(isFound); return most; }
+}
 @Package("java.util.stream") final class Gathered<T> {
     private T[] items;
     private int count;
@@ -604,6 +664,7 @@
     T[] toArray() { return count == items.length ? items : Arrays.copyOf(items, count); }
     List<T> toList() { return ArrayList.fixed(toArray(), true); }
     List<T> toOwnList() { return ArrayList.filled(items, count); }
+    ArrayList<T> toGrowing() { return ArrayList.filled(items, count); }
 }
 
 /// What all kinds of streams have in common.

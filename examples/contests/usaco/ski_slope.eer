@@ -15,7 +15,7 @@ void main() {
     // For every courage: waypoints by the skill that they need, and the most fun up to there.
     var skills = new int[11][n], best = new long[11][n];
     for (int c = 0; c < 11; c++) {
-        var order = IntStream.rangeClosed(1, n).toArray();
+        var order = range(1, n + 1);
         sort(order, i -> hardest[i][c]);
         for (int k = 0; k < n; k++) {
             skills[c][k] = hardest[order[k]][c];
