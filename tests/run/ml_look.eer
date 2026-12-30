@@ -1,0 +1,32 @@
+// Looking at a dataset: describe, columns, rows, a report about a model, and saving as CSV.
+void main() {
+    var data = Dataset.parse("size,color,\"a, b\",label\n1,red,0.5,yes\n,\"blue, dark\",1e300,no\n3,,-2,yes\n8,red,0,\"say \"\"no\"\"\"\n", target = "label");
+    print(data.describe());
+    print(data["size"], data["size"].filter(v -> v > 0).mean());
+    double total = 0;
+    for (Row row : data) if (!row.isMissing("size")) total += row["size"];
+    print(total, data.filter(row -> row.target() == 2).rows());
+
+    Path file = Files.createTempFile("eer", ".csv");
+    data.save(file.toString(), target = "label");
+    print(readFile(file.toString()));
+    var again = Dataset.load(file.toString(), target = "label");
+    print(again.describe().equals(data.describe()), Arrays.equals(again.y, data.y), again.x.equals(data.x));
+    new Dataset(new double[][] {{1, 2}, {3, 4.5}}, new double[] {0.1, 1e20}).save(file.toString());
+    print(readFile(file.toString()));
+    deleteFile(file.toString());
+
+    double[] y = {0, 0, 1, 1, 2, 2}, predicted = {0, 1, 1, 1, 2, 0};
+    print(Metrics.report(y, predicted));
+    print(Metrics.report(y, predicted, new String[] {"cat", "dog", "elephant"}));
+
+    var small = Dataset.load("tests/data/ml/small.csv", target = "kind");
+    var tree = new DecisionTree(maxDepth = 4);
+    tree.fit(small);
+    print(tree.report(small));
+    var numbers = Dataset.load("tests/data/ml/small.csv", target = "value").fillMissing();
+    var line = new LinearRegression();
+    line.fit(numbers);
+    print(line.report(numbers));
+    print(numbers.describe());
+}

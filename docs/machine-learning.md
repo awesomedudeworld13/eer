@@ -46,6 +46,20 @@ print(forest.predictNames(flowers));
 
 `int`s with gaps, such as prices, are refused with an explanation, because they are hardly ever classes. `LinearRegression` and `Lasso` know no classes, so there `int`s are ordinary numbers.
 
+## Look at the data, and at the result
+
+```java
+print(data.describe());                            // missing, smallest, middle, average and largest values
+print(data["a"], data["a"].max());                 // one column
+for (Row row : data) if (row["a"] > 2) print(row["a"], row["b"]);
+
+var parts = data.split(0.8);
+var model = new RandomForest();
+model.fit(parts.train);
+print(model.report(parts.test));                   // precision, recall and F1 of every class
+data.save("copy.csv", target = "kind");            // for a spreadsheet, or for load()
+```
+
 ## Shape the data with lambdas
 
 ```java

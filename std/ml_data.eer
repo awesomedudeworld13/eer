@@ -495,7 +495,7 @@
 
 /// Features and target of a learning problem. If classNames is set, the target holds class indexes,
 /// otherwise numbers to predict. Missing features are NaN. All methods return new datasets.
-@Package("eer.ml") class Dataset {
+@Package("eer.ml") class Dataset implements Iterable<Row> {
     final Matrix x;
     final double[] y;
     final String[] featureNames;
@@ -632,6 +632,85 @@
 
     double[] column(String name) {
         return x.column(find(featureNames, name));
+    }
+    double[] operator[](String name) { return column(name); }
+
+    /// `for (Row row : data)`
+    Iterator<Row> iterator() {
+        int next = 0;
+        return new Iterator<Row>() {
+            boolean hasNext() { return next < rows(); }
+            Row next() {
+                if (next >= rows()) throw new NoSuchElementException();
+                return row(next++);
+            }
+        };
+    }
+
+    /// Every feature in a line of a table: how many values are missing, and the smallest, middle, average
+    /// and largest value. Of texts, how many different ones there are, and the most common one.
+    String describe() {
+        var lines = new ArrayList<List<String>>();
+        lines.add(List.of("", "missing", "min", "median", "mean", "max"));
+        for (int c = 0; c < features(); c++) lines.add(lineOf(featureNames[c], x.column(c), categories[c]));
+        if (!y.all(v -> Double.isNaN(v))) lines.add(lineOf("-> target", y, classNames));
+        return rows() + " rows\n" + table(lines);
+    }
+
+    private static List<String> lineOf(String name, double[] values, String[] texts) {
+        double[] there = values.filter(v -> !Double.isNaN(v));
+        String missing = String.valueOf(values.length - there.length);
+        if (there.length == 0) return List.of(name, missing, "", "", "", "");
+        if (texts != null) {
+            int common = mostCommon(there);
+            return List.of(name, missing, distinct(there).length + " texts, mostly " + texts[common] + " (" + Globals.count(there, (double) common) + ")");
+        }
+        Arrays.sort(there);
+        double median = (there[(there.length - 1) / 2] + there[there.length / 2]) / 2;
+        return List.of(name, missing, shortText(there[0]), shortText(median), shortText(Globals.mean(there)), shortText(there[there.length - 1]));
+    }
+    private static String shortText(double value) { return Math.abs(value) < 1e9 ? numberText(Globals.round(value, 4)) : String.valueOf(value); }
+
+    /// Lines of cells as text, with the first column to the left and the others to the right. A cell at
+    /// the end of a shorter line may be as long as it likes.
+    static String table(List<List<String>> lines) {
+        int[] width = new int[lines[0].size()];
+        for (var line : lines) {
+            for (int c = 0; c < line.size(); c++) {
+                if (line.size() == width.length || c < line.size() - 1) width[c] = Math.max(width[c], line[c].length());
+            }
+        }
+        var text = new StringBuilder();
+        for (var line : lines) {
+            if (text.length() > 0) text.append("\n");
+            for (int c = 0; c < line.size(); c++) {
+                String space = " ".repeat(Math.max(0, width[c] - line[c].length()));
+                boolean isLong = line.size() < width.length && c == line.size() - 1;
+                text.append("  ").append(c == 0 ? line[c] + space : isLong ? line[c] : space + line[c]);
+            }
+        }
+        return text.toString();
+    }
+
+    /// Writes a CSV file that load() can read. The target comes last, unless it is missing everywhere.
+    void save(String path, String target = "target") {
+        boolean hasTarget = !y.all(v -> Double.isNaN(v));
+        var text = new StringBuilder();
+        for (int c = 0; c < features(); c++) text.append(c > 0 ? "," : "").append(cell(featureNames[c]));
+        if (hasTarget) text.append(",").append(cell(target));
+        for (int r = 0; r < rows(); r++) {
+            text.append("\n");
+            for (int c = 0; c < features(); c++) text.append(c > 0 ? "," : "").append(cell(x.get(r, c), categories[c]));
+            if (hasTarget) text.append(",").append(cell(y[r], classNames));
+        }
+        Files.writeString(path, text.append("\n"));
+    }
+    private static String cell(double value, String[] texts) {
+        return Double.isNaN(value) ? "" : texts != null ? cell(texts[(int) value]) : numberText(value);
+    }
+    private static String cell(String text) {
+        boolean isPlain = !text.isEmpty() && text.equals(text.strip()) && text.count(c -> c == ',' || c == '"' || c == '\n' || c == '\r') == 0;
+        return isPlain ? text : "\"" + text.replace("\"", "\"\"") + "\"";
     }
 
     // ----- new datasets -----
@@ -879,7 +958,7 @@
     }
 
     private static String numberText(double value) {
-        return value == Math.rint(value) ? String.valueOf((long) value) : String.valueOf(value);
+        return value == Math.rint(value) && Math.abs(value) < 1e15 ? String.valueOf((long) value) : String.valueOf(value);
     }
 
     static String[] numbered(String prefix, int count) {
@@ -1499,6 +1578,26 @@
         Matrix counts = new Matrix(classes, classes);
         for (int i = 0; i < y.length; i++) counts.data[(int) y[i] * classes + (int) predicted[i]]++;
         return counts;
+    }
+
+    /// Precision, recall and F1 of every class as a table, with the number of rows that belong to it.
+    static String report(double[] y, double[] predicted, String[] names = null) {
+        checkLengths(y, predicted);
+        int classes = names != null ? names.length : (int) Math.max(largest(y), largest(predicted)) + 1;
+        var lines = new ArrayList<List<String>>();
+        lines.add(List.of("", "precision", "recall", "f1", "rows"));
+        for (int c = 0; c < classes; c++) {
+            int right = 0, found = 0, rows = 0;
+            for (int i = 0; i < y.length; i++) {
+                if (y[i] == c) rows++;
+                if (predicted[i] == c) found++;
+                if (y[i] == c && predicted[i] == c) right++;
+            }
+            double p = found == 0 ? 0 : (double) right / found, r = rows == 0 ? 0 : (double) right / rows;
+            double f1 = p + r == 0 ? 0 : 2 * p * r / (p + r);
+            lines.add(List.of(names != null ? names[c] : String.valueOf(c), "%.3f".formatted(p), "%.3f".formatted(r), "%.3f".formatted(f1), String.valueOf(rows)));
+        }
+        return Dataset.table(lines) + "\n  accuracy " + "%.3f".formatted(accuracy(y, predicted));
     }
 
     /// Of the rows predicted as the class, the share that belongs to it.

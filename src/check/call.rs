@@ -1708,7 +1708,7 @@ impl<'a> Checker<'a> {
             let methods = self.members(s).methods.clone();
             for m in methods {
                 let ast = &self.template(m).ast;
-                if ast.kind == FuncKind::Normal {
+                if ast.kind == FuncKind::Normal && !ast.name.as_str().contains('$') {
                     names.push(ast.name.as_str());
                 }
             }

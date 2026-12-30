@@ -29,7 +29,7 @@
         categories = null;
     }
 
-    /// Classes with names: `model.fit(x, {"cat", "dog", "cat"})`. See predictNames().
+    /// Classes with names: `model.fit(x, new String[] {"cat", "dog", "cat"})`. See predictNames().
     void fit(Matrix x, String[] y) { fit(new Dataset(x, y)); }
 
     /// The predicted number for every row.
@@ -86,6 +86,15 @@
 
     double score(Dataset data) {
         return score(featuresOf(data), targetOf(data));
+    }
+
+    /// How good the predictions are, to print: for classes a table with every class, for numbers the
+    /// usual errors.
+    String report(Dataset test) {
+        double[] y = targetOf(test), predicted = predict(test);
+        if (classes > 0) return Metrics.report(y, predicted, classNames);
+        return "  R2 %.4f, root mean squared error %.4f, mean absolute error %.4f".formatted(
+                Metrics.r2(y, predicted), Metrics.rmse(y, predicted), Metrics.mae(y, predicted));
     }
 
     /// The features in the order, and with the codes for texts, that the model was trained on.
