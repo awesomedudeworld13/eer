@@ -17,26 +17,12 @@ On Linux, with an x86-64 or ARM64 processor, or in WSL:
 curl -fsSL https://raw.githubusercontent.com/awesomedudeworld13/eer/main/install.sh | sh
 ```
 
-As long as this repository is private, GitHub asks who you are. Then use [`gh`](https://cli.github.com), logged in with `gh auth login`:
-
-```sh
-gh api repos/awesomedudeworld13/eer/contents/install.sh -H "Accept: application/vnd.github.raw" | sh
-```
-
 This puts `eer` into `~/.local/bin`. It needs clang or gcc; if there is none, the installer says how to get one.
 
 On Windows 10 or 11, in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/awesomedudeworld13/eer/main/install.ps1 | iex
-```
-
-Or, as long as this repository is private:
-
-```powershell
-winget install GitHub.cli          # then open a new terminal
-gh auth login
-gh api repos/awesomedudeworld13/eer/contents/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String | iex
 ```
 
 This puts Eer into `%LOCALAPPDATA%\Eer`, together with the C compiler that it needs ([llvm-mingw](https://github.com/mstorsjo/llvm-mingw), a download of 190 MB). Programs made with `eer build` run on any Windows 10 or 11, without Eer.
@@ -56,7 +42,7 @@ void main() {
 The [extension](editors/vscode/README.md) suggests what you can write next, underlines mistakes while you type, explains names under the mouse, finds all uses of a name (Shift+F12), changes it everywhere (F2), and has a Run button and a [debugger](docs/debugger.md): stop at any line, go on step by step, and look at all variables. Download `eer.vsix` from the [newest version](https://github.com/awesomedudeworld13/eer/releases/tag/latest), and install it with "Extensions: Install from VSIX..." in the command palette, or in a terminal:
 
 ```sh
-gh release download latest -R awesomedudeworld13/eer -p eer.vsix
+curl -fLO https://github.com/awesomedudeworld13/eer/releases/download/latest/eer.vsix
 code --install-extension eer.vsix
 ```
 
