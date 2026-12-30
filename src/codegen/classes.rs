@@ -94,6 +94,12 @@ impl<'a> Gen<'a> {
         all
     }
 
+    /// Whether objects of a class are small enough for the stack.
+    pub(super) fn is_small(&self, c: ClassId) -> bool {
+        let sizes = self.members(c).into_iter().map(|m| self.layout(self.member_type(m).1).0);
+        sizes.sum::<u32>() <= 128
+    }
+
     /// Classes with a struct: those with objects, and their parents.
     fn classes_with_structs(&self) -> Vec<ClassId> {
         let mut all: Vec<ClassId> = Vec::new();

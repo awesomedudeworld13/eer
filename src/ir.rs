@@ -252,7 +252,7 @@ pub struct New {
     pub after: Option<FuncId>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Callee {
     Func(FuncId),
     /// Calls the version of the method that belongs to the class of the first argument.

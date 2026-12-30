@@ -1279,7 +1279,13 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.new_struct(new, class.ty, vals);
         }
         let (s, d) = (self.g.struct_name(new.class), self.g.descriptor(class.ty));
-        let t = self.store(&format!("eer_new(&{d}, sizeof(struct {s}))"), class.ty);
+        let t = if self.g.on_stack.contains(&std::ptr::from_ref(new)) && self.g.is_small(new.class) {
+            let object = self.new_temp();
+            self.emit(format!("struct {s} {object} = {{&{d}}};"));
+            self.store(&format!("&{object}"), class.ty)
+        } else {
+            self.store(&format!("eer_new(&{d}, sizeof(struct {s}))"), class.ty)
+        };
         for ((class, field, _), v) in new.presets.iter().zip(&vals) {
             let field = self.g.member(&t.c, Member::Field(*class, *field));
             self.emit(format!("{field} = {};", v.c));

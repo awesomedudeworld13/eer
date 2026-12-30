@@ -1,0 +1,171 @@
+// Objects that nobody keeps are on the stack. These here look like that, but some of them live on.
+
+record Point(int x, int y) {
+    Point plus(Point o) { return new Point(x + o.x, y + o.y); }
+    Point self() { return this; }
+    int dot(Point o) { return x * o.x + y * o.y; }
+}
+
+class Node {
+    int value;
+    Node next;
+    Node(int value) { this.value = value; }
+    void link(Node next) { this.next = next; }
+    int length() { int n = 0; for (Node at = this; at != null; at = at.next) n++; return n; }
+}
+
+List<Object> kept = new ArrayList<>();
+
+class Registered {
+    int id;
+    Registered(int id) { this.id = id; kept.add(this); }
+}
+
+class Child extends Registered {
+    Child(int id) { super(id * 10); }
+}
+
+abstract class Shape {
+    int size;
+    abstract int look(Point p);
+}
+class Forgetful extends Shape { int look(Point p) { return p.x; } }
+class Collector extends Shape {
+    Point last;
+    int look(Point p) { last = p; return p.y; }
+}
+
+struct Holder { Point p; }
+
+class Text {
+    string s = "";
+    int[] numbers = {1, 2, 3};
+}
+
+Point stored;
+Point pass(Point p) { return p; }
+void keepLater(Point p, int depth) { if (depth == 0) stored = p; else keepLater(p, depth - 1); }
+int onlyLook(Point p, int depth) { return depth == 0 ? p.x : onlyLook(p, depth - 1) + 1; }
+void replace(Point& p) { p = new Point(p.x * 2, p.y * 2); }
+void trouble(Node a, Node b) { a.next = b; }
+int[] numbersOf(Text t) { return t.numbers; }
+
+/** Overwrites what may be left on the stack, and makes the collector run now and then. */
+void disturb() {
+    long[] some = new long[200];
+    for (int i = 0; i < some.length; i++) some[i] = i * 7919;
+    Point a = new Point(-1, -2), b = new Point(-3, -4);
+    if (a.dot(b) + some[3] < 0) print("never");
+}
+
+int count(() -> int f) { return f() + f(); }
+() -> int remembered;
+int remember(() -> int f) { remembered = f; return f(); }
+
+int deep(int n) {
+    Point p = new Point(n, n + 1);
+    if (n == 0) return p.y;
+    int rest = deep(n - 1);
+    return rest + p.y - p.x;
+}
+
+void main() {
+    // From one round of a loop to the next.
+    Point before = null;
+    int sum = 0;
+    for (int i = 0; i < 5; i++) {
+        Point p = new Point(i, 10 * i);
+        disturb();
+        if (before != null) sum += before.x * p.y;
+        before = p;
+    }
+    print(sum, before);
+
+    Point[] all = new Point[3];
+    for (int i = 0; i < 3; i++) { Point p = new Point(i, i); all[i] = pass(p); }
+    disturb();
+    print(all);
+
+    for (int i = 0; i < 3; i++) { Point p = new Point(i, i + 5); keepLater(p, 3); disturb(); }
+    print(stored, onlyLook(new Point(4, 0), 6));
+
+    // Constructors that give their object away.
+    for (int i = 0; i < 3; i++) { new Registered(i); Child c = new Child(i); disturb(); if (c.id != i * 10) print("wrong"); }
+    for (Object o : kept) printf("%d ", ((Registered) o).id);
+    print();
+
+    // One of the versions of a method keeps its argument.
+    Shape[] shapes = {new Forgetful(), new Collector()};
+    int looked = 0;
+    for (int i = 0; i < 4; i++) { Point p = new Point(i, 100 * i); looked += shapes[i % 2].look(p); disturb(); }
+    print(looked, ((Collector) shapes[1]).last);
+
+    // Links between objects.
+    Node list = null;
+    for (int i = 0; i < 4; i++) { Node n = new Node(i); n.link(list); list = n; disturb(); }
+    print(list.length(), list.next.next.value);
+    Node first = new Node(1);
+    for (int i = 0; i < 2; i++) { Node other = new Node(i + 7); trouble(first, other); }
+    disturb();
+    print(first.next.value);
+
+    // Conditions, and variables that change.
+    for (int i = 0; i < 3; i++) {
+        Point p = i % 2 == 0 ? new Point(i, 1) : new Point(1, i);
+        Point q = new Point(5, 5);
+        if (i == 1) q = new Point(6, 6);
+        disturb();
+        printf("%s%s%d ", p, q, (i > 0 ? new Point(i, i) : p).dot(i > 1 ? new Point(2, 2) : q));
+    }
+    print();
+
+    // References to variables, structs, and parts of objects.
+    Point r = new Point(1, 2);
+    replace(r);
+    replace(r);
+    disturb();
+    Holder[] holders = new Holder[2];
+    for (int i = 0; i < 2; i++) { Point p = new Point(i, 3); Holder h = new Holder(); h.p = p; holders[i] = h; disturb(); }
+    print(r, holders[0].p, holders[1].p);
+    int[] kepts = null;
+    string text = "";
+    for (int i = 0; i < 3; i++) { Text t = new Text(); t.s += "ab"; t.s += i; t.numbers[1] = i; kepts = numbersOf(t); text = t.s; disturb(); }
+    print(kepts, text);
+
+    // Lambdas and what they hold.
+    int total = 0;
+    for (int i = 0; i < 3; i++) { Point p = new Point(i, 2); total += count(() -> p.x + p.y); remember(() -> p.x * 50); disturb(); }
+    print(total, remembered());
+
+    print(deep(1000), new Point(1, 2).plus(new Point(3, 4)).self(), new Point(1, 2).equals(new Point(1, 2)));
+
+    // What an object on the stack refers to must stay.
+    long check = 0;
+    for (int i = 0; i < 200_000; i++) {
+        Node head = new Node(i);
+        Node tail = new Node(i + 1);
+        head.next = tail;
+        String s = "n" + i;
+        Pair<String, int[]> pair = new Pair<>(s, new int[] {i, i});
+        if (i % 20_000 == 0) collectGarbage();
+        check += head.next.value + pair.first().length() + pair.second()[1];
+    }
+    print(check);
+    exceptions();
+}
+
+// Going back to a `try` must not bring back old values.
+void exceptions() {
+    Point caught = null;
+    for (int i = 0; i < 3; i++) {
+        Point p = new Point(i, i);
+        try {
+            p = new Point(p.x + 10, p.y);
+            if (i == 1) throw new IllegalStateException("one");
+        } catch (e) { p = p.plus(new Point(100, 0)); } finally { caught = p; }
+        disturb();
+        printf("%s ", caught);
+    }
+    print();
+}
+record Pair<A, B>(A first, B second) {}

@@ -2,6 +2,7 @@
 
 mod classes;
 pub mod debug;
+mod escape;
 mod fast_loops;
 mod func;
 mod inits;
@@ -20,7 +21,7 @@ use inits::Inits;
 use live::Live;
 use parts::{Function, Parts};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -29,6 +30,8 @@ pub(crate) struct Gen<'a> {
     pub sources: &'a SourceMap,
     pub live: Live,
     pub inits: Inits,
+    /// Objects that can be on the stack.
+    pub on_stack: HashSet<*const ir::New>,
     /// The class of each lambda, by its function.
     pub lambda_classes: HashMap<FuncId, ClassId>,
     /// Objects of lambdas that hold no variables.
@@ -64,6 +67,8 @@ pub fn generate(program: &Program, sources: &SourceMap, debug: bool) -> String {
     let live = Live::find(program);
     let mut g = Gen {
         inits: Inits::new(program, &live),
+        // The debugger may show objects for longer than the program needs them.
+        on_stack: if debug { HashSet::new() } else { escape::find(program, &live) },
         program,
         sources,
         live,
