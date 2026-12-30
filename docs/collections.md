@@ -77,6 +77,19 @@ void main() {
 }
 ```
 
+## Streams
+
+Streams work as in Java. If the compiler sees the whole chain and its lambdas, it turns the chain into one loop, so it costs no more than a loop written by hand:
+
+```java
+void main() {
+    int[] numbers = {1, 2, 3, 4};
+    print(Arrays.stream(numbers).filter(x -> x % 2 == 0).map(x -> x * 3).sum());    // 18
+}
+```
+
+This works for arrays, collections, `range` and `of`, with `filter`, the kinds of `map`, `peek`, `takeWhile` and `boxed`, up to `sum`, `count`, `average`, `min()`, `max()`, `reduce`, `forEach`, `anyMatch` and its like, `findFirst`, `toList` and `toArray()`. Other steps, such as `sorted()`, run as before, and what follows them becomes a loop. A stream in a variable and a parallel one are left as they are.
+
 ## Lists that never change
 
 As in Java, `List.of(...)`, `Set.of(...)`, `Map.of(...)` and the `toList()` of a stream never change. A program that ends because it tried says what to do:

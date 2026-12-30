@@ -508,6 +508,17 @@
         }
         return count == items.length ? items : Arrays.copyOf(items, count);
     }
+
+    // For chains that the compiler turns into a loop.
+    static IntTotals ints() { return new IntTotals(); }
+    static LongTotals longs() { return new LongTotals(); }
+    static DoubleTotals doubles() { return new DoubleTotals(); }
+    static <T> Gathered<T> gather(int size) { return new Gathered<T>(size); }
+    static OptionalInt maybeInt(boolean isFound, int x) { return isFound ? OptionalInt.of(x) : OptionalInt.empty(); }
+    static OptionalLong maybeLong(boolean isFound, long x) { return isFound ? OptionalLong.of(x) : OptionalLong.empty(); }
+    static OptionalDouble maybeDouble(boolean isFound, double x) { return isFound ? OptionalDouble.of(x) : OptionalDouble.empty(); }
+    static <T> Optional<T> maybe(boolean isFound, T x) { return isFound ? Optional.of(x) : Optional.empty(); }
+
     static long positive(long count) {
         if (count < 0) throw new IllegalArgumentException(String.valueOf(count));
         return count;
@@ -521,6 +532,76 @@
         else while (from.next()) count++;
         return count;
     }
+}
+
+// ----- for chains that the compiler turns into a loop -----
+
+// What such a loop keeps in mind. The C compiler leaves out everything that the result does not need.
+@Package("java.util.stream") struct IntTotals {
+    private long count = 0;
+    private long sum;
+    private int least = Integer.MAX_VALUE, most = Integer.MIN_VALUE;
+
+    @Inline void add(int x) {
+        count++;
+        sum += x;
+        least = Math.min(least, x);
+        most = Math.max(most, x);
+    }
+    @Inline int sum() { return (int) sum; }
+    @Inline OptionalDouble average() { return count == 0 ? OptionalDouble.empty() : OptionalDouble.of((double) sum / count); }
+    @Inline OptionalInt min() { return count == 0 ? OptionalInt.empty() : OptionalInt.of(least); }
+    @Inline OptionalInt max() { return count == 0 ? OptionalInt.empty() : OptionalInt.of(most); }
+}
+@Package("java.util.stream") struct LongTotals {
+    private long count = 0;
+    private long sum;
+    private long least = Long.MAX_VALUE, most = Long.MIN_VALUE;
+
+    @Inline void add(long x) {
+        count++;
+        sum += x;
+        least = Math.min(least, x);
+        most = Math.max(most, x);
+    }
+    @Inline long sum() { return sum; }
+    @Inline OptionalDouble average() { return count == 0 ? OptionalDouble.empty() : OptionalDouble.of((double) sum / count); }
+    @Inline OptionalLong min() { return count == 0 ? OptionalLong.empty() : OptionalLong.of(least); }
+    @Inline OptionalLong max() { return count == 0 ? OptionalLong.empty() : OptionalLong.of(most); }
+}
+@Package("java.util.stream") struct DoubleTotals {
+    private long count = 0;
+    private double sum, lost, simpleSum;
+    private double least = Double.POSITIVE_INFINITY, most = Double.NEGATIVE_INFINITY;
+
+    @Inline void add(double x) {
+        count++;
+        simpleSum += x;
+        double y = x - lost, larger = sum + y;
+        lost = (larger - sum) - y;
+        sum = larger;
+        least = Math.min(least, x);
+        most = Math.max(most, x);
+    }
+    @Inline double sum() {
+        double exact = sum - lost;
+        return Double.isNaN(exact) && Double.isInfinite(simpleSum) ? simpleSum : exact;
+    }
+    @Inline OptionalDouble average() { return count == 0 ? OptionalDouble.empty() : OptionalDouble.of(sum() / count); }
+    @Inline OptionalDouble min() { return count == 0 ? OptionalDouble.empty() : OptionalDouble.of(least); }
+    @Inline OptionalDouble max() { return count == 0 ? OptionalDouble.empty() : OptionalDouble.of(most); }
+}
+@Package("java.util.stream") final class Gathered<T> {
+    private T[] items;
+    private int count;
+    Gathered(int size) { items = new T[size]; }
+
+    @Inline void add(T x) {
+        if (count == items.length) items = Arrays.copyOf(items, Arrays.larger(count, count + 1));
+        items[count++] = x;
+    }
+    T[] toArray() { return count == items.length ? items : Arrays.copyOf(items, count); }
+    List<T> toList() { return ArrayList.fixed(toArray(), true); }
 }
 
 /// What all kinds of streams have in common.

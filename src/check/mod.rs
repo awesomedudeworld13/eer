@@ -12,6 +12,7 @@ mod construct;
 mod convert;
 mod exceptions;
 mod expr;
+mod fused;
 mod infer;
 mod json;
 mod lambda;

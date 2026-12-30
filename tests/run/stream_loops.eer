@@ -1,0 +1,5 @@
+// A class with its own stream(), and values that need care when a chain becomes a loop.
+class Mine extends ArrayList<int> { Stream<int> stream() { return Stream.of(7, 8); } }
+void main() { List<int> a = new Mine(); a.add(1); print(a.stream().map(x -> x + 1).toList());
+  var s = List.of("a", "bc").stream().map(x -> { string t = x; t += "!"; return t; }).filter(t -> t.length() > 2).toList(); print(s);
+  print(List.of(3, 4).stream().map(x -> new bigint(x) << 70).toList(), Stream.of(1, 2).map(x -> { if (x > 1) return "big"; return "small"; }).toList()); }

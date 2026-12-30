@@ -686,7 +686,7 @@ impl<'a> Checker<'a> {
         values.extend(self.with_defaults(m.id, &m.type_args, m.values));
         let call = Expr::new(ExprKind::Call(callee, values), ret, span);
         if before.is_empty() {
-            return call;
+            return self.fuse(call);
         }
         Expr::new(ExprKind::Block(before, Box::new(call)), ret, span)
     }
