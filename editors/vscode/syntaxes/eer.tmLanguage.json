@@ -202,7 +202,7 @@
         },
         {
           "name": "storage.modifier.eer",
-          "match": "\\b(public|private|protected|static|final|abstract|native|synchronized|transient|volatile|const|throws|extends|implements|permits(?=\\s+\\p{Lu})|sealed(?=\\s+(abstract|interface|class|public|static))|non-sealed)\\b"
+          "match": "\\b(public|private|protected|static|final|abstract|native|synchronized|transient|volatile|const|throws|extends|implements|permits(?=\\s+\\p{Lu})|sealed(?=\\s+(abstract|interface|class|public|static))|non-sealed|memo(?=\\s*\\([^;{]*\\)\\s*->\\s*[\\w<>\\[\\]?, .]+\\s+\\w+\\s*=))\\b"
         },
         {
           "name": "storage.type.primitive.eer",

@@ -1,0 +1,32 @@
+error: a function with `memo` has to give a value, which is what it remembers
+ --> tests/errors/memo.eer:2:28
+  |
+2 |     memo (int) -> void a = n -> print(n);
+  |                            ^^^^^^^^^^^^^
+
+error: a function with `memo` needs a parameter
+ --> tests/errors/memo.eer:3:24
+  |
+3 |     memo () -> int b = () -> 3;
+  |                        ^^^^^^^
+
+error: a function with `memo` has at most four parameters
+ --> tests/errors/memo.eer:4:47
+  |
+4 |     memo (int, int, int, int, int) -> int c = (p, q, r, s, t) -> p;
+  |                                               ^^^^^^^^^^^^^^^^^^^^
+
+error: cannot use `(int, int) -> int` as `(int) -> int`
+ --> tests/errors/memo.eer:5:27
+  |
+5 |     memo (int) -> int d = (p, q) -> p;
+  |                           ^^^^^^^^^^^ expected `(int) -> int`, found `(int, int) -> int`
+
+error: cannot use `String` as `int`
+ --> tests/errors/memo.eer:6:32
+  |
+6 |     memo (int) -> int e = n -> "a";
+  |                                ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+5 errors

@@ -567,6 +567,7 @@ impl Parser {
             }
         }
 
+        let is_memo = self.eat_memo()?;
         let is_var = self.at_auto();
         let mut ty = if is_var {
             self.bump();
@@ -617,6 +618,9 @@ impl Parser {
         }
         let (name, name_span) = self.expect_name("a name")?;
         if self.at(P::LParen) {
+            if is_memo {
+                return self.fail(Diagnostic::error(name_span, "`memo` belongs before a variable with a lambda, not a function"));
+            }
             if ty.is_none() {
                 let d = Diagnostic::error(name_span, "`var` cannot be a return type")
                     .help("write the type that the function returns, or `void`");
@@ -630,6 +634,7 @@ impl Parser {
         loop {
             let ty = self.dims_after_name(ty.clone())?;
             let init = if self.eat(P::Eq) { Some(self.initializer()?) } else { None };
+            let init = self.remembered(is_memo, init, name_span)?;
             fields.push(Rc::new(FieldDecl { name, name_span, ty, init, mods: mods.clone() }));
             if !self.eat(P::Comma) {
                 break;
@@ -1582,10 +1587,48 @@ impl Parser {
         if self.at_auto() {
             return true;
         }
-        self.looks_like(|p| {
-            p.ty()?;
-            Ok(matches!(p.tok(), Tok::Ident(_)) || p.at_reference())
-        })
+        self.at_memo()
+            || self.looks_like(|p| {
+                p.ty()?;
+                Ok(matches!(p.tok(), Tok::Ident(_)) || p.at_reference())
+            })
+    }
+
+    /// `memo (int, int) -> long ways = ...;`: a function that remembers its results.
+    fn at_memo(&mut self) -> bool {
+        self.at_name("memo")
+            && self.looks_like(|p| {
+                p.bump();
+                p.ty()?;
+                Ok(matches!(p.tok(), Tok::Ident(_)))
+            })
+    }
+
+    /// The type and the names after `memo`.
+    fn eat_memo(&mut self) -> PResult<bool> {
+        if !self.at_memo() {
+            return Ok(false);
+        }
+        self.bump();
+        if !self.at(P::LParen) {
+            let d = Diagnostic::error(self.span(), "`memo` belongs before the type of a lambda");
+            return self.fail(d.help("for example `memo (int) -> long fib = n -> n < 2 ? n : fib(n - 1) + fib(n - 2);`"));
+        }
+        Ok(true)
+    }
+
+    /// The value of a variable that starts with `memo`.
+    fn remembered(&mut self, is_memo: bool, init: Option<Expr>, name: Span) -> PResult<Option<Expr>> {
+        if !is_memo {
+            return Ok(init);
+        }
+        let Some(init) = init else {
+            return self.fail(Diagnostic::error(name, "a variable with `memo` needs its lambda right away"));
+        };
+        let span = init.span;
+        let callee = Box::new(Expr { kind: ExprKind::Name(Sym::new("$memo")), span });
+        let args = vec![Arg { name: None, value: init }];
+        Ok(Some(self.make(ExprKind::Call { callee, type_args: Vec::new(), args }, span)))
     }
 
     /// `int square(int x) {`
@@ -1648,6 +1691,7 @@ impl Parser {
 
     fn local_var(&mut self) -> PResult<VarDecl> {
         let mods = self.modifiers()?;
+        let is_memo = self.eat_memo()?;
         let ty = if self.at_auto() {
             self.bump();
             None
@@ -1668,6 +1712,7 @@ impl Parser {
             let (name, span) = self.expect_name("a variable name")?;
             let ty = self.dims_after_name(ty.clone())?;
             let init = if self.eat(P::Eq) { Some(self.initializer()?) } else { None };
+            let init = self.remembered(is_memo, init, span)?;
             vars.push(Declarator { name, span, ty, init, by_ref });
             if !self.eat(P::Comma) {
                 break;

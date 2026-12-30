@@ -1,0 +1,5 @@
+memo int f(int x) { return x; }
+void main() {
+    memo int x = 3;
+    memo (int) -> int a;
+}

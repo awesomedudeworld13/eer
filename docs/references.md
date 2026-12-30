@@ -124,3 +124,29 @@ void main() {
 The cases are tried from top to bottom, and the function for all other values comes right after them. The other parameters have the same types and names everywhere. It is still one function, as if it began with `if (r == 0) { ... }`, and just as fast.
 
 The values can be numbers, texts, characters, `true`, `false` and `null`. Methods can have cases, too; constructors cannot.
+
+## Lambdas that remember
+
+With `memo` in front, a lambda works out the result for the same values only once. That turns plain recursion into dynamic programming:
+
+```java
+void main() {
+    memo (int) -> long fib = n -> n < 2 ? n : fib(n - 1) + fib(n - 2);
+    print(fib(90));                                       // 2880067194370816120
+
+    int[] weight = [3, 4, 5, 9, 4], value = [3, 4, 4, 10, 4];
+    memo (int, int) -> int best = (i, room) -> {
+        if (i == weight.length) return 0;
+        int skip = best(i + 1, room);
+        return weight[i] > room ? skip : max(skip, value[i] + best(i + 1, room - weight[i]));
+    };
+    print(best(0, 11));                                   // 11
+}
+```
+
+It works for variables in functions, in classes and in files, with one to four parameters of any type. One to three `int` parameters lead straight to a place in a table, which grows as needed and has no fixed size. Everything else goes into a map, which is slower: use `int` where you can.
+
+- The result may only depend on the parameters, and on variables that no longer change. A `memo` inside a loop or a function starts empty each time.
+- Lists, records and texts are compared by what is in them, but arrays are not. Don't change a list after passing it.
+- The results stay in memory as long as the lambda does.
+- Only one thread at a time may use it.

@@ -1,0 +1,144 @@
+// `memo (int, int) -> long ways = (r, c) -> ...;` remembers what a lambda gave before.
+// Small whole numbers lead straight to a place in a table, which grows as needed. Everything else
+// goes into a map.
+
+/// The results of a function of one `int`.
+final class MemoRow<R> {
+    private final (int) -> R work;
+    private R[] values = new R[16];
+    private boolean[] known = new boolean[16];
+    private long stored;
+    private HashMap<int, R> far;
+
+    MemoRow((int) -> R work) { this.work = work; }
+
+    @Inline R get(int a) {
+        if (a >= 0 && a < known.length && known[a]) return values[a];
+        return make(a);
+    }
+
+    private R make(int a) {
+        if (far != null && far.containsKey(a)) return far.get(a);
+        R value = work(a);
+        if (a >= 0 && (a < known.length || grow(a))) {
+            values[a] = value;
+            known[a] = true;
+            stored++;
+        } else {
+            if (far == null) far = new HashMap<int, R>();
+            far.put(a, value);
+        }
+        return value;
+    }
+
+    private boolean grow(int a) {
+        long size = Math.max(a + 1L, known.length * 2L);
+        if (size > MemoTable.limit(stored)) return false;
+        values = Arrays.copyOf(values, (int) size);
+        known = Arrays.copyOf(known, (int) size);
+        return true;
+    }
+}
+
+/// The results of a function of two.
+final class MemoTable<R> {
+    private final (int, int) -> R work;
+    private R[][] rows = new R[16][];
+    private boolean[][] known = new boolean[16][];
+    private long cells, stored;
+    private HashMap<long, R> far;
+
+    MemoTable((int, int) -> R work) { this.work = work; }
+
+    /// Tables with many empty places would only waste memory.
+    static long limit(long stored) { return Math.min(Integer.MAX_VALUE - 8, Math.max(1L << 20, stored * 32)); }
+
+    R get(int a, int b) {
+        if (a >= 0 && a < known.length) {
+            boolean[] row = known[a];
+            if (row != null && b >= 0 && b < row.length && row[b]) return rows[a][b];
+        }
+        return make(a, b);
+    }
+
+    private R make(int a, int b) {
+        long key = (long) a << 32 | b & 0xFFFFFFFFL;
+        if (far != null && far.containsKey(key)) return far.get(key);
+        R value = work(a, b);
+        if (a >= 0 && b >= 0 && fits(a, b)) {
+            rows[a][b] = value;
+            known[a][b] = true;
+            stored++;
+        } else {
+            if (far == null) far = new HashMap<long, R>();
+            far.put(key, value);
+        }
+        return value;
+    }
+
+    private boolean fits(int a, int b) {
+        if (a >= known.length) {
+            long size = Math.max(a + 1L, known.length * 2L);
+            if (size > limit(stored)) return false;
+            rows = Arrays.copyOf(rows, (int) size);
+            known = Arrays.copyOf(known, (int) size);
+        }
+        int old = known[a] == null ? 0 : known[a].length;
+        if (b >= old) {
+            long size = Math.max(b + 1L, old * 2L);
+            if (cells + size > limit(stored)) return false;
+            cells += size - old;
+            rows[a] = old == 0 ? new R[(int) size] : Arrays.copyOf(rows[a], (int) size);
+            known[a] = old == 0 ? new boolean[(int) size] : Arrays.copyOf(known[a], (int) size);
+        }
+        return true;
+    }
+}
+
+/// The results of a function of three: a table for each first number.
+final class MemoTables<R> {
+    private final (int, int, int) -> R work;
+    private MemoTable<R>[] tables = new MemoTable<R>[16];
+    private HashMap<int, MemoTable<R>> far;
+
+    MemoTables((int, int, int) -> R work) { this.work = work; }
+
+    R get(int a, int b, int c) {
+        if (a >= 0 && a < tables.length && tables[a] != null) return tables[a].get(b, c);
+        return table(a).get(b, c);
+    }
+
+    private MemoTable<R> table(int a) {
+        MemoTable<R> table = far == null ? null : far.get(a);
+        if (table != null) return table;
+        table = new MemoTable<R>((b, c) -> work(a, b, c));
+        if (a >= 0 && a < 1 << 20) {
+            if (a >= tables.length) tables = Arrays.copyOf(tables, Math.max(a + 1, tables.length * 2));
+            tables[a] = table;
+        } else {
+            if (far == null) far = new HashMap<int, MemoTable<R>>();
+            far.put(a, table);
+        }
+        return table;
+    }
+}
+
+record MemoPair<A, B>(A a, B b) {}
+record MemoTriple<A, B, C>(A a, B b, C c) {}
+record MemoFour<A, B, C, D>(A a, B b, C c, D d) {}
+
+/// The results of any other function.
+final class MemoMap<K, R> {
+    private final (K) -> R work;
+    private final HashMap<K, R> values = new HashMap<K, R>();
+
+    MemoMap((K) -> R work) { this.work = work; }
+
+    R get(K key) {
+        R? found = values.get(key);
+        if (found != null || values.containsKey(key)) return found;
+        R value = work(key);
+        values.put(key, value);
+        return value;
+    }
+}

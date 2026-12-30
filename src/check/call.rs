@@ -194,6 +194,9 @@ impl<'a> Checker<'a> {
             let call = Call { name, at, explicit, args, want, span };
             return self.from_json(call);
         }
+        if name.as_str() == "$memo" {
+            return self.memo(args, want, span);
+        }
         if name.as_str() == "$constant" {
             let found = self.readers("constant");
             let call = Call { name, at, explicit, args, want, span };
@@ -420,6 +423,31 @@ impl<'a> Checker<'a> {
         }
         let collection = self.files[STD].classes[&Sym::new("Collection")];
         self.types.elem(self.class(c).ty).is_some() || self.super_instance(c, collection).is_some()
+    }
+
+    /// `memo (int) -> long f = n -> ...;`
+    fn memo(&mut self, args: &[Arg], want: Option<Ty>, span: Span) -> Expr {
+        let ty = want.filter(|w| !w.is_error());
+        let Some(ty) = ty else { return Expr::error(span) };
+        let Some(f) = self.types.class_of(ty).and_then(|c| self.function_of(c)) else {
+            self.error(span, "`memo` belongs before the type of a function");
+            return Expr::error(span);
+        };
+        let problem = match f.params.len() {
+            _ if f.ret == Ty::VOID => "a function with `memo` has to give a value, which is what it remembers",
+            0 => "a function with `memo` needs a parameter",
+            1..=4 => "",
+            _ => "a function with `memo` has at most four parameters",
+        };
+        if !problem.is_empty() {
+            self.error(span, problem);
+            return Expr::error(span);
+        }
+        let is_table = f.params.len() < 4 && f.params.iter().all(|p| *p == Ty::INT);
+        let name = Sym::new(if is_table { "$memoNumbers" } else { "$memoValues" });
+        let found = self.global_functions(name);
+        let call = Call { name, at: span, explicit: &[], args, want, span };
+        self.call_method(&found, None, None, call)
     }
 
     /// True for functions and for objects with an `operator()`.

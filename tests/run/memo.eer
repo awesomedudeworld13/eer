@@ -1,0 +1,67 @@
+// `memo (int) -> long f = ...;` works out each result only once.
+int calls = 0;
+memo (int) -> long fib = n -> n < 2 ? n : fib(n - 1) + fib(n - 2);
+memo (String, String) -> int common = (a, b) -> {
+    if (a.isEmpty() || b.isEmpty()) return 0;
+    String x = a.substring(1), y = b.substring(1);
+    if (a.charAt(0) == b.charAt(0)) return 1 + common(x, y);
+    return max(common(x, b), common(a, y));
+};
+record Place(int x, int y) {}
+class Climber {
+    int[] cost = [1, 100, 1, 1, 100, 1];
+    memo (int) -> int cheapest = i -> i >= cost.length ? 0 : cost[i] + min(cheapest(i + 1), cheapest(i + 2));
+}
+
+void main() {
+    print(fib(90), common("the quick brown fox", "a quiet broken box"));
+    memo (int, int) -> long ways = (r, c) -> r == 0 || c == 0 ? 1 : ways(r - 1, c) + ways(r, c - 1);
+    print(ways(16, 16), ways(3, 4), ways(2, 0));
+
+    int[] weight = [3, 4, 5, 9, 4], value = [3, 4, 4, 10, 4];
+    memo (int, int) -> int best = (i, room) -> {
+        calls++;
+        if (i == weight.length) return 0;
+        int skip = best(i + 1, room);
+        return weight[i] > room ? skip : max(skip, value[i] + best(i + 1, room - weight[i]));
+    };
+    print(best(0, 11), best(0, 11), calls);
+
+    // Numbers far away, below zero, and with many between them.
+    memo (int) -> int steps = n -> n == 0 ? 0 : 1 + steps(n > 0 ? n / 2 : n + 1);
+    print(steps(2_000_000_000), steps(-50), steps(int.max), steps(3), steps(3_000_000));
+    memo (int, int) -> int far = (a, b) -> { calls++; return a * 2 + b; };
+    calls = 0;
+    print(far(-1, 5), far(5, -1), far(1_000_000_000, 7), far(3, 1_000_000_000), far(3, 3), far(70_000, 2));
+    print(far(-1, 5), far(5, -1), far(1_000_000_000, 7), far(3, 1_000_000_000), far(3, 3), far(70_000, 2), calls);
+    memo (int, int, int) -> int grid = (a, b, c) -> all(a, b, c) > 0 ? grid(a - 1, b, c) + grid(a, b - 1, c) + grid(a, b, c - 1) : 1;
+    print(grid(4, 4, 4), grid(-1, 2, 3), grid(2_000_000_000, 0, 1));
+
+    memo (long) -> int collatz = n -> n == 1 ? 1 : 1 + collatz(n % 2 == 0 ? n / 2 : 3 * n + 1);
+    int longest = 1;
+    for (int i = 1; i < 100_000; i++) if (collatz(i) > collatz(longest)) longest = i;
+    print(longest, collatz(longest));
+    memo (int, boolean) -> String word = (n, big) -> { calls++; return big ? "N" + n : "n" + n; };
+    calls = 0;
+    print(word(1, true), word(1, false), word(1, true), calls);
+    memo (Place) -> int paths = p -> p.x == 0 || p.y == 0 ? 1 : paths(new Place(p.x - 1, p.y)) + paths(new Place(p.x, p.y - 1));
+    print(paths(new Place(10, 10)));
+    memo (String) -> String? nothing = s -> { calls++; return null; };
+    calls = 0;
+    print(nothing("a"), nothing("a"), calls);
+    memo (int, int, int, int) -> int four = (a, b, c, d) -> a + b + c + d;
+    print(four(1, 2, 3, 4), four(1, 2, 3, 4));
+    print(new Climber().cheapest(0));
+    memo (int) -> double root = sqrt;
+    print(root(16));
+    final int limit = 5;
+    memo (int) -> int down = n -> n <= limit ? n : down(n - 1);
+    print(down(100_000));
+    int memo = 3;
+    memo = 4;
+    print(memo);
+    for (int i = 0; i < 2; i++) {
+        memo (int) -> int fresh = n -> n + i;
+        print(fresh(1));
+    }
+}
