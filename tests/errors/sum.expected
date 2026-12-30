@@ -39,7 +39,7 @@ error: `String` does not extend `Number`, which `R` requires
 note: it is required here
    --> std/globals.eer:266:16
     |
-263 |     static <T, R extends Number> R sum(Collection<T> items, (T) -> R number) { return sum(items.map(number)); }
+266 |     static <T, R extends Number> R sum(Collection<T> items, (T) -> R number) { return sum(items.map(number)); }
     |                ^
 
 5 errors
