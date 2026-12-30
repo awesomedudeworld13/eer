@@ -39,7 +39,7 @@ pub(super) struct Parts {
 impl Parts {
     /// Distributes the functions. `rest` is the code that every part has.
     pub(super) fn new(functions: &[Function], rest: &[&str], count: usize) -> Parts {
-        let large = |f: &&Function| f.exported || (!f.inline && f.code.len() > SMALL);
+        let large = |f: &&Function| f.exported || (!f.inline && size(&f.code) > SMALL);
         let mut groups: BTreeMap<&str, (usize, Vec<u32>)> = BTreeMap::new();
         for f in functions.iter().filter(large) {
             let group = groups.entry(&f.group).or_default();
@@ -87,6 +87,11 @@ impl Parts {
         }
         out
     }
+}
+
+/// How much code this is, without the notes that say where it is from.
+fn size(code: &str) -> usize {
+    code.lines().filter(|l| !l.starts_with("#line")).map(|l| l.trim_start().len()).sum()
 }
 
 /// The numbers of the functions that C code mentions.

@@ -6,13 +6,31 @@
 //! since anything else might live longer: in `last = p`, `last` could be from outside the loop.
 //! Functions that they are passed to may do more, as long as they do not keep them. The collector
 //! needs no help: it looks for references in all of the stack anyway.
+//!
+//! The same goes for an object that a function makes and returns, such as the iterator of a list.
+//! There is a second version of such a function, which gets the place for the object from the
+//! function that calls it.
 
 use super::live::{Dispatch, Live};
 use crate::check::Program;
 use crate::ir::*;
-use std::collections::{HashMap, HashSet};
+use crate::types::{ClassId, Ty};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 type Place = (FuncId, LocalId);
+
+#[derive(Default)]
+pub(super) struct OnStack {
+    /// The addresses of the expressions that make objects.
+    pub objects: HashSet<*const New>,
+    /// Calls that give the function a place for an object of this class. The key is the address
+    /// of the list of arguments.
+    pub calls: HashMap<*const Expr, ClassId>,
+    /// The functions that need a version for that.
+    pub makers: BTreeSet<FuncId>,
+    /// Which version of a virtual method runs, where the class of the object is certain.
+    pub versions: HashMap<*const Expr, FuncId>,
+}
 
 /// What happens with the value of an expression.
 #[derive(Clone, Copy)]
@@ -31,22 +49,60 @@ enum Fate {
     Lost,
 }
 
+/// A new object that an expression stands for.
+pub(super) enum Made<'a> {
+    Here(&'a New),
+    By(&'a Callee, &'a [Expr]),
+}
+
+pub(super) fn made(e: &Expr) -> Option<Made<'_>> {
+    match &e.kind {
+        ExprKind::Upcast(a) => made(a),
+        ExprKind::New(new) => Some(Made::Here(new)),
+        ExprKind::Call(callee, args) => Some(Made::By(callee, args)),
+        _ => None,
+    }
+}
+
+fn plain(e: &Expr) -> &ExprKind {
+    match &e.kind {
+        ExprKind::Upcast(a) => plain(a),
+        kind => kind,
+    }
+}
+
+/// What a function returns at each `return`. Going back to a `try` could bring back old values.
+fn results(program: &Program, f: FuncId) -> Option<Vec<Option<Made<'_>>>> {
+    let func = &program.funcs[f.0 as usize];
+    let body = func.body.as_ref().filter(|b| func.ret != Ty::VOID && !super::has_try(b))?;
+    let mut results = Vec::new();
+    walk(&body.code, &mut |n| {
+        if let Node::Stmt(Stmt { kind: StmtKind::Return(Some(e)), .. }) = n {
+            results.push(made(e));
+        }
+    });
+    Some(results)
+}
+
 struct Finder<'a> {
     program: &'a Program,
     live: &'a Live,
     versions: HashMap<FuncId, Vec<FuncId>>,
     func: FuncId,
     body: &'a Body,
+    /// The class of the objects that a function returns, if those are new and all of one class.
+    results: HashMap<FuncId, Option<ClassId>>,
+    found: OnStack,
     /// Which variables get the value of a variable.
     flows: HashMap<Place, Vec<Place>>,
     lost: HashSet<Place>,
     /// Variables whose value also goes to another one of the same function.
     copied: HashSet<Place>,
     objects: Vec<(&'a New, Fate, FuncId)>,
+    calls: Vec<(FuncId, &'a [Expr], Fate, FuncId)>,
 }
 
-/// The objects that can be on the stack, by the address of the expression that makes them.
-pub(super) fn find(program: &Program, live: &Live) -> HashSet<*const New> {
+pub(super) fn find(program: &Program, live: &Live) -> OnStack {
     let mut versions: HashMap<FuncId, Vec<FuncId>> = HashMap::new();
     for ((class, f), version) in &program.versions {
         if live.classes.binary_search(class).is_ok() {
@@ -54,44 +110,66 @@ pub(super) fn find(program: &Program, live: &Live) -> HashSet<*const New> {
         }
     }
     let empty = Body::default();
+    let bodies = || live.funcs.iter().filter_map(|id| Some((*id, program.funcs[id.0 as usize].body.as_ref()?)));
     let mut finder = Finder {
         program,
         live,
         versions,
         func: program.main,
         body: &empty,
+        results: HashMap::new(),
+        found: OnStack::default(),
         flows: HashMap::new(),
         lost: HashSet::new(),
         copied: HashSet::new(),
         objects: Vec::new(),
+        calls: Vec::new(),
     };
-    for &id in &live.funcs {
-        if let Some(body) = &program.funcs[id.0 as usize].body {
-            finder.func = id;
-            finder.body = body;
-            finder.stmts(&body.code);
-        }
+    for (_, body) in bodies() {
+        finder.find_versions(body);
+    }
+    for (id, body) in bodies() {
+        finder.func = id;
+        finder.body = body;
+        finder.stmts(&body.code);
     }
     finder.spread();
-    let mut found = HashSet::new();
-    for (object, fate, func) in &finder.objects {
-        // Going back to a `try` could bring back old values of the fields.
-        let body = program.funcs[func.0 as usize].body.as_ref().expect("it has code");
-        let mut makers = object.constructor.iter().chain(&object.after);
-        if super::has_try(body) || makers.any(|f| !finder.stays(&Callee::Func(*f), 0)) {
-            continue;
-        }
-        let stays = match fate {
+    let mut found = std::mem::take(&mut finder.found);
+    finder.found.versions = found.versions.clone();
+    let has_try: HashSet<FuncId> = bodies().filter(|(_, body)| super::has_try(body)).map(|(id, _)| id).collect();
+    // Going back to a `try` could bring back old values of the fields.
+    let stays = |fate: &Fate, func: &FuncId| {
+        !has_try.contains(func) && match fate {
             Fate::New(id) => {
                 let place = (*func, *id);
-                let local = body.local(*id);
+                let local = program.funcs[func.0 as usize].body.as_ref().expect("it has code").local(*id);
                 !local.mutated && !local.hoisted && !finder.lost.contains(&place) && !finder.copied.contains(&place)
             }
             Fate::Passed(callee, i) => finder.stays(callee, *i),
             _ => false,
-        };
-        if stays {
-            found.insert(*object as *const New);
+        }
+    };
+    for (object, fate, func) in &finder.objects {
+        if stays(fate, func) && finder.is_only_made(object) {
+            found.objects.insert(*object);
+        }
+    }
+    let mut makers = HashMap::new();
+    for (callee, args, fate, func) in &finder.calls {
+        if stays(fate, func) && finder.is_maker(*callee, &mut makers) {
+            found.calls.insert(args.as_ptr(), finder.results[callee].expect("it returns an object"));
+            found.makers.insert(*callee);
+        }
+    }
+    let mut todo: Vec<FuncId> = found.makers.iter().copied().collect();
+    while let Some(f) = todo.pop() {
+        for made in results(program, f).into_iter().flatten() {
+            if let Some(Made::By(callee, args)) = made {
+                let next = finder.target(callee, args).expect("it is known");
+                if found.makers.insert(next) {
+                    todo.push(next);
+                }
+            }
         }
     }
     found
@@ -113,6 +191,102 @@ impl<'a> Finder<'a> {
                     todo.push(*from);
                 }
             }
+        }
+    }
+
+    /// Whether the constructor does not give the object away.
+    fn is_only_made(&self, object: &New) -> bool {
+        object.constructor.iter().chain(&object.after).all(|f| self.stays(&Callee::Func(*f), 0))
+    }
+
+    /// Whether a function returns nothing but new objects that it does not keep.
+    fn is_maker(&self, f: FuncId, known: &mut HashMap<FuncId, bool>) -> bool {
+        if let Some(is_maker) = known.get(&f) {
+            return *is_maker;
+        }
+        known.insert(f, false);
+        let is_maker = self.results.get(&f).is_some_and(|c| c.is_some())
+            && results(self.program, f).into_iter().flatten().all(|made| match made {
+                Some(Made::Here(new)) => self.is_only_made(new),
+                Some(Made::By(callee, args)) => self.target(callee, args).is_some_and(|f| self.is_maker(f, known)),
+                None => false,
+            });
+        known.insert(f, is_maker);
+        is_maker
+    }
+
+    /// The class of what a function returns, if that is always a new object of the same one.
+    fn result(&mut self, f: FuncId) -> Option<ClassId> {
+        if let Some(class) = self.results.get(&f) {
+            return *class;
+        }
+        // Until it is clear, and so for one that calls itself.
+        self.results.insert(f, None);
+        let classes: Option<HashSet<ClassId>> =
+            results(self.program, f)?.into_iter().map(|made| self.class_of(made?)).collect();
+        let class = classes.filter(|c| c.len() == 1).and_then(|c| c.into_iter().next());
+        self.results.insert(f, class);
+        class
+    }
+
+    fn class_of(&mut self, made: Made) -> Option<ClassId> {
+        match made {
+            Made::Here(new) => {
+                let class = &self.program.classes[new.class.0 as usize];
+                let is_plain = class.c_struct.is_none() && !self.program.types.is_struct(class.ty);
+                is_plain.then_some(new.class)
+            }
+            Made::By(callee, args) => {
+                let f = self.target(callee, args)?;
+                self.result(f)
+            }
+        }
+    }
+
+    /// Finds virtual methods of objects whose class is certain, since they are made right there.
+    fn find_versions(&mut self, body: &'a Body) {
+        let mut classes: HashMap<LocalId, ClassId> = HashMap::new();
+        walk(&body.code, &mut |n| match n {
+            Node::Stmt(Stmt { kind: StmtKind::Let(id, Some(value)), .. }) if !body.local(*id).mutated => {
+                // The value itself comes later, but does not need the class of its own variable.
+                let class = made(value).and_then(|made| {
+                    if let Made::By(Callee::Virtual(f), args) = &made {
+                        self.find_version(*f, args, &classes);
+                    }
+                    self.class_of(made)
+                });
+                classes.extend(class.map(|c| (*id, c)));
+            }
+            Node::Expr(Expr { kind: ExprKind::Call(Callee::Virtual(f), args), .. }) => {
+                self.find_version(*f, args, &classes);
+            }
+            _ => {}
+        });
+    }
+
+    fn find_version(&mut self, f: FuncId, args: &[Expr], classes: &HashMap<LocalId, ClassId>) {
+        let class = match args.first().map(|this| (plain(this), made(this))) {
+            Some((ExprKind::Local(id), _)) => classes.get(id).copied(),
+            Some((_, Some(made))) => {
+                if let Made::By(Callee::Virtual(f), args) = &made {
+                    self.find_version(*f, args, classes);
+                }
+                self.class_of(made)
+            }
+            _ => None,
+        };
+        let version = class.and_then(|c| self.program.versions.get(&(c, f)));
+        self.found.versions.extend(version.map(|v| (args.as_ptr(), *v)));
+    }
+
+    /// The only function that a call can lead to.
+    fn target(&self, callee: &Callee, args: &[Expr]) -> Option<FuncId> {
+        match callee {
+            Callee::Func(f) => Some(*f),
+            Callee::Virtual(f) => match (self.found.versions.get(&args.as_ptr()), self.live.dispatch.get(f)) {
+                (Some(f), _) | (_, Some(Dispatch::One(f))) => Some(*f),
+                _ => None,
+            },
         }
     }
 
@@ -138,6 +312,11 @@ impl<'a> Finder<'a> {
     /// Whether functions do not keep an argument. Only for the end, when all is known.
     fn stays(&self, callee: &Callee, i: usize) -> bool {
         self.targets(callee, i).is_some_and(|all| all.iter().all(|place| !self.lost.contains(place)))
+    }
+
+    fn is_of_struct(&self, f: FuncId) -> bool {
+        let func = &self.program.funcs[f.0 as usize];
+        func.has_this && self.program.types.is_ptr(func.params[0])
     }
 
     fn goes(&mut self, id: LocalId, fate: Fate) {
@@ -287,8 +466,15 @@ impl<'a> Finder<'a> {
             ExprKind::AddrOf(place) => self.address(place, inner),
             ExprKind::Text(a, callee) => self.expr(a, Fate::Passed(*callee, 0)),
             ExprKind::Call(callee, args) => {
+                let target = self.target(callee, args);
+                if let (Some(f), false) = (target, args.is_empty()) {
+                    self.calls.push((f, args, fate, self.func));
+                }
+                // Of a virtual method of a struct, it matters that it is one.
+                let version = self.found.versions.get(&args.as_ptr()).filter(|f| !self.is_of_struct(**f));
+                let callee = version.map_or(*callee, |f| Callee::Func(*f));
                 for (i, a) in args.iter().enumerate() {
-                    self.expr(a, Fate::Passed(*callee, i));
+                    self.expr(a, Fate::Passed(callee, i));
                 }
             }
             ExprKind::New(new) => {

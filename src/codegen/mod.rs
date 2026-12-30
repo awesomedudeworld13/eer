@@ -16,12 +16,13 @@ use crate::check::{Class, Program};
 use crate::ir::{self, Const, FuncId, GlobalId, Linkage};
 use crate::source::SourceMap;
 use crate::types::{ClassId, Ty, TyKind};
+use escape::OnStack;
 use func::FnGen;
 use inits::Inits;
 use live::Live;
 use parts::{Function, Parts};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -31,7 +32,7 @@ pub(crate) struct Gen<'a> {
     pub live: Live,
     pub inits: Inits,
     /// Objects that can be on the stack.
-    pub on_stack: HashSet<*const ir::New>,
+    on_stack: OnStack,
     /// The class of each lambda, by its function.
     pub lambda_classes: HashMap<FuncId, ClassId>,
     /// Objects of lambdas that hold no variables.
@@ -68,7 +69,7 @@ pub fn generate(program: &Program, sources: &SourceMap, debug: bool) -> String {
     let mut g = Gen {
         inits: Inits::new(program, &live),
         // The debugger may show objects for longer than the program needs them.
-        on_stack: if debug { HashSet::new() } else { escape::find(program, &live) },
+        on_stack: if debug { OnStack::default() } else { escape::find(program, &live) },
         program,
         sources,
         live,
@@ -96,6 +97,12 @@ pub fn generate(program: &Program, sources: &SourceMap, debug: bool) -> String {
             let group = f.name.split(['.', '<']).next().unwrap_or("").to_string();
             let exported = matches!(f.linkage, Linkage::Exported(_));
             functions.push(Function { id: id.0, group, exported, inline: f.inline, code });
+            if g.on_stack.makers.contains(&id) {
+                let header = g.maker_header(id, Some(body));
+                let code = format!("\n{}", FnGen::new(&mut g, id, body).maker().function(&header));
+                // Every part of the program has its own, under a number that is no other's.
+                functions.push(Function { id: u32::MAX, group: String::new(), exported: false, inline: true, code });
+            }
         }
     }
     let start = g.start_function();
@@ -138,6 +145,9 @@ pub fn generate(program: &Program, sources: &SourceMap, debug: bool) -> String {
             let declaration = g.header(id, None);
             let declaration = parts.as_ref().map(|p| p.linkage(id.0, &declaration)).unwrap_or(declaration);
             let _ = writeln!(rest, "{declaration};");
+            if g.on_stack.makers.contains(&id) {
+                let _ = writeln!(rest, "{};", g.maker_header(id, None));
+            }
         }
     }
     rest.push_str(&unboxing);
@@ -213,6 +223,17 @@ impl<'a> Gen<'a> {
                 format!("extern {ret} {name}({params}) __asm__(EER_SYMBOL \"{symbol}\")")
             }
         }
+    }
+
+    /// The same for the version of a function that gets a place for the object that it returns.
+    fn maker_header(&self, id: FuncId, body: Option<&ir::Body>) -> String {
+        let header = self.header(id, body);
+        let (_, params) = header.split_once(&format!("{}(", self.func_name(id))).expect("it has a name");
+        format!("static void* {}(void* into, {params}", self.maker_name(id))
+    }
+
+    pub(crate) fn maker_name(&self, id: FuncId) -> String {
+        format!("into_{}", self.func_name(id))
     }
 
     pub(crate) fn func_name(&self, id: FuncId) -> String {

@@ -61,6 +61,10 @@ pub(crate) struct FnGen<'g, 'a> {
     known: Known,
     /// For the debugger.
     pub(super) steps: Steps,
+    /// This is the version of the function that gets a place for its result, called `into`.
+    is_maker: bool,
+    /// Where to put the object that comes next.
+    place: Option<String>,
 }
 
 impl<'g, 'a> FnGen<'g, 'a> {
@@ -95,7 +99,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
             checked: HashSet::new(),
             known: Known::default(),
             steps: Steps::default(),
+            is_maker: false,
+            place: None,
         }
+    }
+
+    /// The version that gets a place for its result.
+    pub fn maker(self) -> Self {
+        FnGen { is_maker: true, ..self }
     }
 
     /// The whole function, which starts with `header`.
@@ -526,6 +537,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             StmtKind::Break(t) => self.leave(Leave::Break(*t), None),
             StmtKind::Continue(t) => self.leave(Leave::Continue(*t), None),
             StmtKind::Return(value) => {
+                self.place = self.is_maker.then(|| "into".into());
                 let value = value.as_ref().map(|e| match &e.kind {
                     // A variable that ends here gives its text away.
                     ExprKind::Local(id)
@@ -1079,6 +1091,11 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 self.op_assign(*op, place, value, *compute, *old)
             }
             ExprKind::Call(callee, args) => {
+                if let Some(class) = self.g.on_stack.calls.get(&args.as_ptr()).filter(|c| self.g.is_small(**c)) {
+                    let (s, object) = (self.g.struct_name(*class), self.new_temp());
+                    self.emit(format!("struct {s} {object};"));
+                    self.place = Some(format!("&{object}"));
+                }
                 let c = self.call(callee, args, e.ty);
                 if e.ty == Ty::VOID {
                     self.emit(format!("{c};"));
@@ -1216,6 +1233,9 @@ impl<'g, 'a> FnGen<'g, 'a> {
     // ----- calls -----
 
     fn call(&mut self, callee: &Callee, args: &[Expr], ret: Ty) -> String {
+        let place = self.place.take();
+        let version = self.g.on_stack.versions.get(&args.as_ptr()).filter(|f| self.g.struct_of_method(**f).is_none());
+        let callee = &version.map_or(*callee, |f| Callee::Func(*f));
         let exprs: Vec<&Expr> = args.iter().collect();
         let mut vals = self.list(&exprs);
         let (Callee::Func(f) | Callee::Virtual(f)) = callee;
@@ -1231,6 +1251,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             }
         }
         let vals: Vec<String> = vals.into_iter().map(|v| v.c).collect();
+        self.place = place;
         self.call_text(callee, &vals, ret)
     }
 
@@ -1261,7 +1282,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 }
             },
         };
-        format!("{}({list})", self.g.func_name(f))
+        match self.place.take() {
+            Some(place) => format!("{}({place}, {list})", self.g.maker_name(f)),
+            None => format!("{}({list})", self.g.func_name(f)),
+        }
     }
 
     // ----- objects -----
@@ -1272,6 +1296,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             // It holds nothing, so one object is enough.
             return Val::stable(self.g.singleton(new.class));
         }
+        let place = self.place.take();
         let mut exprs: Vec<&Expr> = new.presets.iter().map(|(_, _, e)| e).collect();
         exprs.extend(&new.args);
         let vals = self.list(&exprs);
@@ -1279,7 +1304,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
             return self.new_struct(new, class.ty, vals);
         }
         let (s, d) = (self.g.struct_name(new.class), self.g.descriptor(class.ty));
-        let t = if self.g.on_stack.contains(&std::ptr::from_ref(new)) && self.g.is_small(new.class) {
+        let t = if let Some(place) = place {
+            self.emit(format!("*(struct {s}*) {place} = (struct {s}) {{&{d}}};"));
+            Val::stable(place)
+        } else if self.g.on_stack.objects.contains(&std::ptr::from_ref(new)) && self.g.is_small(new.class) {
             let object = self.new_temp();
             self.emit(format!("struct {s} {object} = {{&{d}}};"));
             self.store(&format!("&{object}"), class.ty)

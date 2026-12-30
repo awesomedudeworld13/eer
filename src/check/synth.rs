@@ -141,16 +141,24 @@ fn record(ast: &ClassDecl) -> ClassDecl {
         let test = |ty: &str| {
             let mut test = format!("o instanceof {ty} other");
             for c in &ast.components {
-                let _ = write!(test, " && Objects.equals(this.{0}, other.{0})", c.name);
+                let _ = match &c.ty {
+                    // `NaN` is equal to itself here, unlike with `==`.
+                    Some(TypeExpr { kind: TypeExprKind::Prim(p), .. }) if !matches!(p, Prim::Double | Prim::Float) => {
+                        write!(test, " && this.{0} == other.{0}", c.name)
+                    }
+                    _ => write!(test, " && Objects.equals(this.{0}, other.{0})", c.name),
+                };
             }
             test
         };
+        // Every part of a large program needs its code, so that no objects are made just for this.
+        let inline = if ast.components.len() <= 4 { "@Inline " } else { "" };
         let _ = match ast.type_params.len() {
-            0 => writeln!(source, "public boolean equals(Object o) {{ return {}; }}", test(name.as_str())),
+            0 => writeln!(source, "{inline}public boolean equals(Object o) {{ return {}; }}", test(name.as_str())),
             // One with other type arguments can still hold the same.
             n => writeln!(
                 source,
-                "public boolean equals(Object o) {{ return {} || {}; }}",
+                "{inline}public boolean equals(Object o) {{ return {} || {}; }}",
                 test(name.as_str()).replacen("other", "same", 1).replace("other.", "same."),
                 test(&format!("{name}<{}>", vec!["?"; n].join(", "))),
             ),
