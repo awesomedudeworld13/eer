@@ -47,7 +47,7 @@ void main(String[] args) {
     dog.speak(3);
     print(sum(3), total, args.length, half);
     try {
-        Integer.parseInt("x");
+        "x".toInt();
     } catch (NumberFormatException e) {
         print("caught");
     }
@@ -204,7 +204,7 @@ const steps = {
         assert.match(e.output, /^Rex 0\nRex 1\nRex 2\n6 77 0 0\.5\ncaught\n[^]*NullPointerException/);
     },
     async 'pausing and changes while the program runs'(file) {
-        const text = 'int rounds = 0;\nvoid main() {\n    var t = new Thread(() -> { while (true) Thread.sleep(1); });\n    t.start();\n    while (true) {\n        rounds++;\n    }\n}\n';
+        const text = 'int rounds = 0;\nvoid main() {\n    var t = new Thread(() -> { while (true) sleep(1); });\n    t.start();\n    while (true) {\n        rounds++;\n    }\n}\n';
         fs.writeFileSync(file, text);
         const e = new Editor(file);
         await e.start([]);
