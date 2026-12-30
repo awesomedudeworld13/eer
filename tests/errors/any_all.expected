@@ -1,0 +1,66 @@
+error: this is true as soon as one of the values is different
+ --> tests/errors/any_all.eer:3:9
+  |
+3 |     if (x != any(a, b)) print(1);
+  |         ^^^^^^^^^^^^^^
+  = help: write `x != all(a, b)` if it should be none of them
+
+error: no `any` takes these arguments: (int, int)
+ --> tests/errors/any_all.eer:4:9
+  |
+4 |     if (any(a, b)) print(1);
+  |         ^^^^^^^^^
+  = help: to test several values, compare them: `any(a, b) > 0`
+  = help: there is `boolean any(T[] items, Predicate<? super T> test)`
+  = help: there is `boolean any(Collection<T> items, Predicate<? super T> test)`
+
+error: `any(...)` compares at least two values
+ --> tests/errors/any_all.eer:5:9
+  |
+5 |     if (any(a) > 2) print(1);
+  |         ^^^^^^
+  = help: for the items of a list, write `list.any(x -> x > ...)`
+
+error: only one side of a comparison can be `any(...)` or `all(...)`
+ --> tests/errors/any_all.eer:6:9
+  |
+6 |     if (all(a, b) == any(a, b)) print(1);
+  |         ^^^^^^^^^^^^^^^^^^^^^^
+
+error: there is no variable called `c`
+ --> tests/errors/any_all.eer:7:19
+  |
+7 |     if (all(a, b, c) > 2) print(1);
+  |                   ^
+
+error: `>` does not work on `int` and `String`
+ --> tests/errors/any_all.eer:8:13
+  |
+8 |     if (all(a, b, x) > "2") print(1);
+  |             ^
+
+error: `==` does not work on `int` and `String`
+ --> tests/errors/any_all.eer:9:21
+  |
+9 |     if (x == any(a, "b")) print(1);
+  |                     ^^^
+
+error: there is no variable called `y`
+  --> tests/errors/any_all.eer:10:9
+   |
+10 |     if (y == any(a, b)) print(1);
+   |         ^
+
+error: `z` might not have a value yet
+  --> tests/errors/any_all.eer:12:37
+   |
+12 |     if (any(a, (z = 3)) == 1) print(z);
+   |                                     ^
+
+error: this gives no value to compare
+  --> tests/errors/any_all.eer:13:9
+   |
+13 |     if (print(1) == any(a, b)) print(1);
+   |         ^^^^^^^^
+
+10 errors

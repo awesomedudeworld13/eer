@@ -1,0 +1,5 @@
+void main() {
+    double x = 1;
+    print(x < 2 within 1);
+    print(x within 1);
+}

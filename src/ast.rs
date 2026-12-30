@@ -104,6 +104,9 @@ pub struct FuncDecl {
     /// `None` for abstract, interface and native functions.
     pub body: Option<Block>,
     pub mods: Modifiers,
+    /// The names in `int f(0, int x)`, which is a part of this function: that of the function and
+    /// those of its parameters. Next to each is the one here.
+    pub cases: Vec<(Span, Span)>,
 }
 
 #[derive(Debug, Clone)]
@@ -359,6 +362,8 @@ pub enum ExprKind {
     Paren(Box<Expr>),
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
+    /// `a == b within 0.1`: the comparison, and how far apart the two may be
+    Within(Box<Expr>, Box<Expr>),
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
     /// `a ?? b`: `b` if `a` is `null`
@@ -408,13 +413,21 @@ pub struct Arg {
 
 #[derive(Debug, Clone)]
 pub struct MethodRef {
-    /// `Type::name`; a plain name may turn out to be a variable instead.
+    /// `Type::name`; a plain name may turn out to be a variable instead. Without a type and a
+    /// base, it is the name of a function: `list.filter(isEven)`.
     pub ty: Option<TypeExpr>,
     pub base: Option<Expr>,
     /// `Lists::<int>sorted`
     pub type_args: Vec<TypeExpr>,
     /// `new` for constructors.
     pub name: Sym,
+}
+
+impl MethodRef {
+    /// Whether it is only the name of a function.
+    pub fn is_function(&self) -> bool {
+        self.ty.is_none() && self.base.is_none()
+    }
 }
 
 #[derive(Debug, Clone)]

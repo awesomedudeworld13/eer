@@ -1,0 +1,21 @@
+error: `memo` belongs before the type of a lambda
+ --> tests/errors/memo_place.eer:1:6
+  |
+1 | memo int f(int x) { return x; }
+  |      ^^^
+  = help: for example `memo (int) -> long fib = n -> n < 2 ? n : fib(n - 1) + fib(n - 2);`
+
+error: `memo` belongs before the type of a lambda
+ --> tests/errors/memo_place.eer:3:10
+  |
+3 |     memo int x = 3;
+  |          ^^^
+  = help: for example `memo (int) -> long fib = n -> n < 2 ? n : fib(n - 1) + fib(n - 2);`
+
+error: a variable with `memo` needs its lambda right away
+ --> tests/errors/memo_place.eer:4:23
+  |
+4 |     memo (int) -> int a;
+  |                       ^
+
+3 errors

@@ -8,6 +8,7 @@ use super::class::CapturedVar;
 use super::infer::{known, Bound};
 use super::*;
 use crate::ast::{Arg, ExprKind as Ast, Lambda, LambdaBody, MethodRef, Param, TypeExpr, TypeExprKind};
+use crate::parser::strip_parens;
 use crate::ir::{Expr, ExprKind, New, Stmt, StmtKind};
 
 /// The code of a lambda while its result type is still open.
@@ -419,6 +420,10 @@ impl<'a> Checker<'a> {
         match want {
             Some(want) if want.is_error() => Expr::error(span),
             Some(want) => self.method_ref_for(r, want, &mut [], &[], span),
+            None if r.is_function() => {
+                self.function_without_type(r.name, span);
+                Expr::error(span)
+            }
             None => {
                 self.report(
                     Diagnostic::error(span, "the type of this method reference is not known here")
@@ -427,6 +432,99 @@ impl<'a> Checker<'a> {
                 Expr::error(span)
             }
         }
+    }
+
+    /// The functions that a plain name can call, if it is not a variable.
+    pub(crate) fn functions_called(&mut self, name: Sym, span: Span) -> Vec<TemplateId> {
+        if self.files[self.env.file].is_java || self.find_name(name, span).is_some() {
+            return Vec::new();
+        }
+        let found = self.find_callable(name, span).found;
+        if found.is_empty() { self.global_functions(name) } else { found }
+    }
+
+    /// The arguments of a call, with a lambda for each that is the name of a function.
+    pub(crate) fn with_functions(&mut self, args: &[Arg]) -> Option<Vec<Arg>> {
+        let mut changed = None;
+        for (i, arg) in args.iter().enumerate() {
+            if let Some(value) = self.as_function(&arg.value) {
+                changed.get_or_insert_with(|| args.to_vec())[i].value = value;
+            }
+        }
+        changed
+    }
+
+    /// `isEven` as a function, or `isEven && !isBig`, which is short for
+    /// `x -> isEven(x) && !isBig(x)`. Gives nothing for other expressions.
+    pub(crate) fn as_function(&mut self, e: &ast::Expr) -> Option<ast::Expr> {
+        let plain = strip_parens(e);
+        if let Ast::Name(name) = plain.kind {
+            let is_print = name.as_str() == "print" && !self.files[self.env.file].is_java;
+            if self.functions_called(name, e.span).is_empty() && !(is_print && self.find_name(name, e.span).is_none()) {
+                return None;
+            }
+            let r = MethodRef { ty: None, base: None, type_args: Vec::new(), name };
+            return Some(node(Ast::MethodRef(Box::new(r)), plain.span));
+        }
+        if !matches!(plain.kind, Ast::And(..) | Ast::Or(..) | Ast::Unary(ast::UnOp::Not, _)) {
+            return None;
+        }
+        if self.files[self.env.file].is_java {
+            return None;
+        }
+        let mut counts = None;
+        if !self.count_params(plain, &mut counts) {
+            return None;
+        }
+        // With several to choose from, the usual one has a single parameter.
+        let counts = counts?;
+        let count = if counts.contains(&1) { 1 } else { *counts.first()? };
+        let names: Vec<Sym> = (0..count).map(|i| Sym::new(&format!("argument {}", i + 1))).collect();
+        let param = |&name: &Sym| Param {
+            name, span: e.span, ty: None, default: None, variadic: false, is_final: false, by_ref: false,
+        };
+        let params = names.iter().map(param).collect();
+        let body = LambdaBody::Expr(call_each(plain, &names));
+        Some(node(Ast::Lambda(Rc::new(Lambda { params, body })), e.span))
+    }
+
+    /// Whether this only consists of functions. `counts` gets the numbers of parameters that all
+    /// of them can have.
+    fn count_params(&mut self, e: &ast::Expr, counts: &mut Option<Vec<usize>>) -> bool {
+        let name = match &strip_parens(e).kind {
+            Ast::And(a, b) | Ast::Or(a, b) => return self.count_params(a, counts) && self.count_params(b, counts),
+            Ast::Unary(ast::UnOp::Not, a) => return self.count_params(a, counts),
+            Ast::Name(name) => *name,
+            _ => return false,
+        };
+        let found = self.functions_called(name, e.span);
+        if found.is_empty() && self.find_name(name, e.span).is_none() {
+            // A wrong name, next to a right one. The call says so.
+            return true;
+        }
+        let mut own: Vec<usize> = found.iter().map(|m| self.template(*m).ast.params.len()).collect();
+        if own.is_empty() {
+            let ty = match self.quietly(|c| c.name(name, e.span).ty) {
+                Some(ty) if !ty.is_error() => ty,
+                _ => return false,
+            };
+            let Some(f) = self.types.class_of(ty).and_then(|c| self.function_of(c)) else { return false };
+            own.push(f.params.len());
+        }
+        own.sort();
+        own.dedup();
+        if let Some(others) = counts {
+            own.retain(|n| others.contains(n));
+        }
+        *counts = Some(own);
+        true
+    }
+
+    pub(crate) fn function_without_type(&mut self, name: Sym, span: Span) {
+        let d = Diagnostic::error(span, format!("`{name}` is a function, and nothing says what to do with it here"));
+        self.report(d.help(format!("to call it, write `{name}(...)`")).help(format!(
+            "to store it, give the variable a type: `(int) -> boolean test = {name};`"
+        )));
     }
 
     /// `Type::method` is short for a lambda that calls the method.
@@ -472,6 +570,10 @@ impl<'a> Checker<'a> {
             let lambda = Lambda { params: params.clone().collect(), body: LambdaBody::Expr(body) };
             c.lambda_for(&lambda, target, bounds, fallbacks, hint, span)
         };
+        if r.is_function() {
+            let callee = Box::new(node(Ast::Name(r.name), span));
+            return lambda(self, node(Ast::Call { callee, type_args: Vec::new(), args }, span), None);
+        }
         // `value::method`, unless the name before `::` is a type.
         let is_type = match &r.base {
             None => true,
@@ -636,4 +738,26 @@ fn convert_returns(stmts: &mut [Stmt], f: &mut dyn FnMut(Expr) -> Expr) {
             *e = f(value);
         }
     });
+}
+
+/// Calls every function in `isEven && !isBig` with these arguments.
+fn call_each(e: &ast::Expr, names: &[Sym]) -> ast::Expr {
+    let both = |a: &ast::Expr, b: &ast::Expr| (Box::new(call_each(a, names)), Box::new(call_each(b, names)));
+    let kind = match &e.kind {
+        Ast::Paren(a) => Ast::Paren(Box::new(call_each(a, names))),
+        Ast::Unary(op, a) => Ast::Unary(*op, Box::new(call_each(a, names))),
+        Ast::And(a, b) => {
+            let (a, b) = both(a, b);
+            Ast::And(a, b)
+        }
+        Ast::Or(a, b) => {
+            let (a, b) = both(a, b);
+            Ast::Or(a, b)
+        }
+        _ => {
+            let args = names.iter().map(|n| Arg { name: None, value: node(Ast::Name(*n), e.span) }).collect();
+            Ast::Call { callee: Box::new(e.clone()), type_args: Vec::new(), args }
+        }
+    };
+    node(kind, e.span)
 }

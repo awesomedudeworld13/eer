@@ -27,6 +27,8 @@ pub struct Parser {
     marked: Option<Expr>,
     /// The parts of the file, as positions of tokens, that may use `short` and `float`.
     hardware: Vec<std::ops::Range<usize>>,
+    /// True where a value can stand for a parameter: `int f(0) { ... }`.
+    allows_cases: bool,
 }
 
 /// With `all_types`, `short` and `float` are allowed everywhere and not just in code for hardware.
@@ -95,7 +97,7 @@ enum Member {
 
 impl Parser {
     fn new(toks: Vec<Token>) -> Parser {
-        Parser { toks, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false, in_test: false, marked: None, hardware: Vec::new() }
+        Parser { toks, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false, in_test: false, marked: None, hardware: Vec::new(), allows_cases: false }
     }
 
     /// `short`, `ushort` and `float` only exist for code that has to match hardware or C, where
@@ -412,6 +414,7 @@ impl Parser {
                 Err(Reported) => self.recover(start),
             }
         }
+        self.join_cases(&mut m.funcs);
         m
     }
 
@@ -537,6 +540,7 @@ impl Parser {
                     throws,
                     body,
                     mods,
+                    cases: Vec::new(),
                 })));
             }
             // `Point { ... }` in a record checks or adjusts the components.
@@ -558,10 +562,12 @@ impl Parser {
                     throws: Vec::new(),
                     body,
                     mods,
+                    cases: Vec::new(),
                 })));
             }
         }
 
+        let is_memo = self.eat_memo()?;
         let is_var = self.at_auto();
         let mut ty = if is_var {
             self.bump();
@@ -612,6 +618,9 @@ impl Parser {
         }
         let (name, name_span) = self.expect_name("a name")?;
         if self.at(P::LParen) {
+            if is_memo {
+                return self.fail(Diagnostic::error(name_span, "`memo` belongs before a variable with a lambda, not a function"));
+            }
             if ty.is_none() {
                 let d = Diagnostic::error(name_span, "`var` cannot be a return type")
                     .help("write the type that the function returns, or `void`");
@@ -625,6 +634,7 @@ impl Parser {
         loop {
             let ty = self.dims_after_name(ty.clone())?;
             let init = if self.eat(P::Eq) { Some(self.initializer()?) } else { None };
+            let init = self.remembered(is_memo, init, name_span)?;
             fields.push(Rc::new(FieldDecl { name, name_span, ty, init, mods: mods.clone() }));
             if !self.eat(P::Comma) {
                 break;
@@ -667,7 +677,10 @@ impl Parser {
         name: Sym,
         name_span: Span,
     ) -> PResult<Member> {
-        let params = self.params(mods.is_native)?;
+        self.allows_cases = true;
+        let params = self.params(mods.is_native);
+        self.allows_cases = false;
+        let params = params?;
         let throws = self.throws()?;
         let body = if self.at(P::LBrace) {
             Some(self.block()?)
@@ -700,6 +713,7 @@ impl Parser {
             throws,
             body,
             mods,
+            cases: Vec::new(),
         })))
     }
 
@@ -789,6 +803,15 @@ impl Parser {
                 params.push(Param { name: Sym::new(""), span, ty: None, default: None, variadic: true, is_final: false, by_ref: false });
                 break;
             }
+            if let Some(value) = self.case_value()? {
+                let span = value.span;
+                let name = Sym::new("");
+                params.push(Param { name, span, ty: None, default: Some(value), variadic: false, is_final: false, by_ref: false });
+                if !self.eat(P::Comma) {
+                    break;
+                }
+                continue;
+            }
             let mods = self.modifiers()?;
             let (is_volatile, is_final) = (mods.is_volatile, mods.is_final);
             let mut ty = self.ty()?;
@@ -823,6 +846,128 @@ impl Parser {
         }
         self.expect(P::RParen)?;
         Ok(params)
+    }
+
+    /// The `0` of `int f(0, int x)`.
+    fn case_value(&mut self) -> PResult<Option<Expr>> {
+        let is_value = |t: &Tok| {
+            matches!(t, Tok::Int { .. } | Tok::Float { .. } | Tok::Str(_) | Tok::Char(_) | Tok::Kw(Kw::True | Kw::False | Kw::Null))
+        };
+        if !is_value(self.tok()) && !(self.at(P::Minus) && is_value(self.tok_at(1))) {
+            return Ok(None);
+        }
+        if !self.allows_cases {
+            let d = Diagnostic::error(self.span(), format!("expected a type, found {}", self.tok().describe()));
+            return self.fail(d.help("only functions and methods can have cases for certain values, not constructors"));
+        }
+        self.unary().map(Some)
+    }
+
+    /// Puts functions such as `int f(0) { ... }` into the one for all other values, which comes
+    /// right after them.
+    fn join_cases(&mut self, funcs: &mut Vec<Rc<FuncDecl>>) {
+        if !funcs.iter().any(|f| is_case(f)) {
+            return;
+        }
+        let mut cases: Vec<Rc<FuncDecl>> = Vec::new();
+        for mut f in std::mem::take(funcs) {
+            let belongs = |c: &Rc<FuncDecl>| c.name == f.name && c.params.len() == f.params.len();
+            if cases.first().is_some_and(|c| !belongs(c)) {
+                self.case_alone(&cases[0]);
+                cases.clear();
+            }
+            if is_case(&f) {
+                let covers = |c: &Rc<FuncDecl>| {
+                    c.params.iter().zip(&f.params).all(|(a, b)| match (&a.default, &b.default) {
+                        (Some(a), Some(b)) if a.span != b.span => self.is_same_text(a.span, b.span),
+                        _ => a.ty.is_some(),
+                    })
+                };
+                if let Some(first) = cases.iter().find(|c| covers(c)) {
+                    let d = Diagnostic::error(f.name_span, format!("this case of `{}` is never used", f.name));
+                    self.report(d.note(first.name_span, "this one comes first, and takes the same values"));
+                }
+                if f.body.is_none() {
+                    self.report(Diagnostic::error(f.name_span, format!("this case of `{}` needs a body", f.name)));
+                }
+                cases.push(f);
+                continue;
+            }
+            if !cases.is_empty() {
+                let cases = std::mem::take(&mut cases);
+                self.put_cases_in(&cases, Rc::get_mut(&mut f).expect("nobody else has it yet"));
+            }
+            funcs.push(f);
+        }
+        if let Some(c) = cases.first() {
+            self.case_alone(c);
+        }
+    }
+
+    fn case_alone(&mut self, c: &FuncDecl) {
+        let d = Diagnostic::error(c.name_span, format!("`{}` has a case for certain values, but none for all others", c.name));
+        self.report(d.help(format!("write the function with names for all parameters right after it: `{}(int x) {{ ... }}`", c.name)));
+    }
+
+    /// `if (x == 0) { ... } else { ... }`, so that each part has to give a value.
+    fn put_cases_in(&mut self, cases: &[Rc<FuncDecl>], f: &mut FuncDecl) {
+        let Some(body) = f.body.take() else {
+            let d = Diagnostic::error(f.name_span, format!("`{}` has cases for certain values, so it needs a body", f.name));
+            self.report(d);
+            return;
+        };
+        let span = body.span;
+        let mut rest = body.stmts;
+        for c in cases.iter().rev() {
+            let mut test: Option<Expr> = None;
+            f.cases.push((c.name_span, f.name_span));
+            let is_same = match (&c.ret, &f.ret) {
+                (Some(a), Some(b)) => self.is_same_text(a.span, b.span),
+                _ => true,
+            };
+            if !is_same || c.mods.is_static != f.mods.is_static || c.mods.vis != f.mods.vis {
+                let d = Diagnostic::error(c.name_span, format!("all cases of `{}` have to start in the same way", f.name));
+                self.report(d.note(f.name_span, "the one for all other values is here"));
+            }
+            for (a, b) in c.params.iter().zip(&f.params) {
+                let Some(value) = &a.default else {
+                    self.check_same_param(a, b);
+                    f.cases.push((a.span, b.span));
+                    continue;
+                };
+                let kind = |kind| Expr { kind, span: value.span };
+                let name = Box::new(kind(ExprKind::Name(b.name)));
+                let is_equal = kind(ExprKind::Binary(BinOp::Eq, name, Box::new(value.clone())));
+                test = Some(match test {
+                    None => is_equal,
+                    Some(before) => kind(ExprKind::And(Box::new(before), Box::new(is_equal))),
+                });
+            }
+            let (Some(test), Some(body)) = (test, &c.body) else { continue };
+            let block = |stmts: Vec<Stmt>, span: Span| Stmt { kind: StmtKind::Block(Block { stmts, span }), span };
+            let then = Box::new(block(body.stmts.clone(), body.span));
+            let other = Some(Box::new(block(rest, span)));
+            rest = vec![Stmt { kind: StmtKind::If { cond: test, then, els: other }, span: c.name_span }];
+        }
+        f.body = Some(Block { stmts: rest, span });
+    }
+
+    fn check_same_param(&mut self, a: &Param, b: &Param) {
+        let is_same_type = match (&a.ty, &b.ty) {
+            (Some(x), Some(y)) => self.is_same_text(x.span, y.span),
+            _ => true,
+        };
+        if is_same_type && a.name == b.name && a.by_ref == b.by_ref && a.variadic == b.variadic {
+            return;
+        }
+        let d = Diagnostic::error(a.span, format!("this parameter has to be written like `{}` in the function below", b.name));
+        self.report(d.note(b.span, "it is declared here"));
+    }
+
+    /// Whether two parts of the file consist of the same words and signs.
+    fn is_same_text(&self, a: Span, b: Span) -> bool {
+        let part = |s: Span| self.toks.iter().filter(move |t| t.span.lo >= s.lo && t.span.hi <= s.hi).map(|t| &t.tok);
+        part(a).eq(part(b))
     }
 
     /// C-style brackets after a name: `int a[]` is an array, `int a[16]` is stored in place.
@@ -947,6 +1092,12 @@ impl Parser {
     }
 
     fn class_members(&mut self, decl: &mut ClassDecl) -> PResult<()> {
+        self.all_members(decl)?;
+        self.join_cases(&mut decl.methods);
+        Ok(())
+    }
+
+    fn all_members(&mut self, decl: &mut ClassDecl) -> PResult<()> {
         let open = self.expect(P::LBrace)?;
         if decl.kind == ClassKind::Enum {
             self.enum_constants(decl)?;
@@ -1436,10 +1587,48 @@ impl Parser {
         if self.at_auto() {
             return true;
         }
-        self.looks_like(|p| {
-            p.ty()?;
-            Ok(matches!(p.tok(), Tok::Ident(_)) || p.at_reference())
-        })
+        self.at_memo()
+            || self.looks_like(|p| {
+                p.ty()?;
+                Ok(matches!(p.tok(), Tok::Ident(_)) || p.at_reference())
+            })
+    }
+
+    /// `memo (int, int) -> long ways = ...;`: a function that remembers its results.
+    fn at_memo(&mut self) -> bool {
+        self.at_name("memo")
+            && self.looks_like(|p| {
+                p.bump();
+                p.ty()?;
+                Ok(matches!(p.tok(), Tok::Ident(_)))
+            })
+    }
+
+    /// The type and the names after `memo`.
+    fn eat_memo(&mut self) -> PResult<bool> {
+        if !self.at_memo() {
+            return Ok(false);
+        }
+        self.bump();
+        if !self.at(P::LParen) {
+            let d = Diagnostic::error(self.span(), "`memo` belongs before the type of a lambda");
+            return self.fail(d.help("for example `memo (int) -> long fib = n -> n < 2 ? n : fib(n - 1) + fib(n - 2);`"));
+        }
+        Ok(true)
+    }
+
+    /// The value of a variable that starts with `memo`.
+    fn remembered(&mut self, is_memo: bool, init: Option<Expr>, name: Span) -> PResult<Option<Expr>> {
+        if !is_memo {
+            return Ok(init);
+        }
+        let Some(init) = init else {
+            return self.fail(Diagnostic::error(name, "a variable with `memo` needs its lambda right away"));
+        };
+        let span = init.span;
+        let callee = Box::new(Expr { kind: ExprKind::Name(Sym::new("$memo")), span });
+        let args = vec![Arg { name: None, value: init }];
+        Ok(Some(self.make(ExprKind::Call { callee, type_args: Vec::new(), args }, span)))
     }
 
     /// `int square(int x) {`
@@ -1502,6 +1691,7 @@ impl Parser {
 
     fn local_var(&mut self) -> PResult<VarDecl> {
         let mods = self.modifiers()?;
+        let is_memo = self.eat_memo()?;
         let ty = if self.at_auto() {
             self.bump();
             None
@@ -1522,6 +1712,7 @@ impl Parser {
             let (name, span) = self.expect_name("a variable name")?;
             let ty = self.dims_after_name(ty.clone())?;
             let init = if self.eat(P::Eq) { Some(self.initializer()?) } else { None };
+            let init = self.remembered(is_memo, init, span)?;
             vars.push(Declarator { name, span, ty, init, by_ref });
             if !self.eat(P::Comma) {
                 break;
@@ -2069,6 +2260,17 @@ impl Parser {
                 },
                 span,
             );
+            let is_equality = matches!(op, Infix::Bin(BinOp::Eq | BinOp::Ne));
+            if is_equality && matches!(self.tok(), Tok::Ident(n) if n.as_str() == "within") {
+                self.bump();
+                let limit = self.binary(9)?;
+                let span = lhs.span.to(limit.span);
+                lhs = self.make(ExprKind::Within(Box::new(lhs), Box::new(limit)), span);
+            }
+        }
+        if min_prec == 0 && matches!(self.tok(), Tok::Ident(n) if n.as_str() == "within") {
+            let d = Diagnostic::error(self.span(), "`within` belongs behind `==` or `!=`");
+            return self.fail(d.help("write `a == b within 0.001`"));
         }
         self.reject_word_operator()?;
         Ok(lhs)
@@ -2730,4 +2932,9 @@ fn first_shifted(e: &Expr) -> Option<&'static str> {
         ExprKind::Name(name) => Some(name.as_str()),
         _ => None,
     }
+}
+
+/// Whether this is only the function for certain values: `int f(0) { ... }`.
+fn is_case(f: &FuncDecl) -> bool {
+    f.params.iter().any(|p| p.ty.is_none() && p.default.is_some())
 }

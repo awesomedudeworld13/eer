@@ -222,6 +222,10 @@ impl<'g, 'a> FnGen<'g, 'a> {
                 };
                 is_ready && is_harmless && args.iter().all(|a| self.is_simple_expr(a, depth, size))
             }
+            // Values that are put aside first, as in `a == b within 0.1`.
+            ExprKind::Block(stmts, value) => {
+                self.is_simple(stmts, depth == 0, depth, size) && self.is_simple_expr(value, depth, size)
+            }
             _ => false,
         }
     }

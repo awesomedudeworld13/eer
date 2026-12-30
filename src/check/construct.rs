@@ -23,6 +23,8 @@ impl<'a> Checker<'a> {
         want: Option<Ty>,
         span: Span,
     ) -> Expr {
+        let named = self.with_functions(args);
+        let args = named.as_deref().unwrap_or(args);
         let (path, is_open) = match &t.kind {
             TypeExprKind::Named { path, args } => (path, args.is_empty()),
             TypeExprKind::Diamond { path } => (path, true),

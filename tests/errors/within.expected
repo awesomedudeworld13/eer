@@ -1,0 +1,25 @@
+error: `within` compares numbers, and this is a `String`
+ --> tests/errors/within.eer:4:11
+  |
+4 |     print(s == "b" within 1);
+  |           ^
+
+error: `within` compares numbers, and this is a `String`
+ --> tests/errors/within.eer:5:25
+  |
+5 |     print(x == 1 within "1");
+  |                         ^^^
+
+error: `within` compares numbers, and this is a `null`
+ --> tests/errors/within.eer:6:16
+  |
+6 |     print(x == null within 1);
+  |                ^^^^
+
+error: there is no variable called `y`
+ --> tests/errors/within.eer:7:16
+  |
+7 |     print(x == y within 1);
+  |                ^
+
+4 errors

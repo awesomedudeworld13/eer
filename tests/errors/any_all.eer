@@ -1,0 +1,14 @@
+void main() {
+    int x = 3, a = 1, b = 2;
+    if (x != any(a, b)) print(1);
+    if (any(a, b)) print(1);
+    if (any(a) > 2) print(1);
+    if (all(a, b) == any(a, b)) print(1);
+    if (all(a, b, c) > 2) print(1);
+    if (all(a, b, x) > "2") print(1);
+    if (x == any(a, "b")) print(1);
+    if (y == any(a, b)) print(1);
+    int z;
+    if (any(a, (z = 3)) == 1) print(z);
+    if (print(1) == any(a, b)) print(1);
+}

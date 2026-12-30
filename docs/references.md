@@ -77,3 +77,76 @@ void main() {
 - `final Point& p` takes any value and only reads it, which saves copying a large struct.
 - Lambdas and classes inside the function cannot use such a parameter, because they may run after the variable is gone.
 - Constructors, generic functions, methods, operators and interfaces can have such parameters. In a function from C, `double& x` is what C calls `double* x`.
+
+## Functions as values
+
+Where a function is needed, its name is enough. `&&`, `||` and `!` join tests:
+
+```java
+record Person(String name, int age) {}
+
+boolean isAdult(Person p) { return p.age >= 18; }
+boolean isBanned(Person p) { return p.name == "Bo"; }
+int twice(int x) { return x * 2; }
+
+void main() {
+    List<Person> people = [new Person("Al", 30), new Person("Bo", 40), new Person("Cy", 9)];
+    print(people.filter(isAdult).map(p -> p.name));                  // [Al, Bo]
+    print(people.filter(isAdult && !isBanned).map(p -> p.name));     // [Al]
+    print([1, 2, 3].map(twice), [4.0, 9].map(sqrt));                 // [2, 4, 6] [2.0, 3.0]
+    ["a", "b"].forEach(print);
+
+    (Person) -> boolean welcome = isAdult && !isBanned;
+    print(welcome(people.get(0)));                                   // true
+}
+```
+
+`isAdult && !isBanned` is short for `p -> isAdult(p) && !isBanned(p)`, and just as fast. All parts have to be names of functions or variables with functions. If a variable has the same name as a function, the variable comes first.
+
+## Cases for certain values
+
+A value in place of a parameter says what a function does for exactly that value:
+
+```java
+long ways(0, int c) { return 1; }
+long ways(int r, 0) { return 1; }
+long ways(int r, int c) { return ways(r - 1, c) + ways(r, c - 1); }
+
+int fib(0) -> 0;
+int fib(1) -> 1;
+int fib(int n) -> fib(n - 1) + fib(n - 2);
+
+void main() {
+    print(ways(3, 4), fib(20));    // 35 6765
+}
+```
+
+The cases are tried from top to bottom, and the function for all other values comes right after them. The other parameters have the same types and names everywhere. It is still one function, as if it began with `if (r == 0) { ... }`, and just as fast.
+
+The values can be numbers, texts, characters, `true`, `false` and `null`. Methods can have cases, too; constructors cannot.
+
+## Lambdas that remember
+
+With `memo` in front, a lambda works out the result for the same values only once. That turns plain recursion into dynamic programming:
+
+```java
+void main() {
+    memo (int) -> long fib = n -> n < 2 ? n : fib(n - 1) + fib(n - 2);
+    print(fib(90));                                       // 2880067194370816120
+
+    int[] weight = [3, 4, 5, 9, 4], value = [3, 4, 4, 10, 4];
+    memo (int, int) -> int best = (i, room) -> {
+        if (i == weight.length) return 0;
+        int skip = best(i + 1, room);
+        return weight[i] > room ? skip : max(skip, value[i] + best(i + 1, room - weight[i]));
+    };
+    print(best(0, 11));                                   // 11
+}
+```
+
+It works for variables in functions, in classes and in files, with one to four parameters of any type. One to three `int` parameters lead straight to a place in a table, which grows as needed and has no fixed size. Everything else goes into a map, which is slower: use `int` where you can.
+
+- The result may only depend on the parameters, and on variables that no longer change. A `memo` inside a loop or a function starts empty each time.
+- Lists, records and texts are compared by what is in them, but arrays are not. Don't change a list after passing it.
+- The results stay in memory as long as the lambda does.
+- Only one thread at a time may use it.

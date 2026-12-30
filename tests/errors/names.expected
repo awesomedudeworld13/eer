@@ -106,12 +106,13 @@ error: `count` is a variable, not a function
 24 |     count(1);
    |     ^^^^^
 
-error: there is no variable called `perimeter`
+error: `perimeter` is a function, and nothing says what to do with it here
   --> tests/errors/names.eer:25:11
    |
 25 |     print(perimeter);
    |           ^^^^^^^^^
-   = help: `perimeter` is a function; call it with `perimeter(...)`
+   = help: to call it, write `perimeter(...)`
+   = help: to store it, give the variable a type: `(int) -> boolean test = perimeter;`
 
 error: there is no type `str`
   --> tests/errors/names.eer:26:5

@@ -1,0 +1,7 @@
+int k(0) { }
+int k(int x) { return x; }
+int l("a") { return 1; }
+int l(int x) { return x; }
+void main() {
+    print(l("a"), k());
+}

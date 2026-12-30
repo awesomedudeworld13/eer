@@ -1,0 +1,28 @@
+error: `k` can end without returning a value
+ --> tests/errors/function_case_types.eer:2:26
+  |
+2 | int k(int x) { return x; }
+  |                          ^
+  = help: every path must return a value of type `int`
+
+error: `==` does not work on `int` and `String`
+ --> tests/errors/function_case_types.eer:3:7
+  |
+3 | int l("a") { return 1; }
+  |       ^^^
+
+error: cannot use `String` as `int`
+ --> tests/errors/function_case_types.eer:6:13
+  |
+6 |     print(l("a"), k());
+  |             ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: the argument `x` of `k` is missing
+ --> tests/errors/function_case_types.eer:6:19
+  |
+6 |     print(l("a"), k());
+  |                   ^^^
+  = help: its declaration is `int k(int x)`
+
+4 errors

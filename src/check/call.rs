@@ -81,6 +81,8 @@ impl<'a> Checker<'a> {
         span: Span,
     ) -> Expr {
         let callee = strip_parens(callee);
+        let named = self.with_functions(args);
+        let args = named.as_deref().unwrap_or(args);
         let explicit: Vec<Ty> = type_args.iter().map(|t| self.type_arg(t)).collect();
         match &callee.kind {
             Ast::Name(name) => self.call_name(*name, callee.span, &explicit, args, want, span),
@@ -191,6 +193,9 @@ impl<'a> Checker<'a> {
         if matches!(name.as_str(), "fromJson" | "$fromJson") {
             let call = Call { name, at, explicit, args, want, span };
             return self.from_json(call);
+        }
+        if name.as_str() == "$memo" {
+            return self.memo(args, want, span);
         }
         if name.as_str() == "$constant" {
             let found = self.readers("constant");
@@ -418,6 +423,31 @@ impl<'a> Checker<'a> {
         }
         let collection = self.files[STD].classes[&Sym::new("Collection")];
         self.types.elem(self.class(c).ty).is_some() || self.super_instance(c, collection).is_some()
+    }
+
+    /// `memo (int) -> long f = n -> ...;`
+    fn memo(&mut self, args: &[Arg], want: Option<Ty>, span: Span) -> Expr {
+        let ty = want.filter(|w| !w.is_error());
+        let Some(ty) = ty else { return Expr::error(span) };
+        let Some(f) = self.types.class_of(ty).and_then(|c| self.function_of(c)) else {
+            self.error(span, "`memo` belongs before the type of a function");
+            return Expr::error(span);
+        };
+        let problem = match f.params.len() {
+            _ if f.ret == Ty::VOID => "a function with `memo` has to give a value, which is what it remembers",
+            0 => "a function with `memo` needs a parameter",
+            1..=4 => "",
+            _ => "a function with `memo` has at most four parameters",
+        };
+        if !problem.is_empty() {
+            self.error(span, problem);
+            return Expr::error(span);
+        }
+        let is_table = f.params.len() < 4 && f.params.iter().all(|p| *p == Ty::INT);
+        let name = Sym::new(if is_table { "$memoNumbers" } else { "$memoValues" });
+        let found = self.global_functions(name);
+        let call = Call { name, at: span, explicit: &[], args, want, span };
+        self.call_method(&found, None, None, call)
     }
 
     /// True for functions and for objects with an `operator()`.
@@ -998,7 +1028,13 @@ impl<'a> Checker<'a> {
                     .collect();
                 let types = types.join(", ");
                 let d = if best.is_empty() {
-                    Diagnostic::error(span, format!("no `{name}` takes these arguments: ({types})"))
+                    let d = Diagnostic::error(span, format!("no `{name}` takes these arguments: ({types})"));
+                    match &*name.to_string() {
+                        "any" | "all" if args.len() > 1 && !self.files[self.env.file].is_java => {
+                            d.help(format!("to test several values, compare them: `{name}(a, b) > 0`"))
+                        }
+                        _ => d,
+                    }
                 } else {
                     Diagnostic::error(span, format!("this call fits more than one `{name}`: ({types})"))
                         .help("cast an argument to choose one")

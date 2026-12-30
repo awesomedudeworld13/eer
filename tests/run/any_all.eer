@@ -1,0 +1,40 @@
+// `all(a, b) > 0` compares several values at once.
+int calls = 0;
+int next(int x) { calls++; return x; }
+enum Color { RED, GREEN, BLUE }
+record Pair(int a, int b) {}
+class Own { boolean any(int a, int b) { return a > b; } void run() { print(any(3, 2) == true, any(1, 2) == true); } }
+
+void main() {
+    int a = 3, b = 5, c = 0;
+    print(all(a, b) > 0, all(a, b, c) > 0, any(a, b, c) > 4, any(a, b, c) > 5, any(a, b) == 5);
+    print(0 < all(a, b), b == any(a, 5), b == any(1, 2), c != all(a, b), b != all(a, 5), all(a, b) != 0, any(a, c) != 0);
+    print(any(next(1), next(2), next(3)) == 2, calls);          // stops after the 2
+    print(next(7) == any(1, 2, 7), calls, all(next(1), next(2)) < next(9), calls);
+    String s = "Yes";
+    print(s == any("yes", "Yes"), s.toLowerCase() == any("y", "yes"), s == any("no", null), null == any(s, "a"));
+    char letter = 'e';
+    int vowels = 0;
+    for (char x : "education") if (x == any('a', 'e', 'i', 'o', 'u')) vowels++;
+    print(vowels, letter >= all('a', 'b'));
+    long big = 1L << 40;
+    double d = 0.5;
+    print(all(big, a, d) > 0, any(big, 2) == 2, d < any(0, 1), all(a, d) < 3.5);
+    bigint huge = 10;
+    decimal price = 1.5;
+    print(huge == any(3, 10), price == any(1.5, 2), all(huge, price) > 1);
+    Color color = Color.GREEN;
+    print(color == any(Color.RED, Color.GREEN), color != all(Color.RED, Color.BLUE));
+    print(new Pair(1, 2) == any(new Pair(0, 0), new Pair(1, 2)));
+    int? none = null;
+    int? some = 1; print(any(none, some) == null, all(none, some) == null);
+    int[] list = [1, 5, 9];
+    print(any(list, x -> x > 8) == true, all(list, x -> x > 8) == false, any(list, x -> x > 8));
+    if (!(a == any(1, 2)) && all(a, b) > 1 || c == 7) print("mixed");
+    int i = 4, j = 0, n = 5;
+    while (all(i, j) >= 0 && all(i, j) < n) { i--; j++; }
+    print(i, j);
+    (int, int) -> boolean inside = (r, k) -> all(r, k) >= 0 && all(r, k) < n;
+    print(inside(4, 4), inside(4, 5));
+    new Own().run();
+}

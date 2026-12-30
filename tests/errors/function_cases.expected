@@ -1,0 +1,94 @@
+error: expected a type, found number `0`
+  --> tests/errors/function_cases.eer:19:9
+   |
+19 |     Dog(0) {}
+   |         ^
+   = help: only functions and methods can have cases for certain values, not constructors
+
+error: this case of `age` needs a body
+  --> tests/errors/function_cases.eer:20:9
+   |
+20 |     int age(1);
+   |         ^^^
+
+error: `last` has a case for certain values, but none for all others
+  --> tests/errors/function_cases.eer:22:9
+   |
+22 |     int last(1) { return 2; }
+   |         ^^^^
+   = help: write the function with names for all parameters right after it: `last(int x) { ... }`
+
+error: expected a type, found number `3`
+  --> tests/errors/function_cases.eer:24:12
+   |
+24 | record Cat(3) {}
+   |            ^
+   = help: only functions and methods can have cases for certain values, not constructors
+
+error: a parameter needs a type and a name
+  --> tests/errors/function_cases.eer:25:7
+   |
+25 | int n(x) { return 1; }
+   |       ^
+   = help: for example `int count`
+
+error: expected `=` or `;` after the variable name
+  --> tests/errors/function_cases.eer:27:14
+   |
+27 |     int local(0) { return 1; }
+   |              ^
+   = help: to create an object: `var local = new Type(...);`
+   = help: to define a function: `int local(int x) { ... }`
+
+error: this case of `f` is never used
+ --> tests/errors/function_cases.eer:2:5
+  |
+2 | int f(0) { return 2; }
+  |     ^
+note: this one comes first, and takes the same values
+ --> tests/errors/function_cases.eer:1:5
+  |
+1 | int f(0) { return 1; }
+  |     ^
+
+error: `g` has a case for certain values, but none for all others
+ --> tests/errors/function_cases.eer:4:5
+  |
+4 | int g(0, int y) { return 1; }
+  |     ^
+  = help: write the function with names for all parameters right after it: `g(int x) { ... }`
+
+error: this parameter has to be written like `c` in the function below
+ --> tests/errors/function_cases.eer:6:14
+  |
+6 | int i(0, int b) { return 1; }
+  |              ^
+note: it is declared here
+ --> tests/errors/function_cases.eer:7:18
+  |
+7 | int i(int x, int c) { return x; }
+  |                  ^
+
+error: all cases of `j` have to start in the same way
+ --> tests/errors/function_cases.eer:8:6
+  |
+8 | long j(0) { return 1; }
+  |      ^
+note: the one for all other values is here
+ --> tests/errors/function_cases.eer:9:5
+  |
+9 | int j(int x) { return x; }
+  |     ^
+
+error: this case of `m` is never used
+  --> tests/errors/function_cases.eer:16:5
+   |
+16 | int m(0, 0) { return 1; }
+   |     ^
+note: this one comes first, and takes the same values
+  --> tests/errors/function_cases.eer:14:5
+   |
+14 | int m(0, int b) { return 1; }
+   |     ^
+
+11 errors

@@ -1,0 +1,54 @@
+// The name of a function can be used as a value, and `&&`, `||` and `!` join tests.
+record Person(String name, int age) { boolean isAdult() { return age >= 18; } }
+boolean isEven(int x) { return x % 2 == 0; }
+boolean isBig(int x) { return x > 9; }
+boolean isAdult(Person p) { return p.age >= 18; }
+boolean isBanned(Person p) { return p.name == "Bo"; }
+int twice(int x) { return x * 2; }
+int add(int a, int b) { return a + b; }
+String show(int x) { return "<" + x + ">"; }
+String show(int a, int b) { return a + "," + b; }
+boolean isLess(int a, int b) { return a < b; }
+void hello() { print("hello"); }
+void shout(String s) { print(s.toUpperCase()); }
+<T> T same(T x) { return x; }
+int byAge(Person a, Person b) { return a.age - b.age; }
+int apply((int) -> int f, int x) { return f(x); }
+class Shop {
+    int limit = 11;
+    boolean isCheap(int price) { return price < limit; }
+    int[] cheap(int[] prices) { return prices.filter(isCheap); }
+    int[] others(int[] prices) { return prices.filter(!isCheap && isEven); }
+}
+class Job { () -> void work; Job(() -> void work) { this.work = work; } }
+
+void main() {
+    int[] a = [1, 12, 3, 10, 4, 15];
+    print(a.filter(isEven), a.filter(!isEven), a.filter(isEven && isBig), a.filter(isEven || isBig));
+    print(a.filter(!(isEven && isBig) && !isEven), a.filter(isEven).map(twice).sum(), a.map(show).join(" "));
+    print(a.map(twice), a.reduce(0, add), a.any(isBig), all(a, isBig), a.count(isEven && !isBig));
+    List<Person> people = [new Person("Al", 30), new Person("Bo", 40), new Person("Cy", 9)];
+    print(people.filter(isAdult && !isBanned).map(p -> p.name), people.any(isBanned));
+    people.sort(byAge);
+    print(people.map(p -> p.name));
+    print(apply(twice, 4), apply(same, 5), apply(abs, -6));
+    print([4.0, 9].map(sqrt));
+
+    (int) -> boolean test = isEven;
+    (int) -> boolean both = isEven && isBig;
+    (int) -> boolean small = !isBig;
+    (int, int) -> String pair = show;
+    (int, int) -> boolean notLess = !isLess;
+    print(test(4), both(4), both(14), small(4), pair(1, 2), notLess(1, 2));
+    print(a.filter(test && small), a.filter(!test), a.filter(both || !small).length);
+    print(new Shop().cheap(a), new Shop().others(a));
+    hello();
+    new Job(hello).work();
+    ["x", "y"].forEach(shout);
+    ["x", "y"].forEach(print);
+    // A variable with the same name comes first.
+    int twice = 7;
+    print(max(twice, 3));
+    var t = start(hello);
+    t.join();
+}

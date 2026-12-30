@@ -6,6 +6,36 @@
     /// `if (changed(best .= max(x))) print("a new record");`. The compiler takes care of it.
     static boolean changed(boolean assignment) { return assignment; }
 
+    // What is behind `memo (int) -> long f = n -> ...;`: the first ones for `int`, the others for the rest.
+    static <R> (int) -> R $memoNumbers((int) -> R work) {
+        var memo = new MemoRow<R>(work);
+        return a -> memo.get(a);
+    }
+    static <R> (int, int) -> R $memoNumbers((int, int) -> R work) {
+        var memo = new MemoTable<R>(work);
+        return (a, b) -> memo.get(a, b);
+    }
+    static <R> (int, int, int) -> R $memoNumbers((int, int, int) -> R work) {
+        var memo = new MemoTables<R>(work);
+        return (a, b, c) -> memo.get(a, b, c);
+    }
+    static <A, R> (A) -> R $memoValues((A) -> R work) {
+        var memo = new MemoMap<A, R>(work);
+        return a -> memo.get(a);
+    }
+    static <A, B, R> (A, B) -> R $memoValues((A, B) -> R work) {
+        var memo = new MemoMap<MemoPair<A, B>, R>(k -> work(k.a, k.b));
+        return (a, b) -> memo.get(new MemoPair<A, B>(a, b));
+    }
+    static <A, B, C, R> (A, B, C) -> R $memoValues((A, B, C) -> R work) {
+        var memo = new MemoMap<MemoTriple<A, B, C>, R>(k -> work(k.a, k.b, k.c));
+        return (a, b, c) -> memo.get(new MemoTriple<A, B, C>(a, b, c));
+    }
+    static <A, B, C, D, R> (A, B, C, D) -> R $memoValues((A, B, C, D) -> R work) {
+        var memo = new MemoMap<MemoFour<A, B, C, D>, R>(k -> work(k.a, k.b, k.c, k.d));
+        return (a, b, c, d) -> memo.get(new MemoFour<A, B, C, D>(a, b, c, d));
+    }
+
     // ----- threads -----
 
     /// `multithread(1000, i -> ...)` calls the function with 0 to 999, on all processors at the same time,

@@ -168,6 +168,11 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | A list with values | `new ArrayList<>(List.of(1, 2, 3))` | `[1, 2, 3]`; also for sets and arrays: `int[] a = [1, 2];` ([more](docs/collections.md#lists-with-values)) |
 | An array as an argument | `queue.add(new int[] {r, c})` | `queue.add([r, c])` |
 | Changing a variable with a function | `name = name.trim();`, `best = Math.max(best, x);` | `name .= trim();`, `best .= max(x);` ([more](docs/text.md#keep-the-result)) |
+| Comparing several values | `a > 0 && b > 0 && c > 0`, `x == left \|\| x == right` | `all(a, b, c) > 0`, `x == any(left, right)` ([more](docs/numbers.md#comparing-several-values)) |
+| Passing a function on | `people.filter(p -> isAdult(p) && !isBanned(p))` | `people.filter(isAdult && !isBanned)` ([more](docs/references.md#functions-as-values)) |
+| Dynamic programming | a recursive method, an array for the results, and a check in front | `memo (int) -> long fib = n -> n < 2 ? n : fib(n - 1) + fib(n - 2);` ([more](docs/references.md#lambdas-that-remember)) |
+| Certain values | `int fib(int n) { if (n == 0) return 0; ... }` | `int fib(0) -> 0;` above `int fib(int n) -> ...;` ([more](docs/references.md#cases-for-certain-values)) |
+| Calculated numbers | `Math.abs(total - 0.3) <= 1e-9` | `total == 0.3 within 1e-9` ([more](docs/numbers.md#nearly-equal)) |
 | Assigning and testing in one step | `if (d < dist[v]) { dist[v] = d; queue.add(v); }` | `if (changed(dist[v] .= min(d))) queue.add(v);` ([more](docs/text.md#did-it-change)) |
 | A number that may be missing | `Integer age = null;` | `int? age = null;` ([more](docs/numbers.md#numbers-that-may-be-missing)) |
 | What to use instead of `null` | `name != null ? name : "nobody"` | `name ?? "nobody"`; `name ??= "nobody"` keeps it ([more](docs/numbers.md#null)) |

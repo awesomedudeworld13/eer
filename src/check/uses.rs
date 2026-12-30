@@ -252,6 +252,11 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        for i in 0..self.templates.len() {
+            for (case, own) in &self.templates[i].ast.clone().cases {
+                self.note_use(*case, *own);
+            }
+        }
         for i in 0..self.classes.len() {
             let c = ClassId(i as u32);
             if self.class_template(c).env.file != STD {

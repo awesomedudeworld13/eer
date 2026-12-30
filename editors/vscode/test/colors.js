@@ -27,6 +27,8 @@ const samples = {
     'Thread.yield(); yield x;': [['yield', 'control']],
     'bigint? b = find([1, 2]) ?? 3;': [['bigint', 'primitive'], ['?', 'operator'], ['b', 'variable.other'], ['find', 'function'], ['??', 'operator'], ['3', 'numeric']],
     'a?.name.size() ??= b;': [['?.', 'operator'], ['size', 'function'], ['??=', 'operator']],
+    'x == 1 within 0.1; int within = 3;': [['within', 'operator'], ['0.1', 'numeric']],
+    'memo (int) -> long f = n -> n; memo(3);': [['memo', 'modifier'], ['f', 'variable']],
     's .= trim();': [['.=', 'operator'], ['trim', 'function']],
     '"never closed': [['never closed', 'string']],
     'int after = 1;': [['int', 'primitive']],

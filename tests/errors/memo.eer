@@ -1,0 +1,7 @@
+void main() {
+    memo (int) -> void a = n -> print(n);
+    memo () -> int b = () -> 3;
+    memo (int, int, int, int, int) -> int c = (p, q, r, s, t) -> p;
+    memo (int) -> int d = (p, q) -> p;
+    memo (int) -> int e = n -> "a";
+}
