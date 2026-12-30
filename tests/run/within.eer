@@ -1,0 +1,30 @@
+// `a == b within c`: whether two numbers are at most `c` apart.
+int calls = 0;
+double next(double x) { calls++; return x; }
+void main() {
+    double sum = 0.1 + 0.2;
+    print(sum == 0.3, sum == 0.3 within 1e-9, sum != 0.3 within 1e-9, 0.3 == sum within 1e-9);
+    print(5 == 7 within 2, 5 == 7 within 1.5, 7 == 5 within 2, -1.5 == -1 within 0.5, 3 == 3 within 0);
+    int low = int.min, high = int.max;
+    print(low == high within 5, low == high within 5e9, high == high - 3 within 3);
+    long least = long.min, most = long.max;
+    print(least == most within 5, most == most - 1 within 0, most == most - 1 within 1);
+    double inf = 1.0 / 0, nan = 0.0 / 0;
+    print(inf == inf within 1, inf == -inf within 1, nan == nan within 1, nan != 1 within 1, inf == 3 within inf);
+    decimal price = 9.99;
+    bigint huge = 1000000000000000000000;
+    print(price == 10 within 0.01, price == 10 within 0.005, huge == huge + 3 within 3, huge == huge + 3 within 2);
+    print(next(1) == next(1.5) within next(1), calls);
+    double x = 0.99999, y = 1.00001;
+    print(all(x, y) == 1 within 1e-4, any(x, 3) == 1 within 1e-6, x != all(2, 3) within 0.5, x == any(2, 1) within 0.1);
+    int? some = 4;
+    char c = 'c';
+    print(some == 5 within 1, c == 'a' within 2, c == 'a' within 1);
+    if (x == 1 within 0.1 && y == 1 within 0.1 || calls > 100) print("both");
+    print(x == 1 within 0.1 ? "near" : "far", !(x == y within 1e-9), x * 2 == 1 + 1 within 0.001 * 2);
+    int within = 3;
+    print(within == 3 within within);
+    double root = 2;
+    while (root * root != 2 within 1e-12) root = (root + 2 / root) / 2;
+    printf("%.6f\n", root);
+}

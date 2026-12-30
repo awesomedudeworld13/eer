@@ -359,6 +359,8 @@ pub enum ExprKind {
     Paren(Box<Expr>),
     Unary(UnOp, Box<Expr>),
     Binary(BinOp, Box<Expr>, Box<Expr>),
+    /// `a == b within 0.1`: the comparison, and how far apart the two may be
+    Within(Box<Expr>, Box<Expr>),
     And(Box<Expr>, Box<Expr>),
     Or(Box<Expr>, Box<Expr>),
     /// `a ?? b`: `b` if `a` is `null`

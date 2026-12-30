@@ -107,6 +107,7 @@ impl<'a> Checker<'a> {
             }
             Ast::Unary(op, operand) => self.unary(*op, operand, want, span),
             Ast::Binary(op, l, r) => self.binary(*op, l, r, want, span),
+            Ast::Within(test, limit) => self.within(test, limit, span),
             Ast::Ternary(c, a, b) => self.ternary(c, a, b, want, span),
             Ast::OrElse(a, b) => self.or_else(a, b, want, span),
             Ast::OrAssign(a, b) => self.or_assign(a, b, span),
@@ -369,7 +370,7 @@ impl<'a> Checker<'a> {
 
     fn binary(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, want: Option<Ty>, span: Span) -> Expr {
         if op.is_comparison() && !self.files[self.env.file].is_java {
-            if let Some(result) = self.compare_several(op, l, r, span) {
+            if let Some(result) = self.compare_several(op, l, r, None, span) {
                 return result;
             }
         }
@@ -422,7 +423,14 @@ impl<'a> Checker<'a> {
     }
 
     /// `all(a, b) > 0` is `a > 0 && b > 0`, and `x == any(a, b)` is `x == a || x == b`.
-    fn compare_several(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, span: Span) -> Option<Expr> {
+    fn compare_several(
+        &mut self,
+        op: BinOp,
+        l: &ast::Expr,
+        r: &ast::Expr,
+        limit: Option<&ast::Expr>,
+        span: Span,
+    ) -> Option<Expr> {
         let left = self.several(l);
         let right = self.several(r);
         let ((is_any, args), other, is_left) = match (left, right) {
@@ -447,40 +455,27 @@ impl<'a> Checker<'a> {
             self.report(d.help("write `x != all(a, b)` if it should be none of them"));
             return Some(Expr::error(span));
         }
-        let is_literal = |e: &ast::Expr| {
-            matches!(strip_parens(e).kind, Ast::Int { .. } | Ast::Float { .. } | Ast::Str(_) | Ast::Char(_) | Ast::Null)
-        };
         let mut stmts = Vec::new();
         let result = self.scoped(|c| {
-            let mut put_aside = |c: &mut Self, e: &ast::Expr, name: &str| {
-                if is_literal(e) {
-                    return Some(e.clone());
-                }
-                let value = c.expr(e, None);
-                if value.ty == Ty::VOID {
-                    c.no_value(e.span, "this gives no value to compare".to_string());
-                }
-                if value.ty.is_error() || value.ty == Ty::VOID {
-                    return None;
-                }
-                let value = c.once_into(value, &mut stmts);
-                c.name_value(name, value);
-                Some(ast::Expr { kind: Ast::Name(Sym::new(name)), span: e.span })
-            };
             // From left to right, as always.
             let mut first = args[0].value.clone();
             if is_left && !is_literal(other) {
-                first = put_aside(c, &first, "hidden first")?;
+                first = c.put_aside(&first, "hidden first", &mut stmts)?;
             }
-            let other = put_aside(c, other, "hidden other")?;
+            let other = c.put_aside(other, "hidden other", &mut stmts)?;
+            let limit = match limit {
+                Some(e) => Some(c.put_aside(e, "hidden limit", &mut stmts)?),
+                None => None,
+            };
             let mut result: Option<Expr> = None;
             for (i, arg) in args.iter().enumerate() {
                 let value = if i == 0 { &first } else { &arg.value };
                 let (l, r) = if is_left { (value, &other) } else { (&other, value) };
-                let test = match i {
-                    0 => c.binary(op, l, r, None, value.span),
-                    _ => c.maybe_run(|c| c.binary(op, l, r, None, value.span)),
+                let compare = |c: &mut Self| match &limit {
+                    Some(limit) => c.is_near(op, l, r, limit, value.span),
+                    None => c.binary(op, l, r, None, value.span),
                 };
+                let test = if i == 0 { compare(c) } else { c.maybe_run(compare) };
                 if test.ty.is_error() {
                     return None;
                 }
@@ -499,6 +494,108 @@ impl<'a> Checker<'a> {
             Some(result) => super::call::after(stmts, result),
             None => Expr::error(span),
         })
+    }
+
+    /// Works something out before the rest, and gives it a hidden name. A literal stays, as its
+    /// type depends on what is next to it.
+    fn put_aside(&mut self, e: &ast::Expr, name: &str, stmts: &mut Vec<Stmt>) -> Option<ast::Expr> {
+        if is_literal(e) {
+            return Some(e.clone());
+        }
+        let value = self.expr(e, None);
+        if value.ty == Ty::VOID {
+            self.no_value(e.span, "this gives no value to compare".to_string());
+        }
+        if value.ty.is_error() || value.ty == Ty::VOID {
+            return None;
+        }
+        let value = self.once_into(value, stmts);
+        self.name_value(name, value);
+        Some(ast::Expr { kind: Ast::Name(Sym::new(name)), span: e.span })
+    }
+
+    /// `a == b within 0.1`
+    fn within(&mut self, test: &ast::Expr, limit: &ast::Expr, span: Span) -> Expr {
+        let Ast::Binary(op, l, r) = &test.kind else { unreachable!("the parser only allows a comparison") };
+        if let Some(result) = self.compare_several(*op, l, r, Some(limit), span) {
+            return result;
+        }
+        self.scoped(|c| c.is_near(*op, l, r, limit, span))
+    }
+
+    fn is_near(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, limit: &ast::Expr, span: Span) -> Expr {
+        let mut stmts = Vec::new();
+        let mut names = Vec::new();
+        for (e, name) in [(l, "hidden left"), (r, "hidden right"), (limit, "hidden distance")] {
+            if is_literal(e) && !matches!(strip_parens(e).kind, Ast::Str(_) | Ast::Null) {
+                names.push(e.clone());
+                continue;
+            }
+            let value = self.expr(e, None);
+            if value.ty.is_error() {
+                return value;
+            }
+            let ty = self.types.unboxed(value.ty).unwrap_or(value.ty);
+            if !ty.is_numeric() && self.big_kind(ty).is_none() {
+                let shown = self.show(value.ty);
+                self.error(e.span, format!("`within` compares numbers, and this is a `{shown}`"));
+                return Expr::error(span);
+            }
+            // The difference of two `int`s may not fit in one.
+            let mut value = self.unbox(value);
+            if ty.is_numeric() && !ty.is_floating() && ty.promoted() == Ty::INT {
+                value = self.cast_number(value, Ty::LONG);
+            }
+            let value = self.once_into(value, &mut stmts);
+            self.name_value(name, value);
+            names.push(ast::Expr { kind: Ast::Name(Sym::new(name)), span: e.span });
+        }
+        let [l, r, limit] = &names[..] else { unreachable!("there are three") };
+        let before = self.diags.len();
+        let is_more = self.binary(BinOp::Gt, l, r, None, span);
+        if is_more.ty.is_error() {
+            return is_more;
+        }
+        let there = self.binary(BinOp::Sub, l, r, None, span);
+        if there.ty.is_floating() {
+            // Without `||`, the C compiler can test several at once. Two infinite numbers are the
+            // same, and have no distance.
+            let distance = self.once_into(there, &mut stmts);
+            self.name_value("hidden difference", distance);
+            let distance = ast::Expr { kind: Ast::Name(Sym::new("hidden difference")), span };
+            let found = self.global_functions(Sym::new("abs"));
+            let args = [ast::Arg { name: None, value: distance }];
+            let name = Sym::new("abs");
+            let call = super::call::Call { name, at: span, explicit: &[], args: &args, want: None, span };
+            let distance = self.call_method(&found, None, None, call);
+            let limit = self.expr(limit, Some(distance.ty));
+            let is_near = self.binary_values(BinOp::Le, distance, limit, span);
+            let is_same = self.binary(BinOp::Eq, l, r, None, span);
+            let either = self.make_binary(BinOp::BitOr, is_near, is_same, Ty::BOOL, span);
+            let result = if op == BinOp::Ne { self.make_unary(UnOp::Not, either, span) } else { either };
+            return super::call::after(stmts, result);
+        }
+        let back = self.binary(BinOp::Sub, r, l, None, span);
+        let ty = there.ty;
+        let distance = Expr::new(ExprKind::Cond(Box::new(is_more), Box::new(there), Box::new(back)), ty, span);
+        let mut code = Vec::new();
+        let distance = self.once_into(distance, &mut code);
+        self.name_value("hidden difference", distance);
+        let distance = ast::Expr { kind: Ast::Name(Sym::new("hidden difference")), span };
+        let zero = ast::Expr { kind: Ast::Int { value: 0, suffix: crate::lexer::IntSuffix::None, decimal: true }, span };
+        // It is negative if it does not fit in a `long`.
+        let fits = self.binary(BinOp::Ge, &distance, &zero, None, span);
+        let is_near = self.binary(BinOp::Le, &distance, limit, None, limit.span);
+        // Two infinite numbers are the same, and have no distance.
+        let is_same = self.binary(BinOp::Eq, l, r, None, span);
+        if self.diags.len() > before && [&fits, &is_near, &is_same].iter().any(|e| e.ty.is_error()) {
+            return Expr::error(span);
+        }
+        let both = Expr::new(ExprKind::And(Box::new(fits), Box::new(is_near)), Ty::BOOL, span);
+        let near = super::call::after(code, both);
+        let result = Expr::new(ExprKind::Or(Box::new(is_same), Box::new(near)), Ty::BOOL, span);
+        let result = if op == BinOp::Ne { self.make_unary(UnOp::Not, result, span) } else { result };
+        super::call::after(stmts, result)
     }
 
     pub(crate) fn binary_values(&mut self, op: BinOp, l: Expr, r: Expr, span: Span) -> Expr {
@@ -1489,6 +1586,15 @@ fn has_sum(e: &ast::Expr) -> bool {
         Ast::Call { callee, .. } => matches!(&callee.kind, Ast::Name(n) if n.as_str() == "sum"),
         Ast::Unary(AstUnOp::Neg, e) => has_sum(e),
         Ast::Binary(_, l, r) => has_sum(l) || has_sum(r),
+        _ => false,
+    }
+}
+
+/// A number or text that was written down, so that it can be repeated.
+fn is_literal(e: &ast::Expr) -> bool {
+    match &strip_parens(e).kind {
+        Ast::Int { .. } | Ast::Float { .. } | Ast::Str(_) | Ast::Char(_) | Ast::Null => true,
+        Ast::Unary(AstUnOp::Neg, value) => matches!(value.kind, Ast::Int { .. } | Ast::Float { .. }),
         _ => false,
     }
 }

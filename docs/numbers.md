@@ -222,3 +222,23 @@ void main() {
 It means the same as `&&` or `||` between the single comparisons, and is as fast: it stops as soon as the result is clear, and what it compares with is worked out only once. It works with `==`, `!=`, `<`, `<=`, `>` and `>=`.
 
 `x != any(1, 3)` is an error, because it would be true for every number. For the items of a list, write `list.any(x -> x > 3)`.
+
+## Nearly equal
+
+A `double` can only store most fractions roughly, so calculated numbers are rarely exactly equal. `within` says how far apart they may be:
+
+```java
+void main() {
+    double total = 0.1 + 0.2;
+    print(total == 0.3);                                  // false
+    print(total == 0.3 within 1e-9);                      // true
+    print(total != 0.3 within 1e-9);                      // false
+
+    double root = 2;
+    while (root * root != 2 within 1e-12) root = (root + 2 / root) / 2;
+    printf("%.6f\n", root);                               // 1.414214
+    print(all(0.99, 1.01) == 1 within 0.02);              // true
+}
+```
+
+It belongs behind `==` or `!=` and works for all kinds of numbers. A distance of exactly the given size still counts. Where money has to be right to the cent, `decimal` is the better choice.

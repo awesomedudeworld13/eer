@@ -1,0 +1,8 @@
+void main() {
+    double x = 1;
+    String s = "a";
+    print(s == "b" within 1);
+    print(x == 1 within "1");
+    print(x == null within 1);
+    print(x == y within 1);
+}

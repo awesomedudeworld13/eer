@@ -1,0 +1,15 @@
+error: `within` belongs behind `==` or `!=`
+ --> tests/errors/within_place.eer:3:17
+  |
+3 |     print(x < 2 within 1);
+  |                 ^^^^^^
+  = help: write `a == b within 0.001`
+
+error: `within` belongs behind `==` or `!=`
+ --> tests/errors/within_place.eer:4:13
+  |
+4 |     print(x within 1);
+  |             ^^^^^^
+  = help: write `a == b within 0.001`
+
+2 errors

@@ -2069,6 +2069,17 @@ impl Parser {
                 },
                 span,
             );
+            let is_equality = matches!(op, Infix::Bin(BinOp::Eq | BinOp::Ne));
+            if is_equality && matches!(self.tok(), Tok::Ident(n) if n.as_str() == "within") {
+                self.bump();
+                let limit = self.binary(9)?;
+                let span = lhs.span.to(limit.span);
+                lhs = self.make(ExprKind::Within(Box::new(lhs), Box::new(limit)), span);
+            }
+        }
+        if min_prec == 0 && matches!(self.tok(), Tok::Ident(n) if n.as_str() == "within") {
+            let d = Diagnostic::error(self.span(), "`within` belongs behind `==` or `!=`");
+            return self.fail(d.help("write `a == b within 0.001`"));
         }
         self.reject_word_operator()?;
         Ok(lhs)
