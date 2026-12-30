@@ -1,0 +1,18 @@
+false true 8
+false true false true 8
+false true false TIM
+true false abc
+false true [0, 5, 9] 2
+save b
+false true [2]
+false true false false true false
+false true false
+true false 3
+true false false true {a=1, b=2}
+true 6
+false true true
+false true true Point[x=3, y=2]
+true
+true false
+[0, 4, 5, 6]
+true [7]

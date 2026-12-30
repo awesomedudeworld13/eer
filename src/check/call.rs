@@ -169,7 +169,7 @@ impl<'a> Checker<'a> {
             let call = Call { name, at, explicit, args, want, span };
             c.quietly(|c| c.call_method(&found, None, None, call)).is_some()
         };
-        let is_known = matches!(name.as_str(), "print" | "input" | "fromJson");
+        let is_known = matches!(name.as_str(), "print" | "input" | "fromJson" | "changed");
         if is_variable && !is_known && (found.is_empty() || !fits(self)) {
             // A mistake in an argument is enough of a reason.
             let before = self.diags.len();
@@ -178,6 +178,9 @@ impl<'a> Checker<'a> {
                 self.error(at, format!("`{name}` is a variable, not a function"));
             }
             return Expr::error(span);
+        }
+        if name.as_str() == "changed" && !self.files[self.env.file].is_java {
+            return self.changed(args, span);
         }
         if name.as_str() == "print" {
             return self.print(args, span);

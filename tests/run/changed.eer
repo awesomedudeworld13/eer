@@ -1,0 +1,53 @@
+// `changed(a = b)` assigns, and tells if that made a difference.
+class Page { String title = "a"; int views; List<int> marks = [1, 2]; Page? next; }
+struct Point { int x, y; Point(int x, int y) { this.x = x; this.y = y; } }
+int calls = 0;
+int next() { return calls++; }
+class Own { boolean changed(int x) { return x > 5; } void run() { print(changed(9), changed(1)); } }
+
+void main() {
+    int best = 3;
+    print(changed(best .= max(2)), changed(best .= max(8)), best);
+    print(changed(best = 8), changed(best = 9), changed(best += 0), changed(best -= 1), best);
+    String name = "tim";
+    print(changed(name = "t" + "im"), changed(name .= toUpperCase()), changed(name .= trim()), name);
+    string text = "ab";
+    print(changed(text += "c"), changed(text += ""), text);
+    int[] dist = [0, 9, 9];
+    print(changed(dist[next()] .= min(5)), changed(dist[next()] .= min(5)), dist, calls);
+
+    var page = new Page();
+    if (changed(page.title = "b")) print("save", page.title);
+    if (changed(page.title = "b")) print("wrong");
+    print(changed(page.marks = [1, 2]), changed(page.marks = [2]), page.marks);
+    int[]? row = [1, 2];
+    int[][] rows = [[1], [2]];
+    print(changed(row = [1, 2]), changed(row = [1, 3]), changed(rows[0] .= sorted()), changed(rows = [[1], [2]]), changed(row = null), changed(row = null));
+    print(changed(page.next?.views = 3), changed(page.next ??= new Page()), changed(page.next ??= new Page()));
+    print(changed(page.next?.views = 3), changed(page.next?.views = 3), page.next?.views);
+    var counts = new HashMap<String, int>();
+    print(changed(counts["a"] = 1), changed(counts["a"] = 1), changed(counts["a"] ??= 2), changed(counts["b"] ??= 2), counts);
+    print(changed(counts["a"] += 5), counts["a"]);
+    int? maybe = null;
+    print(changed(maybe = null), changed(maybe = 0), changed(maybe = null));
+    Point p = new Point(1, 2);
+    print(changed(p = new Point(1, 2)), changed(p = new Point(2, 2)), changed(p.x = 3), p);
+    boolean changed = false;
+    changed = changed(best = 100);
+    print(changed);
+    new Own().run();
+
+    // All distances from 0, until nothing gets shorter any more.
+    int[][] roads = [[0, 1, 4], [1, 2, 1], [2, 3, 1], [0, 3, 9]];
+    int[] far = [0, 100, 100, 100];
+    boolean again = true;
+    while (again) {
+        again = false;
+        for (int[] r : roads) if (changed(far[r[1]] .= min(far[r[0]] + r[2]))) again = true;
+    }
+    print(far);
+    changed(best = 1);
+    int[] shared = [5];
+    () -> void grow = () -> print(changed(shared[0] .= max(7)), shared);
+    grow();
+}

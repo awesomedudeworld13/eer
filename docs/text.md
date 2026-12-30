@@ -107,3 +107,24 @@ void main() {
 ```
 
 It works for everything that can be assigned to and everything that can be written after a dot. `best[0][1]` is looked up only once. A method that changes the object itself and gives nothing, such as `numbers.sort()`, needs a plain dot.
+
+## Did it change?
+
+`changed(...)` around an assignment tells if the variable holds something else than before:
+
+```java
+void main() {
+    int best = 3;
+    for (int score : [2, 7, 5, 9]) {
+        if (changed(best .= max(score))) print("new record:", best);    // 7, then 9
+    }
+
+    String title = "Notes";
+    if (changed(title = " Notes ".trim())) print("saved");              // it is the same, so nothing happens
+
+    var ages = new HashMap<String, int>();
+    print(changed(ages["Tim"] = 30), changed(ages["Tim"] = 30));        // true false
+}
+```
+
+It works with `=`, `.=`, `??=` and with the likes of `+=`. Lists, arrays and records are compared by what is in them, which takes longer the more that is. The variable needs a value before. A list that was changed with `add` is still the same list: only the assignment counts.

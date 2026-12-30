@@ -2,6 +2,10 @@
 // `print` and `input` depend on the types around them, so the compiler takes care of those.
 
 @Package("eer") final class Globals {
+    /// `changed(a = b)` assigns, and tells if `a` is something else than before:
+    /// `if (changed(best .= max(x))) print("a new record");`. The compiler takes care of it.
+    static boolean changed(boolean assignment) { return assignment; }
+
     // ----- threads -----
 
     /// `multithread(1000, i -> ...)` calls the function with 0 to 999, on all processors at the same time,

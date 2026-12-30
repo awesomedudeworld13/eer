@@ -1,0 +1,14 @@
+void main() {
+    int x = 3;
+    if (changed(x)) print(1);
+    if (changed(x == 4)) print(1);
+    if (changed(x++)) print(1);
+    if (changed()) print(1);
+    if (changed(x = "a")) print(1);
+    if (changed(y = 3)) print(1);
+    int z;
+    if (changed(z = 3)) print(1);
+    final int f = 2;
+    if (changed(f .= max(3))) print(1);
+    int n = changed(x = 4);
+}

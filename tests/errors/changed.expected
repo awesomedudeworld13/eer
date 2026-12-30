@@ -1,0 +1,66 @@
+error: `changed` needs an assignment
+ --> tests/errors/changed.eer:3:9
+  |
+3 |     if (changed(x)) print(1);
+  |         ^^^^^^^^^^
+  = help: write `if (changed(best .= max(x)))` or `if (changed(name = input()))`
+
+error: `changed` needs an assignment
+ --> tests/errors/changed.eer:4:9
+  |
+4 |     if (changed(x == 4)) print(1);
+  |         ^^^^^^^^^^^^^^^
+  = help: write `if (changed(best .= max(x)))` or `if (changed(name = input()))`
+
+error: `changed` needs an assignment
+ --> tests/errors/changed.eer:5:9
+  |
+5 |     if (changed(x++)) print(1);
+  |         ^^^^^^^^^^^^
+  = help: write `if (changed(best .= max(x)))` or `if (changed(name = input()))`
+
+error: `changed` needs an assignment
+ --> tests/errors/changed.eer:6:9
+  |
+6 |     if (changed()) print(1);
+  |         ^^^^^^^^^
+  = help: write `if (changed(best .= max(x)))` or `if (changed(name = input()))`
+
+error: cannot use `String` as `int`
+ --> tests/errors/changed.eer:7:21
+  |
+7 |     if (changed(x = "a")) print(1);
+  |                     ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: there is no variable called `y`
+ --> tests/errors/changed.eer:8:17
+  |
+8 |     if (changed(y = 3)) print(1);
+  |                 ^
+
+error: `z` might not have a value yet
+  --> tests/errors/changed.eer:10:17
+   |
+10 |     if (changed(z = 3)) print(1);
+   |                 ^
+
+error: `f` is `final`, so its value cannot change
+  --> tests/errors/changed.eer:12:17
+   |
+12 |     if (changed(f .= max(3))) print(1);
+   |                 ^
+note: it is declared here
+  --> tests/errors/changed.eer:11:15
+   |
+11 |     final int f = 2;
+   |               ^
+
+error: cannot use `boolean` as `int`
+  --> tests/errors/changed.eer:13:13
+   |
+13 |     int n = changed(x = 4);
+   |             ^^^^^^^^^^^^^^ expected `int`, found `boolean`
+   = help: write `value ? 1 : 0`
+
+9 errors

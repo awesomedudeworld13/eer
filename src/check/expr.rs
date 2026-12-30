@@ -725,11 +725,105 @@ impl<'a> Checker<'a> {
     /// Checks the `.b.c()` that the parser took from behind `a`.
     fn expr_on(&mut self, a: Expr, rest: &ast::Expr, want: Option<Ty>) -> Expr {
         self.scoped(|c| {
-            let name = Sym::new(ast::HIDDEN);
-            let id = c.new_local(name, a.ty, true, a.span);
-            c.cx().info[id.0 as usize].place = Some(a);
-            c.cx().scopes.last_mut().unwrap().push((name, id));
+            c.name_value(ast::HIDDEN, a);
             c.expr(rest, want)
+        })
+    }
+
+    /// Gives a hidden name to a place or a value that is worked out already.
+    fn name_value(&mut self, name: &str, place: Expr) {
+        let name = Sym::new(name);
+        let id = self.new_local(name, place.ty, false, place.span);
+        self.cx().info[id.0 as usize].place = Some(place);
+        self.cx().scopes.last_mut().unwrap().push((name, id));
+    }
+
+    /// `changed(a = b)`: assigns, and tells if `a` is something else than before.
+    pub(crate) fn changed(&mut self, args: &[ast::Arg], span: Span) -> Expr {
+        let at = |kind, span| ast::Expr { kind, span };
+        let hidden = |name: &str, span| Box::new(at(Ast::Name(Sym::new(name)), span));
+        let whole = match args {
+            // The parser takes the `a = b` for an argument with a name.
+            [ast::Arg { name: Some((name, name_span)), value }] => {
+                let target = Box::new(at(Ast::Name(*name), *name_span));
+                at(Ast::Assign { target, op: None, value: Box::new(value.clone()) }, name_span.to(value.span))
+            }
+            [ast::Arg { name: None, value }] => strip_parens(value).clone(),
+            _ => at(Ast::Null, span),
+        };
+        let (target, value) = match whole.kind {
+            Ast::Assign { target, op, value } => {
+                (target, Ast::Assign { target: hidden("hidden place", span), op, value })
+            }
+            Ast::OrAssign(target, value) => (target, Ast::OrAssign(hidden("hidden place", span), value)),
+            Ast::Become(target, rest) => (target, Ast::Become(hidden("hidden place", span), rest)),
+            // Nothing changes if there is no `a` in `changed(a?.b = c)`.
+            Ast::IfPresent(a, rest) => {
+                let args = vec![ast::Arg { name: None, value: *rest }];
+                let callee = hidden("changed", span);
+                let call = at(Ast::Call { callee, type_args: Vec::new(), args }, whole.span);
+                let there = at(Ast::IfPresent(a, Box::new(call)), whole.span);
+                return self.expr(&at(Ast::OrElse(Box::new(there), Box::new(at(Ast::Bool(false), span))), span), None);
+            }
+            _ => {
+                self.check_anyway(args);
+                let d = Diagnostic::error(span, "`changed` needs an assignment");
+                self.report(d.help("write `if (changed(best .= max(x)))` or `if (changed(name = input()))`"));
+                return Expr::error(span);
+            }
+        };
+        let mut stmts = Vec::new();
+        self.scoped(|c| {
+            let (before, target) = match c.place(&target, true) {
+                Place::At(place) => {
+                    let place = c.once_place(place, &mut stmts);
+                    c.name_value("hidden place", place.clone());
+                    (place, None)
+                }
+                Place::Operator { object, index, .. } => {
+                    let (object, index) = c.once_element(object, index, &mut stmts);
+                    c.name_value("hidden object", object.clone());
+                    let mut names = Vec::new();
+                    for (i, part) in index.iter().enumerate() {
+                        let name = format!("hidden index {i}");
+                        c.name_value(&name, part.clone());
+                        names.push(*hidden(&name, span));
+                    }
+                    let element = Ast::Index(hidden("hidden object", span), names);
+                    (c.get_element(object, index, span), Some(Box::new(at(element, target.span))))
+                }
+                Place::Error => return Expr::error(span),
+            };
+            let before = c.once_into(before, &mut stmts);
+            let value = match (value, target) {
+                (value, None) => value,
+                (Ast::Assign { op, value, .. }, Some(target)) => Ast::Assign { target, op, value },
+                (Ast::OrAssign(_, value), Some(target)) => Ast::OrAssign(target, value),
+                (Ast::Become(_, rest), Some(target)) => Ast::Become(target, rest),
+                _ => unreachable!("these are all assignments"),
+            };
+            let after = c.expr(&at(value, whole.span), None);
+            if before.ty.is_error() || after.ty.is_error() {
+                return Expr::error(span);
+            }
+            let after = c.once_into(after, &mut stmts);
+            let ty = before.ty;
+            c.name_value("hidden before", before);
+            c.name_value("hidden after", after);
+            let (before, after) = (hidden("hidden before", span), hidden("hidden after", span));
+            // Lists and other objects are compared by what is in them.
+            let is_object = matches!(c.types.kind(ty), TyKind::Class(_) | TyKind::Array(_)) && ty != Ty::STRING;
+            let is_same = if is_object {
+                let found = c.global_functions(Sym::new("equal"));
+                let args = [before, after].map(|value| ast::Arg { name: None, value: *value });
+                let name = Sym::new("equal");
+                let call = super::call::Call { name, at: span, explicit: &[], args: &args, want: None, span };
+                c.call_method(&found, None, None, call)
+            } else {
+                c.expr(&at(Ast::Binary(BinOp::Eq, before, after), span), None)
+            };
+            let differs = c.make_unary(UnOp::Not, is_same, span);
+            super::call::after(std::mem::take(&mut stmts), differs)
         })
     }
 
