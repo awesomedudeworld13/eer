@@ -1,13 +1,14 @@
 # Eer
 
-Eer is a Java-like programming language that compiles to native code. If you know Java, you already know most of it. It adds four things:
+Eer is a Java-like programming language that compiles to native code. If you know Java, you already know most of it, and you write less of it. What it is about:
 
+- **Speed.** Programs start at once and need no virtual machine. Over 22 [benchmarks](bench/README.md#results), Eer takes 0.76 times as long as Java.
+- **Shorter code.** `sort(people, p -> p.age)`, `map[word]++`, `reverse(list)`, `readFile("a.txt")`: what takes a helper class or a chain of calls in Java is [one call](#where-it-differs-from-java) here.
 - **Hardware access.** Inside an `unsafe` block you get raw pointers, inline assembly and direct calls into C.
-- **Built-in AI.** `RandomForest`, `GradientBoost`, `XGBoost` and others are part of the language. One can extend them by subclassing.
-- **Better lambdas.** Functions have their own types, lambdas can do more than in Java, and every part of model training accepts one.
+- **Better lambdas.** Functions have their own types, and lambdas can do more than in Java.
 - **`print()` and `input()`.** They work with any type, and as many values as you like.
 
-> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions with stack traces, collections, streams, numbers of any size, files, regular expressions, garbage collection, hardware access, threads and machine learning work today. The [roadmap](#roadmap) shows how far along Eer is.
+> **Status: early.** Functions, classes, generics, lambdas, enums, records, `switch`, exceptions with stack traces, collections, streams, numbers of any size, files, regular expressions, garbage collection, hardware access and threads work today. The [roadmap](#roadmap) shows how far along Eer is.
 
 ## Install
 
@@ -90,18 +91,6 @@ double[] sizes = input("Three sizes: ");        // "1.5 2 3" on one line
 input.readFile("data.txt");                    // from now on, all of this comes from a file
 ```
 
-Machine learning needs no imports or packages:
-
-```java
-void main() {
-    var data = Dataset.load("churn.csv", target="churned").split(0.8);
-
-    var model = new XGBoost(rounds=200, maxDepth=6, learningRate=0.1);
-    model.fit(data.train);
-    print("accuracy:", model.score(data.test));
-}
-```
-
 Lambdas go further than Java's. A function type is written like the lambda itself, and you call it directly:
 
 ```java
@@ -115,26 +104,7 @@ int calls = 0;
 };
 ```
 
-They give you precise control over training. Eer works out the exact gradients of your loss itself:
-
-```java
-var model = new XGBoost(
-    rounds=500,
-    learningRate=round -> 0.1 * Math.pow(0.995, round),
-    loss=(y, p) -> Math.log(Math.cosh(p - y)),
-    weight=row -> row.get("age") > 60 ? 2.0 : 1.0,
-    onRound=(round, error) -> print(round, error));
-```
-
-Or replace a rule for good, in a class of your own:
-
-```java
-class CautiousBoost extends XGBoost {
-    double leafOutput(double g, double h) { return -g / (h + lambda + 10); }
-}
-```
-
-There are `DecisionTree`, `RandomForest`, `GradientBoost`, `XGBoost`, `LinearRegression`, `Lasso`, `LogisticRegression`, `KNearest`, `NaiveBayes`, `KMeans`, `PCA` and `NeuralNet`, together with `Dataset`, `Matrix`, `Metrics`, `CrossValidation` and `GridSearch`. The tests compare them with scikit-learn and the original XGBoost, and on [real data](bench/ai/README.md) they are as good and mostly as fast or faster. The [guide](docs/machine-learning.md) shows how to use, change and save them. Training uses all processors, and with [`multithread(images, image -> resize(image))`](docs/threads.md), so does your own code.
+[`multithread(images, image -> resize(image))`](docs/threads.md) runs a lambda on all processors.
 
 Hardware access goes in an `unsafe` block (see the [guide](docs/hardware.md)):
 
@@ -206,9 +176,9 @@ unsafe {
 | Changing a variable of the caller | Not possible | `void swap(int& a, int& b)`, and `for (auto& x : list) x *= 2;` ([more](docs/references.md)) |
 | Constructors | Never inherited | Inherited by a class that writes none |
 | `==` on strings | Compares references | Compares the text |
-| Function parameters | By position | Also by name and with defaults, so models are easy to configure |
-| Fields of a new object | Set one by one after `new` | Also in one go: `new XGBoost(rounds = 200)` sets the field `rounds` |
-| Operators | Fixed | A class can define its own, so matrices support `a * b + c` |
+| Function parameters | By position | Also by name and with defaults: `connect(port = 8080)` |
+| Fields of a new object | Set one by one after `new` | Also in one go: `new Player(score = 10)` sets the field `score` |
+| Operators | Fixed | A class can define its own, such as `a + b` for vectors |
 | Value types | Primitives only | Also `struct`, with a fixed memory layout, and arrays stored in place: `int data[16]` ([more](docs/hardware.md)) |
 
 ## Design
@@ -221,7 +191,6 @@ unsafe {
 | How do wildcards work? | A `List<?>` can be a `List<int>` or a `List<String>`; calls convert values as needed | Only code that uses `?` pays for it |
 | Who frees memory? | A garbage collector, unless you use `unsafe` | Easy by default, manual control when you need it |
 | What happens on a mistake? | Exceptions for bad indexes, `null` and division by zero | A clear error with a line number instead of silent corruption |
-| Where do the AI classes live? | In the standard library, written in Eer | You can read them, copy them and override any part |
 
 ```
 Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native program
@@ -236,36 +205,33 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 3. Classes: inheritance, interfaces, generics, garbage collection
 - [x] 4. Hardware access: structs, pointers, assembly, C calls
 - [x] 5. Lambdas and the standard library: collections, streams, strings, math, files
-- [x] 6. Machine learning: matrices, trees, `RandomForest`, `GradientBoost`, `XGBoost`
-- [x] 7. Speed: over 22 [benchmarks](bench/README.md#results), Eer takes 0.76 times as long as Java
-- [x] 8. Threads: `synchronized`, pools, futures, concurrent collections, and training on all processors
-- [x] 9. Wildcard types: `List<?>`, `Map<String, ? extends Shape>`, `instanceof Map<?, ?>`
-- [x] 10. `input()`, fewer and better number types: `bigint` and `decimal`; `short` and `float` only for hardware
-- [x] 11. Arrays stored in place: `byte name[16]` in structs, objects and variables
-- [x] 12. `string`: text that can change, and that copies like a number
-- [x] 13. `multithread(...)`: any work on all processors with one call
-- [x] 14. `readFile`, `writeFile` and others: [files](docs/files.md) with one call each
-- [x] 15. `text.toInt()` and `random(1, 6)`
-- [x] 16. Shorter ways to [sort, count and calculate](docs/collections.md)
-- [x] 17. [Dates and times](docs/dates.md)
-- [x] 18. Timers, `round(x, 2)`, `Base64`, `UUID`, `Properties`, `DecimalFormat` and many rarer methods of Java
-- [x] 19. `parallelStream()` on all processors, faster `bigint` and `decimal`
-- [x] 20. `auto`, `auto&` and [references](docs/references.md) as in C++
-- [x] 21. [Saving models](docs/machine-learning.md#save-models-and-keep-the-best-one): `expModel(forest)`, `loadModel("forest")`, and `expBest(forest, test)`, which keeps only the best one
-- [x] 22. [Programs with several files](docs/projects.md): classes of the same folder without an import, `import shapes.*;`, `import static`, and whole Java projects with packages
-- [x] 23. [JSON](docs/json.md): `toJson(player)` and `Player p = fromJson(text)`, for any class
-- [x] 24. [Web requests](docs/web.md): `fetch("https://...")`, which also sends and reads JSON
-- [x] 25. [A web server](docs/web-server.md): `serve(8080, request -> players)`, or a `WebServer` with several addresses
-- [x] 26. [Installing](#install) with one command, and tests on GitHub for every push
-- [x] 27. [An extension for VS Code](editors/vscode/README.md): colors, mistakes while you type, and a Run button
-- [x] 28. Suggestions, explanations and help with calls while you type
-- [x] 29. [A debugger](docs/debugger.md): breakpoints with conditions, single steps, and all variables, also in lambdas and threads
-- [x] 30. [Contest problems](examples/contests/README.md): 57 from USACO, ICPC and UIL, up to a whole season of USACO Platinum and a whole ICPC regional, with times and how each was checked
-- [x] 31. Finding all uses of a name, and changing it in all files without breaking anything
-- [x] 32. [AI on real data](bench/ai/README.md): the same scores as scikit-learn and XGBoost
-- [x] 33. Matrix math with the vectors of the processor
-- [x] 34. Several threads for a single tree: `XGBoost` keeps up with the original on small data, too, and all models together take 0.50 times as long as those of Python
-- [x] 35. Predicting many rows at once: `XGBoost` answers about three times as fast, forests up to twice as fast
-- [x] 36. CSV files are read by several threads, about seven times as fast, and faster than with pandas
-- [x] 37. `input.readFile("data.txt")`: then `input()` reads a file, as fast as `cin` in C++
-- [x] 38. [Windows](#install): everything works as on Linux, without WSL
+- [x] 6. Speed: over 22 [benchmarks](bench/README.md#results), Eer takes 0.76 times as long as Java
+- [x] 7. Threads: `synchronized`, pools, futures and concurrent collections
+- [x] 8. Wildcard types: `List<?>`, `Map<String, ? extends Shape>`, `instanceof Map<?, ?>`
+- [x] 9. `input()`, fewer and better number types: `bigint` and `decimal`; `short` and `float` only for hardware
+- [x] 10. Arrays stored in place: `byte name[16]` in structs, objects and variables
+- [x] 11. `string`: text that can change, and that copies like a number
+- [x] 12. `multithread(...)`: any work on all processors with one call
+- [x] 13. `readFile`, `writeFile` and others: [files](docs/files.md) with one call each
+- [x] 14. `text.toInt()` and `random(1, 6)`
+- [x] 15. Shorter ways to [sort, count and calculate](docs/collections.md)
+- [x] 16. [Dates and times](docs/dates.md)
+- [x] 17. Timers, `round(x, 2)`, `Base64`, `UUID`, `Properties`, `DecimalFormat` and many rarer methods of Java
+- [x] 18. `parallelStream()` on all processors, faster `bigint` and `decimal`
+- [x] 19. `auto`, `auto&` and [references](docs/references.md) as in C++
+- [x] 20. [Programs with several files](docs/projects.md): classes of the same folder without an import, `import shapes.*;`, `import static`, and whole Java projects with packages
+- [x] 21. [JSON](docs/json.md): `toJson(player)` and `Player p = fromJson(text)`, for any class
+- [x] 22. [Web requests](docs/web.md): `fetch("https://...")`, which also sends and reads JSON
+- [x] 23. [A web server](docs/web-server.md): `serve(8080, request -> players)`, or a `WebServer` with several addresses
+- [x] 24. [Installing](#install) with one command, and tests on GitHub for every push
+- [x] 25. [An extension for VS Code](editors/vscode/README.md): colors, mistakes while you type, and a Run button
+- [x] 26. Suggestions, explanations and help with calls while you type
+- [x] 27. [A debugger](docs/debugger.md): breakpoints with conditions, single steps, and all variables, also in lambdas and threads
+- [x] 28. [Contest problems](examples/contests/README.md): 57 from USACO, ICPC and UIL, up to a whole season of USACO Platinum and a whole ICPC regional, with times and how each was checked
+- [x] 29. Finding all uses of a name, and changing it in all files without breaking anything
+- [x] 30. `input.readFile("data.txt")`: then `input()` reads a file, as fast as `cin` in C++
+- [x] 31. [Windows](#install): everything works as on Linux, without WSL
+- [x] 32. Streams and loops over lists that become plain loops
+- [x] 33. [Short functions](docs/collections.md#instead-of-arrays-and-collections) instead of `Arrays` and `Collections`
+- [ ] 34. The same for streams: `numbers.filter(...).sum()` without `stream()`, just as fast
+- [ ] 35. More benchmarks against Java, and faster wherever Eer is behind

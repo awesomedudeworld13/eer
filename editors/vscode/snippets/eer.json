@@ -7,16 +7,6 @@
   "Class": { "prefix": "class", "body": ["class ${1:Name} {", "\t${2:String name};", "", "\t$1($2) { this.${3:name} = $3; }$0", "}"] },
   "Record": { "prefix": "record", "body": "record ${1:Point}(${2:int x, int y}) {}" },
   "Try and catch": { "prefix": "try", "body": ["try {", "\t$1", "} catch (${2:Exception} e) {", "\t${0:print(e.getMessage());}", "}"] },
-  "Train a model": {
-    "prefix": "train",
-    "body": [
-      "var data = Dataset.load(\"${1:data.csv}\", target = \"${2:target}\").split(0.8);",
-      "var model = new ${3|XGBoost,RandomForest,GradientBoost,NeuralNet,LinearRegression,LogisticRegression|}();",
-      "model.fit(data.train);",
-      "print(\"score:\", model.score(data.test));$0"
-    ],
-    "description": "Machine learning with a CSV file"
-  },
   "Web request": { "prefix": "fetch", "body": "var ${1:answer} = fetch(\"${2:https://}\").${3|text(),json(),bytes()|};$0" },
   "Web server": { "prefix": "serve", "body": "serve(${1:8080}, request -> ${0:\"Hello!\"});" }
 }
