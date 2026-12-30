@@ -200,3 +200,25 @@ void main() {
     print(digits);
 }
 ```
+
+## Comparing several values
+
+`all(...)` and `any(...)` stand for several values in a comparison:
+
+```java
+void main() {
+    int row = 2, column = 7, size = 8;
+    print(all(row, column) >= 0 && all(row, column) < size);     // true
+    print(any(row, column) == 7);                                // true
+
+    int vowels = 0;
+    for (char c : "education") if (c == any('a', 'e', 'i', 'o', 'u')) vowels++;
+    print(vowels);                                               // 5
+
+    print(row != all(1, 3));                                     // true: it is neither
+}
+```
+
+It means the same as `&&` or `||` between the single comparisons, and is as fast: it stops as soon as the result is clear, and what it compares with is worked out only once. It works with `==`, `!=`, `<`, `<=`, `>` and `>=`.
+
+`x != any(1, 3)` is an error, because it would be true for every number. For the items of a list, write `list.any(x -> x > 3)`.

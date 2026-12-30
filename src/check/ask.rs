@@ -674,7 +674,7 @@ impl<'a> Checker<'a> {
         })
     }
 
-    fn explain(&mut self, at: Span, text: String, declared: Option<Span>, doc: String) {
+    pub(crate) fn explain(&mut self, at: Span, text: String, declared: Option<Span>, doc: String) {
         if let Some(ask) = &mut self.ask {
             ask.is_answered = true;
             let declared = declared.filter(|s| *s != Span::default() && !self.sources.is_std(*s));

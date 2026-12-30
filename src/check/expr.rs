@@ -368,6 +368,11 @@ impl<'a> Checker<'a> {
     }
 
     fn binary(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, want: Option<Ty>, span: Span) -> Expr {
+        if op.is_comparison() && !self.files[self.env.file].is_java {
+            if let Some(result) = self.compare_several(op, l, r, span) {
+                return result;
+            }
+        }
         let is_input = |e: &ast::Expr| {
             matches!(&strip_parens(e).kind, Ast::Call { callee, .. }
                 if matches!(&callee.kind, Ast::Name(n) if n.as_str() == "input"))
@@ -386,6 +391,114 @@ impl<'a> Checker<'a> {
             }
         }
         self.binary_values(op, l, r, span)
+    }
+
+    /// The values in `any(a, b)` or `all(a, b)`, if that is not the call of a function.
+    fn several<'e>(&mut self, e: &'e ast::Expr) -> Option<(bool, &'e [ast::Arg])> {
+        let Ast::Call { callee, args, .. } = &strip_parens(e).kind else { return None };
+        let Ast::Name(name) = strip_parens(callee).kind else { return None };
+        let is_any = match name.as_str() {
+            "any" => true,
+            "all" => false,
+            _ => return None,
+        };
+        let is_test = args.last().is_some_and(|a| super::call::is_deferred(&a.value));
+        if is_test || args.iter().any(|a| a.name.is_some()) || self.find_local(name).is_some() {
+            return None;
+        }
+        if !self.find_callable(name, callee.span).found.is_empty() {
+            return None;
+        }
+        // `any(list, test) == true`
+        if args.len() == 2 && self.quietly(|c| c.expr(e, None)).is_some_and(|e| !e.ty.is_error()) {
+            return None;
+        }
+        if self.is_asked(callee.span) {
+            let which = if is_any { "at least one of the values passes" } else { "all of the values pass" };
+            let doc = format!("Whether {which} the comparison: `{name}(a, b) > 0`.");
+            self.explain(callee.span, format!("{name}(... values)"), None, doc);
+        }
+        Some((is_any, args))
+    }
+
+    /// `all(a, b) > 0` is `a > 0 && b > 0`, and `x == any(a, b)` is `x == a || x == b`.
+    fn compare_several(&mut self, op: BinOp, l: &ast::Expr, r: &ast::Expr, span: Span) -> Option<Expr> {
+        let left = self.several(l);
+        let right = self.several(r);
+        let ((is_any, args), other, is_left) = match (left, right) {
+            (None, None) => return None,
+            (Some(_), Some(_)) => {
+                self.error(span, "only one side of a comparison can be `any(...)` or `all(...)`");
+                return Some(Expr::error(span));
+            }
+            (Some(several), None) => (several, r, true),
+            (None, Some(several)) => (several, l, false),
+        };
+        let word = if is_any { "any" } else { "all" };
+        let place = if is_left { l.span } else { r.span };
+        if args.len() < 2 {
+            let d = Diagnostic::error(place, format!("`{word}(...)` compares at least two values"));
+            self.report(d.help(format!("for the items of a list, write `list.{word}(x -> x {} ...)`", op.text())));
+            return Some(Expr::error(span));
+        }
+        if is_any && !is_left && op == BinOp::Ne {
+            // With `||`, this would be true for nearly everything.
+            let d = Diagnostic::error(span, "this is true as soon as one of the values is different");
+            self.report(d.help("write `x != all(a, b)` if it should be none of them"));
+            return Some(Expr::error(span));
+        }
+        let is_literal = |e: &ast::Expr| {
+            matches!(strip_parens(e).kind, Ast::Int { .. } | Ast::Float { .. } | Ast::Str(_) | Ast::Char(_) | Ast::Null)
+        };
+        let mut stmts = Vec::new();
+        let result = self.scoped(|c| {
+            let mut put_aside = |c: &mut Self, e: &ast::Expr, name: &str| {
+                if is_literal(e) {
+                    return Some(e.clone());
+                }
+                let value = c.expr(e, None);
+                if value.ty == Ty::VOID {
+                    c.no_value(e.span, "this gives no value to compare".to_string());
+                }
+                if value.ty.is_error() || value.ty == Ty::VOID {
+                    return None;
+                }
+                let value = c.once_into(value, &mut stmts);
+                c.name_value(name, value);
+                Some(ast::Expr { kind: Ast::Name(Sym::new(name)), span: e.span })
+            };
+            // From left to right, as always.
+            let mut first = args[0].value.clone();
+            if is_left && !is_literal(other) {
+                first = put_aside(c, &first, "hidden first")?;
+            }
+            let other = put_aside(c, other, "hidden other")?;
+            let mut result: Option<Expr> = None;
+            for (i, arg) in args.iter().enumerate() {
+                let value = if i == 0 { &first } else { &arg.value };
+                let (l, r) = if is_left { (value, &other) } else { (&other, value) };
+                let test = match i {
+                    0 => c.binary(op, l, r, None, value.span),
+                    _ => c.maybe_run(|c| c.binary(op, l, r, None, value.span)),
+                };
+                if test.ty.is_error() {
+                    return None;
+                }
+                result = Some(match result {
+                    None => test,
+                    Some(before) => {
+                        let (before, test) = (Box::new(before), Box::new(test));
+                        let kind = if is_any { ExprKind::Or(before, test) } else { ExprKind::And(before, test) };
+                        Expr::new(kind, Ty::BOOL, span)
+                    }
+                });
+            }
+            result
+        });
+        Some(match result {
+            Some(result) => super::call::after(stmts, result),
+            None => Expr::error(span),
+        })
     }
 
     pub(crate) fn binary_values(&mut self, op: BinOp, l: Expr, r: Expr, span: Span) -> Expr {

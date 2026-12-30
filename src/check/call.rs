@@ -998,7 +998,13 @@ impl<'a> Checker<'a> {
                     .collect();
                 let types = types.join(", ");
                 let d = if best.is_empty() {
-                    Diagnostic::error(span, format!("no `{name}` takes these arguments: ({types})"))
+                    let d = Diagnostic::error(span, format!("no `{name}` takes these arguments: ({types})"));
+                    match &*name.to_string() {
+                        "any" | "all" if args.len() > 1 && !self.files[self.env.file].is_java => {
+                            d.help(format!("to test several values, compare them: `{name}(a, b) > 0`"))
+                        }
+                        _ => d,
+                    }
                 } else {
                     Diagnostic::error(span, format!("this call fits more than one `{name}`: ({types})"))
                         .help("cast an argument to choose one")
