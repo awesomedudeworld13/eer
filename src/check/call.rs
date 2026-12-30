@@ -834,6 +834,11 @@ impl<'a> Checker<'a> {
         let mut values: Vec<Option<Expr>> = Vec::new();
         let mut hints = vec![Hint::None; args.len()];
         for (a, arg) in args.iter().enumerate() {
+            if let Ast::ArrayInit(items) = &arg.value.kind {
+                let ty = self.array_wanted(&list, a, items);
+                values.push(Some(self.expr(&arg.value, ty)));
+                continue;
+            }
             if is_deferred(&arg.value) {
                 values.push(None);
                 continue;
@@ -988,6 +993,76 @@ impl<'a> Checker<'a> {
     }
 
     /// The type that an argument should have, if that is clear before looking at it.
+    /// The type of `{1, 2}` as an argument: that of the parameter, or if there is a choice the one that
+    /// the elements have by themselves.
+    fn array_wanted(&mut self, list: &[Candidate], arg: usize, items: &[ast::Expr]) -> Option<Ty> {
+        if self.files[self.env.file].is_java {
+            return None;
+        }
+        if let Some(ty) = self.expected(list, arg) {
+            return Some(ty);
+        }
+        let mut choices = Vec::new();
+        for c in list {
+            for (source, &ty) in c.map.iter().zip(&c.sig.params) {
+                let ty = self.subst(ty, &known(&c.bounds));
+                match source {
+                    Source::Arg(a) if *a == arg => choices.push(ty),
+                    // For `double... values`, it is all of them or a single one.
+                    Source::Rest(rest) if rest.contains(&arg) => {
+                        choices.extend(self.types.elem(ty));
+                        choices.extend(Some(ty).filter(|_| rest.len() == 1));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let own = self.own_array_type(items);
+        if own.is_some_and(|own| choices.iter().any(|t| *t == own || self.types.is_open(*t))) {
+            return own;
+        }
+        choices.sort_by_key(|t| t.0);
+        choices.dedup();
+        choices.retain(|t| self.array_fits(*t, items));
+        match choices[..] {
+            [one] => Some(one),
+            _ => own,
+        }
+    }
+
+    fn own_array_type(&mut self, items: &[ast::Expr]) -> Option<Ty> {
+        let mut all: Option<Expr> = None;
+        for i in items {
+            let ty = match &i.kind {
+                Ast::ArrayInit(inner) => self.own_array_type(inner)?,
+                _ => self.quietly(|c| c.expr(i, None).ty)?,
+            };
+            let value = Expr { ty, ..Expr::error(i.span) };
+            let ty = match &all {
+                Some(before) => self.common_type(before, &value, None)?,
+                None => ty,
+            };
+            all = Some(Expr { ty, ..value });
+        }
+        let ty = all?.ty;
+        let is_fine = ty != Ty::VOID && ty != Ty::NULL && !ty.is_error();
+        is_fine.then(|| self.types.array(ty))
+    }
+
+    fn array_fits(&mut self, ty: Ty, items: &[ast::Expr]) -> bool {
+        let Some(elem) = self.types.elem(ty) else {
+            let made = self.implicit_constructors(ty);
+            return made.into_iter().any(|(_, p)| self.types.elem(p).is_some() && self.array_fits(p, items));
+        };
+        items.iter().all(|i| match &i.kind {
+            Ast::ArrayInit(inner) => self.array_fits(elem, inner),
+            _ => self.quietly(|c| {
+                let value = c.expr(i, Some(elem));
+                c.can_coerce(&value, elem)
+            }) == Some(true),
+        })
+    }
+
     fn expected(&mut self, list: &[Candidate], arg: usize) -> Option<Ty> {
         let mut want = None;
         for c in list {
@@ -1893,7 +1968,7 @@ fn count(n: usize, what: &str) -> String {
 /// True for arguments whose type depends on the parameter they are passed for.
 pub(crate) fn is_deferred(e: &ast::Expr) -> bool {
     match &strip_parens(e).kind {
-        Ast::Lambda(_) | Ast::MethodRef(_) => true,
+        Ast::Lambda(_) | Ast::MethodRef(_) | Ast::ArrayInit(_) => true,
         Ast::New { ty, .. } => matches!(ty.kind, ast::TypeExprKind::Diamond { .. }),
         Ast::Ternary(_, a, b) => is_deferred(a) || is_deferred(b),
         _ => false,

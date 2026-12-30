@@ -1,0 +1,14 @@
+int first(int[] a) { return a[0]; }
+void take(int[] a) {}
+void take(long[] a) {}
+void number(int a) {}
+
+void main() {
+    first({1, 2.5});
+    first({"a"});
+    number({1});
+    take({"a", "b"});
+    take({});
+    take({1, "b"});
+    print({1, 2});
+}

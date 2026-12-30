@@ -1,0 +1,43 @@
+// `{1, 2, 3}` as an argument, where the parameter says which array it is.
+String kind(int[] a) { return "int[] " + a.length; }
+String kind(double[] a) { return "double[] " + a.length; }
+String kind(String[] a) { return "String[] " + a.length; }
+String only(double[] a) { return "" + a[0]; }
+String either(double[] a) { return "numbers"; }
+String either(String a) { return "text"; }
+String grid(long[][] g) { return g.length + " x " + g[0].length; }
+<T> int size(T[] items) { return items.length; }
+class Point {
+    double[] at;
+    Point(double[] at) { this.at = at; }
+}
+
+void main() {
+    var queue = new ArrayDeque<int[]>();
+    queue.add({0, 1});
+    queue.addLast({2, 3});
+    print(queue.poll()[1], queue.size());
+    var pq = new PriorityQueue<double[]>((a, b) -> a[1] - b[1]);
+    pq.add({1, 0.5});
+    pq.add({2, 0.2});
+    print(pq.poll()[0]);
+    var list = new ArrayList<int[]>();
+    list.add({5, 6});
+    list.add(0, {7, 8});
+    list[1] = new int[] {9, 9};
+    print(list[0], list[1]);
+
+    print(kind({1, 2}), kind({1, 2.5}), kind({"a"}), only({1, 2}), either({1, 2}));
+    print(grid({{1, 2, 3}, {4, 5, 6}}), size({"a", "b"}), size({1, 2, 3}), new Point({1, 2}).at);
+    int n = 4;
+    print(sum({n, n + 1}), max({3, 9, 2}), mean({1, 2}), join({"x", "y"}, "-"), sum({1.5, 2}));
+    print(Arrays.asList(1, 2).size(), String.join(",", {"p", "q"}));
+
+    var tree = new DecisionTree();
+    tree.fit({{1, 1}, {2, 1}, {8, 9}, {9, 9}}, {0, 0, 1, 1});
+    print(tree.predict({{1, 2}, {9, 8}}), tree.predict({9, 9}));
+    tree.fit({{1.5}, {2}}, {"low", "high"});
+    print(tree.predictName({2}));
+    (int[]) -> int first = a -> a[0];
+    print(first({4, 5}), "%d and %s".formatted(1, "b"));
+}

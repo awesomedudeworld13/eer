@@ -146,6 +146,11 @@ impl<'a> Checker<'a> {
                         let array = self.array_literal(param, items, span);
                         return self.construct_implicitly(m, param, array, want.unwrap());
                     }
+                    if let Some(ty) = want.filter(|ty| *ty != Ty::VOID) {
+                        let shown = self.show(ty);
+                        self.error(span, format!("`{{ ... }}` makes an array, which cannot be used as `{shown}`"));
+                        return Expr::error(span);
+                    }
                     self.report(
                         Diagnostic::error(span, "`{ ... }` only makes an array when the type is known")
                             .help("write `new int[] {1, 2, 3}`"),

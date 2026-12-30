@@ -53,6 +53,16 @@ void main() {
 
 `String.join` and `join` take lists and arrays of anything, not only of text.
 
+An argument can be written as `{...}` without `new int[]`, because the parameter says what it has to be:
+
+```java
+void main() {
+    var queue = new ArrayDeque<int[]>();
+    queue.add({0, 0});                                      // Java: queue.add(new int[] {0, 0})
+    print(queue.poll().length, max({3, 9, 2}));             // 2 9
+}
+```
+
 ## Lists that never change
 
 As in Java, `List.of(...)`, `Set.of(...)`, `Map.of(...)` and the `toList()` of a stream never change. A program that ends because it tried says what to do:

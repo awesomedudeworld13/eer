@@ -2130,7 +2130,7 @@ impl Parser {
                 self.bump();
                 self.bump();
             }
-            let value = if name.is_some() { self.initializer()? } else { self.expr()? };
+            let value = self.initializer()?;
             args.push(Arg { name, value });
             if !self.eat(P::Comma) {
                 break;
