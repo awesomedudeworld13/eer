@@ -1277,9 +1277,14 @@ impl Parser {
             return Ok(StmtKind::Var(decl));
         }
         let e = self.expr()?;
+        // `user?.save();`
+        let mut last = &e;
+        while let ExprKind::IfPresent(_, rest) = &last.kind {
+            last = rest;
+        }
         if !matches!(
-            e.kind,
-            ExprKind::Assign { .. } | ExprKind::IncDec { .. } | ExprKind::Call { .. } | ExprKind::New { .. }
+            last.kind,
+            ExprKind::Assign { .. } | ExprKind::OrAssign(..) | ExprKind::IncDec { .. } | ExprKind::Call { .. } | ExprKind::New { .. }
         ) {
             let mut d = Diagnostic::error(e.span, "this value is not used");
             match &e.kind {
@@ -1894,6 +1899,25 @@ impl Parser {
 
     pub fn expr(&mut self) -> PResult<Expr> {
         let lhs = self.ternary()?;
+        self.assignment(lhs)
+    }
+
+    /// The rest of `lhs = value`, if that is what it is.
+    fn assignment(&mut self, lhs: Expr) -> PResult<Expr> {
+        // `dog?.age = 3;` does nothing if there is no dog.
+        if let ExprKind::IfPresent(a, rest) = lhs.kind {
+            let rest = self.assignment(*rest)?;
+            let span = lhs.span.to(rest.span);
+            return Ok(self.make(ExprKind::IfPresent(a, Box::new(rest)), span));
+        }
+        if self.eat(P::OrElseEq) {
+            let value = self.expr()?;
+            if !matches!(strip_parens(&lhs).kind, ExprKind::Name(_) | ExprKind::Field { .. } | ExprKind::Index(..)) {
+                return self.fail(Diagnostic::error(lhs.span, "this cannot be assigned to"));
+            }
+            let span = lhs.span.to(value.span);
+            return Ok(self.make(ExprKind::OrAssign(Box::new(lhs), Box::new(value)), span));
+        }
         let (op, len) = match self.tok() {
             Tok::P(P::Eq) => (None, 1),
             Tok::P(P::PlusEq) => (Some(BinOp::Add), 1),
@@ -2192,11 +2216,33 @@ impl Parser {
 
     fn postfix(&mut self) -> PResult<Expr> {
         let is_member = *self.tok_at(1) == Tok::P(P::Dot) && matches!(self.tok_at(2), Tok::Ident(_));
-        let mut e = if self.prim().is_some() && is_member { self.of_simple_type()? } else { self.primary()? };
+        let e = if self.prim().is_some() && is_member { self.of_simple_type()? } else { self.primary()? };
+        self.suffixes(e, false)
+    }
+
+    /// What follows a value: `.name`, `(1, 2)`, `[i]`, `++`. The first dot may be `?.` if `is_safe`.
+    fn suffixes(&mut self, mut e: Expr, mut is_safe: bool) -> PResult<Expr> {
         loop {
             let start = e.span;
             match self.tok() {
-                Tok::P(P::Dot) => {
+                Tok::P(P::SafeDot) if !is_safe => {
+                    // Everything behind it is left out if the value is `null`.
+                    let name = Expr { kind: ExprKind::Name(Sym::new(HIDDEN)), span: start };
+                    let marked = self.marked.take();
+                    let rest = self.suffixes(name, true);
+                    self.marked = match self.marked.take() {
+                        Some(m) => {
+                            let span = m.span;
+                            Some(Expr { kind: ExprKind::IfPresent(Box::new(e.clone()), Box::new(m)), span })
+                        }
+                        None => marked,
+                    };
+                    let rest = rest?;
+                    let span = start.to(rest.span);
+                    e = self.make(ExprKind::IfPresent(Box::new(e), Box::new(rest)), span);
+                }
+                Tok::P(P::Dot | P::SafeDot) => {
+                    is_safe = false;
                     self.bump();
                     if self.at(P::Lt) {
                         // `Lists.<int>of()`

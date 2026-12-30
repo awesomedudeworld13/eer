@@ -1,0 +1,77 @@
+// `a?.b` is `null` if `a` is; `a ??= b` sets `a` if it is `null`.
+class User {
+    String name; User? boss; int? age; List<String>? tags; int[]? scores;
+    User(String name) { this.name = name; }
+    User? up() { calls++; return boss; }
+    void hello() { print("hello from " + name); }
+    int length() { return name.length(); }
+}
+struct Point { int x, y; Point(int x, int y) { this.x = x; this.y = y; } void move() { x++; } }
+
+int calls = 0;
+String make(String s) { calls++; return s; }
+
+void main() {
+    User tim = new User("Tim"), ann = new User("Ann");
+    tim.boss = ann;
+    User? nobody = null;
+    print(tim?.name, nobody?.name, nobody?.name.length(), nobody?.boss.boss.boss.name);
+    print(tim.boss?.boss?.name, tim.boss?.name.toUpperCase(), tim.up()?.length(), calls);
+    int? length = nobody?.length();
+    print(length, nobody?.length() ?? -1, tim?.length() ?? -1);
+    nobody?.hello();
+    tim?.hello();
+    tim.boss?.boss?.hello();
+    tim?.boss.hello();
+
+    print(tim.tags?.size(), tim.scores?.length);
+    tim.tags ??= [];
+    tim.tags?.add("new");
+    tim.tags ??= ["other"];
+    tim.scores = [4, 5];
+    print(tim.tags, tim.scores?.max(), ann.scores?.max(), tim.scores?.sum());
+    tim.age ??= 30;
+    tim.age ??= 40;
+    tim.age++;
+    print(tim.age);
+
+    String? text = null;
+    print(text ??= make("a"), text ??= make("b"), calls);
+    var groups = new HashMap<int, List<String>>();
+    for (String word : ["to", "be", "or", "not"]) (groups[word.length()] ??= []).add(word);
+    print(groups, groups[9]?.size(), groups[2]?.join("+"));
+    var counts = new HashMap<String, int>();
+    counts["a"] ??= 5;
+    counts["a"] ??= 6;
+    int now = counts["b"] ??= 7;
+    print(counts, now);
+    int?[] some = [null, 2];
+    int at = 0;
+    some[at++] ??= 8;
+    some[at++] ??= 9;
+    print(some[0], some[1], at);
+
+    Point? p = null, q = new Point(1, 2);
+    q?.move();
+    p?.move();
+    q?.y = 7;
+    p?.y = 8;
+    nobody?.age = calls++;
+    ann?.age = 50;
+    ann?.age += 1;
+    ann?.age++;
+    nobody?.tags ??= [];
+    print(ann.age, calls);
+    print(p?.x, q?.x, q);
+    int? n = 255, none = null;
+    print(n?.toString(16), none?.toString(16));
+    boolean flag = true;
+    print(flag?.5:1, flag ?.25 : 2, flag ? .75 : 3);
+    var names = [tim, null, ann].map(u -> u?.name ?? "?");
+    print(names);
+    (String) -> int? f = s -> s?.length();
+    print(f("four"), f(null));
+    List<User?> all = [null, tim];
+    for (User? u : all) u?.hello();
+    all.forEach(u -> u?.hello());
+}

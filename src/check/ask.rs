@@ -695,7 +695,7 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn explain_name(&mut self, name: Sym, at: Span) {
-        if !self.is_asked(at) && !self.finds_uses() {
+        if !self.is_asked(at) && !self.finds_uses() || name.as_str() == ast::HIDDEN {
             return;
         }
         match self.find_name(name, at) {

@@ -97,7 +97,7 @@ impl<'a> Checker<'a> {
     /// Like `with_hidden`, for the array or the collection before the dot in `items.sum()`.
     pub(crate) fn with_items(&mut self, items: Expr, f: impl FnOnce(&mut Self, ast::Expr) -> Expr) -> Expr {
         let span = items.span;
-        let name = Sym::new("hidden value");
+        let name = Sym::new(ast::HIDDEN);
         let local = self.new_local(name, items.ty, true, span);
         let from = self.origin(&items).cloned().unwrap_or_else(|| items.clone());
         self.cx().chains.push(Chain { local, from, is_loop: false, is_replaced: false });

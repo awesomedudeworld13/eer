@@ -213,6 +213,8 @@ pub(crate) struct LocalInfo {
     pub constant: Option<ir::Const>,
     /// The variable is only another name for this place, and holds nothing itself.
     pub alias: Option<Rc<refs::Alias>>,
+    /// The same for a place that is worked out already, in `point?.move()`.
+    pub place: Option<ir::Expr>,
     /// A parameter that is the address of a variable of the caller.
     pub by_ref: bool,
 }

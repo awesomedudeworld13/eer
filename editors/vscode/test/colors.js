@@ -26,6 +26,7 @@ const samples = {
     'list.forEach(System.out::println);': [['forEach', 'function'], ['println', 'function']],
     'Thread.yield(); yield x;': [['yield', 'control']],
     'bigint? b = find([1, 2]) ?? 3;': [['bigint', 'primitive'], ['?', 'operator'], ['b', 'variable.other'], ['find', 'function'], ['??', 'operator'], ['3', 'numeric']],
+    'a?.name.size() ??= b;': [['?.', 'operator'], ['size', 'function'], ['??=', 'operator']],
     '"never closed': [['never closed', 'string']],
     'int after = 1;': [['int', 'primitive']],
 };

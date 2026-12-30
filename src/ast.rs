@@ -258,6 +258,9 @@ pub enum TypeExprKind {
     Wildcard(Option<Box<TypeExpr>>, bool),
 }
 
+/// The name of a value that the compiler has put aside. No program can write it.
+pub const HIDDEN: &str = "hidden value";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BinOp {
     Add,
@@ -360,6 +363,10 @@ pub enum ExprKind {
     Or(Box<Expr>, Box<Expr>),
     /// `a ?? b`: `b` if `a` is `null`
     OrElse(Box<Expr>, Box<Expr>),
+    /// `a ??= b`: sets `a` if it is `null`
+    OrAssign(Box<Expr>, Box<Expr>),
+    /// `a?.b.c()`: the second part has the name `HIDDEN` for `a`, and is left out if that is `null`
+    IfPresent(Box<Expr>, Box<Expr>),
     /// condition, then, else
     Ternary(Box<Expr>, Box<Expr>, Box<Expr>),
     Assign { target: Box<Expr>, op: Option<BinOp>, value: Box<Expr> },

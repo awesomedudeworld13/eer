@@ -591,7 +591,7 @@ impl<'a> Checker<'a> {
     /// Works out a value once and lets `f` refer to it by a name that no program can use.
     pub(crate) fn with_hidden(&mut self, value: Expr, f: impl FnOnce(&mut Self, ast::Expr) -> Expr) -> Expr {
         let span = value.span;
-        let name = Sym::new("hidden value");
+        let name = Sym::new(ast::HIDDEN);
         let id = self.new_local(name, value.ty, true, span);
         let store = Stmt { kind: StmtKind::Let(id, Some(value)), span };
         let result = self.scoped(|c| {

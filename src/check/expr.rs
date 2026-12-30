@@ -109,6 +109,8 @@ impl<'a> Checker<'a> {
             Ast::Binary(op, l, r) => self.binary(*op, l, r, want, span),
             Ast::Ternary(c, a, b) => self.ternary(c, a, b, want, span),
             Ast::OrElse(a, b) => self.or_else(a, b, want, span),
+            Ast::OrAssign(a, b) => self.or_assign(a, b, span),
+            Ast::IfPresent(a, rest) => self.if_present(a, rest, span),
             Ast::Assign { target, op: None, value } => self.assign(target, value, span),
             Ast::Assign { target, op: Some(op), value } => self.op_assign(*op, target, value, span),
             Ast::IncDec { target, inc, prefix } => self.inc_dec(target, *inc, *prefix, span),
@@ -609,12 +611,8 @@ impl<'a> Checker<'a> {
         }
         let mut stmts = Vec::new();
         let a = self.once_into(a, &mut stmts);
-        // What the variables hold if `b` does not run counts, too.
-        let before = self.cx().flow.clone();
         let inner = self.types.unboxed(a.ty).unwrap_or(a.ty);
-        let b = self.scoped(|s| s.expr_like(b, want, |_| Some(inner)));
-        let after = std::mem::replace(&mut self.cx().flow, before.clone());
-        self.cx().flow = before.join(after);
+        let b = self.maybe_run(|s| s.expr_like(b, want, |_| Some(inner)));
         if b.ty.is_error() {
             return Expr::error(span);
         }
@@ -635,6 +633,107 @@ impl<'a> Checker<'a> {
         let (there, b) = (self.coerce(there, ty), self.coerce(b, ty));
         let result = Expr::new(ExprKind::Cond(Box::new(is_null), Box::new(b), Box::new(there)), ty, span);
         super::call::after(stmts, result)
+    }
+
+    /// `a ??= b`: sets `a` to `b` if it is `null`. The result is what `a` is then.
+    fn or_assign(&mut self, target: &ast::Expr, value: &ast::Expr, span: Span) -> Expr {
+        let mut stmts = Vec::new();
+        let (place, before, ty) = match self.place(target, true) {
+            Place::At(place) => {
+                let place = self.once_place(place, &mut stmts);
+                (Place::At(place.clone()), place.clone(), place.ty)
+            }
+            Place::Operator { object, index, ty } => {
+                let (object, index) = self.once_element(object, index, &mut stmts);
+                let value = self.get_element(object.clone(), index.clone(), span);
+                let value = self.once_into(value, &mut stmts);
+                (Place::Operator { object, index, ty }, value, ty)
+            }
+            Place::Error => {
+                self.expr(value, None);
+                return Expr::error(span);
+            }
+        };
+        if !before.ty.is_error() && !self.types.is_nullable(before.ty) {
+            let shown = self.show(before.ty);
+            self.error(target.span, format!("`{shown}` is never `null`, so `??=` never sets it"));
+        }
+        let value = self.maybe_run(|c| c.expr(value, Some(ty)));
+        if value.ty.is_error() || before.ty.is_error() || !self.types.is_nullable(before.ty) {
+            return Expr::error(span);
+        }
+        let null = Expr::constant(Const::Null, before.ty, span);
+        let is_null = self.make_binary(BinOp::Eq, before.clone(), null, Ty::BOOL, span);
+        let value = self.coerce(value, ty);
+        let set = match place {
+            Place::At(place) => Expr::new(ExprKind::Assign(Box::new(place), Box::new(value)), ty, span),
+            Place::Operator { object, index, .. } => {
+                let mut code = Vec::new();
+                let value = self.once_into(value, &mut code);
+                let set = self.set_element(object, index, value.clone(), span);
+                code.push(Stmt { kind: StmtKind::Expr(set), span });
+                Expr::new(ExprKind::Block(code, Box::new(value)), ty, span)
+            }
+            Place::Error => unreachable!("it was handled above"),
+        };
+        let there = self.coerce(before, ty);
+        let result = Expr::new(ExprKind::Cond(Box::new(is_null), Box::new(set), Box::new(there)), ty, span);
+        super::call::after(stmts, result)
+    }
+
+    /// `a?.b.c()`: `null` if `a` is, or else `a.b.c()`.
+    fn if_present(&mut self, a: &ast::Expr, rest: &ast::Expr, span: Span) -> Expr {
+        let a = self.expr(a, None);
+        if a.ty.is_error() {
+            return a;
+        }
+        if !self.types.is_nullable(a.ty) {
+            let shown = self.show(a.ty);
+            let d = Diagnostic::error(a.span, format!("`{shown}` is never `null`"));
+            self.report(d.help("write `.` instead of `?.`"));
+            return Expr::error(span);
+        }
+        let mut stmts = Vec::new();
+        // A struct stays where it is, so that its methods can change it.
+        let is_struct = self.types.unboxed(a.ty).is_some_and(|t| self.types.is_struct(t));
+        let a = match is_struct && a.is_place(&self.types) {
+            true => self.once_place(a, &mut stmts),
+            false => self.once_into(a, &mut stmts),
+        };
+        let null = Expr::constant(Const::Null, a.ty, span);
+        let is_null = self.make_binary(BinOp::Eq, a.clone(), null, Ty::BOOL, span);
+        let a = if is_struct { a } else { self.unbox(a) };
+        let value = self.maybe_run(|c| {
+            let name = Sym::new(ast::HIDDEN);
+            let id = c.new_local(name, a.ty, true, a.span);
+            c.cx().info[id.0 as usize].place = Some(a);
+            c.cx().scopes.last_mut().unwrap().push((name, id));
+            c.expr(rest, None)
+        });
+        if value.ty.is_error() {
+            return Expr::error(span);
+        }
+        let result = if value.ty == Ty::VOID {
+            let run = Stmt { kind: StmtKind::Expr(value), span };
+            let test = Stmt { kind: StmtKind::If(is_null, Vec::new(), vec![run]), span };
+            let yes = Expr::constant(Const::Bool(true), Ty::BOOL, span);
+            Expr::new(ExprKind::Block(vec![test], Box::new(yes)), Ty::VOID, span)
+        } else {
+            let ty = self.types.nullable(value.ty);
+            let none = Expr::constant(Const::Null, ty, span);
+            let value = self.coerce(value, ty);
+            Expr::new(ExprKind::Cond(Box::new(is_null), Box::new(none), Box::new(value)), ty, span)
+        };
+        super::call::after(stmts, result)
+    }
+
+    /// Checks something that may not run, so that a variable that it sets might still have no value.
+    fn maybe_run(&mut self, f: impl FnOnce(&mut Self) -> Expr) -> Expr {
+        let before = self.cx().flow.clone();
+        let value = self.scoped(f);
+        let after = std::mem::replace(&mut self.cx().flow, before.clone());
+        self.cx().flow = before.join(after);
+        value
     }
 
     /// The type that both values can take, as for the two results of `? :`.

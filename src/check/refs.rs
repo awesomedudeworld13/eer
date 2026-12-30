@@ -128,6 +128,7 @@ impl<'a> Checker<'a> {
             constant: None,
             alias: Some(alias),
             by_ref: false,
+            place: None,
         });
         cx.scopes[0].push((name, id));
         id
@@ -444,6 +445,9 @@ impl<'a> Checker<'a> {
     /// What a variable holds, or what it refers to.
     pub(crate) fn variable_value(&mut self, id: LocalId, span: Span) -> Expr {
         let cx = self.cx();
+        if let Some(place) = &cx.info[id.0 as usize].place {
+            return Expr { span, ..place.clone() };
+        }
         let ty = cx.locals[id.0 as usize].ty;
         let is_address = cx.info[id.0 as usize].by_ref || cx.locals[id.0 as usize].name.as_str() == "this";
         let value = Expr::new(ExprKind::Local(id), ty, span);

@@ -97,6 +97,37 @@ void main() {
 
 `b` only runs if it is needed. Calculating with an `int?` that is `null` ends the program with a message that names it. `int?` is the same type as Java's `Integer`.
 
+### null
+
+Two more signs help with objects that may be missing:
+
+```java
+class User {
+    String name;
+    User? boss;
+    int? age;
+    User(String name) { this.name = name; }
+    void greet() { print("Hello from " + name); }
+}
+
+void main() {
+    var tim = new User("Tim");
+    print(tim.boss?.name, tim.boss?.boss.name);    // null null
+    print(tim.boss?.name ?? "no boss");            // no boss
+    tim.boss?.greet();                             // does nothing
+    tim.boss?.age = 50;                            // neither does this
+
+    tim.boss ??= new User("Ann");                  // only if it is null
+    tim.boss?.greet();                             // Hello from Ann
+
+    var groups = new HashMap<int, List<String>>();
+    for (String word : ["to", "be", "not"]) (groups[word.length()] ??= []).add(word);
+    print(groups);                                 // {2=[to, be], 3=[not]}
+}
+```
+
+If the value before `?.` is `null`, everything behind it is left out, up to the end of the chain. With `?.`, a method that gives an `int` gives an `int?`.
+
 ## Numbers from text
 
 ```java

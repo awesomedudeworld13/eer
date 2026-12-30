@@ -67,7 +67,7 @@ impl<'a> Checker<'a> {
         let loop_depth = cx.targets.iter().filter(|t| t.is_loop).count();
         let (cell, mutated, hoisted) = (None, false, false);
         cx.locals.push(ir::Local { name, ty, cell, mutated, hoisted, shown: false });
-        cx.info.push(LocalInfo { is_final, loop_depth, span, is_early: false, constant: None, alias: None, by_ref: false });
+        cx.info.push(LocalInfo { is_final, loop_depth, span, is_early: false, constant: None, alias: None, place: None, by_ref: false });
         LocalId(cx.locals.len() as u32 - 1)
     }
 
@@ -141,7 +141,7 @@ impl<'a> Checker<'a> {
         cx.locals.push(ir::Local { name, ty, cell: Some(cell), mutated, hoisted, shown: true });
         let is_final = name.as_str() == "this";
         let span = self.cell_spans[cell.0 as usize];
-        cx.info.push(LocalInfo { is_final, loop_depth: 0, span, is_early: false, constant: None, alias: None, by_ref: false });
+        cx.info.push(LocalInfo { is_final, loop_depth: 0, span, is_early: false, constant: None, alias: None, place: None, by_ref: false });
         cx.captures.push((cell, id));
         id
     }

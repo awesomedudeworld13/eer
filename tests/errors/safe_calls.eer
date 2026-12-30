@@ -1,0 +1,17 @@
+class Dog { String name; int age; }
+void main() {
+    int x = 3;
+    Dog? dog = null;
+    print(x?.toString());
+    int a = dog?.age;
+    print(dog?.nam);
+    dog?.name = "Rex";
+    x ??= 4;
+    dog ??= "Rex";
+    int? y = null;
+    int z;
+    print(dog?.name.repeat(z = 3), z);
+    final int? n = null;
+    n ??= 3;
+    dog?.age++;
+}

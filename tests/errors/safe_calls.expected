@@ -1,0 +1,52 @@
+error: `int` is never `null`
+ --> tests/errors/safe_calls.eer:5:11
+  |
+5 |     print(x?.toString());
+  |           ^
+  = help: write `.` instead of `?.`
+
+error: `Dog` has no field `nam`
+ --> tests/errors/safe_calls.eer:7:16
+  |
+7 |     print(dog?.nam);
+  |                ^^^
+  = help: did you mean `name`?
+
+error: `int` is never `null`, so `??=` never sets it
+ --> tests/errors/safe_calls.eer:9:5
+  |
+9 |     x ??= 4;
+  |     ^
+
+error: cannot use `String` as `Dog`
+  --> tests/errors/safe_calls.eer:10:13
+   |
+10 |     dog ??= "Rex";
+   |             ^^^^^ expected `Dog`, found `String`
+
+error: `repeat` has no parameter `z`
+  --> tests/errors/safe_calls.eer:13:28
+   |
+13 |     print(dog?.name.repeat(z = 3), z);
+   |                            ^
+   = help: to change the variable `z`, write `(z = ...)`
+   = help: its declaration is `String repeat(int count)`
+
+error: `z` might not have a value yet
+  --> tests/errors/safe_calls.eer:13:36
+   |
+13 |     print(dog?.name.repeat(z = 3), z);
+   |                                    ^
+
+error: `n` is `final`, so its value cannot change
+  --> tests/errors/safe_calls.eer:15:5
+   |
+15 |     n ??= 3;
+   |     ^
+note: it is declared here
+  --> tests/errors/safe_calls.eer:14:16
+   |
+14 |     final int? n = null;
+   |                ^
+
+7 errors
