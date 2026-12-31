@@ -140,6 +140,58 @@ static Decimal shortest_f64(i32 q, u64 c, i32 dk) {
     return (Decimal) {(u64) (cmp < 0 || (cmp == 0 && !(s & 1)) ? s : t), k + dk};
 }
 
+/* ----- text as numbers ----- */
+
+/* high * 2^64 + low, times 2^shift, rounded to the nearest number. `rest` tells that a little is missing.
+ * Not for numbers so small that they have fewer digits. `high` is not 0. */
+static bool round_f64(u64 high, u64 low, bool rest, i32 shift, u64 *bits) {
+    i32 zeros = __builtin_clzll(high);
+    if (zeros) high = high << zeros | low >> (64 - zeros);
+    low <<= zeros;
+    u64 m = high >> 11, half = high & 0x7FF;
+    bool more = low != 0 || rest;
+    if (half > 0x400 || (half == 0x400 && (more || (m & 1)))) m++;
+    i32 e = shift - zeros + 64 + 11 + 52 + 1023; /* of m * 2^(e - 1075) */
+    if (e <= 0 || e >= 2046) return false;
+    *bits = ((u64) e << 52) + (m - (1ull << 52)); /* if m has become 2^53, this adds one to e */
+    return true;
+}
+
+bool eer_decimal_to_f64(u64 digits, i32 exponent, f64 *out) {
+    static const f64 TENS[] = {
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+        1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+    };
+    if (digits == 0) {
+        *out = 0;
+        return true;
+    }
+    if (digits <= 1ull << 53 && exponent >= -22 && exponent <= 22) {
+        /* Both numbers are exact, so the result is only rounded once. */
+        *out = exponent < 0 ? (f64) digits / TENS[-exponent] : (f64) digits * TENS[exponent];
+        return true;
+    }
+    if (exponent < -292 || exponent > 292) return false;
+    /* The power of ten is at most g and at least g - 1, so the result is between digits * (g - 1)
+     * and digits * g. If both round to the same number, that is the right one. */
+    const u64 *row = POW10[324 - exponent];
+    unsigned __int128 g = (unsigned __int128) row[0] << 63 | row[1];
+    i32 zeros = __builtin_clzll(digits);
+    digits <<= zeros;
+    unsigned __int128 low = (unsigned __int128) digits * (u64) g;
+    unsigned __int128 high = (unsigned __int128) digits * (u64) (g >> 64) + (u64) (low >> 64);
+    u64 last = (u64) low;
+    unsigned __int128 below = high - (last < digits); /* and the last 64 bits are last - digits */
+    i32 shift = floor_log2_pow10(exponent) - 125 - zeros + 64;
+    u64 a, b;
+    if (!round_f64((u64) (high >> 64), (u64) high, last != 0, shift, &a)) return false;
+    if (!round_f64((u64) (below >> 64), (u64) below, last != digits, shift, &b) || a != b) return false;
+    memcpy(out, &a, sizeof *out);
+    return true;
+}
+
+/* ----- numbers as text ----- */
+
 static i32 write_text(char *out, const char *text) {
     size_t n = strlen(text);
     memcpy(out, text, n);

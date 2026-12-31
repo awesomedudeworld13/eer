@@ -150,7 +150,55 @@ static void text_of(Text *t, const EerPart *p) {
     t->length = t->size;
 }
 
+/* A call of `memcpy` would take longer than this. */
+static inline void copy_short(char *to, const char *from, size_t n) {
+    u64 a, b;
+    u32 c, d;
+    if (n > 16) {
+        memcpy(to, from, n);
+    } else if (n >= 8) {
+        memcpy(&a, from, 8);
+        memcpy(&b, from + n - 8, 8);
+        memcpy(to, &a, 8);
+        memcpy(to + n - 8, &b, 8);
+    } else if (n >= 4) {
+        memcpy(&c, from, 4);
+        memcpy(&d, from + n - 4, 4);
+        memcpy(to, &c, 4);
+        memcpy(to + n - 4, &d, 4);
+    } else if (n > 0) {
+        to[0] = from[0];
+        to[n / 2] = from[n / 2];
+        to[n - 1] = from[n - 1];
+    }
+}
+
 EerString *eer_concat(const EerPart *parts, i32 n) {
+    /* Short text of strings and whole numbers is put together here first. */
+    char line[128];
+    i32 at = 0, chars = 0, done = 0;
+    for (; done < n; done++) {
+        const EerPart *p = &parts[done];
+        if (p->kind == EER_STRING && p->v.s) {
+            i32 more = eer_string_size(p->v.s);
+            if (more > (i32) sizeof line - at) break;
+            copy_short(line + at, (const char *) p->v.s->data, (size_t) more);
+            at += more;
+            chars += eer_string_length(p->v.s);
+        } else if (p->kind == EER_LONG && at <= (i32) sizeof line - EER_NUMBER_MAX) {
+            i32 more = eer_format_i64(line + at, p->v.l);
+            at += more;
+            chars += more;
+        } else {
+            break;
+        }
+    }
+    if (done == n) {
+        EerString *s = eer_string_alloc(at, chars);
+        copy_short((char *) s->data, line, (size_t) at);
+        return s;
+    }
+
     Text few[8];
     if (n > 8) eer_stack_probe();
     Text *texts = n <= 8 ? few : malloc(sizeof(Text) * (size_t) n);
@@ -771,8 +819,39 @@ static const char *find_number(const EerString *s, const char **end, f64 *specia
     return p;
 }
 
+/* Reads numbers such as -12.5 or 1.5e-7. Leaves everything else to the functions of C. */
+static bool read_plain(const EerString *s, f64 *out) {
+    const char *p = (const char *) s->data, *end = p + eer_string_size(s);
+    bool is_negative = p < end && *p == '-';
+    p += is_negative;
+    const char *start = p, *point = NULL;
+    u64 digits = 0;
+    for (; p < end; p++) {
+        if (is_digit((u8) *p)) digits = digits * 10 + (u64) (*p - '0');
+        else if (*p == '.' && !point) point = p;
+        else break;
+    }
+    i64 count = p - start - (point != NULL);
+    if (count == 0 || count > 19) return false; /* more would not fit into `digits` */
+    i32 exponent = point ? (i32) (point + 1 - p) : 0;
+    if (p < end && (*p | 32) == 'e') {
+        p++;
+        bool is_small = p < end && *p == '-';
+        if (p < end && (*p == '-' || *p == '+')) p++;
+        if (p == end || end - p > 4) return false;
+        i32 e = 0;
+        for (; p < end && is_digit((u8) *p); p++) e = e * 10 + (*p - '0');
+        exponent += is_small ? -e : e;
+    }
+    if (p != end || !eer_decimal_to_f64(digits, exponent, out)) return false;
+    if (is_negative) *out = -*out;
+    return true;
+}
+
 /* Not present if there is no number, or anything else around it. */
 f64n eer_Text_parseDouble(const EerString *s) {
+    f64 plain;
+    if (read_plain(s, &plain)) return (f64n) {plain, true};
     const char *end;
     f64 special;
     const char *p = find_number(s, &end, &special);
