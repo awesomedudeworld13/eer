@@ -469,7 +469,7 @@ impl<'a> Gen<'a> {
                 class.is_some()
             };
             let sign = match () {
-                _ if makes_exception || f.name == "Throwable.fillInStackTrace" => '!',
+                _ if makes_exception || matches!(f.name.as_str(), "Throwable.fillInStackTrace" | "Globals.$exception") => '!',
                 _ if fields.contains(&id) => '~',
                 _ if f.is_std => '+',
                 _ => ' ',

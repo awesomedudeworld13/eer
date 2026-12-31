@@ -12,14 +12,24 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn throw(&mut self, e: &ast::Expr) -> StmtKind {
-        let value = self.expr(e, None);
+        let mut value = self.expr(e, None);
         let to = self.throwable();
+        // `throw "the account is empty";`
+        let is_text = value.ty == Ty::STRING || self.is_string(value.ty);
+        if is_text && !self.files[self.env.file].is_java {
+            let holder = self.class_templates[self.files[STD].classes[&Sym::new("Globals")].0 as usize].raw;
+            let make = self.methods_named(holder, Sym::new("$exception"))[0];
+            let text = self.coerce(value, Ty::STRING);
+            let f = self.instance(make, Vec::new());
+            value = Expr::new(ExprKind::Call(Callee::Func(f), vec![text]), self.signature(make).ret, e.span);
+        }
         if value.ty != Ty::NULL && !self.converts(value.ty, to) {
             let shown = self.show(value.ty);
-            self.report(
-                Diagnostic::error(value.span, format!("a `{shown}` cannot be thrown"))
-                    .help("throw an exception, for example `new Exception(message)`"),
-            );
+            let help = match self.files[self.env.file].is_java {
+                true => "throw an exception, for example `new RuntimeException(message)`",
+                false => "throw a text, as in `throw \"no money left\";`, or an exception such as `new StateException(message)`",
+            };
+            self.report(Diagnostic::error(value.span, format!("a `{shown}` cannot be thrown")).help(help));
             return StmtKind::Expr(Expr::error(e.span));
         }
         self.cx().flow.live = false;

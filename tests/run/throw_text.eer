@@ -1,0 +1,23 @@
+// `throw "text"` throws an `Exception` with that message.
+int withdraw(int balance, int amount) {
+    if (amount > balance) throw "only " + balance + " left";
+    return balance - amount;
+}
+String size(int n) {
+    return switch (n) {
+        case 1 -> "small";
+        case 2 -> "big";
+        default -> throw "no size " + n;
+    };
+}
+void main() {
+    print(withdraw(10, 4), size(2));
+    try { withdraw(10, 40); } catch (e) { print(e, "|", e.getMessage()); }
+    try { size(3); } catch (Exception e) { print(e.getMessage()); }
+    string s = "can ";
+    s += "change";
+    try { throw s; } catch (StateException e) { print("no"); } catch (e) { print(e); }
+    (int) -> int half = n -> { if (n % 2 == 1) throw "odd"; return n / 2; };
+    try { print(half(4), half(5)); } catch (e) { print(e.getMessage()); } finally { print("done"); }
+    withdraw(1, 2);
+}

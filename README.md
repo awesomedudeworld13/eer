@@ -198,7 +198,7 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | Output that stays on the line | `System.out.print(x)` | `printf(x)`; `print(x)` ends the line |
 | Formatted output | `System.out.printf("%.2f\n", x)` | `printf("%.2f\n", x)` |
 | Captured variables | Must never change | Can change |
-| Exceptions | `ArrayIndexOutOfBoundsException`; many must be declared with `throws` | `IndexException` ([more](docs/java.md#exceptions)); none are declared, and `catch (e)` catches any |
+| Exceptions | `ArrayIndexOutOfBoundsException`; many must be declared with `throws` | `IndexException` ([more](docs/java.md#exceptions)); none are declared, `throw "no money left";` throws one, and `catch (e)` catches any |
 | Changing a variable of the caller | Not possible | `void swap(int& a, int& b)`, and `for (auto& x : list) x *= 2;` ([more](docs/references.md)) |
 | Constructors | Never inherited | Inherited by a class that writes none |
 | `==` on strings | Compares references | Compares the text |

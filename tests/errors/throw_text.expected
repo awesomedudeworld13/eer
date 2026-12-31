@@ -1,0 +1,21 @@
+error: a `int` cannot be thrown
+ --> tests/errors/throw_text.eer:2:11
+  |
+2 |     throw 5;
+  |           ^
+  = help: throw a text, as in `throw "no money left";`, or an exception such as `new StateException(message)`
+
+error: this can never run
+ --> tests/errors/throw_text.eer:6:5
+  |
+6 |     return 1;
+  |     ^^^^^^^^^
+  = help: the code before it always leaves this block
+
+error: there is no variable called `missing`
+  --> tests/errors/throw_text.eer:11:34
+   |
+11 | int number(String s) { throw s + missing; }
+   |                                  ^^^^^^^
+
+3 errors

@@ -114,7 +114,14 @@ All 43 interfaces are replaced by function types. `Function<String, Integer>` is
 
 ## Exceptions
 
-They have shorter names, also in the message when a program stops. None has to be declared, `catch (e)` takes any, and an own one is `class BankException extends Exception {}`.
+They have shorter names, also in the message when a program stops. None has to be declared, `catch (e)` takes any, and an own one is `class BankException extends Exception {}`. If the kind does not matter, a text is enough:
+
+```java
+int withdraw(int balance, int amount) {
+    if (amount > balance) throw "only " + balance + " left";      // new Exception("only ... left")
+    return balance - amount;
+}
+```
 
 | Java | Eer |
 |---|---|

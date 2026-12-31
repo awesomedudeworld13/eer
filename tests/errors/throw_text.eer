@@ -1,0 +1,11 @@
+void main() {
+    throw 5;
+}
+int after(string s) {
+    throw s;
+    return 1;
+}
+String none() {
+    try { throw "x"; } catch (StateException e) { return e.getMessage(); }
+}
+int number(String s) { throw s + missing; }

@@ -36,6 +36,9 @@
         return (a, b, c, d) -> memo.get(new MemoFour<A, B, C, D>(a, b, c, d));
     }
 
+    // What is behind `throw "the account is empty";`.
+    @Inline static Exception $exception(String text) { return new RuntimeException(text); }
+
     // What is behind `each a * each b`.
     static <T> List<T> $eachItems(Iterable<T> items) {
         if (items instanceof List<T> list && items instanceof RandomAccess) return list;

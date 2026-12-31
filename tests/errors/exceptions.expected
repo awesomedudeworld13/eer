@@ -1,16 +1,16 @@
-error: a `String` cannot be thrown
- --> tests/errors/exceptions.eer:4:11
+error: this can never run
+ --> tests/errors/exceptions.eer:5:5
   |
-4 |     throw "text";
-  |           ^^^^^^
-  = help: throw an exception, for example `new Exception(message)`
+5 |     throw new Plain();
+  |     ^^^^^^^^^^^^^^^^^^
+  = help: the code before it always leaves this block
 
 error: a `Plain` cannot be thrown
  --> tests/errors/exceptions.eer:5:11
   |
 5 |     throw new Plain();
   |           ^^^^^^^^^^^
-  = help: throw an exception, for example `new Exception(message)`
+  = help: throw a text, as in `throw "no money left";`, or an exception such as `new StateException(message)`
 
 error: this can never run
   --> tests/errors/exceptions.eer:11:9

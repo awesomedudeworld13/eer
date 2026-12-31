@@ -1,0 +1,11 @@
+6 big
+Exception: only 10 left | only 10 left
+no size 3
+Exception: can change
+odd
+done
+--- stderr
+Exception: only 1 left
+    at withdraw(throw_text.eer:3)
+    at main(throw_text.eer:22)
+--- exit code 1
