@@ -96,7 +96,7 @@ void main() {
     input.readFile("scores.txt");
 
     int people = input();
-    for (int i = 0; i < people; i++) {
+    for (int i < people) {
         String name = inputWord();
         int[] scores = input();
         print(name, sum(scores));

@@ -1770,7 +1770,7 @@ impl Parser {
     fn for_stmt(&mut self) -> PResult<StmtKind> {
         if !self.at(P::LParen) {
             let d = Diagnostic::error(self.span(), "expected `(` after `for`")
-                .help("write `for (int i = 0; i < n; i++)` or `for (int x : list)`");
+                .help("write `for (int i < n)` or `for (int x : list)`");
             return self.fail(d);
         }
         self.bump();
@@ -1817,6 +1817,15 @@ impl Parser {
             let body = self.stmt_or_marked()?;
             return Ok(StmtKind::ForEach(Box::new(ForEach { first, ty, by_ref, name, name_span, is_final, iter, body })));
         }
+        if self.at_count() {
+            let start = self.pos;
+            return self.count_loop().or_else(|Reported| {
+                // The unfinished name can still be one of the variables.
+                let body = Box::new(self.marked_since(start).ok_or(Reported)?);
+                self.recover(start);
+                Ok(StmtKind::For { init: Vec::new(), cond: None, step: Vec::new(), body })
+            });
+        }
         let mut init = Vec::new();
         if !self.at(P::Semi) {
             let start = self.span();
@@ -1848,6 +1857,101 @@ impl Parser {
                 Ok(StmtKind::For { init, cond: None, step: Vec::new(), body })
             }
         }
+    }
+
+    /// Whether this is `int i < n` or `1 <= int i <= n`, behind the parenthesis of a `for`.
+    fn at_count(&self) -> bool {
+        let is_order = |n| matches!(self.tok_at(n), Tok::P(P::Lt | P::Le | P::Gt | P::Ge));
+        let is_variable = |n| prim_of(self.tok_at(n)).is_some() && matches!(self.tok_at(n + 1), Tok::Ident(_));
+        if is_variable(0) && is_order(2) {
+            return true;
+        }
+        let (mut depth, mut n) = (0, 0);
+        loop {
+            match self.tok_at(n) {
+                Tok::P(P::LParen | P::LBracket | P::LBrace) => depth += 1,
+                Tok::P(P::RParen | P::RBracket | P::RBrace) if depth == 0 => return false,
+                Tok::P(P::RParen | P::RBracket | P::RBrace) => depth -= 1,
+                Tok::P(P::Semi | P::Colon) if depth == 0 => return false,
+                Tok::Eof => return false,
+                _ if depth == 0 && n > 0 && is_order(n) && is_variable(n + 1) => return true,
+                _ => {}
+            }
+            n += 1;
+        }
+    }
+
+    /// `int i < n) ...`, `1 <= int i <= n) ...` or `n > int i >= 0) ...`: the same as a loop with `i++` or `i--`,
+    /// except that the end is only worked out once.
+    fn count_loop(&mut self) -> PResult<StmtKind> {
+        const HELP: &str = "write `for (int i < n)`, `for (1 <= int i <= n)`, or `for (n > int i >= 0)` to count down";
+        let from = if prim_of(self.tok()).is_some() { None } else { Some(self.binary(8)?) };
+        let first = self.tok().clone();
+        let first_span = self.span();
+        if from.is_some() {
+            if !matches!(first, Tok::P(P::Lt | P::Le | P::Gt | P::Ge)) {
+                let d = Diagnostic::error(first_span, "expected `<`, `<=`, `>` or `>=` in front of the variable");
+                return self.fail(d.help(HELP));
+            }
+            self.bump();
+        }
+        let start = self.span();
+        let ty = self.ty()?;
+        let (name, name_span) = self.expect_name("a variable name")?;
+        let order = self.span();
+        let (up, op) = match self.tok() {
+            Tok::P(P::Lt) => (true, BinOp::Lt),
+            Tok::P(P::Le) => (true, BinOp::Le),
+            Tok::P(P::Gt) => (false, BinOp::Gt),
+            Tok::P(P::Ge) => (false, BinOp::Ge),
+            _ => {
+                let d = Diagnostic::error(order, format!("this does not say where `{name}` ends"));
+                return self.fail(d.help(HELP));
+            }
+        };
+        if from.is_none() && !up {
+            let d = Diagnostic::error(start.to(name_span), format!("this does not say where `{name}` starts"));
+            return self.fail(d.help(HELP));
+        }
+        if from.is_some() && up != matches!(first, Tok::P(P::Lt | P::Le)) {
+            let d = Diagnostic::error(first_span.to(order), "both signs have to point in the same direction");
+            return self.fail(d.help(HELP));
+        }
+        self.bump();
+        let end = self.binary(8)?;
+        if self.at(P::Semi) {
+            let d = Diagnostic::error(self.span(), format!("this loop already counts `{name}` by itself"));
+            let _: PResult<()> = self.fail(d.help("for other steps, write `for (int i = 0; i < n; i += 2)`"));
+            let mut depth = 0;
+            while !matches!(self.tok(), Tok::Eof | Tok::P(P::LBrace)) && (depth > 0 || !self.at(P::RParen)) {
+                depth += self.at(P::LParen) as i32 - self.at(P::RParen) as i32;
+                self.bump();
+            }
+        }
+        self.expect(P::RParen)?;
+
+        let starts_behind = matches!(first, Tok::P(P::Lt | P::Gt));
+        let zero = ExprKind::Int { value: 0, suffix: crate::lexer::IntSuffix::None, decimal: true };
+        let from = from.unwrap_or(Expr { kind: zero, span: start });
+        let declare = |name, span, ty, init, is_final| {
+            let vars = vec![Declarator { name, span, ty, init: Some(init), by_ref: false }];
+            Stmt { kind: StmtKind::Var(VarDecl { is_final, vars }), span }
+        };
+        let mut init = vec![declare(name, name_span, Some(ty), from, false)];
+        let end = if matches!(end.kind, ExprKind::Int { .. } | ExprKind::Char(_)) {
+            end
+        } else {
+            let (hidden, span) = (Sym::new(&format!("end {}", end.span.lo)), end.span);
+            init.push(declare(hidden, span, None, end, true));
+            Expr { kind: ExprKind::Name(hidden), span }
+        };
+        let variable = |span| Box::new(Expr { kind: ExprKind::Name(name), span });
+        let cond = Expr { span: name_span.to(end.span), kind: ExprKind::Binary(op, variable(name_span), Box::new(end)) };
+        let step = Expr { kind: ExprKind::IncDec { target: variable(name_span), inc: up, prefix: false }, span: name_span };
+        if starts_behind {
+            init.push(Stmt { span: name_span, kind: StmtKind::Expr(step.clone()) });
+        }
+        Ok(StmtKind::For { init, cond: Some(cond), step: vec![step], body: Box::new(self.stmt_or_marked()?) })
     }
 
     /// `; i < n; i++) ...`

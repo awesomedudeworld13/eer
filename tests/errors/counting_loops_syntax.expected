@@ -1,0 +1,36 @@
+error: this does not say where `i` starts
+ --> tests/errors/counting_loops_syntax.eer:3:10
+  |
+3 |     for (int i > 0) print(i);
+  |          ^^^^^
+  = help: write `for (int i < n)`, `for (1 <= int i <= n)`, or `for (n > int i >= 0)` to count down
+
+error: this does not say where `i` ends
+ --> tests/errors/counting_loops_syntax.eer:4:20
+  |
+4 |     for (0 <= int i) print(i);
+  |                    ^
+  = help: write `for (int i < n)`, `for (1 <= int i <= n)`, or `for (n > int i >= 0)` to count down
+
+error: both signs have to point in the same direction
+ --> tests/errors/counting_loops_syntax.eer:5:12
+  |
+5 |     for (0 <= int i > n) print(i);
+  |            ^^^^^^^^^^
+  = help: write `for (int i < n)`, `for (1 <= int i <= n)`, or `for (n > int i >= 0)` to count down
+
+error: this loop already counts `i` by itself
+ --> tests/errors/counting_loops_syntax.eer:6:19
+  |
+6 |     for (int i < n; i++) print(i);
+  |                   ^
+  = help: for other steps, write `for (int i = 0; i < n; i += 2)`
+
+error: this loop already counts `i` by itself
+ --> tests/errors/counting_loops_syntax.eer:7:19
+  |
+7 |     for (int i < n; i += (2)) {
+  |                   ^
+  = help: for other steps, write `for (int i = 0; i < n; i += 2)`
+
+5 errors

@@ -32,7 +32,7 @@ long ways(int steps, int first, int by, int l1, int h1, int s1, int l2, int h2, 
     // The states after `at` steps: how often the first place was used, and in how many ways.
     int at = 0, countA = 0, countB = -1;
     long waysA = 1, waysB = 0;
-    for (int t = 0; t < steps; t++) {
+    for (int t < steps) {
         int i = first + t * by;
         if (where[i] < 0 && where[high(i - 1)] < 0) continue;
         int one = both(times(i, l1, s1), times(high(i - 1), h1, s1));
@@ -60,7 +60,7 @@ long ways(int steps, int first, int by, int l1, int h1, int s1, int l2, int h2, 
 /// All orders in which 0 comes before m, or 2m after it.
 long count() {
     long total = 0;
-    for (int y = 0; y <= m; y++) {
+    for (int y <= m) {
         // Position 2y holds m. Low y and what is above fills the places after it.
         if (!fits(m, 2 * y) || y > 0 && !fits(0, 2 * y - 1)) continue;
         if (y < m && !fits(2 * m, 2 * y + 1)) continue;
@@ -69,7 +69,7 @@ long count() {
         long after = y == m ? 1 : ways(m - 1 - y, m - 1, -1, 2 * y + 2, 2 * y + 3, 2, 2 * m, 2 * m - 1, -2, times(y, 2 * y + 2, 2));
         total += before * after % MOD;
     }
-    for (int p = 0; p < m; p++) {
+    for (int p < m) {
         if (!fits(0, 2 * p) || !fits(m, 2 * p + 1) || !fits(2 * m, 2 * p + 2)) continue;
         total += ways(m - 1, m - 1, -1, 0, 1, 2, 2 * p + 3, 2 * p + 4, 2, p);
     }
@@ -85,12 +85,12 @@ void main() {
     powers = new long[n + 1];
     factorial[0] = factorial[1] = inverse[0] = inverse[1] = powers[0] = 1;
     powers[1] = 2;
-    for (int i = 2; i <= n; i++) {
+    for (2 <= int i <= n) {
         factorial[i] = factorial[i - 1] * i % MOD;
         powers[i] = powers[i - 1] * 2 % MOD;
         inverse[i] = (MOD - MOD / i) * inverse[(int) (MOD % i)] % MOD;
     }
-    for (int i = 2; i <= n; i++) inverse[i] = inverse[i] * inverse[i - 1] % MOD;
+    for (2 <= int i <= n) inverse[i] = inverse[i] * inverse[i - 1] % MOD;
     where = new int[n];
     while (tests-- > 0) {
         fill(where, -1);
@@ -100,13 +100,13 @@ void main() {
             where[number] = position;
         }
         long total = 0;
-        for (int mirrored = 0; mirrored < 2; mirrored++) {
+        for (int mirrored < 2) {
             if (n % 2 == 1) {
                 total += count();
             } else {
                 // m - 1, 2m - 1, m - 2, 2m - 2, ..., 0, m
                 boolean isRight = true;
-                for (int i = 0; i < m; i++) isRight &= fits(m - 1 - i, 2 * i) && fits(n - 1 - i, 2 * i + 1);
+                for (int i < m) isRight &= fits(m - 1 - i, 2 * i) && fits(n - 1 - i, 2 * i + 1);
                 if (isRight) total++;
             }
             for (auto& p : where) if (p >= 0) p = n - 1 - p;

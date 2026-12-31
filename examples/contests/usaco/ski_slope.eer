@@ -3,21 +3,21 @@ void main() {
     int n = input();
     var hardest = new int[n + 1][11];       // the 11 most difficult runs on the way down
     var joy = new long[n + 1];
-    for (int i = 2; i <= n; i++) {
+    for (2 <= int i <= n) {
         int to = input(), difficulty = input(), fun = input();
         joy[i] = joy[to] + fun;
         var from = hardest[to];
         var own = hardest[i];
         int at = 0;
         while (at < 11 && from[at] >= difficulty) { own[at] = from[at]; at++; }
-        for (int k = at; k < 11; k++) own[k] = k == at ? difficulty : from[k - 1];
+        for (at <= int k < 11) own[k] = k == at ? difficulty : from[k - 1];
     }
     // For every courage: waypoints by the skill that they need, and the most fun up to there.
     var skills = new int[11][n], best = new long[11][n];
-    for (int c = 0; c < 11; c++) {
+    for (int c < 11) {
         var order = range(1, n + 1);
         sort(order, i -> hardest[i][c]);
-        for (int k = 0; k < n; k++) {
+        for (int k < n) {
             skills[c][k] = hardest[order[k]][c];
             best[c][k] = max(joy[order[k]], k > 0 ? best[c][k - 1] : 0);
         }

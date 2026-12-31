@@ -18,7 +18,7 @@ A `bigint` never overflows. It is used like an `int`: there is no `new` and no `
 ```java
 void main() {
     bigint factorial = 1;
-    for (int i = 1; i <= 25; i++) factorial *= i;
+    for (1 <= int i <= 25) factorial *= i;
     print(factorial);                              // 15511210043330985984000000
 
     bigint p = 170141183460469231731687303715884105727;     // a literal of any length
@@ -222,6 +222,24 @@ void main() {
 It means the same as `&&` or `||` between the single comparisons, and is as fast: it stops as soon as the result is clear, and what it compares with is worked out only once. It works with `==`, `!=`, `<`, `<=`, `>` and `>=`.
 
 `x != any(1, 3)` is an error, because it would be true for every number. For the items of a list, write `list.any(x -> x > 3)`.
+
+## Counting loops
+
+A loop that counts only needs the limits:
+
+```java
+void main() {
+    int n = 5;
+    for (int i < n) printf(i, "");                          // 0 1 2 3 4
+    for (1 <= int i <= n) printf(i, "");                    // 1 2 3 4 5
+    for (n > int i >= 0) printf(i, "");                     // 4 3 2 1 0
+    for ('a' <= char c <= 'e') printf(c);                   // abcde
+}
+```
+
+It reads like the mathematical `1 ≤ i ≤ n`. Without anything in front, it starts at 0. With `<` it counts up and with `>` down, always by 1.
+
+The end is worked out once, before the first round. So `for (int i < list.size()) list.add(i);` ends, while `for (int i = 0; i < list.size(); i++) list.add(i);` does not. The loop with two semicolons is still there, for that and for all other steps, such as `i += 2`.
 
 ## Nearly equal
 

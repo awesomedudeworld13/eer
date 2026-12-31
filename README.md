@@ -130,7 +130,7 @@ void send(char c) {
 
 unsafe {
     int* squares = (int*) Memory.allocate(10 * sizeof(int));
-    for (int i = 0; i < 10; i++) squares[i] = i * i;
+    for (int i < 10) squares[i] = i * i;
     Atomic.add(&squares[3], 1);
     Memory.free(squares);
     asm("cpuid" : "=a"(id) : "a"(0) : "ebx", "ecx", "edx");
@@ -181,6 +181,7 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | What to use instead of `null` | `name != null ? name : "nobody"` | `name ?? "nobody"`; `name ??= "nobody"` keeps it ([more](docs/numbers.md#null)) |
 | Going on only if there is something | `user != null ? user.boss : null`, `if (user != null) user.save();` | `user?.boss`, `user?.save();` |
 | Going through a map | `for (var e : map.entrySet())` with `e.getKey()` and `e.getValue()` | `for (String key, int value : map)` ([more](docs/collections.md)) |
+| Counting with a loop | `for (int i = 0; i < n; i++)`, `for (int i = n - 1; i >= 0; i--)` | `for (int i < n)`, `for (n > int i >= 0)` ([more](docs/numbers.md#counting-loops)) |
 | Going through a list with the position | A `for` loop with `get(i)` | `for (int i, String name : names)` |
 | Counting | `map.merge(word, 1, Integer::sum)` | `map[word]++` |
 | Chains | `list.stream().filter(f).map(g).toList()`, `IntStream.range(0, n)` | `list.filter(f).map(g)`, `range(n)`; also `take`, `distinct`, `flatten`, `find` and more, all in one loop ([more](docs/collections.md#chains)) |

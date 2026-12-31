@@ -6,7 +6,7 @@ void main() {
         var size = new HashMap<int, long>();
         var parent = new HashMap<int, int>();
         var order = new ArrayList<int>();
-        for (int i = 0; i < n; i++) {
+        for (int i < n) {
             var fields = new HashMap<String, String>();
             String line = input();
             for (String part : line.split(", ")) {

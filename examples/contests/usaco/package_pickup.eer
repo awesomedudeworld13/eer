@@ -9,9 +9,9 @@ final int[] FACTOR = {0, 1, 2, 1, 2};
 
 /// into[to] = the table at `to`, from the one at a and the one at b after it.
 void join(long[] into, int to, long[] x, int a, long[] y, int b) {
-    for (int i = 0; i < STATES; i++) {
+    for (int i < STATES) {
         long c0 = NEVER, c1 = NEVER, c2 = NEVER, c3 = NEVER, c4 = NEVER;
-        for (int k = 0; k < STATES; k++) {
+        for (int k < STATES) {
             long cost = x[a + i * STATES + k];
             if (cost == NEVER) continue;
             int row = b + k * STATES;
@@ -37,7 +37,7 @@ void main() {
     long m = input();
     int cows = input(), packages = input(), n = cows + packages;
     var rows = new ArrayList<Row>();
-    for (int i = 0; i < n; i++) {
+    for (int i < n) {
         long from = input(), to = input();
         rows.add(new Row(from / m, to / m, from % m, i < cows));
     }
@@ -50,12 +50,12 @@ void main() {
     /// The part of the line from a row to the next one.
     void set(int row, boolean isThere) {
         int at = (leaves + row) * SIZE;
-        for (int i = 0; i < SIZE; i++) tree[at + i] = NEVER;
+        for (int i < SIZE) tree[at + i] = NEVER;
         long begin = row < 0 || row >= n ? 0 : rows[row].place();
         long end = row >= n ? (row == n ? rows[0].place() : 0) : row == n - 1 ? m : rows[row + 1].place();
         void allow(int before, int after) { tree[at + before * STATES + after] = FACTOR[after] * (end - begin); }
         if (!isThere) {
-            for (int s = 0; s < STATES; s++) allow(s, s);
+            for (int s < STATES) allow(s, s);
         } else if (rows[row].isCow()) {
             allow(NOBODY, NOBODY);
             allow(NOBODY, RIGHT);
@@ -74,11 +74,11 @@ void main() {
         }
     }
     void update(int node) { join(tree, node * SIZE, tree, 2 * node * SIZE, tree, (2 * node + 1) * SIZE); }
-    for (int i = 0; i < leaves; i++) set(i, false);
-    for (int node = leaves - 1; node > 0; node--) update(node);
+    for (int i < leaves) set(i, false);
+    for (leaves > int node > 0) update(node);
 
     var events = new ArrayList<Event>();
-    for (int i = 0; i < n; i++) {
+    for (int i < n) {
         events.add(new Event(rows[i].from(), i, true));
         events.add(new Event(rows[i].to() + 1, i, false));
     }
@@ -99,9 +99,9 @@ void main() {
         copy(tree, SIZE, period, 0, SIZE);
         for (long times = events[e].time() - time; times > 0; times /= 2) {
             if (times % 2 == 1) {
-                for (int to = 0; to < STATES; to++) {
+                for (int to < STATES) {
                     long cost = NEVER;
-                    for (int s = 0; s < STATES; s++) cost = min(cost, best[s] + period[s * STATES + to]);
+                    for (int s < STATES) cost = min(cost, best[s] + period[s * STATES + to]);
                     next[to] = cost;
                 }
                 var old = best;

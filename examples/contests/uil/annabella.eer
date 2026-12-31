@@ -6,13 +6,13 @@ void main() {
         int n = head[0].toInt(), goal = head[1].toInt();
         int light = switch (head[2]) { case "UV" -> 1; case "LED" -> 2; default -> 3; };
         var mass = new double[n], growth = new double[n];
-        for (int i = 0; i < n; i++) {
+        for (int i < n) {
             double[] row = input();
             mass[i] = row[0];
             growth[i] = row[light];
         }
         int day = 0;
-        for (; sum(mass) < goal; day++) for (int i = 0; i < n; i++) mass[i] *= growth[i];
+        for (; sum(mass) < goal; day++) for (int i < n) mass[i] *= growth[i];
         print(day);
     }
 }

@@ -2,7 +2,7 @@
 void main() {
     int n = input();
     int parts = 0, start = 0;
-    for (int end = 1; end <= n; end++) {
+    for (1 <= int end <= n) {
         print("?", start, end);
         String answer = input();
         if (answer == "absent") {

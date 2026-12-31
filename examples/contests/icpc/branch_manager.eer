@@ -5,14 +5,14 @@ void main() {
     // The most nodes from a node on, after each number of cuts above it.
     var size = new double[n + 1][k + 1];
     for (auto s : size) fill(s, 1);
-    for (int node = n; node > 1; node--) {
+    for (n >= int node > 1) {
         // First the cuts further up, then all others at the branch itself.
         var branch = new double[k + 1];
-        for (int inner = 0; inner <= k; inner++)
-            for (int all = inner; all <= k; all++) branch[all] = max(branch[all], size[node][inner] * (1 + all - inner));
+        for (int inner <= k)
+            for (inner <= int all <= k) branch[all] = max(branch[all], size[node][inner] * (1 + all - inner));
         auto& parent = size[parents[node - 2]];
         var both = new double[k + 1];
-        for (int a = 0; a <= k; a++)
+        for (int a <= k)
             for (int b = 0; a + b <= k; b++) both[a + b] = max(both[a + b], parent[a] + branch[b]);
         parent = both;
     }

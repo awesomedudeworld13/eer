@@ -2,7 +2,7 @@
 void main() {
     int n = input(), a = input(), b = input();
     var cows = new HashMap<int, long>();
-    for (int i = 0; i < n; i++) {
+    for (int i < n) {
         int count = input(), id = input();
         cows[id] = count;
     }
@@ -10,7 +10,7 @@ void main() {
     // The partners form chains. Begin at an end, but not at one that can pair up with itself.
     var done = new HashSet<int>();
     long pairs = 0;
-    for (int self = 0; self < 2; self++) {
+    for (int self < 2) {
         for (int id : cows.keySet()) {
             int left = partner(id, a), right = a == b ? -1 : partner(id, b);
             boolean isSelf = 2L * id == a || 2L * id == b;

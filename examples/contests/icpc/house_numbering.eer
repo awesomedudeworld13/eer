@@ -7,8 +7,8 @@ void main() {
     int n = input();
     var streets = new Street[n];
     var at = new ArrayList<Integer>[n + 1];
-    for (int i = 1; i <= n; i++) at[i] = new ArrayList<>();
-    for (int i = 0; i < n; i++) {
+    for (1 <= int i <= n) at[i] = new ArrayList<>();
+    for (int i < n) {
         streets[i] = new Street(input(), input(), input());
         at[streets[i].u()].add(i);
         at[streets[i].v()].add(i);
@@ -19,7 +19,7 @@ void main() {
     var start = new int[n];
     var degree = at.map(a -> a == null ? 0 : a.size());
     var ends = new ArrayDeque<Integer>();
-    for (int i = 1; i <= n; i++) if (degree[i] == 1) ends.add(i);
+    for (1 <= int i <= n) if (degree[i] == 1) ends.add(i);
     while (!ends.isEmpty()) {
         int i = ends.poll();
         for (int s : at[i]) {
@@ -31,7 +31,7 @@ void main() {
     }
 
     boolean works() {
-        for (int i = 1; i <= n; i++) {
+        for (1 <= int i <= n) {
             var numbers = new HashSet<Integer>();
             for (int s : at[i]) if (!numbers.add(start[s] == i ? 1 : streets[s].houses())) return false;
         }
@@ -39,7 +39,7 @@ void main() {
     }
 
     var ring = range(n).filter(s -> start[s] == 0).toList();
-    for (int way = 0; way < 2; way++) {
+    for (int way < 2) {
         for (int s : ring) start[s] = 0;
         int first = ring[0], here = way == 0 ? streets[first].u() : streets[first].v();
         for (int s = first; s >= 0;) {

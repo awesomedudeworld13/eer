@@ -38,7 +38,7 @@ void main() {
     print(Parallel.sum(1000, i -> 1.0 / (i + 1)));          // the same for any number of threads
     double[] roots = new double[1_000_000];
     Parallel.run(roots.length, 10_000, (from, to) -> {      // pieces of 10,000 numbers
-        for (int i = from; i < to; i++) roots[i] = sqrt(i);
+        for (from <= int i < to) roots[i] = sqrt(i);
     });
 }
 ```
@@ -58,8 +58,8 @@ class Account {
 void main() {
     var account = new Account();
     var threads = new ArrayList<Thread>();
-    for (int i = 0; i < 4; i++) {
-        threads.add(start(() -> { for (int k = 0; k < 10_000; k++) account.add(1); }));
+    for (int i < 4) {
+        threads.add(start(() -> { for (int k < 10_000) account.add(1); }));
     }
     for (var t : threads) t.join();
     print(account.balance());

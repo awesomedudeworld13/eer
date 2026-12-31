@@ -20,7 +20,7 @@ String encode(String message, long seed, int blocks) {
     text += "0".repeat(BLOCK - text.length());
     int[] noise = noise(seed);
     string sent = "";
-    for (int i = 0; i < BLOCK; i++) sent += (char) ('0' + (text[i] - '0' ^ noise[i]));
+    for (int i < BLOCK) sent += (char) ('0' + (text[i] - '0' ^ noise[i]));
     return sent + "0".repeat(BLOCK * (blocks - 1));
 }
 
@@ -30,8 +30,8 @@ List<int> starts(String heard, long seed, int blocks) {
     int period = blocks * BLOCK;
     var found = new ArrayList<int>();
     search:
-    for (int start = 0; start < period; start++) {
-        for (int i = 0; i < MARK; i++)
+    for (int start < period) {
+        for (int i < MARK)
             if (noise[i] == 1) for (int at = (start + i) % period; at < LENGTH; at += period) if (heard[at] == '0') continue search;
         found.add(start);
     }
@@ -43,7 +43,7 @@ String decode(String heard, long seed, int blocks, int start) {
     int[] noise = noise(seed);
     int period = blocks * BLOCK;
     string text = "";
-    for (int i = 0; i < BLOCK; i++) {
+    for (int i < BLOCK) {
         int bit = 1;
         for (int at = (start + i) % period; at < LENGTH; at += period) bit &= heard[at] - '0';
         text += (char) ('0' + (bit ^ noise[i]));
@@ -68,7 +68,7 @@ void main() {
                 // Together they have to give what Carol heard.
                 String sentA = encode(first, 1, 2), sentB = encode(second, 2, 3);
                 boolean isRight = true;
-                for (int i = 0; i < LENGTH; i++) {
+                for (int i < LENGTH) {
                     char one = sentA[floorMod(i - a, 2 * BLOCK)], two = sentB[floorMod(i - b, 3 * BLOCK)];
                     isRight &= max(one, two) == text[i];
                 }

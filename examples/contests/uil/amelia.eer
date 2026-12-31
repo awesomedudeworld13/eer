@@ -6,7 +6,7 @@ void main() {
     while (tests-- > 0) {
         int n = input();
         var students = new ArrayList<Student>();
-        for (int i = 0; i < n; i++) {
+        for (int i < n) {
             String[] w = input();
             int[] x = slice(w, 2, 8).map(t -> t.toInt());
             students.add(new Student(w[0], w[1], x[0], x[1], x[2], x[3], x[4], x[5]));

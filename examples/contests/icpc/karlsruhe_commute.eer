@@ -4,7 +4,7 @@ int gcd(int a, int b) { return b == 0 ? a : gcd(b, a % b); }
 void main() {
     int n = input(), m = input(), k = input();
     var group = new int[n + 1];
-    for (int i = 0; i <= n; i++) group[i] = i;
+    for (int i <= n) group[i] = i;
     int find(int x) {
         while (group[x] != x) x = group[x] = group[group[x]];
         return x;
@@ -14,7 +14,7 @@ void main() {
         // There and back is a circle. On it, you wake up at each stop with the same remainder.
         int step = gcd(k, 2 * (stops - 1));
         var first = new int[step];
-        for (int i = 0; i < stops; i++) {
+        for (int i < stops) {
             int station = input(), rest = min(i % step, (step - i % step) % step);
             if (first[rest] == 0) first[rest] = station;
             else group[find(station)] = find(first[rest]);

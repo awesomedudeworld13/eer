@@ -4,7 +4,7 @@ void main() {
     while (tests-- > 0) {
         int n = input(), limit = input(), least = input();
         int length = 0, best = 0;
-        for (int i = 0; i < n; i++) {
+        for (int i < n) {
             int volume = input();
             length = volume <= limit ? length + 1 : 0;
             best = max(best, length);

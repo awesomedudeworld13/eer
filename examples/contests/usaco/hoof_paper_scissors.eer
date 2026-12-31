@@ -2,17 +2,17 @@
 void main() {
     int n = input(), games = input();
     var beats = new boolean[n + 1][n + 1];
-    for (int i = 1; i <= n; i++) {
+    for (1 <= int i <= n) {
         String row = input();
-        for (int j = 1; j <= i; j++) {
+        for (1 <= int j <= i) {
             if (row[j - 1] == 'W') beats[i][j] = true;
             if (row[j - 1] == 'L') beats[j][i] = true;
         }
     }
-    for (int g = 0; g < games; g++) {
+    for (int g < games) {
         int a = input(), b = input();
         int bad = 0;
-        for (int i = 1; i <= n; i++) if (!beats[i][a] || !beats[i][b]) bad++;
+        for (1 <= int i <= n) if (!beats[i][a] || !beats[i][b]) bad++;
         print(n * n - bad * bad);
     }
 }

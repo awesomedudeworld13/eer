@@ -7,7 +7,7 @@ void main() {
         var count = new int[n + 1];
         for (int h : heights) count[h]++;
         int top = max(heights), pairs = 0;
-        for (int h = 1; h < top; h++) if (count[h] > 1) pairs++;
+        for (1 <= int h < top) if (count[h] > 1) pairs++;
         print(2 * pairs + 1);
     }
 }

@@ -4,18 +4,18 @@ record Question(int a, int b) {}
 void main() {
     int n = input(), queries = input();
     var questions = new Question[n];
-    for (int i = 0; i < n; i++) questions[i] = new Question(input(), input());
+    for (int i < n) questions[i] = new Question(input(), input());
     // Elsie changes the k answered ones with the largest a + b, so all later ones are worth answering.
     sort(questions, (x, y) -> y.a() + y.b() - x.a() - x.b());
     var gain = new long[n + 1];
-    for (int i = n - 1; i >= 0; i--) gain[i] = gain[i + 1] + questions[i].a();
+    for (n > int i >= 0) gain[i] = gain[i + 1] + questions[i].a();
 
     // The lowest b among the first `size` questions, in a tree of sums.
     auto byB = new ArrayList<int>();
-    for (int i = 0; i < n; i++) byB.add(i);
+    for (int i < n) byB.add(i);
     sort(byB, (x, y) -> questions[x].b() - questions[y].b());
     var rank = new int[n];
-    for (int i = 0; i < n; i++) rank[byB[i]] = i + 1;
+    for (int i < n) rank[byB[i]] = i + 1;
     int top = n.highestOneBit(), size = 0;
     var count = new int[n + 1];
     var sums = new long[n + 1];

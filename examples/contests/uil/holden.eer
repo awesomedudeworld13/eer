@@ -6,13 +6,13 @@ void main() {
     int tests = input(), n = input(), blocks = input();
     var stations = new Station[n];
     var number = new HashMap<String, int>();
-    for (int i = 0; i < n; i++) {
+    for (int i < n) {
         String[] w = input();
         stations[i] = new Station(w[0], w[1].toDouble(), w[2].toDouble(), w[3].toDouble());
         number[w[0]] = i;
     }
     var blocked = new boolean[n][n];
-    for (int i = 0; i < blocks; i++) {
+    for (int i < blocks) {
         String[] w = input();
         int a = number[w[0]], b = number[w[1]];
         blocked[a][b] = blocked[b][a] = true;
@@ -32,7 +32,7 @@ void main() {
         while (!queue.isEmpty()) {
             auto at = queue.poll();
             if (at.length() > far[at.to()]) continue;
-            for (int i = 0; i < n; i++) {
+            for (int i < n) {
                 double d = at.length() + distance(at.to(), i);
                 if (blocked[at.to()][i] || d >= far[i]) continue;
                 far[i] = d;

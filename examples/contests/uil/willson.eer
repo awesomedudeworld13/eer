@@ -12,7 +12,7 @@ void main() {
         sort(spots, (a, b) -> a.x != b.x ? a.x - b.x : a.y - b.y);
         // The two spots are on the hull: one half forwards, one half backwards.
         var hull = new ArrayList<Spot>();
-        for (int half = 0; half < 2; half++) {
+        for (int half < 2) {
             int start = hull.size();
             for (auto s : spots) {
                 while (hull.size() - start > 1 && turn(hull[hull.size() - 2], hull[hull.size() - 1], s) <= 0) hull.removeLast();

@@ -27,8 +27,8 @@ class Tree {
                 next.add(new Step(way.to(), now));
             }
         }
-        for (int i = 0; i < n; i++) children.add(new ArrayList<int>());
-        for (int i = 1; i < n; i++) {
+        for (int i < n) children.add(new ArrayList<int>());
+        for (1 <= int i < n) {
             // Of several shortest routes, only the one with the most stops can see all.
             int best = -1;
             for (auto way : back[i]) {
@@ -60,7 +60,7 @@ class Tree {
 void main() {
     int n = input(), m = input();
     List<List<Way>> out = new ArrayList<>(), in = new ArrayList<>();
-    for (int i = 0; i < n; i++) {
+    for (int i < n) {
         out.add(new ArrayList<>());
         in.add(new ArrayList<>());
     }

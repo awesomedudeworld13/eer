@@ -7,7 +7,7 @@ void main() {
     while (days-- > 0) {
         int people = input();
         var free = new int[DAY];                // how many people can at this minute
-        for (int p = 0; p < people; p++) {
+        for (int p < people) {
             string text = "";
             for (String line = input(); ; line = input()) {
                 text += line;
@@ -21,14 +21,14 @@ void main() {
             while (m.find()) {
                 int from = minutes(m.group(1)), to = minutes(m.group(2));
                 if (to <= from) to += DAY;
-                for (int t = from; t < to; t++) can[floorMod(t - zone, DAY)] = true;
+                for (from <= int t < to) can[floorMod(t - zone, DAY)] = true;
             }
-            for (int t = 0; t < DAY; t++) if (can[t]) free[t]++;
+            for (int t < DAY) if (can[t]) free[t]++;
         }
         int start = -1;
         for (int t = 0; t < DAY && start < 0; t++) {
             boolean fits = true;
-            for (int k = 0; k < 60; k++) if (free[(t + k) % DAY] < people) { fits = false; break; }
+            for (int k < 60) if (free[(t + k) % DAY] < people) { fits = false; break; }
             if (fits) start = t;
         }
         if (start < 0) { print("The fries are in the bag."); continue; }

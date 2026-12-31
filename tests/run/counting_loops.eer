@@ -1,0 +1,24 @@
+int calls = 0;
+int limit() { calls++; return 3; }
+void main() {
+    for (int i < limit()) printf(i + " ");
+    print(calls);
+    char a = 'a';
+    for (a < char c < 'e') printf(c);
+    for ('e' > char c >= a) printf(c);
+    print();
+    byte b = 3;
+    for (b < byte k < 6) printf(k + " ");
+    long big = 3_000_000_000L;
+    for (big < long k <= big + 2) printf(k + " ");
+    for (int i < 0) print("never");
+    var list = [1, 2, 3];
+    for (int i < list.size()) list.add(i);
+    print(list);
+    outer: for (int i < 3) for (int j < 3) { if (j == 2) continue outer; if (i == 2) break outer; printf(i + "" + j + " "); }
+    var jobs = new ArrayList<() -> int>();
+    for (int i < 3) jobs.add(() -> i * i);
+    for (auto job : jobs) printf(job() + " ");
+    for (double x <= 2) printf(x + " ");
+    print();
+}

@@ -1,0 +1,31 @@
+error: `<` does not work on `int` and `List<int>`
+ --> tests/errors/counting_loops.eer:5:14
+  |
+5 |     for (int i < list) print(i);
+  |              ^^^^^^^^
+
+error: cannot use `long` as `int`
+ --> tests/errors/counting_loops.eer:6:10
+  |
+6 |     for (big > int i >= 0) print(i);
+  |          ^^^ expected `int`, found `long`
+  = help: write `(int) value` if losing digits is fine
+
+error: `i` is already declared
+ --> tests/errors/counting_loops.eer:7:27
+  |
+7 |     for (int i < n) { int i = 2; }
+  |                           ^
+note: the first declaration is here
+ --> tests/errors/counting_loops.eer:7:14
+  |
+7 |     for (int i < n) { int i = 2; }
+  |              ^
+
+error: there is no variable called `i`
+ --> tests/errors/counting_loops.eer:8:11
+  |
+8 |     print(i);
+  |           ^
+
+4 errors

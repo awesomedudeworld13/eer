@@ -7,49 +7,49 @@ void main() {
     var cows = new int[n];
     // with[j][s] is the number of bitstrings with j bits that contain all bits of s.
     var with = new int[k + 1][all];
-    for (int i = 0; i < n; i++) {
+    for (int i < n) {
         cows[i] = input();
         with[cows[i].bitCount()][cows[i]]++;
     }
     for (var count : with) {
         for (int bit = 1; bit < all; bit *= 2)
             for (int s = 0; s < all; s += 2 * bit)
-                for (int i = s; i < s + bit; i++) count[i] += count[i + bit];
+                for (s <= int i < s + bit) count[i] += count[i + bit];
     }
 
     var inverse = new long[2 * k + 1];
     inverse[1] = 1;
-    for (int i = 2; i <= 2 * k; i++) inverse[i] = (MOD - MOD / i) * inverse[MOD % i] % MOD;
+    for (2 <= int i <= 2 * k) inverse[i] = (MOD - MOD / i) * inverse[MOD % i] % MOD;
     var choose = new long[k + 1][k + 1];
-    for (int i = 0; i <= k; i++)
-        for (int j = 0; j <= i; j++) choose[i][j] = j == 0 ? 1 : choose[i - 1][j - 1] + choose[i - 1][j];
+    for (int i <= k)
+        for (int j <= i) choose[i][j] = j == 0 ? 1 : choose[i - 1][j - 1] + choose[i - 1][j];
 
     var answer = new int[all];
-    for (int own = 1; own <= k; own++) {
+    for (1 <= int own <= k) {
         // The similarity to a string that shares c bits is a sum over the subsets of these bits.
         var share = new long[k + 1][k + 1];
-        for (int other = 1; other <= k; other++)
-            for (int size = 1; size <= min(own, other); size++) {
+        for (1 <= int other <= k)
+            for (1 <= int size <= min(own, other)) {
                 long value = 0;
-                for (int c = 1; c <= size; c++) {
+                for (1 <= int c <= size) {
                     long part = choose[size][c] * c % MOD * inverse[own + other - c] % MOD;
                     value += (size - c) % 2 == 0 ? part : MOD - part;
                 }
                 share[other][size] = value % MOD;
             }
         var total = new long[all];
-        for (int s = 1; s < all; s++) {
+        for (1 <= int s < all) {
             int size = s.bitCount();
             if (size > own) continue;
             long value = 0;
-            for (int other = size; other <= k; other++) value += share[other][size] * with[other][s];
+            for (size <= int other <= k) value += share[other][size] * with[other][s];
             total[s] = value % MOD;
         }
         // Without `%`: 2^20 values below MOD fit in a long.
         for (int bit = 1; bit < all; bit *= 2)
             for (int s = 0; s < all; s += 2 * bit)
-                for (int i = s; i < s + bit; i++) total[i + bit] += total[i];
-        for (int s = 1; s < all; s++) if (s.bitCount() == own) answer[s] = (int) (total[s] % MOD);
+                for (s <= int i < s + bit) total[i + bit] += total[i];
+        for (1 <= int s < all) if (s.bitCount() == own) answer[s] = (int) (total[s] % MOD);
     }
     for (int cow : cows) print(answer[cow]);
 }

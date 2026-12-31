@@ -5,7 +5,7 @@ boolean works(long[] p, long punches) {
     int last = p.length - 1;
     // How many punches the last tile needs at least and at most, if there could be fractions of them.
     long least = 0, most = punches;
-    for (int i = 0; i <= last; i++) {
+    for (int i <= last) {
         long missing = p[i] - punches * i;
         int gain = last - 2 * i;
         if (gain == 0 && missing > 0) return false;
@@ -17,14 +17,14 @@ boolean works(long[] p, long punches) {
     if (most != right || right < 0 || left < 0) return false;
     // One more punch, not at the ends. Tiles that need more only allow it far away.
     var change = new int[last + 2];
-    for (int i = 0; i <= last; i++) {
+    for (int i <= last) {
         long missing = p[i] - right * (last - i) - left * i;
         if (missing <= 0) continue;
         change[(int) max(0, i - missing + 1)]++;
         change[(int) min(last + 1, i + missing)]--;
     }
     int against = 0;
-    for (int x = 0; x <= last; x++) if ((against += change[x]) == 0) return true;
+    for (int x <= last) if ((against += change[x]) == 0) return true;
     return false;
 }
 

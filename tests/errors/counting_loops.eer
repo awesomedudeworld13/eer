@@ -1,0 +1,9 @@
+void main() {
+    int n = 5;
+    long big = 5;
+    var list = [1, 2];
+    for (int i < list) print(i);
+    for (big > int i >= 0) print(i);
+    for (int i < n) { int i = 2; }
+    print(i);
+}

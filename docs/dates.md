@@ -23,7 +23,7 @@ To measure how long something takes:
 void main() {
     var start = Instant.now();
     long total = 0;
-    for (int i = 0; i < 1_000_000; i++) total += i;
+    for (int i < 1_000_000) total += i;
     Duration took = Instant.now() - start;
     print(total, took.toMillis() < 1000);
 }

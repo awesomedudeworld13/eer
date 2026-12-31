@@ -20,7 +20,7 @@ void main() {
     int most(ArrayList<int> left) {
         if (known.containsKey(left)) return known[left];
         int sum = 0, best = 0;
-        for (int size = 1; size < k; size++) {
+        for (1 <= int size < k) {
             if (left[size] == 0) continue;
             sum += size * left[size];
             left[size]--;

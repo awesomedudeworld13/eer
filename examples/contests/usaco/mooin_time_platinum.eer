@@ -12,7 +12,7 @@ class Part {
 /// The cost of a moo that begins here.
 long moo(int at) {
     long total = 0;
-    for (int i = 0; i < l; i++) if ((text[at + i] == 'M') != (i == 0)) total += cost[at + i];
+    for (int i < l) if ((text[at + i] == 'M') != (i == 0)) total += cost[at + i];
     return total;
 }
 
@@ -32,18 +32,18 @@ Part solve(int from, int to) {
     var part = new Part();
     int n = to - from;
     if (n == 1) {
-        for (int i = 0; i < l; i++)
+        for (int i < l)
             for (int j = 0; i + j <= 1 && j < l; j++) part.best[i][j] = l == 1 ? new long[] {0, moo(from)} : new long[] {0};
         return part;
     }
     int middle = (from + to) / 2;
     auto left = solve(from, middle), right = solve(middle, to);
-    for (int i = 0; i < l; i++)
+    for (int i < l)
         for (int j = 0; j < l && i + j <= n; j++) {
             var best = new long[(n - i - j) / l + 1];
             fill(best, long.max);
             // A moo can begin `cut` characters before the middle.
-            for (int cut = 0; cut < l; cut++) {
+            for (int cut < l) {
                 int rest = cut == 0 ? 0 : l - cut;
                 auto a = left.best[i][cut], b = right.best[rest][j];
                 if (a != null && b != null) add(best, a, b, min(cut, 1), cut == 0 ? 0 : moo(middle - cut));
@@ -60,5 +60,5 @@ void main() {
     text = input();
     cost = input();
     auto best = solve(0, n).best[0][0];
-    for (int k = 1; k < best.length; k++) print(best[k]);
+    for (1 <= int k < best.length) print(best[k]);
 }

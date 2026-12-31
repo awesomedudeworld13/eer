@@ -13,7 +13,7 @@ void main() {
     long rise = 0;                  // how much all pieces add to the cost
     long rest = 2_000_000;          // the slope after the last piece: at first, more than any real canal
 
-    for (int i = 0; i < n; i++) {
+    for (int i < n) {
         long w = water[i];
         // More than the cheapest amount is never needed, so nothing falls.
         while (low < high) {

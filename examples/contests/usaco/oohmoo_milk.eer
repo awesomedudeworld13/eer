@@ -27,7 +27,7 @@ void main() {
         else break;
     }
     long profit = 0;
-    for (int i = 0; i < n; i++) {
+    for (int i < n) {
         if (i < from || i >= a) profit += square(milk[i]);
         else if (i > to) profit += square(milk[i] + (long) days);
     }

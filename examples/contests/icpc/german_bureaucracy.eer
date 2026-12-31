@@ -7,15 +7,15 @@ void main() {
     int h = input(), w = input();
     var map = new String[h];
     var count = new int[4];
-    for (int r = 0; r < h; r++) {
+    for (int r < h) {
         map[r] = input();
-        for (int c = 0; c < w; c++) if (map[r][c] == '.') count[color(r, c)]++;
+        for (int c < w) if (map[r][c] == '.') count[color(r, c)]++;
     }
     int best = 0;
-    for (int i = 1; i < 4; i++) if (count[i] > count[best]) best = i;
-    for (int r = 0; r < h; r++) {
+    for (1 <= int i < 4) if (count[i] > count[best]) best = i;
+    for (int r < h) {
         string row = "";
-        for (int c = 0; c < w; c++) row += map[r][c] == '.' && color(r, c) == best ? '.' : '#';
+        for (int c < w) row += map[r][c] == '.' && color(r, c) == best ? '.' : '#';
         print(row);
     }
 }

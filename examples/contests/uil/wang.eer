@@ -5,10 +5,10 @@ void main() {
         int n = input(), relations = input();
         String[] names = input();
         var number = new HashMap<String, int>();
-        for (int i = 0; i < n; i++) number[names[i]] = i;
+        for (int i < n) number[names[i]] = i;
         var friends = new ArrayList<int>[n];
         for (auto& f : friends) f = new ArrayList<int>();
-        for (int i = 0; i < relations; i++) {
+        for (int i < relations) {
             String[] pair = input();
             friends[number[pair[0]]].add(number[pair[1]]);
         }
@@ -36,7 +36,7 @@ void main() {
             } while (last != at);
             groups.add(group);
         }
-        for (int i = 0; i < n; i++) if (found[i] == 0) visit(i);
+        for (int i < n) if (found[i] == 0) visit(i);
         var texts = groups.map(g -> new Pair(g.size(), "{" + g.join(", ") + "}"));
         sort(texts, by((Pair p) -> -p.size()).then(p -> p.text()));
         print(join(texts.map(p -> p.text()), ", "));

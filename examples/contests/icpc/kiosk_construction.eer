@@ -4,8 +4,8 @@ void main() {
     var plots = new int[h][];
     for (auto& row : plots) row = input();
     var near = new ArrayList<Integer>[n + 1];
-    for (int r = 0; r < h; r++) {
-        for (int c = 0; c < w; c++) {
+    for (int r < h) {
+        for (int c < w) {
             var list = near[plots[r][c]] = new ArrayList<>();
             if (r > 0) list.add(plots[r - 1][c]);
             if (c > 0) list.add(plots[r][c - 1]);
@@ -15,9 +15,9 @@ void main() {
     }
     final int NEVER = 1_000_000;
     var farthest = new int[n + 1];
-    for (int goal = 1; goal <= n; goal++) {
+    for (1 <= int goal <= n) {
         var steps = new int[n + 1];             // 0: not known, -1: on the way
-        for (int from = 1; from <= n; from++) {
+        for (1 <= int from <= n) {
             int walk(int at) {
                 if (at == goal) return 0;
                 if (steps[at] != 0) return steps[at] < 0 ? NEVER : steps[at];
@@ -33,6 +33,6 @@ void main() {
         }
     }
     int best = 1;
-    for (int i = 1; i <= n; i++) if (farthest[i] < farthest[best]) best = i;
+    for (1 <= int i <= n) if (farthest[i] < farthest[best]) best = i;
     if (farthest[best] == NEVER) print("impossible"); else print(best, farthest[best]);
 }

@@ -4,7 +4,7 @@ record Unit(String name, double factor) {}
 void main() {
     int n = input(), queries = input();
     var graph = new HashMap<String, ArrayList<Unit>>();
-    for (int i = 0; i < n; i++) {
+    for (int i < n) {
         String[] w = input();                   // 1 foot = 12 inch
         double factor = w[3].toDouble();
         graph.computeIfAbsent(w[1], k -> new ArrayList<>()).add(new Unit(w[4], factor));

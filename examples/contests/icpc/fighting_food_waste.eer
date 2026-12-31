@@ -8,7 +8,7 @@ void main() {
     int[] life = input();
     sort(life);
     var bend = new long[n + 2];     // how the slope of the total need changes after each day
-    for (int day = 1; day <= n; day++) {
+    for (1 <= int day <= n) {
         int d = life[day - 1];
         if (day > 2 * d) {
             print("impossible");
@@ -20,7 +20,7 @@ void main() {
         }
     }
     long need = 0, slope = 0;
-    for (int day = 1; day <= n; day++) {
+    for (1 <= int day <= n) {
         slope += bend[day - 1];
         need += slope;
         if (need > k * day) {

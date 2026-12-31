@@ -23,7 +23,7 @@ void main() {
             void add(String text, int price, int from, int count) {
                 offer(text, price);
                 if (count == 3) return;
-                for (int i = from; i < toppings.size(); i++) {
+                for (from <= int i < toppings.size()) {
                     String more = text + (count == 0 ? " with " : " and ") + toppings[i].name();
                     add(more, price + toppings[i].price(), i + 1, count + 1);
                 }

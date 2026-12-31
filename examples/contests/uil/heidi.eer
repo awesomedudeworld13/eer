@@ -6,9 +6,9 @@ void main() {
         int[] values = input(), weights = input();
         // best[i][c]: the most value of the first i items, with this much room
         var best = new int[n + 1][capacity + 1];
-        for (int i = 1; i <= n; i++) {
+        for (1 <= int i <= n) {
             int v = values[i - 1], w = weights[i - 1];
-            for (int c = 0; c <= capacity; c++) {
+            for (int c <= capacity) {
                 best[i][c] = w <= c ? max(best[i - 1][c], best[i - 1][c - w] + v) : best[i - 1][c];
             }
         }

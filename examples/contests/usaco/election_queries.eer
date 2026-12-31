@@ -31,7 +31,7 @@ void main() {
         }
         // Two cows can win together if their votes are at least those of any other.
         int best = 0, low = n + 1, high = 0, other = size;
-        for (int k = 0; k < size; k++) {
+        for (int k < size) {
             while (other > 0 && counts[other - 1] + counts[k] >= counts[size - 1]) {
                 other--;
                 low = min(low, lowest[other]);

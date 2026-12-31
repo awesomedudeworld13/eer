@@ -11,12 +11,12 @@ void main() {
     near[0] = 0;
     var done = new boolean[n];
     double road = 0;
-    for (int k = 0; k < n; k++) {
+    for (int k < n) {
         int next = -1;
-        for (int i = 0; i < n; i++) if (!done[i] && (next < 0 || near[i] < near[next])) next = i;
+        for (int i < n) if (!done[i] && (next < 0 || near[i] < near[next])) next = i;
         done[next] = true;
         road += near[next];
-        for (int i = 0; i < n; i++) near[i] = min(near[i], hypot(towns[i][0] - towns[next][0], towns[i][1] - towns[next][1]));
+        for (int i < n) near[i] = min(near[i], hypot(towns[i][0] - towns[next][0], towns[i][1] - towns[next][1]));
     }
     printf("%,.2f miles of road are required.\n", road);
 }
