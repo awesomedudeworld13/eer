@@ -142,6 +142,8 @@
     int[] begun;
     /// How often each loop has run, and where its last round started.
     int[] rounds, starts;
+    /// What the group of each loop was before its last round.
+    int[] before;
     /// Whether a match has to end at the end of the text.
     boolean isWhole;
     /// Where the last successful `match` ended.
@@ -182,6 +184,7 @@
         if (pattern.loopCount > 0) {
             rounds = new int[pattern.loopCount];
             starts = new int[pattern.loopCount];
+            before = new int[2 * pattern.loopCount];
         }
         isFound = false;
     }
@@ -513,8 +516,14 @@
     final int id, min;
     private final int max;
     private final boolean isLazy;
+    /// The group that is run several times if it always matches in the same way, or else 0.
+    private final int group;
+    /// Whether a round that matches nothing is the last one, even if there should be more.
+    private final boolean stopsEarly;
 
-    RegexLoop(RegexNode body, int id, int min, int max, boolean isLazy) {
+    RegexLoop(RegexNode body, int id, int min, int max, boolean isLazy, int group, boolean stopsEarly) {
+        this.group = group;
+        this.stopsEarly = stopsEarly;
         this.body = body;
         this.id = id;
         this.min = min;
@@ -526,6 +535,10 @@
         int start = m.starts[id];
         m.rounds[id] = round + 1;
         m.starts[id] = at;
+        if (group > 0) {
+            m.before[2 * id] = m.groups[2 * group];
+            m.before[2 * id + 1] = m.groups[2 * group + 1];
+        }
         if (body.match(m, at)) return true;
         m.rounds[id] = round;
         m.starts[id] = start;
@@ -533,9 +546,21 @@
     }
     boolean match(Matcher m, int at) {
         int round = m.rounds[id];
-        if (round < min) return again(m, at, round);
+        if (round < min && !(stopsEarly && at == m.starts[id])) return again(m, at, round);
         // A round that used up nothing would go on forever.
-        if (at == m.starts[id] || round >= max) return next.match(m, at);
+        if (at == m.starts[id]) {
+            if (group == 0 || round == min) return next.match(m, at);
+            // As in Java, the group keeps its text from the round before.
+            int[] groups = m.groups;
+            int start = groups[2 * group], end = groups[2 * group + 1];
+            groups[2 * group] = m.before[2 * id];
+            groups[2 * group + 1] = m.before[2 * id + 1];
+            if (next.match(m, at)) return true;
+            groups[2 * group] = start;
+            groups[2 * group + 1] = end;
+            return false;
+        }
+        if (round >= max) return next.match(m, at);
         if (isLazy) return next.match(m, at) || again(m, at, round);
         return again(m, at, round) || next.match(m, at);
     }
@@ -616,6 +641,10 @@
 @Package("java.util.regex") final class RegexPart {
     RegexNode first, last;
     long min, max;
+    /// Whether there is only one way to match it, without choices.
+    boolean isFixed = true;
+    /// Its number if it is a group.
+    int group;
 
     RegexPart(RegexNode first, RegexNode last, long min, long max) {
         this.first = first;
@@ -691,7 +720,9 @@
     private static RegexPart join(RegexPart a, RegexPart b) {
         if (a.first instanceof RegexJoin && a.max == 0 && a.first == a.last) return b;
         a.last.next = b.first;
-        return new RegexPart(a.first, b.last, a.min + b.min, Math.min(a.max + b.max, ENDLESS));
+        RegexPart both = new RegexPart(a.first, b.last, a.min + b.min, Math.min(a.max + b.max, ENDLESS));
+        both.isFixed = a.isFixed && b.isFixed;
+        return both;
     }
 
     private RegexPart choice() {
@@ -709,7 +740,9 @@
             min = Math.min(min, way.min);
             max = Math.max(max, way.max);
         }
-        return new RegexPart(new RegexChoice(ways), end, min, max);
+        RegexPart all = new RegexPart(new RegexChoice(ways), end, min, max);
+        all.isFixed = false;
+        return all;
     }
 
     private RegexPart sequence() {
@@ -764,7 +797,10 @@
                 return part;
             }
             int mode = eat('?') ? LAZY : eat('+') ? POSSESSIVE : GREEDY;
-            return repeated(part, min, max, mode);
+            boolean isFixed = part.isFixed && min == max;
+            RegexPart all = repeated(part, min, max, mode);
+            all.isFixed = isFixed;
+            return all;
         }
     }
     private int number() {
@@ -783,14 +819,17 @@
         if (part.first == part.last && part.first instanceof RegexSet set) {
             return new RegexPart(new RegexRun(set, min, max, mode), least, most);
         }
-        RegexLoop loop = new RegexLoop(part.first, loopCount++, min, max, mode == LAZY);
+        int group = part.isFixed && mode != POSSESSIVE && max > 1 ? part.group : 0;
+        RegexLoop loop = new RegexLoop(part.first, loopCount++, min, max, mode == LAZY, group, !part.isFixed && mode != POSSESSIVE);
         part.last.next = loop;
         RegexPart all = new RegexPart(new RegexLoopStart(loop), loop, least, most);
         return mode == POSSESSIVE ? atomic(all) : all;
     }
     private static RegexPart atomic(RegexPart part) {
         part.last.next = new RegexEnd(false);
-        return new RegexPart(new RegexAtomic(part.first), part.min, part.max);
+        RegexPart all = new RegexPart(new RegexAtomic(part.first), part.min, part.max);
+        all.isFixed = false;
+        return all;
     }
 
     // ----- single parts -----
@@ -832,16 +871,29 @@
         return at == m.to || (isLineEnd(m.text[at]) && !(m.text[at] == '\n' && at > m.from && m.text[at - 1] == '\r'));
     }
     private static boolean isLineStart(Matcher m, int at) {
-        if (at == m.from) return true;
         if (at == m.to) return false;
+        if (at == m.from) return true;
         char before = m.text[at - 1];
         return isLineEnd(before) && !(before == '\r' && m.text[at] == '\n');
     }
+    // The same if only `\n` ends a line.
+    private static boolean isAtUnixEnd(Matcher m, int at) { return at == m.to || (at + 1 == m.to && m.text[at] == '\n'); }
+    private static boolean isBeforeNewline(Matcher m, int at) { return at == m.to || m.text[at] == '\n'; }
+    private static boolean isAfterNewline(Matcher m, int at) { return at < m.to && (at == m.from || m.text[at - 1] == '\n'); }
+
+    /// Whether a word starts or ends here. Only ASCII letters are a part of words, as in `\w`.
     private static boolean isWordEdge(Matcher m, int at) {
+        boolean before = at > m.from && isWord(m.text[at - 1]), after = at < m.to && isWord(m.text[at]);
+        return before != after;
+    }
+    private static boolean isUnicodeWordEdge(Matcher m, int at) {
         boolean before = at > m.from && isInWord(m.text[at - 1]), after = at < m.to && isInWord(m.text[at]);
         return before != after;
     }
     private static boolean isInWord(char c) { return c == '_' || Character.isLetterOrDigit(c); }
+
+    /// The end of the text, or in front of the line break there.
+    private RegexPart end() { return has(Pattern.UNIX_LINES) ? check((m, i) -> isAtUnixEnd(m, i)) : check((m, i) -> isAtEnd(m, i)); }
 
     private RegexPart atom() {
         char c = text[at++];
@@ -852,8 +904,12 @@
             case '.':
                 if (has(Pattern.DOTALL)) return set(x -> true);
                 return has(Pattern.UNIX_LINES) ? set(x -> x != '\n') : set(x -> !isLineEnd(x));
-            case '^': return has(Pattern.MULTILINE) ? check((m, i) -> isLineStart(m, i)) : check((m, i) -> i == m.from);
-            case '$': return has(Pattern.MULTILINE) ? check((m, i) -> isBeforeLineEnd(m, i)) : check((m, i) -> isAtEnd(m, i));
+            case '^':
+                if (!has(Pattern.MULTILINE)) return check((m, i) -> i == m.from);
+                return has(Pattern.UNIX_LINES) ? check((m, i) -> isAfterNewline(m, i)) : check((m, i) -> isLineStart(m, i));
+            case '$':
+                if (!has(Pattern.MULTILINE)) return end();
+                return has(Pattern.UNIX_LINES) ? check((m, i) -> isBeforeNewline(m, i)) : check((m, i) -> isBeforeLineEnd(m, i));
             case '*', '+', '?': throw error("Dangling meta character '" + c + "'");
             case '{':
                 at--;
@@ -929,7 +985,9 @@
         if (name != null) names.put(name, number);
         RegexPart inner = choice();
         RegexPart start = new RegexPart(new RegexMark(2 * number), 0, 0);
-        return join(join(start, inner), new RegexPart(new RegexMark(2 * number + 1), 0, 0));
+        RegexPart all = join(join(start, inner), new RegexPart(new RegexMark(2 * number + 1), 0, 0));
+        all.group = number;
+        return all;
     }
     private RegexPart look(boolean isBehind, boolean isWanted) {
         RegexPart inner = choice();
@@ -949,11 +1007,13 @@
         if (test != null) return set(test);
         at++;
         switch (c) {
-            case 'b': return check((m, i) -> isWordEdge(m, i));
-            case 'B': return check((m, i) -> !isWordEdge(m, i));
+            case 'b', 'B':
+                boolean isWanted = c == 'b';
+                if (has(Pattern.UNICODE_CHARACTER_CLASS)) return check((m, i) -> isUnicodeWordEdge(m, i) == isWanted);
+                return check((m, i) -> isWordEdge(m, i) == isWanted);
             case 'A': return check((m, i) -> i == m.from);
             case 'z': return check((m, i) -> i == m.to);
-            case 'Z': return check((m, i) -> isAtEnd(m, i));
+            case 'Z': return end();
             case 'G': return check((m, i) -> i == Math.max(m.last, m.from));
             case 'R':
                 RegexPart both = join(new RegexPart(new RegexSet(x -> x == '\r'), 1, 1), new RegexPart(new RegexSet(x -> x == '\n'), 1, 1));
