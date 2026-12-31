@@ -120,6 +120,50 @@ void main() {
 }
 ```
 
+## Grids
+
+A `Cell` is a place in a grid, and `grid[cell]` is short for `grid[cell.row][cell.column]`. `around(grid, cell)` gives the cells above, left, right and below, and leaves out those outside the grid. So there is no need for arrays of directions, or for `r < 0 || r >= rows || c < 0 || c >= columns`:
+
+```java
+void main() {
+    String[] map = ["S.#.",
+                    "..#.",
+                    "#..G"];
+    int[][] steps = new int[3][4];
+    var queue = [new Cell(0, 0)];
+    for (int i = 0; i < queue.size(); i++) {
+        Cell at = queue[i];
+        for (Cell next : around(map, at)) {
+            if (map[next] == '#' || steps[next] > 0) continue;
+            steps[next] = steps[at] + 1;
+            queue.add(next);
+        }
+    }
+    print(steps[new Cell(2, 3)]);                           // 5
+}
+```
+
+With [`search`](references.md#shortest-ways), the same is one line:
+
+```java
+void main() {
+    String[] map = ["S.#.", "..#.", "#..G"];
+    var steps = search(new Cell(0, 0), at -> around(map, at).filter(next -> map[next] != '#'));
+    print(steps[new Cell(2, 3)]);                           // 5
+    print(steps.path(new Cell(2, 3)).take(3));              // [(0, 0), (0, 1), (1, 1)]
+}
+```
+
+| | |
+|---|---|
+| `around(grid, cell, diagonal = true)` | all 8 cells around it |
+| `inside(grid, cell)` | whether the grid has this cell |
+| `cell + new Cell(0, 1)` | the cell to the right; `-` works too |
+| `cell.row`, `cell.column` | its parts, which can change |
+| `a == b`, `new HashSet<Cell>()` | cells are compared by their row and column |
+
+A grid is an array of arrays or of texts, such as `int[][]`, `char[][]` or `String[]`, and its rows can have different lengths. The cells always come row by row, from the left to the right. They are stored in place, without the garbage collector. The loop with the queue takes about 0.7 times as long as the usual one with an `int[]` for each place, but `search` with cells about 9 times as long. A class or record of your own with the name `Cell` goes first.
+
 ## Chains
 
 Arrays, lists, sets and ranges have functions that can stand one after the other. Java needs streams for that; here you just write them down:

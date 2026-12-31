@@ -26,6 +26,8 @@ pub(crate) struct Special {
     pub enumeration: Option<ClassTemplateId>,
     pub iterable: Option<ClassTemplateId>,
     pub iterator: Option<ClassTemplateId>,
+    /// `Cell`, a place in a grid
+    pub cell: Option<ClassTemplateId>,
     pub throwable: Option<ClassTemplateId>,
     pub locks: Option<ClassTemplateId>,
     pub input: Option<ClassTemplateId>,
@@ -102,6 +104,7 @@ impl<'a> Checker<'a> {
         self.special.list = find(self, "List");
         self.special.iterable = find(self, "Iterable");
         self.special.iterator = find(self, "Iterator");
+        self.special.cell = find(self, "Cell");
         self.special.locks = find(self, "Locks");
         self.special.input = find(self, "Input");
         self.special.json = find(self, "Json");

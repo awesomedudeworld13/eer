@@ -1,0 +1,55 @@
+void main() {
+    int[][] a = [[1, 2, 3], [4, 5, 6], [7, 8, 9]];
+    Cell at = new Cell(1, 1);
+    print(a[at], around(a, at), around(a, new Cell(0, 0), true), around(a, at, diagonal = true).length);
+    a[at] = 50; a[at] += 3; a[at]++; a[at + new Cell(0, 1)]--; print(a);
+    for (Cell n : around(a, at)) printf(n + "=" + a[n] + " ");
+    for (int i, Cell n : around(a, new Cell(2, 2), true)) printf(i, a[n], "");
+    print();
+    print(inside(a, at), inside(a, new Cell(0, 3)), inside(a, new Cell(-1, 0)));
+    String[] map = ["S.#", "..#", "#.G"];
+    print(map[at], map[new Cell(2, 2)] == 'G');
+    var steps = search(new Cell(0, 0), c -> around(map, c).filter(n -> map[n] != '#'));
+    print(steps[new Cell(2, 2)], steps.path(new Cell(2, 2)));
+    string[] rows = ["abc", "def"];
+    rows[at] = 'X'; rows[new Cell(0, 0)] = 'Y'; print(rows);
+    boolean[][] seen = new boolean[3][3]; seen[at] = true; print(seen);
+    var far = new HashMap<Cell, int>(); far[at] = 3; print(far, at == new Cell(1, 1));
+    int[][] jag = [[1], [1, 2, 3], []];
+    print(around(jag, new Cell(1, 0), true), around(jag, new Cell(0, 1), true), around(jag, new Cell(1, 2)), around(jag, new Cell(-1, 0)), around(jag, new Cell(9, 9)));
+    int[] calls = {0};
+    (() -> Cell) next = () -> { calls[0]++; return new Cell(0, 1); };
+    a[next()] += 10; a[next()]++; print(a[next()], calls);
+    a[next()] .= max(100); print(a[0], calls);
+    auto& place = a[new Cell(2, 0)]; place = -1; print(a[2]);
+    checkAll();
+}
+
+/// Compares `around` with the long way, for rows of all lengths and also for cells outside.
+void checkAll() {
+    long sum = 0;
+    for (int round < 300) {
+        var grid = new int[random(0, 5)][];
+        for (auto& row : grid) row = new int[random(0, 5)];
+        for (-2 <= int r <= 6) for (-2 <= int c <= 6) for (boolean diagonal : [false, true]) {
+            var cells = new ArrayList<Cell>();
+            for (-1 <= int y <= 1) for (-1 <= int x <= 1) {
+                if (y == 0 && x == 0 || !diagonal && y != 0 && x != 0) continue;
+                int i = r + y, j = c + x;
+                boolean isThere = i >= 0 && i < grid.length && j >= 0 && j < grid[i].length;
+                if (inside(grid, new Cell(i, j)) != isThere) throw "inside";
+                if (isThere) cells.add(new Cell(i, j));
+            }
+            Cell at = new Cell(r, c);
+            String[] texts = grid.map(row -> "x".repeat(row.length));
+            if (!equal(around(grid, at, diagonal).toList(), cells) || !equal(around(texts, at, diagonal).toList(), cells)) throw "around";
+            int i = 0;
+            for (Cell cell : around(grid, at, diagonal)) if (cell != cells[i++]) throw "loop";
+            if (i != cells.size()) throw "count";
+            i = 0;
+            for (Cell cell : around(texts, at, diagonal)) if (cell != cells[i++]) throw "loop";
+            if (i != cells.size()) throw "count";
+        }
+    }
+    print("same");
+}

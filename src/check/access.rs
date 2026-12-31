@@ -384,7 +384,11 @@ impl<'a> Checker<'a> {
             }
         }
         if let Some(elem) = self.types.elem(object.ty) {
-            let index = self.expr_to(&index[0], Ty::INT);
+            let mut index = self.expr(&index[0], Some(Ty::INT));
+            if self.is_cell(index.ty) {
+                return self.cell_place(object, elem, index, span);
+            }
+            index = self.coerce(index, Ty::INT);
             let e = ExprKind::Index(Box::new(object), Box::new(index));
             return Place::At(Expr::new(e, elem, span));
         }
@@ -436,6 +440,35 @@ impl<'a> Checker<'a> {
         };
         let index = index.into_iter().zip(&sig.params).map(|(i, ty)| self.coerce(i, *ty)).collect();
         Place::Operator { object, index, ty: sig.ret }
+    }
+
+    fn is_cell(&self, ty: Ty) -> bool {
+        let TyKind::Struct(c) = *self.types.kind(ty) else { return false };
+        self.special.cell == Some(self.class(c).template)
+    }
+
+    /// `grid[cell]`, which is `grid[cell.row][cell.column]`
+    fn cell_place(&mut self, grid: Expr, row: Ty, cell: Expr, span: Span) -> Place {
+        let at = cell.span;
+        let TyKind::Struct(class) = *self.types.kind(cell.ty) else { unreachable!("it is a `Cell`") };
+        let mut store = Vec::new();
+        let cell = self.once_into(cell, &mut store);
+        let part = |i| Box::new(Expr::new(ExprKind::Field(Box::new(cell.clone()), class, i), Ty::INT, at));
+        // The cell is worked out first, and is still known behind the block.
+        let grid = Expr { ty: grid.ty, span: grid.span, kind: ExprKind::Block(store, Box::new(grid)) };
+        let shown = self.show(grid.ty);
+        let row_of = Expr::new(ExprKind::Index(Box::new(grid), part(0)), row, span);
+        if let Some(elem) = self.types.elem(row) {
+            return Place::At(Expr::new(ExprKind::Index(Box::new(row_of), part(1)), elem, span));
+        }
+        let getters = self.operators_on(row, self.getter(row));
+        let sig = getters.into_iter().map(|m| self.signature(m)).find(|s| s.params == [Ty::INT]);
+        let Some(sig) = sig else {
+            let d = Diagnostic::error(at, format!("`{shown}` has only rows, so it cannot be used with a `Cell`"));
+            self.report(d.help("a grid is an array of arrays or of texts, such as `char[][]` or `String[]`"));
+            return Place::Error;
+        };
+        Place::Operator { object: row_of, index: vec![*part(1)], ty: sig.ret }
     }
 
     fn operators_on(&mut self, ty: Ty, name: &str) -> Vec<TemplateId> {

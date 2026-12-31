@@ -1,0 +1,38 @@
+// Places in a grid: `grid[cell]`, `inside(grid, cell)` and `around(grid, cell)`.
+
+/// A place in a grid, given by its row and its column. `grid[cell]` is the same as `grid[cell.row][cell.column]`.
+struct Cell {
+    int row;
+    int column;
+
+    /// The cell that is so many rows and columns away: `cell + new Cell(0, 1)` is the one to the right.
+    static Cell operator+(Cell a, Cell b) { return new Cell(a.row + b.row, a.column + b.column); }
+    static Cell operator-(Cell a, Cell b) { return new Cell(a.row - b.row, a.column - b.column); }
+    int hashCode() { return row * -1640531535 + column; }
+    String toString() { return "(" + row + ", " + column + ")"; }
+}
+
+/// Goes through the cells around another one, from the top left to the bottom right.
+struct Neighbors {
+    private int row, column;
+    /// One bit for each of the 8 directions that is still to come.
+    private int open;
+
+    Neighbors(Cell at, int open) {
+        row = at.row;
+        column = at.column;
+        this.open = open;
+    }
+    @Inline boolean hasNext() { return open != 0; }
+    @Inline Cell next() {
+        // Two bits for each direction: 0, 1 or 2, for one less, the same or one more.
+        int two = 2 * Integer.numberOfTrailingZeros(open);
+        open &= open - 1;
+        return new Cell(row - 1 + (0b10_10_10_01_01_00_00_00 >> two & 3), column - 1 + (0b10_01_00_10_00_10_01_00 >> two & 3));
+    }
+    Cell[] all() {
+        var cells = new Cell[Integer.bitCount(open)];
+        for (int i = 0; i < cells.length; i++) cells[i] = next();
+        return cells;
+    }
+}

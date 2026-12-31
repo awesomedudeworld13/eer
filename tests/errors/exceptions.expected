@@ -85,10 +85,10 @@ note: it is declared here
 51 |     final int once;
    |               ^^^^
 
-error: there is no variable called `inside`
+error: there is no variable called `hidden`
   --> tests/errors/exceptions.eer:60:15
    |
-60 |         print(inside);
+60 |         print(hidden);
    |               ^^^^^^
 
 error: a `Plain` cannot be closed

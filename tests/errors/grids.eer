@@ -1,0 +1,14 @@
+void main() {
+    int[] row = [1, 2];
+    int[][] grid = [[1], [2]];
+    var list = [[1], [2]];
+    Cell at = new Cell(0, 0);
+    print(row[at]);
+    print(list[at]);
+    print(grid["a"]);
+    print(around(row, at));
+    for (int next : around(grid, at)) print(next);
+    String[] texts = ["ab"];
+    texts[at] = 'x';
+    grid[at] = "x";
+}

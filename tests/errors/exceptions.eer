@@ -55,9 +55,9 @@ void values() {
         once = 2;
     }
     try {
-        int inside = 1;
+        int hidden = 1;
     } finally {
-        print(inside);
+        print(hidden);
     }
 }
 

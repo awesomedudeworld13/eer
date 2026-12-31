@@ -52,6 +52,46 @@
     }
     static void $eachDo(int[] places, (int) -> void action) { for (int place : places) action(place); }
 
+    // ----- grids -----
+
+    /// Whether there is such a cell.
+    @Inline static <T> boolean inside(T[][] grid, Cell cell) {
+        return cell.row >= 0 && cell.row < grid.length && cell.column >= 0 && cell.column < grid[cell.row].length;
+    }
+    @Inline static boolean inside(String[] grid, Cell cell) {
+        return cell.row >= 0 && cell.row < grid.length && cell.column >= 0 && cell.column < grid[cell.row].length();
+    }
+    /// The cells above, left, right and below, as far as the grid has them. With `diagonal`, all 8 around it.
+    /// A loop over them goes without the array, by one of those with `$`.
+    static <T> Cell[] around(T[][] grid, Cell cell, boolean diagonal = false) { return $around(grid, cell, diagonal).all(); }
+    static Cell[] around(String[] grid, Cell cell, boolean diagonal = false) { return $around(grid, cell, diagonal).all(); }
+    @Inline static <T> Neighbors $around(T[][] grid, Cell cell, boolean diagonal) {
+        int r = cell.row, c = cell.column, open = 0;
+        if (r > 0 && r <= grid.length) open |= $across(c, grid[r - 1].length, diagonal);
+        if (r >= 0 && r < grid.length) {
+            int sides = $across(c, grid[r].length, true);
+            open |= (sides & 0b001) << 3 | (sides & 0b100) << 2;
+        }
+        if (r >= -1 && r < grid.length - 1) open |= $across(c, grid[r + 1].length, diagonal) << 5;
+        return new Neighbors(cell, open);
+    }
+    @Inline static Neighbors $around(String[] grid, Cell cell, boolean diagonal) {
+        int r = cell.row, c = cell.column, open = 0;
+        if (r > 0 && r <= grid.length) open |= $across(c, grid[r - 1].length(), diagonal);
+        if (r >= 0 && r < grid.length) {
+            int sides = $across(c, grid[r].length(), true);
+            open |= (sides & 0b001) << 3 | (sides & 0b100) << 2;
+        }
+        if (r >= -1 && r < grid.length - 1) open |= $across(c, grid[r + 1].length(), diagonal) << 5;
+        return new Neighbors(cell, open);
+    }
+    /// Which of the three columns around one there are, as bits; or only whether there is the one in the middle.
+    @Inline static int $across(int column, int length, boolean all) {
+        int middle = column >= 0 && column < length ? 0b010 : 0;
+        if (!all) return middle;
+        return middle | (column > 0 && column <= length ? 0b001 : 0) | (column >= -1 && column < length - 1 ? 0b100 : 0);
+    }
+
     // ----- searching for the shortest way -----
 
     /// `search(start, v -> next[v])` finds out how many steps every place is away from the start. The function

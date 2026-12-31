@@ -224,6 +224,7 @@ const STD: &[(&str, &str)] = &[
     ("std/dual.eer", include_str!("../std/dual.eer")),
     ("std/exceptions.eer", include_str!("../std/exceptions.eer")),
     ("std/search.eer", include_str!("../std/search.eer")),
+    ("std/grid.eer", include_str!("../std/grid.eer")),
     ("std/memo.eer", include_str!("../std/memo.eer")),
     ("std/functions.eer", include_str!("../std/functions.eer")),
     ("std/collections.eer", include_str!("../std/collections.eer")),

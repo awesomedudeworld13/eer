@@ -191,5 +191,6 @@ void main() {
 
 - Without costs the distances are `int`, with whole costs `long`, with others `double`. Costs below zero are not allowed.
 - `found.contains(place)` tells whether a way leads there, `found.places()` lists all places, the nearest first, and `found.size()` counts them.
+- For mazes and maps there are [`Cell` and `around`](collections.md#grids).
 - The search only ends if the number of places that can be reached is limited.
 - `int` places are fastest. With a million of them, `search` takes about 1.5 times as long as the same loop written by hand without costs, and 1.2 times as long with costs.

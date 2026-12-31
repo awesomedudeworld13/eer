@@ -1,0 +1,49 @@
+error: `int[]` has only rows, so it cannot be used with a `Cell`
+ --> tests/errors/grids.eer:6:15
+  |
+6 |     print(row[at]);
+  |               ^^
+  = help: a grid is an array of arrays or of texts, such as `char[][]` or `String[]`
+
+error: cannot use `Cell` as `int`
+ --> tests/errors/grids.eer:7:16
+  |
+7 |     print(list[at]);
+  |                ^^ expected `int`, found `Cell`
+
+error: cannot use `String` as `int`
+ --> tests/errors/grids.eer:8:16
+  |
+8 |     print(grid["a"]);
+  |                ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: no `around` takes these arguments: (int[], Cell)
+ --> tests/errors/grids.eer:9:11
+  |
+9 |     print(around(row, at));
+  |           ^^^^^^^^^^^^^^^
+  = help: there is `Cell[] around(T[][] grid, Cell cell, boolean diagonal = false)`
+  = help: there is `Cell[] around(String[] grid, Cell cell, boolean diagonal = false)`
+
+error: cannot use `Cell` as `int`
+  --> tests/errors/grids.eer:10:21
+   |
+10 |     for (int next : around(grid, at)) print(next);
+   |                     ^^^^^^^^^^^^^^^^ expected `int`, found `Cell`
+
+error: the elements of `String` cannot be changed with `[ ]`
+  --> tests/errors/grids.eer:12:5
+   |
+12 |     texts[at] = 'x';
+   |     ^^^^^^^^^^^^^^^
+   = help: a `String` never changes; make it a `string`, which can
+
+error: cannot use `String` as `int`
+  --> tests/errors/grids.eer:13:16
+   |
+13 |     grid[at] = "x";
+   |                ^^^ expected `int`, found `String`
+   = help: to read a number from text, write `text.toInt()`
+
+7 errors

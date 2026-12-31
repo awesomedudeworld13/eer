@@ -260,6 +260,20 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// `$around(grid, cell)` for `around(grid, cell)`: the same cells, one after the other and without an array.
+    pub(crate) fn neighbors_of(&mut self, e: &Expr) -> Option<Expr> {
+        let ("Globals", "around", args) = self.stream_call(e)? else { return None };
+        let args = args.to_vec();
+        let ExprKind::Call(Callee::Func(f), _) = e.kind else { return None };
+        let found = self.global_functions(Sym::new("around"));
+        let known = |m: &TemplateId| self.template(*m).insts.iter().find(|(_, own)| **own == f).map(|(types, _)| types.clone());
+        let (i, types) = found.iter().enumerate().find_map(|(i, m)| Some((i, known(m)?)))?;
+        let steps = *self.global_functions(Sym::new("$around")).get(i)?;
+        let ret = self.signature(steps).ret;
+        let f = self.instance(steps, types);
+        Some(Expr::new(ExprKind::Call(Callee::Func(f), args), ret, e.span))
+    }
+
     fn fused_items(&mut self, call: &Expr) -> Option<Expr> {
         self.cx().before_chain.clear();
         let (class, name, args) = self.stream_call(call)?;
@@ -601,6 +615,10 @@ impl<'a> Checker<'a> {
     /// Gets ready to go through a collection: what tells whether there is another value, and what
     /// gives it. The most common kind of list is read without an iterator.
     pub(crate) fn walk(&mut self, items: Expr, code: &mut Vec<Stmt>) -> (Expr, Expr) {
+        if let Some(steps) = self.neighbors_of(&items) {
+            let steps = self.store_changing("steps", steps, code);
+            return (self.call_plain(steps.clone(), "hasNext"), self.call_plain(steps, "next"));
+        }
         let steps = match self.own_iterator {
             true => None,
             false => self.list_steps(&items, code),

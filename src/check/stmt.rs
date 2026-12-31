@@ -317,7 +317,8 @@ impl<'a> Checker<'a> {
         let local = |id, ty| Expr::new(ExprKind::Local(id), ty, at);
         let store = |id, e| Stmt { kind: StmtKind::Let(id, Some(e)), span: at };
         let fixed = self.types.fixed(values.ty).map(|(elem, _)| elem);
-        if let Some(elem) = self.types.elem(values.ty).or(fixed) {
+        let is_around = self.neighbors_of(&values).is_some();
+        if let Some(elem) = self.types.elem(values.ty).or(fixed).filter(|_| !is_around) {
             let ty = values.ty;
             let array = if fixed.is_some() && values.is_place(&self.types) {
                 // Without a copy.
@@ -358,7 +359,7 @@ impl<'a> Checker<'a> {
         let class = self.class_for(values.ty);
         let iterable = self.special.iterable;
         let found = class.zip(iterable).and_then(|(c, id)| self.super_instance(c, id));
-        let Some(_) = found else {
+        if found.is_none() && !is_around {
             if !values.ty.is_error() {
                 let shown = self.show(values.ty);
                 let mut d = Diagnostic::error(at, format!("`{shown}` cannot be gone through with `for`"))
@@ -375,7 +376,7 @@ impl<'a> Checker<'a> {
             }
             self.for_each_body(f, Expr::error(at), None, false, label);
             return code;
-        };
+        }
         let (cond, value) = self.walk(values, &mut code);
         let (target, body) = self.for_each_body(f, value, position, is_map, label);
         let (step, fresh) = (Vec::new(), Vec::new());
