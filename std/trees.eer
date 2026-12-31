@@ -749,8 +749,8 @@
         super(new TreeMap<T, boolean>());
         addAll(items);
     }
-    /// For a part of another set.
-    private TreeSet(AnyTree<T, boolean> tree, boolean isPart) { super(tree); }
+    /// For a part of another set, or one with a map of its own kind.
+    protected TreeSet(AnyTree<T, boolean> tree, boolean isPart) { super(tree); }
 
     boolean add(T item) {
         int before = tree.whole().size();

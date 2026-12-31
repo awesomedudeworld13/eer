@@ -526,14 +526,47 @@
 
 /// A map with the constants of an enum as keys, in their order.
 @Package("java.util") class EnumMap<K extends Enum<K>, V> extends TreeMap<K, V> {
+    /// The node of each constant, so that nothing has to be searched. The tree keeps them in order.
+    private TreeNode<K, V>[] nodes = new TreeNode<K, V>[0];
+
     EnumMap(Class<K> type) { super(); }
-    EnumMap(Map<K, ? extends V> others) { super(others); }
+    EnumMap(Map<K, ? extends V> others) {
+        super();
+        putAll(others);
+    }
+
+    TreeNode<K, V> find(K key) {
+        if (key == null) return null;
+        int i = key.ordinal();
+        return i < nodes.length ? nodes[i] : null;
+    }
+    Nullable<V> put(K key, V value) {
+        int i = key.ordinal();
+        if (i >= nodes.length) nodes = Arrays.copyOf(nodes, Math.max(i + 1, 2 * nodes.length));
+        TreeNode<K, V> node = nodes[i];
+        if (node == null) {
+            super.put(key, value);
+            nodes[i] = super.find(key);
+            return null;
+        }
+        V old = node.value;
+        node.value = value;
+        return old;
+    }
+    void take(TreeNode<K, V> node) {
+        super.take(node);
+        nodes[node.key.ordinal()] = null;
+    }
+    void clear() {
+        super.clear();
+        Arrays.fill(nodes, null);
+    }
     EnumMap<K, V> clone() { return new EnumMap<K, V>(this); }
 }
 
 /// A set of constants of an enum, in their order.
 @Package("java.util") class EnumSet<E extends Enum<E>> extends TreeSet<E> {
-    private EnumSet() { super(); }
+    private EnumSet() { super(new EnumMap<E, boolean>((Class<E>) null), true); }
 
     static <E extends Enum<E>> EnumSet<E> noneOf(Class<E> type) { return new EnumSet<E>(); }
     static <E extends Enum<E>> EnumSet<E> allOf(Class<E> type) { return of(type.getEnumConstants()); }
