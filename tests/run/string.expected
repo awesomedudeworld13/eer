@@ -53,12 +53,12 @@ string String Object 11 43
 yes
 3 hell0 w0rld hell0 w0rld|   ab -----
 false xy
-java.lang.StringIndexOutOfBoundsException: Index 3 out of bounds for length 3
-java.lang.StringIndexOutOfBoundsException: Index -1 out of bounds for length 3
-java.lang.StringIndexOutOfBoundsException: Index 0 out of bounds for length 0
-java.lang.StringIndexOutOfBoundsException: Index 0 out of bounds for length 0
-java.lang.StringIndexOutOfBoundsException: Range [9, 3) out of bounds for length 3
-java.lang.NullPointerException: a `string` is never null, but the text for it is
-java.lang.NullPointerException: cannot use `new HashMap<int, string>().get(1)` because it is null
+IndexException: Index 3 out of bounds for length 3
+IndexException: Index -1 out of bounds for length 3
+IndexException: Index 0 out of bounds for length 0
+IndexException: Index 0 out of bounds for length 0
+IndexException: Range [9, 3) out of bounds for length 3
+NullException: a `string` is never null, but the text for it is
+NullException: cannot use `new HashMap<int, string>().get(1)` because it is null
 300000 true
 one! one two

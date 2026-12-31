@@ -105,12 +105,35 @@ All 43 interfaces are replaced by function types. `Function<String, Integer>` is
 | `Files.writeString`, `FileWriter`, `PrintWriter` | `writeFile(p, text)`, `appendFile(p, text)` | Replaced |
 | `File`, `Files.exists`, `copy`, `move`, `createDirectories`, `list` | `fileExists(p)`, `copyFile`, `moveFile`, `makeFolder`, `listFiles` | Replaced |
 | `InputStream`, `OutputStream` and all that wrap them | `readBytes(p)`, `writeFile(p, bytes)` | Replaced |
-| `IOException`, `UncheckedIOException` | `FileException` | Replaced |
+| `IOException`, `UncheckedIOException` | `FileException` ([all names](#exceptions)) | Replaced |
 | `Serializable`, `ObjectOutputStream` | `toJson(x)`, `fromJson(text)` ([more](json.md)) | Replaced |
 | `Console` | `input("Your name: ")` | Replaced |
 | `ByteBuffer`, `java.lang.foreign`, `sun.misc.Unsafe` | pointers in `unsafe { }` ([more](hardware.md)) | Replaced |
 | `Path`, `StandardCharsets` | the same | Kept |
 | `java.nio.channels`, `WatchService`, `FileVisitor`, attributes of files | | Missing |
+
+## Exceptions
+
+They have shorter names, also in the message when a program stops. None has to be declared, `catch (e)` takes any, and an own one is `class BankException extends Exception {}`.
+
+| Java | Eer |
+|---|---|
+| `RuntimeException` | `Exception` |
+| `IllegalArgumentException` | `ArgumentException` |
+| `IllegalStateException` | `StateException` |
+| `IndexOutOfBoundsException` and those for arrays and text | `IndexException` |
+| `NullPointerException` | `NullException` |
+| `NumberFormatException` | `NumberException` |
+| `ArithmeticException` | `MathException` |
+| `NoSuchElementException` | `MissingException` |
+| `InputMismatchException` | `InputException` |
+| `UnsupportedOperationException` | `UnsupportedException` |
+| `ClassCastException` | `CastException` |
+| `ConcurrentModificationException` | `ChangedException` |
+| `NegativeArraySizeException` | `SizeException` |
+| `IOException` | `FileException` |
+
+The others are the same as in Java. Programs in `.java` files use and print Java's names.
 
 ## The rest
 

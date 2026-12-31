@@ -3,14 +3,14 @@ class Shop {
     int[] stock = {1, 2, 3};
     int bad = 0;
     Shop(int n) {
-        if (n > 5) throw new IllegalArgumentException("n");
+        if (n > 5) throw new ArgumentException("n");
     }
     int sell(int i) {
         return stock[i];
     }
 }
 class Broken { int x = 1 / ("0").toInt(); }
-class MyError extends RuntimeException { MyError(String m) { super(m); } }
+class MyError extends Exception { MyError(String m) { super(m); } }
 int deep(int n) { return deep(n + 1) + 1; }
 int tail(int n) { return tail(n + 1); }
 int ping(int n) { return pong(n) + 1; }
@@ -45,7 +45,7 @@ void main() {
     overflow(() -> { tail(0); });
     overflow(() -> { ping(0); });
     attempt(() -> { list.get(9); });
-    attempt(() -> { try { s.sell(9); } catch (Exception e) { throw new IllegalStateException("outer", e); } });
+    attempt(() -> { try { s.sell(9); } catch (Exception e) { throw new StateException("outer", e); } });
     String t = null;
     attempt(() -> { print(t
          .length()); });

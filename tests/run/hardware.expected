@@ -15,4 +15,4 @@ sum 570 0
 true false 9
 1
 true true 0
-java.lang.OutOfMemoryError: no memory is left
+OutOfMemoryError: no memory is left

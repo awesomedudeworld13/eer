@@ -20,7 +20,7 @@ void main() {
 
     print(s.count("l"), s.count('o'), s.count(c -> c > 'l'), "aaaa".count("aa"), "".count("x"), built.count("a"));
     print("listen".sorted(), "listen".sorted().equals("silent".sorted()), "".sorted() + "|", built.sorted());
-    try { "abc".count(""); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+    try { "abc".count(""); } catch (ArgumentException e) { print(e.getMessage()); }
     String none = null;
-    try { for (char c : none) print(c); } catch (NullPointerException e) { print("null"); }
+    try { for (char c : none) print(c); } catch (NullException e) { print("null"); }
 }

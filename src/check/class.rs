@@ -258,6 +258,7 @@ impl<'a> Checker<'a> {
         let c_struct = ast.mods.text("Layout").map(String::from);
         let default = if self.class_templates[id.0 as usize].env.file == STD { "java.lang" } else { "" };
         let package = match ast.mods.text("Package").unwrap_or(default) {
+            _ if self.has_short_names && self.is_library_exception(id) => String::new(),
             "" => String::new(),
             name => format!("{name}."),
         };

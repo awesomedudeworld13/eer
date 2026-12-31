@@ -56,7 +56,7 @@ void parse(String text, int& value, boolean& isFine) {
     try {
         value = text.toInt();
         isFine = true;
-    } catch (NumberFormatException e) {
+    } catch (NumberException e) {
         isFine = false;
     }
 }
@@ -228,7 +228,7 @@ void main() {
     try {
         auto& bad = list[50];
         bad = 1;
-    } catch (IndexOutOfBoundsException e) {
+    } catch (IndexException e) {
         print(e.getMessage());
     }
 }

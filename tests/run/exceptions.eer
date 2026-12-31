@@ -1,6 +1,6 @@
 // Throwing, catching, cleaning up, and closing things.
 
-class BankError extends RuntimeException {
+class BankError extends Exception {
     final int missing;
 
     BankError(String message, int missing) {
@@ -10,14 +10,14 @@ class BankError extends RuntimeException {
 }
 
 // A class without constructors has those of its parent.
-class Offline extends IllegalStateException {}
+class Offline extends StateException {}
 class VeryOffline extends Offline {}
 
 class Door implements AutoCloseable {
     final String name;
 
     Door(String name) {
-        if (name.isEmpty()) throw new IllegalArgumentException("a door needs a name");
+        if (name.isEmpty()) throw new ArgumentException("a door needs a name");
         this.name = name;
         print("open", name);
     }
@@ -41,7 +41,7 @@ int inOrder() {
 int replaced() {
     try {
         return divide(1, 0);
-    } catch (ArithmeticException e) {
+    } catch (MathException e) {
         return -1;
     } finally {
         print("cleaning up again");
@@ -92,7 +92,7 @@ void failures() {
     for (var action : actions) {
         try {
             action();
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
             print(e.getClass().getSimpleName() + ":", e.getMessage());
         } catch (Error e) {
             print("error:", e);
@@ -105,13 +105,13 @@ void several(int which) {
         switch (which) {
             case 0 -> throw new BankError("not enough", 7);
             case 1 -> throw new VeryOffline("no answer");
-            case 2 -> throw new UnsupportedOperationException();
+            case 2 -> throw new UnsupportedException();
             default -> print("nothing happens");
         }
     } catch (BankError e) {
         print(e.getMessage(), e.missing);
-    } catch (Offline | UnsupportedOperationException e) {
-        print(e.getMessage(), e.getClass().getSimpleName(), e instanceof IllegalStateException);
+    } catch (Offline | UnsupportedException e) {
+        print(e.getMessage(), e.getClass().getSimpleName(), e instanceof StateException);
     }
 }
 
@@ -120,7 +120,7 @@ void again() {
         try {
             throw new BankError("inner", 1);
         } catch (BankError e) {
-            throw new IllegalArgumentException("outer", e);
+            throw new ArgumentException("outer", e);
         } finally {
             print("in between");
         }
@@ -133,7 +133,7 @@ void again() {
         } catch (BankError e) {
             throw e;
         }
-    } catch (RuntimeException e) {
+    } catch (Exception e) {
         print(e);
     }
 }
@@ -156,7 +156,7 @@ void doors() {
     }
     try (Door good = new Door("good"); Door bad = new Door("")) {
         print("not here");
-    } catch (IllegalArgumentException e) {
+    } catch (ArgumentException e) {
         print(e.getMessage());
     }
     try (Door none = null) {
@@ -175,7 +175,7 @@ void values() {
         default -> {
             try {
                 yield divide(count, 0);
-            } catch (ArithmeticException e) {
+            } catch (MathException e) {
                 yield 77;
             } finally {
                 print("chosen");
@@ -186,7 +186,7 @@ void values() {
     (String, int) -> int parse = (text, other) -> {
         try {
             return text.toInt();
-        } catch (NumberFormatException e) {
+        } catch (NumberException e) {
             return other;
         }
     };
@@ -221,5 +221,5 @@ void main() {
 
     Throwable t = new Throwable(new BankError("deep", 3));
     print(t.getMessage(), "|", t);
-    print(new BankError(null, 0), new Error().getMessage(), new ArrayIndexOutOfBoundsException(4));
+    print(new BankError(null, 0), new Error().getMessage(), new IndexException(4));
 }

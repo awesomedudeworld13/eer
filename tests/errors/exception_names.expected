@@ -1,0 +1,35 @@
+error: `RuntimeException` only exists in Java's code
+ --> tests/errors/exception_names.eer:1:22
+  |
+1 | class Broken extends RuntimeException {}
+  |                      ^^^^^^^^^^^^^^^^
+  = help: write `Exception`; nobody has to catch or declare any
+
+error: `IllegalStateException` only exists in Java's code
+ --> tests/errors/exception_names.eer:4:19
+  |
+4 |         throw new IllegalStateException("no");
+  |                   ^^^^^^^^^^^^^^^^^^^^^
+  = help: write `StateException`
+
+error: `ArrayIndexOutOfBoundsException` only exists in Java's code
+ --> tests/errors/exception_names.eer:5:14
+  |
+5 |     } catch (ArrayIndexOutOfBoundsException | NullPointerException e) {
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: write `IndexException`
+
+error: `NullPointerException` only exists in Java's code
+ --> tests/errors/exception_names.eer:5:47
+  |
+5 |     } catch (ArrayIndexOutOfBoundsException | NullPointerException e) {
+  |                                               ^^^^^^^^^^^^^^^^^^^^
+  = help: write `NullException`
+
+error: cannot use `MathException` as `IndexException`
+ --> tests/errors/exception_names.eer:7:24
+  |
+7 |     IndexException x = new MathException("a");
+  |                        ^^^^^^^^^^^^^^^^^^^^^^ expected `IndexException`, found `MathException`
+
+5 errors

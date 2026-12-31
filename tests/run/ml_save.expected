@@ -76,10 +76,10 @@ KNearest json same
 KNearest bin same
 NeuralNet json same
 NeuralNet bin same
-IllegalArgumentException: the model was trained with an activation of your own, which no file can hold; say it again: loadModel(name, new NeuralNet(activation = x -> ...))
+ArgumentException: the model was trained with an activation of your own, which no file can hold; say it again: loadModel(name, new NeuralNet(activation = x -> ...))
 MyForest json same
 MyForest bin same
-IllegalArgumentException: the file has a MyForest; to load it, say what to put it into: loadModel(name, new MyForest())
+ArgumentException: the file has a MyForest; to load it, say what to put it into: loadModel(name, new MyForest())
 --- names, categories and missing values
 XGBoost json same
 XGBoost bin same
@@ -104,15 +104,15 @@ true true
 savedAsThis.json true
 true true
 --- mistakes
-IllegalStateException: the RandomForest has not been trained yet, so there is nothing to save
-IllegalArgumentException: a model is saved as "json" or "bin", not as "xml"
+StateException: the RandomForest has not been trained yet, so there is nothing to save
+ArgumentException: a model is saved as "json" or "bin", not as "xml"
 NoSuchFileException: nothing.json
-ClassCastException: a RandomForest is not a XGBoost
-IllegalArgumentException: the file has a RandomForest, not a XGBoost
-IllegalArgumentException: the file has a PCA; to load it, say what to put it into: loadModel(name, new PCA())
-IllegalArgumentException: there are both both.json and both.bin; say which one
-IllegalArgumentException: text.json is not a saved model: line 1, column 1: expected a value, but got `h`
-IllegalArgumentException: text.json is not a saved model
-IllegalArgumentException: this is no complete model: "features" is missing or wrong
+CastException: a RandomForest is not a XGBoost
+ArgumentException: the file has a RandomForest, not a XGBoost
+ArgumentException: the file has a PCA; to load it, say what to put it into: loadModel(name, new PCA())
+ArgumentException: there are both both.json and both.bin; say which one
+ArgumentException: text.json is not a saved model: line 1, column 1: expected a value, but got `h`
+ArgumentException: text.json is not a saved model
+ArgumentException: this is no complete model: "features" is missing or wrong
 true
 failed: 0

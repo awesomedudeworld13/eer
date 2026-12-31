@@ -79,7 +79,7 @@ void main() {
     shuffle(numbers);
     print(words.size(), sum(numbers));
     print(words.filter(w -> !w.equals("a")).size(), new HashSet<int>(List.of(1, 2)).map(x -> x * 1.5));
-    try { max(new int[0]); } catch (NoSuchElementException e) { print(e.getMessage()); }
+    try { max(new int[0]); } catch (MissingException e) { print(e.getMessage()); }
 
     // Math
     print(max(1, 2), max(1.5, 2), min(3L, 4), abs(-3), sqrt(16), pow(2, 10), floor(2.7), ceil(2.1), round(2.5));

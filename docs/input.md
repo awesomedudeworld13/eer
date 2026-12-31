@@ -21,7 +21,7 @@ void main() {
 }
 ```
 
-If someone types something else than a number, `input` says so and asks again. If the input comes from a file or another program, nobody can answer, so it throws an `InputMismatchException` instead.
+If someone types something else than a number, `input` says so and asks again. If the input comes from a file or another program, nobody can answer, so it throws an `InputException` instead.
 
 | Type | Reads |
 |---|---|
@@ -56,7 +56,7 @@ void main() {
 }
 ```
 
-The same works with `String line`. Other types throw a `NoSuchElementException` at the end.
+The same works with `String line`. Other types throw a `MissingException` at the end.
 
 ## Lines of any length
 

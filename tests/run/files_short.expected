@@ -11,9 +11,9 @@ built
 /notes.txt
 true
 0 []
-java.nio.file.NoSuchFileException: no/such/file.txt
-java.nio.file.NoSuchFileException: no/such/file.txt
-java.nio.file.NotDirectoryException: /notes.txt
+NoSuchFileException: no/such/file.txt
+NoSuchFileException: no/such/file.txt
+NotDirectoryException: /notes.txt
 [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
 false true false
 true

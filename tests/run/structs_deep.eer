@@ -122,9 +122,9 @@ Vec early(int n) {
         v.y = 1;
         if (n == 1) return v;
         v.y = 2;
-        if (n == 2) throw new RuntimeException("two");
+        if (n == 2) throw new Exception("two");
         v.y = 3;
-    } catch (RuntimeException e) {
+    } catch (Exception e) {
         v.moved(100);
         return v;
     } finally {

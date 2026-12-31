@@ -1,0 +1,8 @@
+class Broken extends RuntimeException {}
+void main() {
+    try {
+        throw new IllegalStateException("no");
+    } catch (ArrayIndexOutOfBoundsException | NullPointerException e) {
+    }
+    IndexException x = new MathException("a");
+}

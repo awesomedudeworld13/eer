@@ -18,7 +18,7 @@ impl<'a> Checker<'a> {
             let shown = self.show(value.ty);
             self.report(
                 Diagnostic::error(value.span, format!("a `{shown}` cannot be thrown"))
-                    .help("throw an exception, for example `new RuntimeException(message)`"),
+                    .help("throw an exception, for example `new Exception(message)`"),
             );
             return StmtKind::Expr(Expr::error(e.span));
         }

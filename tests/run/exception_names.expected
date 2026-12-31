@@ -1,0 +1,22 @@
+index: IndexException: Index 3 out of bounds for length 1
+index: IndexException: Index 3 out of bounds for length 1
+index: IndexException: Index 3 out of bounds for length 3
+one of three: MathException: / by zero
+one of three: CastException: a String is not an Integer
+one of three: NullException: cannot call `length` because `none` is null
+number: For input string: "x1"
+argument: ArgumentException: below zero
+missing: MissingException class MissingException MissingException
+other: UnsupportedException
+other: StateException: closed
+other: ChangedException
+other: SizeException: -1
+other: BankException: empty
+other: Exception: why
+other: NoSuchFileException: no/such/file
+file: NoSuchFileException: no/such/file
+true true
+--- stderr
+StateException: the end
+    at main(exception_names.eer:33)
+--- exit code 1

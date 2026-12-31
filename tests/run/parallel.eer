@@ -30,8 +30,8 @@ void main() {
 
     // The first exception ends the loop.
     try {
-        Parallel.run(100, i -> { if (i == 50) throw new IllegalStateException("at " + i); });
-    } catch (IllegalStateException e) {
+        Parallel.run(100, i -> { if (i == 50) throw new StateException("at " + i); });
+    } catch (StateException e) {
         print(e.getMessage());
     }
 

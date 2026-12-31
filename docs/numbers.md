@@ -142,7 +142,7 @@ void main() {
 }
 ```
 
-There is `toLong()`, too. Without a number to fall back on, text that is no number throws a `NumberFormatException`. `int.parse("ff", 16)` reads a number in another base than 10, and `n.toString(16)` writes one.
+There is `toLong()`, too. Without a number to fall back on, text that is no number throws a `NumberException`. `int.parse("ff", 16)` reads a number in another base than 10, and `n.toString(16)` writes one.
 
 ## Random numbers
 

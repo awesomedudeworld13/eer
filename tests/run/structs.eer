@@ -25,7 +25,7 @@ struct Settings {
 struct Range implements Comparable<Range> {
     final int lo, hi;
     Range(int lo, int hi) {
-        if (lo > hi) throw new IllegalArgumentException("empty range");
+        if (lo > hi) throw new ArgumentException("empty range");
         this.lo = lo;
         this.hi = hi;
     }
@@ -71,7 +71,7 @@ void basics() {
     print(r, r.size(), r.compareTo(new Range(3, 5)));
     try {
         r = new Range(5, 3);
-    } catch (IllegalArgumentException e) {
+    } catch (ArgumentException e) {
         print(e.getMessage(), r);
     }
 }
@@ -111,7 +111,7 @@ void arrays() {
     print(points[0], i);
     try {
         points[3].x = next("never");
-    } catch (ArrayIndexOutOfBoundsException e) {
+    } catch (IndexException e) {
         print(e.getMessage());
     }
     // The operand on the left keeps the value that it had.
@@ -190,7 +190,7 @@ void objects() {
     print(found);
     try {
         print((Square) s);
-    } catch (ClassCastException e) {
+    } catch (CastException e) {
         print("not a square");
     }
     print(c.getClass().getName(), s.getClass() == c.getClass());
@@ -260,7 +260,7 @@ void generics() {
     print(top, top == null, top == stack.pop(), "text: " + top);
     try {
         print(top.x);
-    } catch (NullPointerException e) {
+    } catch (NullException e) {
         print(e.getMessage());
     }
     print(largest(new Range(3), new Range(2, 9)), isNull(plain), isNull("text"));
@@ -315,7 +315,7 @@ void captured() {
 // ----- exceptions -----
 
 void risky(int n) {
-    if (n > 2) throw new RuntimeException("too much");
+    if (n > 2) throw new Exception("too much");
 }
 
 void exceptions(Counter given) {
@@ -330,7 +330,7 @@ void exceptions(Counter given) {
             plain++;
             risky(i);
         }
-    } catch (RuntimeException e) {
+    } catch (Exception e) {
         print(e.getMessage(), c, p, given, plain);
     } finally {
         c.add(100);

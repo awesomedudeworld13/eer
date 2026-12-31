@@ -3,14 +3,14 @@ error: a `String` cannot be thrown
   |
 4 |     throw "text";
   |           ^^^^^^
-  = help: throw an exception, for example `new RuntimeException(message)`
+  = help: throw an exception, for example `new Exception(message)`
 
 error: a `Plain` cannot be thrown
  --> tests/errors/exceptions.eer:5:11
   |
 5 |     throw new Plain();
   |           ^^^^^^^^^^^
-  = help: throw an exception, for example `new RuntimeException(message)`
+  = help: throw an exception, for example `new Exception(message)`
 
 error: this can never run
   --> tests/errors/exceptions.eer:11:9
@@ -33,16 +33,16 @@ error: `noResult` can end without returning a value
    | ^
    = help: every path must return a value of type `int`
 
-error: no `IllegalArgumentException` can get here
+error: no `ArgumentException` can get here
   --> tests/errors/exceptions.eer:32:14
    |
-32 |     } catch (IllegalArgumentException e) {
-   |              ^^^^^^^^^^^^^^^^^^^^^^^^
-note: this already catches every `RuntimeException`
+32 |     } catch (ArgumentException e) {
+   |              ^^^^^^^^^^^^^^^^^
+note: this already catches every `Exception`
   --> tests/errors/exceptions.eer:31:14
    |
-31 |     } catch (RuntimeException e) {
-   |              ^^^^^^^^^^^^^^^^
+31 |     } catch (Exception e) {
+   |              ^^^^^^^^^
 
 error: `String` is not an exception
   --> tests/errors/exceptions.eer:33:14
@@ -51,16 +51,16 @@ error: `String` is not an exception
    |              ^^^^^^
    = help: only classes that extend `Throwable` can be caught
 
-error: no `IllegalStateException` can get here
+error: no `StateException` can get here
   --> tests/errors/exceptions.eer:34:26
    |
-34 |     } catch (Exception | IllegalStateException e) {
-   |                          ^^^^^^^^^^^^^^^^^^^^^
-note: this already catches every `RuntimeException`
+34 |     } catch (Throwable | StateException e) {
+   |                          ^^^^^^^^^^^^^^
+note: this already catches every `Exception`
   --> tests/errors/exceptions.eer:31:14
    |
-31 |     } catch (RuntimeException e) {
-   |              ^^^^^^^^^^^^^^^^
+31 |     } catch (Exception e) {
+   |              ^^^^^^^^^
 
 error: there is no type `Missing`
   --> tests/errors/exceptions.eer:35:14

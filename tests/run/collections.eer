@@ -5,7 +5,7 @@ class Range extends AbstractList<int> {
     Range(int start, int length) { this.start = start; this.length = length; }
     int size() -> length;
     int get(int index) {
-        if (index < 0 || index >= length) throw new IndexOutOfBoundsException("Index " + index + " out of bounds for length " + length);
+        if (index < 0 || index >= length) throw new IndexException("Index " + index + " out of bounds for length " + length);
         return start + index;
     }
 }
@@ -27,7 +27,7 @@ void fails(String what, () -> void action) {
     try {
         action();
         print(what, "worked");
-    } catch (RuntimeException e) {
+    } catch (Exception e) {
         print(what, "->", e);
     }
 }

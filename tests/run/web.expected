@@ -30,7 +30,7 @@ SERVER/echo 404
 Player[name=Cy, score=9]
 --- the answer
 a, b [] a:b null 4
-UnsupportedOperationException: null
+UnsupportedException: null
 200 15 true
 GET /echo [from=moved] []  null true
 GET /echo [from=moved] ["content-type: text/plain; charset=utf-8"] 
@@ -51,11 +51,11 @@ WebException: "file:///etc/hostname" is no address like https://example.com/page
 WebException: "ftp://SERVER" is no address like https://example.com/page
 WebException: "" is no address like https://example.com/page
 WebException: "http://" is no address like https://example.com/page
-IllegalArgumentException: the address has a line break or another control character
-IllegalArgumentException: the header X-A has a line break or another control character
-IllegalArgumentException: "X-A: 1" is no name of a header
-IllegalArgumentException: "GET / HTTP" is no method like "GET"
-IllegalArgumentException: the timeout is 0.0 seconds
+ArgumentException: the address has a line break or another control character
+ArgumentException: the header X-A has a line break or another control character
+ArgumentException: "X-A: 1" is no name of a header
+ArgumentException: "GET / HTTP" is no method like "GET"
+ArgumentException: the timeout is 0.0 seconds
 /hang-up true
 /short true
 /elsewhere true

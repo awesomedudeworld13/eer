@@ -16,7 +16,7 @@ expected a whole number but got "four" in line 2 of ...-b
 expected a whole number but got "9999999999" in line 3 of ...-b
 -9223372036854775808 [1, 2]
 expected whole numbers but got "1 2 x" in line 5 of ...-b
-java.io.FileNotFoundException: no/such/file (No such file or directory)
+FileNotFoundException: no/such/file (No such file or directory)
 42 end
 true 0 null
 3

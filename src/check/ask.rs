@@ -361,6 +361,10 @@ impl<'a> Checker<'a> {
             let word = if ast.kind == ClassKind::Interface { "extends" } else { "implements" };
             text += &format!(" {word} {}", names.join(", "));
         }
+        if self.has_short_names {
+            let short = |word: &str| super::modern::short_exception(word).map_or(word.to_string(), String::from);
+            text = text.split(' ').map(short).collect::<Vec<_>>().join(" ");
+        }
         text
     }
 
@@ -378,6 +382,11 @@ impl<'a> Checker<'a> {
         for f in order.into_iter().rev() {
             let classes: Vec<(Sym, ClassTemplateId)> = self.files[f].classes.iter().map(|(n, c)| (*n, *c)).collect();
             for (name, id) in classes {
+                // `IndexException` in place of what Java calls it.
+                let name = match f == STD && self.has_short_names && self.is_library_exception(id) {
+                    true => Sym::new(&self.class_templates[id.0 as usize].name),
+                    false => name,
+                };
                 self.suggest_class(name, id, if f == STD { 5 } else { 3 });
             }
         }

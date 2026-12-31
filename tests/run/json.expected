@@ -139,7 +139,7 @@ JsonException: one should be a number, but is "one"
 JsonException: the JSON should say which Shape it is, with "class": "Circle" or "Named" or "Square"
 JsonException: the JSON should say which Shape it is, with "class": "Circle" or "Named" or "Square"
 JsonException: high is missing
-IllegalArgumentException: 3 is above 1
+ArgumentException: 3 is above 1
 JsonException: the JSON should be a date, but is "tomorrow"
 JsonException: players has 2 items, so there is no [2]
 JsonException: players[1].age is missing

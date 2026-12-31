@@ -62,8 +62,8 @@ void main() {
     // Inside each other, and with exceptions
     print(multithread(4, i -> multithread(3, k -> i * k)));
     try {
-        multithread(100, i -> { if (i == 42) throw new IllegalStateException("no " + i); });
-    } catch (IllegalStateException e) {
+        multithread(100, i -> { if (i == 42) throw new StateException("no " + i); });
+    } catch (StateException e) {
         print(e.getMessage());
     }
 

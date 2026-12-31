@@ -19,7 +19,7 @@ class Calculator {
         return switch (c) {
             case '+' -> (a, b) -> a + b;
             case '*' -> (a, b) -> a * b;
-            default -> throw new IllegalArgumentException("unknown: " + c);
+            default -> throw new ArgumentException("unknown: " + c);
         };
     }
 }

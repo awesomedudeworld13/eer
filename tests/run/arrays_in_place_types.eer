@@ -22,6 +22,6 @@ void main() {
     int i = 0; q[i++] += i; print(q[0], i);
     int[] copy = q.clone(); for (int x : copy) i += x; print(i);
     var t = new Thread(() -> print("in a thread", q[2])); t.start(); t.join();
-    for (int j = 5; j >= 0; j -= 5) try { q[j]++; } catch (ArrayIndexOutOfBoundsException e) { print(e); }
+    for (int j = 5; j >= 0; j -= 5) try { q[j]++; } catch (IndexException e) { print(e); }
     final int z[2]; z[0] = 1; print(z[0], z.length, sizeof(Big));
 }

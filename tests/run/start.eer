@@ -17,7 +17,7 @@ void threads() {
     print(count, "after the pool is done");
     try (var pool = new Pool()) { print(pool.start(() -> "one for each processor").join()); }
     try {
-        start(() -> { if (count > 0) throw new IllegalStateException("inside"); return 1; }).join();
+        start(() -> { if (count > 0) throw new StateException("inside"); return 1; }).join();
     } catch (e) {
         print(e.getMessage());
     }

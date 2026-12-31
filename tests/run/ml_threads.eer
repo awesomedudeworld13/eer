@@ -47,8 +47,8 @@ void main() {
 
     // What goes wrong in one tree ends the training, and shows up here.
     try {
-        new RandomForest(trees = 6, gain = (a, b, c, d) -> { throw new IllegalStateException("no gain"); }).fit(numbers);
-    } catch (IllegalStateException e) {
+        new RandomForest(trees = 6, gain = (a, b, c, d) -> { throw new StateException("no gain"); }).fit(numbers);
+    } catch (StateException e) {
         print(e.getMessage());
     }
 }

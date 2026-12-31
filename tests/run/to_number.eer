@@ -12,7 +12,7 @@ void main() {
     List<int> all = multithread("3 1 2".split(" "), s -> s.toInt());
     print(all);
     for (String bad : new String[] {"4x", "", "99999999999", "1 2"}) {
-        try { print(bad.toInt()); } catch (NumberFormatException e) { print(e.getMessage()); }
+        try { print(bad.toInt()); } catch (NumberException e) { print(e.getMessage()); }
     }
 
     int[] seen = new int[7];
@@ -53,6 +53,6 @@ void main() {
     Random random = new Random(1);
     check("name", random(1, 2) <= 2 && random.nextInt(5) < 5);
 
-    try { random(6, 1); } catch (IllegalArgumentException e) { print(e.getMessage()); }
-    try { random(new ArrayList<int>()); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+    try { random(6, 1); } catch (ArgumentException e) { print(e.getMessage()); }
+    try { random(new ArrayList<int>()); } catch (ArgumentException e) { print(e.getMessage()); }
 }

@@ -47,7 +47,7 @@ unsafe void basics() {
     print(p[n], p[small], *&a, &*p == p);
     try {
         int* outside = &numbers[4];
-    } catch (ArrayIndexOutOfBoundsException e) {
+    } catch (IndexException e) {
         print(e.getMessage());
     }
     // Two pointers in one expression, one after the other.
@@ -186,8 +186,8 @@ unsafe void variables() {
         double* y = &pt.y;
         *y = 4;
         *pa = new int[] { 1, 2, 3 };
-        if (inside == 2) throw new RuntimeException("stop");
-    } catch (RuntimeException e) {
+        if (inside == 2) throw new Exception("stop");
+    } catch (Exception e) {
         print(inside, pt, array.length, array[2]);
     }
     int** pp = &p;

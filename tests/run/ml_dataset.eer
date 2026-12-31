@@ -191,7 +191,7 @@ class DatasetTest {
         String got = "no error";
         try {
             action.run();
-        } catch (RuntimeException error) {
+        } catch (Exception error) {
             got = error.getMessage();
         }
         expect(got, message);

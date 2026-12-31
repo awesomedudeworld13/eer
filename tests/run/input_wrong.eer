@@ -3,7 +3,7 @@ void main() {
     try {
         int n = input("n? ");
         print("not reached", n);
-    } catch (InputMismatchException e) {
+    } catch (InputException e) {
         print(e.getMessage());
     }
     int[] row = input();

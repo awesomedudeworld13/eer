@@ -330,6 +330,8 @@ pub struct Checker<'a> {
     is_guess: bool,
     /// Nothing uses the value of the call of `multithread` that is checked next.
     is_unused: bool,
+    /// Whether the program is written in Eer, where exceptions have shorter names than in Java.
+    has_short_names: bool,
     /// The next lambda compares two values, so it may return any number.
     is_order: bool,
     /// Whether `x -> x.age` can stand for a `Comparator`, because nothing else fits.
@@ -434,6 +436,7 @@ pub fn check_and_ask(
         bound_checks: Vec::new(),
         is_guess: false,
         is_unused: false,
+        has_short_names: false,
         is_order: false,
         allows_keys: false,
         body_want: None,
@@ -450,6 +453,7 @@ pub fn check_and_ask(
     for (file, module) in &modules {
         c.declare(*file, module);
     }
+    c.shorten_exceptions();
     c.declare_near(&modules);
     c.find_special_classes();
     c.check_static_imports(&modules);

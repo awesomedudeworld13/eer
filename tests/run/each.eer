@@ -49,7 +49,7 @@ void main() {
     print(big, range(3, 6).map(i -> i + 0.5).filter(x -> x > 4));
     try {
         print(each words.length() + each people.age);
-    } catch (IllegalArgumentException wrong) {
+    } catch (ArgumentException wrong) {
         print(wrong.getMessage());
     }
     int each = 4;

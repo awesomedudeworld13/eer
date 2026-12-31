@@ -206,7 +206,7 @@ void like() {
 }
 
 void wrong(() -> void run) {
-    try { run(); print("no error"); } catch (RuntimeException e) { print(e); }
+    try { run(); print("no error"); } catch (Exception e) { print(e); }
 }
 
 void main() {

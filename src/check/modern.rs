@@ -3,6 +3,35 @@
 
 use super::*;
 
+/// The names of exceptions in Eer, and in Java.
+const EXCEPTIONS: &[(&str, &str)] = &[
+    ("ArgumentException", "IllegalArgumentException"),
+    ("StateException", "IllegalStateException"),
+    ("IndexException", "IndexOutOfBoundsException"),
+    ("IndexException", "ArrayIndexOutOfBoundsException"),
+    ("IndexException", "StringIndexOutOfBoundsException"),
+    ("NullException", "NullPointerException"),
+    ("NumberException", "NumberFormatException"),
+    ("MissingException", "NoSuchElementException"),
+    ("InputException", "InputMismatchException"),
+    ("UnsupportedException", "UnsupportedOperationException"),
+    ("CastException", "ClassCastException"),
+    ("MathException", "ArithmeticException"),
+    ("ChangedException", "ConcurrentModificationException"),
+    ("SizeException", "NegativeArraySizeException"),
+    ("FileException", "IOException"),
+    ("Exception", "RuntimeException"),
+];
+
+/// The class of Java behind a short name.
+pub(crate) fn long_exception(name: &str) -> Option<&'static str> {
+    EXCEPTIONS.iter().find(|(short, _)| *short == name && *short != "Exception").map(|e| e.1)
+}
+
+pub(crate) fn short_exception(name: &str) -> Option<&'static str> {
+    EXCEPTIONS.iter().find(|(_, long)| *long == name).map(|e| e.0)
+}
+
 /// What to write instead of a function of `Arrays` or `Collections`.
 fn of_collections(name: &str) -> Option<&'static str> {
     Some(match name {
@@ -191,6 +220,21 @@ fn of_types(name: &str) -> Option<&'static str> {
         "IntSummaryStatistics" | "LongSummaryStatistics" | "DoubleSummaryStatistics" => {
             "write `sum(items)`, `mean(items)`, `min(items)` and `max(items)`"
         }
+        "IllegalArgumentException" => "write `ArgumentException`",
+        "IllegalStateException" => "write `StateException`",
+        "IndexOutOfBoundsException" | "ArrayIndexOutOfBoundsException" | "StringIndexOutOfBoundsException" => {
+            "write `IndexException`"
+        }
+        "NullPointerException" => "write `NullException`",
+        "NumberFormatException" => "write `NumberException`",
+        "NoSuchElementException" => "write `MissingException`",
+        "InputMismatchException" => "write `InputException`",
+        "UnsupportedOperationException" => "write `UnsupportedException`",
+        "ClassCastException" => "write `CastException`",
+        "ArithmeticException" => "write `MathException`",
+        "ConcurrentModificationException" => "write `ChangedException`",
+        "NegativeArraySizeException" => "write `SizeException`",
+        "RuntimeException" => "write `Exception`; nobody has to catch or declare any",
         "IOException" => "write `catch (e)`, or `FileException` for files only; nobody has to catch or declare it",
         "UncheckedIOException" | "FileNotFoundException" => "write `catch (e)`, or `FileException` for files only",
         "InputStream" | "ByteArrayInputStream" | "DataInputStream" | "FileChannel" | "RandomAccessFile" => {
@@ -326,6 +370,35 @@ const OLD: [&str; 14] = [
 
 impl Checker<'_> {
     /// What to write instead of a class of Java that Eer does not even have.
+    /// Gives the exceptions of the library their names in Eer, if the program is not one in Java.
+    pub(crate) fn shorten_exceptions(&mut self) {
+        if self.files.get(STD + 1).is_none_or(|f| f.is_java) {
+            return;
+        }
+        self.has_short_names = true;
+        for i in 0..self.class_templates.len() {
+            let t = &mut self.class_templates[i];
+            if t.env.file == STD {
+                if let Some(short) = short_exception(&t.name) {
+                    t.name = short.to_string();
+                }
+            }
+        }
+        for i in 0..self.classes.len() {
+            let id = self.classes[i].template;
+            if self.is_library_exception(id) {
+                self.classes[i].name = self.class_templates[id.0 as usize].name.clone();
+                self.classes[i].package.clear();
+            }
+        }
+    }
+
+    pub(crate) fn is_library_exception(&self, id: ClassTemplateId) -> bool {
+        let t = &self.class_templates[id.0 as usize];
+        let name = t.ast.name.as_str();
+        t.env.file == STD && (name.ends_with("Exception") || name.ends_with("Error"))
+    }
+
     pub(crate) fn help_for_missing(&self, name: Sym) -> Option<&'static str> {
         of_types(name.as_str()).filter(|_| !self.files[self.env.file].is_java)
     }

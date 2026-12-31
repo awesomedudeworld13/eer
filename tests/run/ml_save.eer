@@ -197,7 +197,7 @@ void main() {
     for (int cut = 0; cut < whole.length; cut += whole.length / 50) {
         writeFile(folder + "/cut.bin", resized(whole, cut));
         tries++;
-        try { Model m = loadModel(folder + "/cut.bin"); } catch (IllegalArgumentException e) { refused++; }
+        try { Model m = loadModel(folder + "/cut.bin"); } catch (ArgumentException e) { refused++; }
     }
     print(refused == tries);
     Rng rng = new Rng(4);
@@ -205,7 +205,7 @@ void main() {
         byte[] damaged = whole.clone();
         damaged[rng.nextInt(400)] ^= (byte) (1 + rng.nextInt(255));
         writeFile(folder + "/cut.bin", damaged);
-        try { Model m = loadModel(folder + "/cut.bin"); m.predict(test.x); } catch (RuntimeException e) { }
+        try { Model m = loadModel(folder + "/cut.bin"); m.predict(test.x); } catch (Exception e) { }
     }
     print("failed:", failed);
 }

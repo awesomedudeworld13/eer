@@ -147,10 +147,10 @@ void main() {
     for (int bad : new int[] {-1, 3}) {
         try {
             print(s.corners[bad]);
-        } catch (IndexOutOfBoundsException e) {
+        } catch (IndexException e) {
             print(e.getMessage());
         }
     }
     Board none = null;
-    try { none.totals[0] = 1; } catch (NullPointerException e) { print(e.getMessage()); }
+    try { none.totals[0] = 1; } catch (NullException e) { print(e.getMessage()); }
 }

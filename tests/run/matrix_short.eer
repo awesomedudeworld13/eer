@@ -18,7 +18,7 @@ void main() {
     double[] v = {1, 2, 3};
     print(dot(v, v), v.dot(new double[] {1, 0, 1}), mean(v), v.mean());
     print(new int[] {1, 2}.mean(), List.of(1, 2, 6).mean(), List.of("a", "bcd").mean(s -> s.length()), new long[] {5}.mean());
-    try { new int[0].mean(); } catch (NoSuchElementException e) { print(e.getMessage()); }
-    try { dot(v, new double[2]); } catch (IllegalArgumentException e) { print(e.getMessage()); }
-    try { new Matrix(2, 3).determinant(); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+    try { new int[0].mean(); } catch (MissingException e) { print(e.getMessage()); }
+    try { dot(v, new double[2]); } catch (ArgumentException e) { print(e.getMessage()); }
+    try { new Matrix(2, 3).determinant(); } catch (ArgumentException e) { print(e.getMessage()); }
 }

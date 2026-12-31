@@ -8,7 +8,7 @@ void race(String name, (Random, int) -> void work) {
             var random = new Random(id);
             long end = millis() + 120;
             while (millis() < end) {
-                for (int i = 0; i < 200; i++) try { work(random, i); } catch (RuntimeException e) { }
+                for (int i = 0; i < 200; i++) try { work(random, i); } catch (Exception e) { }
             }
         });
         thread.setDaemon(true);

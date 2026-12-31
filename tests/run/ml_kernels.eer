@@ -87,10 +87,10 @@ void main() {
     double[] four = {1, 2, 3, 4};
     try {
         Matrix.multiply(new double[4], 0, 2, four, 1, 2, 1, four, 0, 2, 2, 2, 2);
-    } catch (IndexOutOfBoundsException e) { print(e.getMessage()); }
+    } catch (IndexException e) { print(e.getMessage()); }
     try {
         Matrix.distances(new double[1], four, 0, four, 0, 2, 2, 2, new double[0]);
-    } catch (IndexOutOfBoundsException e) { print(e.getMessage()); }
+    } catch (IndexException e) { print(e.getMessage()); }
 
     // gram is transpose(x) * diagonal(weight) * x.
     Matrix x = new Matrix(1500, 21, numbers(rng, 1500 * 21));

@@ -20,8 +20,8 @@ void main() {
     total += sum(few);
     show((int) sum(few));
     print(total, rest, half, box, new int[sum(few)].length);
-    try { total = sum(big); } catch (ArithmeticException e) { print(e.getMessage()); }
-    try { total = 1 - sum(big, x -> x); } catch (ArithmeticException e) { print(e.getMessage()); }
+    try { total = sum(big); } catch (MathException e) { print(e.getMessage()); }
+    try { total = 1 - sum(big, x -> x); } catch (MathException e) { print(e.getMessage()); }
     long wide = sum(big) + 1;
     double mean = (double) sum(few) / few.length;
     print(wide, mean);
@@ -29,7 +29,7 @@ void main() {
     // Only the result has to fit. A `bigint` always does.
     long[] longs = {long.max, long.max, 5};
     print(sum(new long[] {long.max, 5, -5}), sum(new long[] {long.min, -1, 1}));
-    try { print(sum(longs)); } catch (ArithmeticException e) { print(e.getMessage()); }
+    try { print(sum(longs)); } catch (MathException e) { print(e.getMessage()); }
     bigint exact = sum(longs), more = sum(longs) + 1, least = sum(longs, x -> -x);
     show(exact);
     print(more, least, sum(new bigint[] {exact, 1}), sum(new decimal[] {0.1, 0.2}));

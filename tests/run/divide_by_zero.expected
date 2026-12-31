@@ -1,6 +1,6 @@
 -2147483648 0 Infinity
 --- stderr
-ArithmeticException: / by zero
+MathException: / by zero
     at divide(divide_by_zero.eer:1)
     at main(divide_by_zero.eer:5)
 --- exit code 1

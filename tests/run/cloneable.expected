@@ -5,7 +5,7 @@ true true true false
 made deep
 [1] [1, 2]
 b 2 x 3 2
-java.lang.CloneNotSupportedException: Plain
+CloneNotSupportedException: Plain
 again Plain
 1 true
 6 8 2 [1]

@@ -226,7 +226,7 @@ final class String implements Comparable<String>, CharSequence {
     }
 
     /// The number that this text says: `"42".toInt()`. Spaces around it do not matter. If it is something
-    /// else, there is a `NumberFormatException`, or `otherwise` is the result: `text.toInt(0)`.
+    /// else, there is a `NumberException`, or `otherwise` is the result: `text.toInt(0)`.
     int toInt() { return Integer.parseInt(strip()); }
     long toLong() { return Long.parseLong(strip()); }
     double toDouble() { return Double.parseDouble(this); }

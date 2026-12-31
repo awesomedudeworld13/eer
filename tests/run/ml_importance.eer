@@ -22,6 +22,6 @@ void main() {
     line.fit(x, y);
     var drops = line.importance(data);
     print(drops.keySet(), drops["x2"] > 1, abs(drops["x1"]) < 1e-9, drops.equals(line.importance(data)));
-    try { new XGBoost().importance(); } catch (IllegalStateException e) { print(e.getMessage()); }
-    try { new KNearest().importance(data); } catch (IllegalStateException e) { print(e.getMessage()); }
+    try { new XGBoost().importance(); } catch (StateException e) { print(e.getMessage()); }
+    try { new KNearest().importance(data); } catch (StateException e) { print(e.getMessage()); }
 }

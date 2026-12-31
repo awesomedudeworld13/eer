@@ -146,6 +146,6 @@ pub fn check(root: &Path) {
     let mut errors = String::new();
     server.0.stderr.take().unwrap().read_to_string(&mut errors).unwrap();
     assert!(server.0.wait().unwrap().success(), "{errors}");
-    assert!(errors.starts_with("error while answering GET /fails\nArrayIndexOutOfBoundsException"), "{errors}");
+    assert!(errors.starts_with("error while answering GET /fails\nIndexException"), "{errors}");
     assert_eq!(errors.matches("Exception").count(), 1, "{errors}");
 }

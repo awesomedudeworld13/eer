@@ -43,7 +43,7 @@ void main() {
     List<? extends List<?>> ll = List.of(List.of(1), List.of("b")); print(ll.get(1).get(0), ll);
     var pick = ll.isEmpty() ? l : ps; print(pick);
     Object bad = List.of("x");
-    try { List<int> li = (List<int>) bad; print(li); } catch (ClassCastException e) { print("cce"); }
+    try { List<int> li = (List<int>) bad; print(li); } catch (CastException e) { print("cce"); }
     try { List<Object> x = new ArrayList<>(l); ((List<?>) x).toArray(); List<?> w = List.of("s"); swapIn(w, l); } catch (Exception e) { print(e.getClass().getSimpleName()); }
     Queue<?> q = new PriorityQueue<>(List.of(3, 1, 2)); while (!q.isEmpty()) print(q.poll(), end=" "); print();
     Future<?> fu = start(() -> 5);

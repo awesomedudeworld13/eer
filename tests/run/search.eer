@@ -64,7 +64,7 @@ void main() {
     print(search(3, x -> [x * 1_000_000, x + 1].filter(y -> y > 0 && y < 9_000_000)).size() > 1000);
     try {
         search(0, v -> [1], (a, b) -> -1);
-    } catch (IllegalArgumentException e) {
+    } catch (ArgumentException e) {
         print(e.getMessage());
     }
 }

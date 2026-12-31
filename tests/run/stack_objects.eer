@@ -161,7 +161,7 @@ void exceptions() {
         Point p = new Point(i, i);
         try {
             p = new Point(p.x + 10, p.y);
-            if (i == 1) throw new IllegalStateException("one");
+            if (i == 1) throw new StateException("one");
         } catch (e) { p = p.plus(new Point(100, 0)); } finally { caught = p; }
         disturb();
         printf("%s ", caught);

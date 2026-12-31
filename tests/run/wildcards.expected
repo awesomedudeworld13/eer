@@ -21,6 +21,6 @@ true 4 4?
 b [[1], [b]]
 [P[a=3]]
 cce
-ClassCastException
+CastException
 1 2 3 
 5

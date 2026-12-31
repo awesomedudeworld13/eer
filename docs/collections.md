@@ -198,7 +198,7 @@ void main() {
 
 - The calculation goes as far as the expression does: to the end of an argument, or of the value after `=` or `return`. Its results are a list, or an array if the first `each` has an array.
 - What follows the name belongs to each item: `each words.length()` gives the lengths. For a list that has no name of its own, such as `shop.prices`, write `var prices = shop.prices;` first.
-- Several lists go forward together. They need the same length, or else there is an `IllegalArgumentException`.
+- Several lists go forward together. They need the same length, or else there is an `ArgumentException`.
 - `each` reaches through functions for single numbers: `sum(abs(each a - each b))`, `sqrt`, `pow`, `round`, and `max` and `min` with two values. All other functions get the whole list; for your own ones, there is `a.map(f)`.
 - It runs as one loop, as fast as one written by hand, and `sum`, `max`, `all` and the like create no list on the way.
 - `each` reads items and calls their methods. To set something in each item, write a loop.
@@ -208,7 +208,7 @@ void main() {
 As in Java, `List.of(...)`, `Set.of(...)` and `Map.of(...)` never change. A program that ends because it tried says what to do:
 
 ```
-UnsupportedOperationException
+UnsupportedException
     at Globals.sort
     at main(ski.eer:4)
 help: this list never changes, like those of `List.of` and the `toList()` of a stream; `new ArrayList<>(list)` makes a copy that can
@@ -317,7 +317,7 @@ void main() {
 void main() {
     int[] numbers = {1, 2, 3};
     var total = sum(numbers);                       // a long
-    int small = sum(numbers);                       // an int; an ArithmeticException if it does not fit
+    int small = sum(numbers);                       // an int; a MathException if it does not fit
     long[] large = {long.max, 1};
     bigint exact = sum(large);                      // always right; as a long, this one would be an error
     print(total, small, exact);                     // 6 6 9223372036854775808

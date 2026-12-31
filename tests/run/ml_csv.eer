@@ -45,7 +45,7 @@ void main() {
             int at = text.indexOf("\n", text.length() / 2) + 1, later = text.indexOf("\n", text.length() / 4 * 3) + 1;
             try {
                 Dataset.parse(text.substring(0, at) + "1,2\n" + text.substring(at, later) + "3\n" + text.substring(later));
-            } catch (IllegalArgumentException e) {
+            } catch (ArgumentException e) {
                 print(e.getMessage());
             }
         }

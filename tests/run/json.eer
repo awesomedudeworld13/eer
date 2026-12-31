@@ -56,7 +56,7 @@ struct Header {
 class Limits {
     final int low, high;
     Limits(int low, int high) {
-        if (low > high) throw new IllegalArgumentException(low + " is above " + high);
+        if (low > high) throw new ArgumentException(low + " is above " + high);
         this.low = low;
         this.high = high;
     }

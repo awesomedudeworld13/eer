@@ -8,7 +8,7 @@ int random(int limit) {
 }
 
 void check(boolean isRight, String what, int step) {
-    if (!isRight) throw new IllegalStateException(what + " went wrong in step " + step);
+    if (!isRight) throw new StateException(what + " went wrong in step " + step);
 }
 
 /// Keys and values in two lists, in the order in which the keys were added.

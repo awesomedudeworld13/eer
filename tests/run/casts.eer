@@ -17,12 +17,12 @@ void main() {
     print((Integer) none);
     try {
         print((int) none);
-    } catch (NullPointerException e) {
+    } catch (NullException e) {
         print("null is no int");
     }
     try {
         print((long) o);
-    } catch (ClassCastException e) {
+    } catch (CastException e) {
         print("an int is no long");
     }
 }

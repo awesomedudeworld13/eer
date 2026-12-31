@@ -48,7 +48,7 @@ void main(String[] args) {
     print(sum(3), total, args.length, half);
     try {
         "x".toInt();
-    } catch (NumberFormatException e) {
+    } catch (NumberException e) {
         print("caught");
     }
     dog.next.speak(1);
@@ -195,13 +195,13 @@ const steps = {
         assert.strictEqual(await e.evaluate('n'), '2');
         await e.ask('continue', {});
         assert.strictEqual(await e.stopped('exception'), `main:${line('dog.next.speak')}`, 'and not at the one that is caught');
-        assert.strictEqual((await e.ask('exceptionInfo', {})).exceptionId, 'NullPointerException');
+        assert.strictEqual((await e.ask('exceptionInfo', {})).exceptionId, 'NullException');
         await e.ask('continue', {});
         assert.strictEqual((await e.event('exited')).exitCode, 1);
         await e.event('terminated');
         await e.ended;
         assert.strictEqual((await e.event('output')).output, 'n is 1, {there is no `this` here}\n');
-        assert.match(e.output, /^Rex 0\nRex 1\nRex 2\n6 77 0 0\.5\ncaught\n[^]*NullPointerException/);
+        assert.match(e.output, /^Rex 0\nRex 1\nRex 2\n6 77 0 0\.5\ncaught\n[^]*NullException/);
     },
     async 'pausing and changes while the program runs'(file) {
         const text = 'int rounds = 0;\nvoid main() {\n    var t = new Thread(() -> { while (true) sleep(1); });\n    t.start();\n    while (true) {\n        rounds++;\n    }\n}\n';

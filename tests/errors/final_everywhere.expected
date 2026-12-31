@@ -76,15 +76,15 @@ note: it is declared here
    |                    ^
 
 error: `e` is `final`, so its value cannot change
-  --> tests/errors/final_everywhere.eer:11:59
+  --> tests/errors/final_everywhere.eer:11:52
    |
-11 |     try { change(1); } catch (final RuntimeException e) { e = null; }
-   |                                                           ^
+11 |     try { change(1); } catch (final Exception e) { e = null; }
+   |                                                    ^
 note: it is declared here
-  --> tests/errors/final_everywhere.eer:11:54
+  --> tests/errors/final_everywhere.eer:11:47
    |
-11 |     try { change(1); } catch (final RuntimeException e) { e = null; }
-   |                                                      ^
+11 |     try { change(1); } catch (final Exception e) { e = null; }
+   |                                               ^
 
 error: `a` is `final`, so its value cannot change
   --> tests/errors/final_everywhere.eer:12:62

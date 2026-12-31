@@ -7,7 +7,7 @@
 2222
 left with 9
 1
-from far below: java.lang.IllegalStateException: 0
+from far below: StateException: 0
 5 6
 10 2 10 16
 84.0

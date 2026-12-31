@@ -21,13 +21,13 @@ void numbers() {
     print();
     long[] large = {long.max, 1, -1};
     print(large.filter(x -> x > -5).sum());
-    try { print(large.filter(x -> x > 0).sum()); } catch (ArithmeticException e) { print(e.getMessage()); }
+    try { print(large.filter(x -> x > 0).sum()); } catch (MathException e) { print(e.getMessage()); }
     bigint exact = large.filter(x -> x > 0).sum();
     int small = a.filter(x -> x > 2).sum();
     print(exact, small);
-    try { print(a.filter(x -> x > 100).max()); } catch (NoSuchElementException e) { print("none:", e.getMessage()); }
-    try { print(a.filter(x -> x > 100).mean()); } catch (NoSuchElementException e) { print("none:", e.getMessage()); }
-    try { print(a.take(-1)); } catch (IllegalArgumentException e) { print(e.getMessage()); }
+    try { print(a.filter(x -> x > 100).max()); } catch (MissingException e) { print("none:", e.getMessage()); }
+    try { print(a.filter(x -> x > 100).mean()); } catch (MissingException e) { print("none:", e.getMessage()); }
+    try { print(a.take(-1)); } catch (ArgumentException e) { print(e.getMessage()); }
 }
 
 void ranges() {
@@ -79,7 +79,7 @@ void order() {
     int factor = 3;
     print(a.map(x -> x * factor).filter(x -> { int y = x + 1; return y % 2 == 0; }).sum());
     int[] none = null;
-    try { print(none.map(x -> x + 1).sum()); } catch (NullPointerException e) { print("null"); }
+    try { print(none.map(x -> x + 1).sum()); } catch (NullException e) { print("null"); }
 }
 
 

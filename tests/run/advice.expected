@@ -1,4 +1,4 @@
-java.lang.UnsupportedOperationException null
+UnsupportedException null
 --- sort
 --- asList
 --- unmodifiable
@@ -8,45 +8,45 @@ java.lang.UnsupportedOperationException null
 --- own
 --- cause
 --- stderr
-Exception in thread "sort" UnsupportedOperationException
+Exception in thread "sort" UnsupportedException
     at Globals.sort
     at lambda(advice.eer:12)
     at lambda(advice.eer:4)
 help: this list never changes, like those of `List.of` and the `toList()` of a stream; `new ArrayList<>(list)` makes a copy that can
-Exception in thread "asList" UnsupportedOperationException
+Exception in thread "asList" UnsupportedException
     at ArrayList.add
     at lambda(advice.eer:13)
     at lambda(advice.eer:4)
 help: this list never changes, like those of `List.of` and the `toList()` of a stream; `new ArrayList<>(list)` makes a copy that can
-Exception in thread "unmodifiable" UnsupportedOperationException
+Exception in thread "unmodifiable" UnsupportedException
     at FixedList.clear
     at lambda(advice.eer:14)
     at lambda(advice.eer:4)
 help: this list never changes, like those of `List.of` and the `toList()` of a stream; `new ArrayList<>(list)` makes a copy that can
-Exception in thread "map" UnsupportedOperationException
+Exception in thread "map" UnsupportedException
     at Map.operator[]=
     at lambda(advice.eer:15)
     at lambda(advice.eer:4)
 help: this map or set never changes, like those of `Map.of` and `Set.of`; `new HashMap<>(map)` or `new HashSet<>(set)` makes a copy that can
-Exception in thread "set" UnsupportedOperationException
+Exception in thread "set" UnsupportedException
     at HashSet.add
     at lambda(advice.eer:16)
     at lambda(advice.eer:4)
 help: this map or set never changes, like those of `Map.of` and `Set.of`; `new HashMap<>(map)` or `new HashSet<>(set)` makes a copy that can
-Exception in thread "view" UnsupportedOperationException
+Exception in thread "view" UnsupportedException
     at Map.put
     at lambda(advice.eer:17)
     at lambda(advice.eer:4)
 help: this map or set never changes, like those of `Map.of` and `Set.of`; `new HashMap<>(map)` or `new HashSet<>(set)` makes a copy that can
-Exception in thread "own" UnsupportedOperationException: not yet
+Exception in thread "own" UnsupportedException: not yet
     at lambda(advice.eer:18)
     at lambda(advice.eer:4)
-Exception in thread "cause" RuntimeException: no
+Exception in thread "cause" Exception: no
     at lambda(advice.eer:19)
     at lambda(advice.eer:4)
-Caused by: UnsupportedOperationException
+Caused by: UnsupportedException
     ... 2 more
-ConcurrentModificationException
+ChangedException
     at ArrayList.Steps.next
     at main(advice.eer:21)
 help: something was added or removed while a loop went over it; use `removeIf`, or go over a copy, such as `new ArrayList<>(list)`

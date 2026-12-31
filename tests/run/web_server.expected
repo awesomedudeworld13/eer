@@ -65,15 +65,15 @@ WebException: cannot serve on port PORT of localhost: another program uses it al
 bye
 stopped
 --- mistakes
-IllegalStateException: the server has no answers yet; add one with get("/", request -> ...)
-IllegalArgumentException: there is no port 70000
+StateException: the server has no answers yet; add one with get("/", request -> ...)
+ArgumentException: there is no port 70000
 WebException: cannot serve on port 8080 of no.such.host.invalid: this computer has no such address
-IllegalArgumentException: the address "a" has to begin with /
-IllegalArgumentException: "{a" in "/{a" should be like {name}
-IllegalArgumentException: "/{a}/{a}" has two {a}
-IllegalArgumentException: there is already an answer for GET /{b}
-IllegalArgumentException: there is already an answer for GET /a
-IllegalArgumentException: there is no folder "no/such/folder"
-IllegalArgumentException: there is no status 99
-IllegalArgumentException: the header X-A has a line break or another control character
-IllegalArgumentException: the header Location has a line break or another control character
+ArgumentException: the address "a" has to begin with /
+ArgumentException: "{a" in "/{a" should be like {name}
+ArgumentException: "/{a}/{a}" has two {a}
+ArgumentException: there is already an answer for GET /{b}
+ArgumentException: there is already an answer for GET /a
+ArgumentException: there is no folder "no/such/folder"
+ArgumentException: there is no status 99
+ArgumentException: the header X-A has a line break or another control character
+ArgumentException: the header Location has a line break or another control character

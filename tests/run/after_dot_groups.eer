@@ -19,6 +19,6 @@ void main() {
     double[] doubles = List.of(0.5, 1.5).toDoubleArray();
     print(plain, kept, longs, doubles, toIntArray(list).sum());
     list.add(null);
-    try { list.toIntArray(); } catch (NullPointerException e) { print("null is no number"); }
+    try { list.toIntArray(); } catch (NullException e) { print("null is no number"); }
     if (people.all(p -> p.city != null) && !people.any(p -> p.name.isEmpty())) print("complete");
 }

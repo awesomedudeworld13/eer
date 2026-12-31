@@ -8,7 +8,7 @@ void text(final string s) { s += "x"; s.clear(); }
 void main() {
     for (final int x : new int[] {1}) x++;
     for (final var x : new int[] {1}) x = 2;
-    try { change(1); } catch (final RuntimeException e) { e = null; }
+    try { change(1); } catch (final Exception e) { e = null; }
     (int, int) -> int add = (final int a, int b) -> { b = 1; a = 2; return a + b; };
     Object o = new Point(1, 2);
     if (o instanceof final Point p) p = null;

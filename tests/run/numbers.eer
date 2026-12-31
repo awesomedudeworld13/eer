@@ -57,7 +57,7 @@ void casts() {
     print((decimal) third, (decimal) tenth, (decimal) hundred, (decimal) huge, new decimal(0.5));
     try {
         print((decimal) (0.0 / 0));
-    } catch (ArithmeticException e) { print(e.getMessage()); }
+    } catch (MathException e) { print(e.getMessage()); }
     int i = 7; long l = 8;
     bigint fromInt = i, fromLong = l;
     decimal fromBig = fromLong;
@@ -77,7 +77,7 @@ void nullable() {
     try {
         BigInt gone = few[0];
         print(gone + 1);
-    } catch (NullPointerException e) { print("null"); }
+    } catch (NullException e) { print("null"); }
 }
 
 void collections() {
@@ -110,12 +110,12 @@ void text() {
     for (String bad : List.of("1.5", "x", "", "--1")) {
         try {
             print(bigint.parse(bad));
-        } catch (NumberFormatException e) { print(e.getMessage()); }
+        } catch (NumberException e) { print(e.getMessage()); }
     }
     for (String bad : List.of("1.5.2", "x", ".", "1e", "1e99999999999")) {
         try {
             print(decimal.parse(bad));
-        } catch (NumberFormatException e) { print(e.getMessage()); }
+        } catch (NumberException e) { print(e.getMessage()); }
     }
     Object o = big;
     print(o instanceof bigint, o instanceof BigInt b && b.bitLength() == 101, o instanceof decimal, o.equals(big), o);

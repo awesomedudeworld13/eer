@@ -2,7 +2,7 @@
 // keeps them in memory or in registers.
 
 int fail(int i) {
-    if (i % 3 == 0) throw new IllegalStateException("" + i);
+    if (i % 3 == 0) throw new StateException("" + i);
     return i;
 }
 
@@ -19,7 +19,7 @@ long sums(int n) {
             seen = new int[i];
             last = "at " + i;
             good += fail(i);
-        } catch (IllegalStateException e) {
+        } catch (StateException e) {
             bad += e.getMessage().toInt() + seen.length;
         }
     }
@@ -39,18 +39,18 @@ int nested() {
             steps += 100;
             try {
                 fail(6);
-            } catch (RuntimeException e) {
+            } catch (Exception e) {
                 steps += 1000;
             }
         }
-    } catch (RuntimeException e) {
+    } catch (Exception e) {
         steps += 10000;
         for (int k = 0; k < 3; k++) {
             try {
                 if (k == 1) continue;
                 fail(k);
                 steps += 1;
-            } catch (RuntimeException f) {
+            } catch (Exception f) {
                 steps += 100000;
             } finally {
                 steps += 2;
@@ -119,7 +119,7 @@ Integer maybe(boolean fails) {
         x = 5;
         if (fails) fail(0);
         x = 6;
-    } catch (RuntimeException e) {
+    } catch (Exception e) {
     }
     return x;
 }
@@ -129,19 +129,19 @@ int definite(int k) {
     int x;
     try {
         x = fail(k);
-    } catch (IllegalStateException e) {
+    } catch (StateException e) {
         x = -1;
     }
     final int y;
     try {
         y = fail(k + 1);
-    } catch (IllegalStateException e) {
+    } catch (StateException e) {
         return x;
     }
     int z;
     try {
         fail(k);
-    } catch (IllegalStateException e) {
+    } catch (StateException e) {
     } finally {
         z = 7;
     }
@@ -160,7 +160,7 @@ double points() {
         p = new Point();
         p.y = 4;
         fail(3);
-    } catch (IllegalStateException e) {
+    } catch (StateException e) {
         p.x += 8;
     }
     return p.x * 10 + p.y;
@@ -172,13 +172,13 @@ void main() {
     for (int how = 0; how < 4; how++) print(leaving(how));
     try {
         leaving(4);
-    } catch (IllegalStateException e) {
+    } catch (StateException e) {
         print("left with", e.getMessage());
     }
     print(changedMind());
     try {
         deep(1000);
-    } catch (IllegalStateException e) {
+    } catch (StateException e) {
         print("from far below:", e);
     }
     print(maybe(true), maybe(false));
@@ -189,7 +189,7 @@ void main() {
     for (int i = 0; i < 200000; i++) {
         try {
             total += fail(i & 7);
-        } catch (IllegalStateException e) {
+        } catch (StateException e) {
             total -= 1;
         }
     }
@@ -206,9 +206,9 @@ void main() {
     for (int i = 0; i < 6; i++) {
         try {
             act(i);
-        } catch (IllegalStateException e) {
+        } catch (StateException e) {
             hits += 10;
-        } catch (IndexOutOfBoundsException e) {
+        } catch (IndexException e) {
             hits += 100;
         }
     }
