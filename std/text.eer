@@ -40,39 +40,56 @@
 
 /// Goes through the words of a text. `split` does the same with fewer lines.
 @Package("java.util") final class StringTokenizer {
-    private final char[] text;
+    private final String text;
     private String separators;
+    /// A bit for each ASCII character: whether it is a separator.
+    private long low, high;
     private final boolean returnsSeparators;
+    private final int length;
     private int at;
 
     StringTokenizer(String text) { this(text, " \t\n\r\f", false); }
     StringTokenizer(String text, String separators) { this(text, separators, false); }
     StringTokenizer(String text, String separators, boolean returnsSeparators) {
-        this.text = text.toCharArray();
-        this.separators = separators;
+        this.text = text;
+        length = text.length();
+        separateAt(separators);
         this.returnsSeparators = returnsSeparators;
     }
 
-    private boolean separates(int i) { return separators.indexOf(text[i]) >= 0; }
+    private void separateAt(String separators) {
+        this.separators = separators;
+        low = high = 0;
+        for (int i = 0; i < separators.length(); i++) {
+            int c = separators.charAt(i);
+            if (c < 64) low |= 1L << c;
+            else if (c < 128) high |= 1L << (c - 64);
+        }
+    }
+    @Inline private boolean separates(int i) {
+        int c = text.charAt(i);
+        if (c < 128) return ((c < 64 ? low : high) >>> (c & 63) & 1) != 0;
+        return separators.indexOf((char) c) >= 0;
+    }
     private int start(int from) {
-        while (!returnsSeparators && from < text.length && separates(from)) from++;
+        while (!returnsSeparators && from < length && separates(from)) from++;
         return from;
     }
     private int end(int from) {
         int to = from;
-        while (to < text.length && !separates(to)) to++;
-        return returnsSeparators && to == from && to < text.length ? to + 1 : to;
+        while (to < length && !separates(to)) to++;
+        return returnsSeparators && to == from && to < length ? to + 1 : to;
     }
 
-    boolean hasMoreTokens() { return start(at) < text.length; }
+    boolean hasMoreTokens() { return start(at) < length; }
     String nextToken() {
         int from = start(at);
-        if (from >= text.length) throw new NoSuchElementException();
+        if (from >= length) throw new NoSuchElementException();
         at = end(from);
-        return new String(text, from, at - from);
+        return text.substring(from, at);
     }
     String nextToken(String separators) {
-        this.separators = separators;
+        separateAt(separators);
         return nextToken();
     }
     boolean hasMoreElements() { return hasMoreTokens(); }
@@ -80,7 +97,7 @@
     /// How many words are left.
     int countTokens() {
         int count = 0;
-        for (int i = start(at); i < text.length; i = start(end(i))) count++;
+        for (int i = start(at); i < length; i = start(end(i))) count++;
         return count;
     }
 }

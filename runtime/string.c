@@ -150,27 +150,9 @@ static void text_of(Text *t, const EerPart *p) {
     t->length = t->size;
 }
 
-/* A call of `memcpy` would take longer than this. */
-static inline void copy_short(char *to, const char *from, size_t n) {
-    u64 a, b;
-    u32 c, d;
-    if (n > 16) {
-        memcpy(to, from, n);
-    } else if (n >= 8) {
-        memcpy(&a, from, 8);
-        memcpy(&b, from + n - 8, 8);
-        memcpy(to, &a, 8);
-        memcpy(to + n - 8, &b, 8);
-    } else if (n >= 4) {
-        memcpy(&c, from, 4);
-        memcpy(&d, from + n - 4, 4);
-        memcpy(to, &c, 4);
-        memcpy(to + n - 4, &d, 4);
-    } else if (n > 0) {
-        to[0] = from[0];
-        to[n / 2] = from[n / 2];
-        to[n - 1] = from[n - 1];
-    }
+static void copy(void *to, const void *from, i32 size) {
+    if (size <= 16) eer_copy_short(to, from, (size_t) size);
+    else memcpy(to, from, (size_t) size);
 }
 
 EerString *eer_concat(const EerPart *parts, i32 n) {
@@ -182,7 +164,7 @@ EerString *eer_concat(const EerPart *parts, i32 n) {
         if (p->kind == EER_STRING && p->v.s) {
             i32 more = eer_string_size(p->v.s);
             if (more > (i32) sizeof line - at) break;
-            copy_short(line + at, (const char *) p->v.s->data, (size_t) more);
+            copy(line + at, p->v.s->data, more);
             at += more;
             chars += eer_string_length(p->v.s);
         } else if (p->kind == EER_LONG && at <= (i32) sizeof line - EER_NUMBER_MAX) {
@@ -195,7 +177,7 @@ EerString *eer_concat(const EerPart *parts, i32 n) {
     }
     if (done == n) {
         EerString *s = eer_string_alloc(at, chars);
-        copy_short((char *) s->data, line, (size_t) at);
+        copy(s->data, line, at);
         return s;
     }
 
