@@ -42,6 +42,8 @@
     private final String text;
     private final int flags;
     final RegexNode first;
+    /// The characters that every match begins with, or `null` if it could be any or none.
+    final RegexSet start;
     final int groupCount, loopCount;
     final Map<String, int> names;
 
@@ -50,6 +52,7 @@
         this.flags = flags;
         RegexParser parser = new RegexParser(text, flags);
         first = parser.parse();
+        start = first.start();
         groupCount = parser.groupCount;
         loopCount = parser.loopCount;
         names = parser.names;
@@ -129,6 +132,8 @@
 @Package("java.util.regex") final class Matcher implements MatchResult {
     private Pattern pattern;
     char[] text;
+    /// The same, if it is all ASCII, where cutting it takes no time. Otherwise `null`.
+    private String plain;
     /// The part of the text to look at.
     int from, to;
     /// Start and end of each group, or -1. Group 0 is the whole match.
@@ -165,15 +170,19 @@
         return this;
     }
     Matcher reset(CharSequence text) {
-        this.text = text.toString().toCharArray();
+        String all = text.toString();
+        this.text = all.toCharArray();
+        plain = all.byteSize() == all.length() ? all : null;
         return reset();
     }
     private void prepare() {
         groups = new int[2 * pattern.groupCount + 2];
-        begun = new int[pattern.groupCount + 1];
         last = 0;
-        rounds = new int[pattern.loopCount];
-        starts = new int[pattern.loopCount];
+        if (pattern.groupCount > 0) begun = new int[pattern.groupCount + 1];
+        if (pattern.loopCount > 0) {
+            rounds = new int[pattern.loopCount];
+            starts = new int[pattern.loopCount];
+        }
         isFound = false;
     }
     /// Looks only at a part of the text from now on.
@@ -199,10 +208,16 @@
     }
     private boolean search(int at) {
         isWhole = false;
-        RegexSet start = pattern.first instanceof RegexSet set ? set : null;
+        char[] text = this.text;
+        RegexSet start = pattern.start;
         for (; at <= to; at++) {
             if (start != null) {
-                while (at < to && !start.has(text[at])) at++;
+                boolean[] known = start.known;
+                while (at < to) {
+                    char c = text[at];
+                    if (c < 128 ? known[(int) c] : start.has(c)) break;
+                    at++;
+                }
                 if (at == to) break;
             }
             if (matchAt(at)) return true;
@@ -245,7 +260,7 @@
     boolean hitEnd() { return !isFound || groups[1] == to; }
 
     int length() { return text.length; }
-    String textOf(int from, int to) { return new String(text, from, to - from); }
+    String textOf(int from, int to) { return plain != null ? plain.substring(from, to) : new String(text, from, to - from); }
     private int place(int group) {
         if (!isFound) throw new IllegalStateException("No match found");
         if (group < 0 || group > groupCount()) throw new IndexOutOfBoundsException("No group " + group);
@@ -273,6 +288,7 @@
     MatchResult toMatchResult() {
         Matcher copy = new Matcher(pattern, "");
         copy.text = text;
+        copy.plain = plain;
         copy.groups = groups.clone();
         copy.isFound = isFound;
         return copy;
@@ -316,7 +332,7 @@
                 made.append(c);
             }
         }
-        out.append(text, appended, start() - appended).append(made);
+        out.$addChars(text, appended, start()).append(made);
         appended = end();
         return this;
     }
@@ -329,6 +345,19 @@
     StringBuilder appendTail(StringBuilder out) { return out.append(text, appended, text.length - appended); }
     StringBuffer appendTail(StringBuffer out) { return out.append(text, appended, text.length - appended); }
 
+    /// Whether a replacement is nothing but text.
+    private static boolean isText(String with) { return with != null && with.indexOf('$') < 0 && with.indexOf('\\') < 0; }
+    /// Replaces each match by the same text.
+    private String fill(String with) {
+        reset();
+        StringBuilder out = new StringBuilder(text.length + 16);
+        while (find()) {
+            out.$addChars(text, appended, groups[0]).append(with);
+            appended = groups[1];
+        }
+        return out.$addChars(text, appended, text.length).toString();
+    }
+
     private String replace(Function<MatchResult, String> with, boolean isAll) {
         reset();
         StringBuilder out = new StringBuilder();
@@ -338,7 +367,7 @@
         }
         return appendTail(out).toString();
     }
-    String replaceAll(String with) { return replace(m -> with, true); }
+    String replaceAll(String with) { return isText(with) ? fill(with) : replace(m -> with, true); }
     String replaceFirst(String with) {
         if (with == null) throw new NullPointerException("replacement");
         return replace(m -> with, false);
@@ -354,6 +383,8 @@
 @Package("java.util.regex") abstract class RegexNode {
     RegexNode next;
     abstract boolean match(Matcher m, int at);
+    /// The characters that everything from here on begins with, or `null` if it could be any or none.
+    RegexSet start() { return null; }
 }
 
 /// The end of a pattern, or of a part that is tried on its own.
@@ -371,7 +402,7 @@
 @Package("java.util.regex") class RegexSet extends RegexNode {
     private final (char) -> boolean test;
     /// The answers for the first characters.
-    private final boolean[] known = new boolean[128];
+    final boolean[] known = new boolean[128];
 
     RegexSet((char) -> boolean test) {
         this.test = test;
@@ -380,6 +411,7 @@
 
     final boolean has(char c) { return (int) c < 128 ? known[(int) c] : test(c); }
     boolean match(Matcher m, int at) { return at < m.to && has(m.text[at]) && next.match(m, at + 1); }
+    RegexSet start() { return this; }
 }
 
 /// A character of a set, several times.
@@ -394,6 +426,7 @@
         this.mode = mode;
     }
 
+    RegexSet start() { return min > 0 ? set : null; }
     boolean match(Matcher m, int at) {
         char[] text = m.text;
         int most = Math.min(m.to - at, max), count = 0;
@@ -419,12 +452,14 @@
     private final (Matcher, int) -> boolean test;
     RegexCheck((Matcher, int) -> boolean test) { this.test = test; }
     boolean match(Matcher m, int at) { return test(m, at) && next.match(m, at); }
+    RegexSet start() { return next.start(); }
 }
 
 /// Remembers where a group starts or ends.
 @Package("java.util.regex") final class RegexMark extends RegexNode {
     private final int index;
     RegexMark(int index) { this.index = index; }
+    RegexSet start() { return next.start(); }
 
     boolean match(Matcher m, int at) {
         int[] begun = m.begun;
@@ -456,17 +491,27 @@
         for (RegexNode way : ways) if (way.match(m, at)) return true;
         return false;
     }
+    RegexSet start() {
+        List<RegexSet> all = new ArrayList<>();
+        for (RegexNode way : ways) {
+            RegexSet start = way.start();
+            if (start == null) return null;
+            all.add(start);
+        }
+        return new RegexSet(c -> all.any(s -> s.has(c)));
+    }
 }
 /// Where these ways come together again.
 @Package("java.util.regex") final class RegexJoin extends RegexNode {
     boolean match(Matcher m, int at) { return next.match(m, at); }
+    RegexSet start() { return next.start(); }
 }
 
 /// Runs a part several times. The last step of the part leads back here.
 @Package("java.util.regex") final class RegexLoop extends RegexNode {
-    private final RegexNode body;
-    final int id;
-    private final int min, max;
+    final RegexNode body;
+    final int id, min;
+    private final int max;
     private final boolean isLazy;
 
     RegexLoop(RegexNode body, int id, int min, int max, boolean isLazy) {
@@ -498,6 +543,7 @@
 @Package("java.util.regex") final class RegexLoopStart extends RegexNode {
     private final RegexLoop loop;
     RegexLoopStart(RegexLoop loop) { this.loop = loop; }
+    RegexSet start() { return loop.min > 0 ? loop.body.start() : null; }
     boolean match(Matcher m, int at) {
         int id = loop.id, round = m.rounds[id], start = m.starts[id];
         m.rounds[id] = 0;
@@ -513,6 +559,7 @@
 @Package("java.util.regex") final class RegexAtomic extends RegexNode {
     private final RegexNode body;
     RegexAtomic(RegexNode body) { this.body = body; }
+    RegexSet start() { return body.start(); }
     boolean match(Matcher m, int at) { return body.match(m, at) && next.match(m, m.reached); }
 }
 

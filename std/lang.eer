@@ -582,6 +582,12 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
         Text.checkPart(offset, offset + count, chars.length);
         return append(String.valueOf(chars, offset, count));
     }
+    /// Adds a part of an array, which has to be inside of it.
+    StringBuilder $addChars(char[] chars, int from, int to) {
+        reserve(to - from);
+        for (int i = from; i < to; i++) append(chars[i]);
+        return this;
+    }
     StringBuilder append(CharSequence text, int from, int to) {
         String all = String.valueOf(text);
         Text.checkPart(from, to, all.length());
