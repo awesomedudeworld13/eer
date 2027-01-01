@@ -1,0 +1,10 @@
+void main() {
+    int[] a = {1};
+    var words = new ArrayList<String>();
+    words.addAll(a);
+    words.addAll(a, 1);
+    var set = new HashSet<String>(a);
+    words.addAll(missing);
+    words.add(a);
+    Collection<int> c = a;
+}

@@ -141,6 +141,8 @@ void main() {
 
 `join` takes lists and arrays of anything, not only of text.
 
+Collections take arrays as they are: `list.addAll(a)`, `new HashSet<int>(a)` and `new PriorityQueue<int>(a)` work like with a list. The same goes for `removeAll`, `retainAll` and `containsAll`. Java needs `Arrays.asList` for this, which does not even work for an `int[]`.
+
 Parentheses behind the length say what each place starts with. For a class they make a new object for each place:
 
 ```java

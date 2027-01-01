@@ -1,0 +1,47 @@
+error: `int` does not fit `? extends String`
+ --> tests/errors/arrays_as_lists.eer:4:5
+  |
+4 |     words.addAll(a);
+  |     ^^^^^^^^^^^^^^^
+
+error: cannot use `List<int>` as `int`
+ --> tests/errors/arrays_as_lists.eer:5:18
+  |
+5 |     words.addAll(a, 1);
+  |                  ^ expected `int`, found `List<int>`
+
+error: cannot use `int` as `Collection<String>`
+ --> tests/errors/arrays_as_lists.eer:5:21
+  |
+5 |     words.addAll(a, 1);
+  |                     ^ expected `Collection<String>`, found `int`
+
+error: no `HashSet` takes these arguments: (List<int>)
+ --> tests/errors/arrays_as_lists.eer:6:15
+  |
+6 |     var set = new HashSet<String>(a);
+  |               ^^^^^^^^^^^^^^^^^^^^^^
+  = help: there is `HashSet()`
+  = help: there is `HashSet(int capacity)`
+  = help: there is `HashSet(int capacity, double load)`
+  = help: there is `HashSet(Collection<? extends T> items)`
+
+error: there is no variable called `missing`
+ --> tests/errors/arrays_as_lists.eer:7:18
+  |
+7 |     words.addAll(missing);
+  |                  ^^^^^^^
+
+error: cannot use `int[]` as `String`
+ --> tests/errors/arrays_as_lists.eer:8:15
+  |
+8 |     words.add(a);
+  |               ^ expected `String`, found `int[]`
+
+error: cannot use `int[]` as `Collection<int>`
+ --> tests/errors/arrays_as_lists.eer:9:25
+  |
+9 |     Collection<int> c = a;
+  |                         ^ expected `Collection<int>`, found `int[]`
+
+7 errors

@@ -373,6 +373,11 @@ impl<'a> Checker<'a> {
             return Expr::error(span);
         };
         let mut found = self.methods_named(c, name);
+        if matches!(name.as_str(), "addAll" | "removeAll" | "retainAll" | "containsAll") {
+            if let Some(args) = self.with_lists(c, &found, args) {
+                return self.call_on(object, Call { args: &args, ..call });
+            }
+        }
         self.check_stream(&found, name, at);
         // `c.isDigit()` and `n.toString(2)`, which are `Character.isDigit(c)` and so on in Java.
         if self.wrapped(c).is_some() && !self.files[self.env.file].is_java && self.env.file != STD {

@@ -52,6 +52,13 @@ impl<'a> Checker<'a> {
         if let (Some(TypeName::Class(id, _)), true) = (found, outer.is_some()) {
             self.note_use(t.span, self.class_templates[id.0 as usize].ast.name_span);
         }
+        if let Some(TypeName::Class(id, _)) = found.filter(|_| body.is_none()) {
+            let raw = self.class_templates[id.0 as usize].raw;
+            let constructors = if args.is_empty() { Vec::new() } else { self.constructors(raw) };
+            if let Some(args) = self.with_lists(raw, &constructors, args) {
+                return self.new_object(t, &args, body, outer, want, span);
+            }
+        }
         if let Some(TypeName::Class(id, _)) = found {
             self.suggest_field_args(id, args);
             let (own, fields) = self.split_field_args(id, args);

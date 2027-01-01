@@ -1,0 +1,37 @@
+record Way(int to, int length) {}
+class Names extends ArrayList<String> { int calls; boolean addAll(Collection<? extends String> items) { calls++; return super.addAll(items); } }
+int calls = 0;
+int[] numbers() { calls++; return [5, 6]; }
+void main() {
+    int[] a = {3, 1, 2};
+    String[] words = ["b", "a", "b"];
+    var list = new ArrayList<int>(a);
+    list.add(9);
+    a[0] = 7;                                                // the list has its own memory
+    print(list, a, list.addAll(a), list);
+    print(list.addAll(1, numbers()), list, calls);
+    print(list.containsAll(a), list.removeAll(a), list, list.retainAll(numbers()), list, calls);
+    print(new HashSet<String>(words), new TreeSet<String>(words), new LinkedList<String>(words), new ArrayDeque<>(words));
+    var queue = new PriorityQueue<int>(a);
+    print(queue.poll(), new ArrayList<>(a), new LinkedHashSet<>(words));
+    Way[] ways = [[1, 9], [2, 4]];
+    var next = new PriorityQueue<Way>(w -> w.length);
+    next.addAll(ways);
+    print(next.poll());
+    var objects = new ArrayList<Object>();
+    objects.addAll(words);
+    objects.addAll(a);
+    objects.addAll("x y".split(" "));
+    objects.add(a);
+    print(objects);
+    int[][] table = {{1, 2}, {3}};
+    var rows = new ArrayList<int[]>(table);
+    rows.addAll(table);
+    print(rows.size(), rows[1]);
+    var names = new Names();
+    names.addAll(words);
+    print(names, names.calls);
+    Set<int> set = [1];
+    set.addAll(a);
+    print(set, new ArrayList<int>(new int[0]), new CopyOnWriteArrayList<String>(words));
+}

@@ -460,6 +460,39 @@ impl<'a> Checker<'a> {
         changed
     }
 
+    /// The arguments of `list.addAll(items)` or `new HashSet<int>(items)`, where an array is used as a list.
+    /// `found` is what could be called. Gives nothing if no argument is an array.
+    pub(crate) fn with_lists(&mut self, class: ClassId, found: &[TemplateId], args: &[Arg]) -> Option<Vec<Arg>> {
+        if self.files[self.env.file].is_java || self.env.file == STD || args.is_empty() {
+            return None;
+        }
+        let collection = self.files[STD].classes[&Sym::new("Collection")];
+        self.super_instance(class, collection)?;
+        let takes_array = |c: &mut Self, m: &TemplateId| {
+            let sig = c.signature(*m);
+            sig.params.iter().any(|ty| c.types.elem(*ty).is_some())
+        };
+        if found.iter().any(|m| takes_array(self, m)) {
+            return None;
+        }
+        let mut changed = None;
+        for (i, arg) in args.iter().enumerate() {
+            let is_open = matches!(strip_parens(&arg.value).kind, Ast::ListLit(_) | Ast::MapLit(_) | Ast::ArrayInit(_));
+            if is_open || super::call::is_deferred(&arg.value) {
+                continue;
+            }
+            let ty = self.quietly(|c| c.expr(&arg.value, None).ty);
+            if ty.is_some_and(|ty| self.types.elem(ty).is_some()) {
+                let at = arg.value.span;
+                let callee = Box::new(node(Ast::Name(Sym::new("$listOf")), at));
+                let given = vec![Arg { name: None, value: arg.value.clone() }];
+                let list = node(Ast::Call { callee, type_args: Vec::new(), args: given }, at);
+                changed.get_or_insert_with(|| args.to_vec())[i].value = list;
+            }
+        }
+        changed
+    }
+
     /// `isEven` as a function, or `isEven && !isBig`, which is short for
     /// `x -> isEven(x) && !isBig(x)`. Gives nothing for other expressions.
     pub(crate) fn as_function(&mut self, e: &ast::Expr) -> Option<ast::Expr> {
