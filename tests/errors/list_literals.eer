@@ -6,7 +6,7 @@ void main() {
     var b = [null];
     List<int> c = [1, "a"];
     int d = [1, 2];
-    ArrayDeque<int> e = [1, 2];
+    LinkedList<int> e = [1, 2];
     Map<String, int> f = ["a", 1];
     take([true]);
     take([]);

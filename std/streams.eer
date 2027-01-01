@@ -520,6 +520,9 @@
         for (T item : items) all.add(item);
         return all;
     }
+    static <T> TreeSet<T> treeSetOf(T[] items) { return new TreeSet<T>(listOf(items)); }
+    static <T> ArrayDeque<T> dequeOf(T[] items) { return new ArrayDeque<T>(listOf(items)); }
+    static <T> PriorityQueue<T> priorityQueueOf(T[] items) { return new PriorityQueue<T>(listOf(items)); }
 
     // For chains that the compiler turns into a loop.
     static IntTotals ints() { return new IntTotals(); }

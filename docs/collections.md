@@ -21,7 +21,8 @@ void main() {
     groups["even"] = [2, 4];
     print(groups["odd"] ?? []);                             // []
     for (String s : ["a", "b"]) print(s);
-    var queue = new ArrayDeque<int>([1, 2]);                // the same for all other collections
+    Queue<int> queue = [1, 2];                              // also Deque, TreeSet and PriorityQueue
+    var linked = new LinkedList<int>([1, 2]);               // the same for all other collections
 }
 ```
 

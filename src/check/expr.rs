@@ -1414,7 +1414,7 @@ impl<'a> Checker<'a> {
         };
         let ty = self.types.array(elem);
         let array = self.array_literal(ty, items, span);
-        for how in ["listOf", "arrayListOf", "setOf"] {
+        for how in ["listOf", "arrayListOf", "setOf", "dequeOf", "treeSetOf", "priorityQueueOf"] {
             let made = self.stream_helper(how, vec![elem], vec![array.clone()], span);
             if let Some(made) = made.filter(|m| want.is_none_or(|w| self.can_coerce(m, w))) {
                 return made;

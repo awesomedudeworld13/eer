@@ -26,12 +26,12 @@ error: `[...]` cannot be used as `int`
   |             ^^^^^^
   = help: it can be a list, a set or an array
 
-error: `[...]` cannot be used as `ArrayDeque<int>`
+error: `[...]` cannot be used as `LinkedList<int>`
  --> tests/errors/list_literals.eer:9:25
   |
-9 |     ArrayDeque<int> e = [1, 2];
+9 |     LinkedList<int> e = [1, 2];
   |                         ^^^^^^
-  = help: write `new ArrayDeque<int>([...])`
+  = help: write `new LinkedList<int>([...])`
 
 error: a map needs a key for each value
   --> tests/errors/list_literals.eer:10:26
