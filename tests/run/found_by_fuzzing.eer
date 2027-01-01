@@ -47,4 +47,11 @@ void main() {
     // No number stays no number.
     double none = double.nan, zero = 0;
     print(changed(none = none), changed(none = 1), changed(none = double.nan), changed(zero += 0), changed(zero += 1));
+
+    // An element that is not there is noticed before the new value is worked out.
+    List<Spot> spots = [new Spot(1)];
+    try { spots[1].x += t(4); } catch (IndexException e) { print(e.getMessage()); }
+    try { spots[1].x = t(4); } catch (IndexException e) { print(e.getMessage()); }
+    spots[0].x += t(4);
+    print(spots);
 }

@@ -10,3 +10,6 @@ t1 t2 Spot[x=2]
 t1 t2 t3 3
 null 9
 false true true false true
+Index 1 out of bounds for length 1
+Index 1 out of bounds for length 1
+t4 [Spot[x=5]]

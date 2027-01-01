@@ -619,7 +619,8 @@ class Maker:
 
     def scene(self):
         """Something that takes several lines."""
-        return self.r.choice([self.memo, self.search, self.grid, self.reference, self.nested_maps, self.struct_list, self.closure, self.big, self.boss, self.letters])()
+        return self.r.choice([self.memo, self.search, self.grid, self.reference, self.nested_maps, self.struct_list, self.closure, self.big, self.boss, self.letters,
+                              self.changing_text, self.sorting, self.map_of_lists, self.array_tools, self.numbers_from_text, self.decimals, self.shapes, self.tables])()
 
     def field(self, java, start):
         n = self.fresh(start)
@@ -775,6 +776,190 @@ class Maker:
                 [f"{y} = 0;", f"for (char {c} : ({x[1]}).toCharArray()) {{", f"    if (Character.isLetter({c})) {y}++;", f"    else if (Character.isDigit({c})) {y} += {c} - '0';", f"    if ({c} == 'a' || {c} == 'b' || {c} == ' ') continue;",
                  f"    show(Character.toUpperCase({c}) + \"\" + ({c} + 1));", "}", f"show({y});"])
 
+    def changing_text(self):
+        r, n = self.r, self.field("StringBuilder", "w")
+        x = self.expr("String", 2)
+        out = [f"string {n} = {x[0]};"], [f"{n} = new StringBuilder({x[1]});"]
+        copy = self.fresh("w")
+        for _ in range(r.randint(3, 7)):
+            more, small = self.expr(r.choice(["String", "int", "double", "boolean"]), 2), self.literal("int")
+            i, j = r.randint(0, 4), r.randint(0, 6)
+            a, b = self.pick(
+                lambda: pair(f"{n} += $0;", f"{n}.append($0);", more),
+                lambda: pair(f"{n}.append($0);", f"{n}.append($0);", more),
+                lambda: pair(f"{n}.insert({i}, $0);", f"{n}.insert({i}, $0);", more),
+                lambda: (f"{n}[{i}] = 'q';", f"{n}.setCharAt({i}, 'q');"),
+                lambda: (f"{n}.delete({i}, {j});", f"{n}.delete({i}, {j});"),
+                lambda: (f"{n}.deleteCharAt({i});", f"{n}.deleteCharAt({i});"),
+                lambda: (f"{n}.reverse();", f"{n}.reverse();"),
+                lambda: (f"{n}.setLength({j});", f"{n}.setLength({j});"),
+                lambda: (f"{{ string {copy} = {n}; {copy} += \"!\"; show({copy}); }}", f"{{ var {copy} = new StringBuilder({n}); {copy}.append(\"!\"); show({copy}); }}"),
+                lambda: (f"show({n}.indexOf(\"a\") + {n}.length());", f"show({n}.indexOf(\"a\") + {n}.length());"),
+                lambda: (f"{n} .= trim();", f"{n} = new StringBuilder({n}.toString().trim());"),
+                lambda: (f"{n} .= replace(\"l\", \"LL\");", f"{n} = new StringBuilder({n}.toString().replace(\"l\", \"LL\"));"),
+                lambda: (f"show({n}.sorted());", f"show(sortedLetters({n}.toString()));"),
+                lambda: (f"show({n}.count('a') + {n}.count(c -> c > 'm'));", f"show({n}.chars().filter(c -> c == 'a').count() + {n}.chars().filter(c -> c > 'm').count());"),
+                lambda: (f"show({n}.toInt(-5));", f"show(toNumber({n}.toString(), -5));"),
+            )
+            out[0].append(a)
+            out[1].append(b)
+        for texts in out:
+            texts.append(f"show({n});")
+        return out
+
+    def sorting(self):
+        r, n = self.r, self.field("List<P>", "l")
+        items = [self.expr("P", 2) for _ in range(r.randint(2, 6))]
+        out = [f"List<P> {n} = [{', '.join(a for a, _ in items)}];"], [f"{n} = Main.<P>listOf({', '.join(b for _, b in items)});"]
+        keys = [("pp.x", "Comparator.<P>comparingInt(pp -> pp.x())"), ("-pp.x", "Comparator.<P>comparingInt(pp -> -pp.x())"), ("pp.s", "Comparator.<P, String>comparing(pp -> pp.s())"),
+                ("pp.s.length()", "Comparator.<P>comparingInt(pp -> pp.s().length())"), ("pp.x % 2 == 0", "Comparator.<P, Boolean>comparing(pp -> pp.x() % 2 == 0)"),
+                ("pp.x / 2.0", "Comparator.<P>comparingDouble(pp -> pp.x() / 2.0)")]
+        for _ in range(r.randint(1, 3)):
+            some = r.sample(keys, r.randint(1, 3))
+            key = "[" + ", ".join(a for a, _ in some) + "]" if len(some) > 1 else some[0][0]
+            order = some[0][1] + "".join(f".thenComparing({b})" for _, b in some[1:])
+            q = self.fresh("q")
+            a, b = self.pick(
+                lambda: (f"{n}.sort(pp -> {key});", f"{n}.sort({order});"),
+                lambda: (f"sort({n}, descending(pp -> {key}));", f"{n}.sort(({order}).reversed());"),
+                lambda: (f"show({n}.sorted(pp -> {key}));", f"show({n}.stream().sorted({order}).toList());"),
+                lambda: (f"{{ var {q} = new PriorityQueue<P>(pp -> {key}); {q}.addAll({n}); while (!{q}.isEmpty()) show({q}.poll()); }}",
+                         f"{{ var {q} = new PriorityQueue<P>({order}); {q}.addAll({n}); while (!{q}.isEmpty()) show({q}.poll()); }}"),
+                lambda: (f"{{ var {q} = new TreeSet<P>(pp -> {key}); {q}.addAll({n}); show({q}); show({q}.floor({n}[0])); show({q}.higher({n}[0])); }}",
+                         f"{{ var {q} = new TreeSet<P>({order}); {q}.addAll({n}); show({q}); show({q}.floor({n}.get(0))); show({q}.higher({n}.get(0))); }}"),
+                lambda: (f"show(max({n}, pp -> {some[0][0]}));", f"show({n}.stream().reduce((a, b) -> {some[0][1]}.compare(b, a) > 0 ? b : a).get());"),
+                lambda: (f"show(min({n}, pp -> {some[0][0]}));", f"show({n}.stream().reduce((a, b) -> {some[0][1]}.compare(b, a) < 0 ? b : a).get());"),
+            )
+            out[0].append(a)
+            out[1].append(b)
+        for texts in out:
+            texts.append(f"show({n});")
+        return out
+
+    def map_of_lists(self):
+        r, n = self.r, self.fresh("m")
+        kind, java, made = r.choice([("List<int>", "List<Integer>", "ArrayList"), ("Set<int>", "Set<Integer>", "LinkedHashSet")])
+        outer = r.choice(["LinkedHashMap", "TreeMap"])
+        self.fields.append(f"static Map<String, {java}> {n};")
+        out = [f"Map<String, {kind}> {n} = new {outer}<>();"], [f"{n} = new {outer}<>();"]
+        for _ in range(r.randint(1, 5)):
+            key, x = self.expr("String", 1), self.expr("int", 2)
+            a, b = self.pick(
+                lambda: pair(f"{n}[$0].add($1);", f"{{ String key = $0; int x = $1; {n}.computeIfAbsent(key, k -> new {made}<>()).add(x); }}", key, x),
+                lambda: pair(f"{n}[$0].add($1);", f"{{ String key = $0; int x = $1; {n}.computeIfAbsent(key, k -> new {made}<>()).add(x); }}", key, x),
+                lambda: pair(f"show({n}[$0]);", f"show({n}.get($0));", key),
+                lambda: pair(f"show({n}[$0]?.size() ?? t(3));", f"{{ var old = {n}.get($0); show(old == null ? t(3) : old.size()); }}", key),
+                lambda: (f"for (String k, {kind} v : {n}) show(k + v.size());", f"for (var e : {n}.entrySet()) show(e.getKey() + e.getValue().size());"),
+                lambda: pair(f"{n}.remove($0);", f"{n}.remove($0);", key),
+            )
+            out[0].append(a)
+            out[1].append(b)
+        for texts in out:
+            texts.append(f"show({n});")
+        return out
+
+    def array_tools(self):
+        r, n = self.r, self.field("int[]", "a")
+        items = [self.expr("int", 2) for _ in range(r.randint(1, 6))]
+        out = [f"int[] {n} = [{', '.join(a for a, _ in items)}];"], [f"{n} = new int[] {{{', '.join(b for _, b in items)}}};"]
+        for _ in range(r.randint(2, 6)):
+            x, i, j = self.expr("int", 2), r.randint(0, 3), r.randint(0, 5)
+            a, b = self.pick(
+                lambda: (f"{n}.rotate({j - 2});", f"rotate({n}, {j - 2});"),
+                lambda: (f"show({n}.resized({j}));", f"show(Arrays.copyOf({n}, {j}));"),
+                lambda: (f"show({n}.slice({i}, {i + 1}));", f"check({n}, {i}); show(Arrays.copyOfRange({n}, {i}, {i + 1}));"),
+                lambda: (f"{n}.swap(0, {i});", f"{{ int old = {n}[0]; {n}[0] = {n}[{i}]; {n}[{i}] = old; }}"),
+                lambda: (f"{n}.fill(q -> q * {j});", f"Arrays.setAll({n}, q -> q * {j});"),
+                lambda: pair(f"show({n}.indexOf($0));", f"show(listOf({n}).indexOf($0));", x),
+                lambda: pair(f"show({n}.count($0));", f"{{ int x = $0; show(Arrays.stream({n}).filter(y -> y == x).count()); }}", x),
+                lambda: (f"show(hash({n}));", f"show(Arrays.hashCode({n}));"),
+                lambda: (f"show({n}.groupBy(q -> q % 3));", f"show(Arrays.stream({n}).boxed().collect(Collectors.groupingBy(q -> q % 3, LinkedHashMap::new, Collectors.toList())));"),
+                lambda: (f"sort({n}, 0, {i});", f"Arrays.sort({n}, 0, {i});"),
+                lambda: (f"show({n}.sorted(q -> [q % 3, -q]));", f"show(Arrays.stream({n}).boxed().sorted(Comparator.<Integer>comparingInt(q -> q % 3).thenComparing(Comparator.reverseOrder())).toList());"),
+                lambda: (f"for (int q, auto& v : {n}) v += q * {j};", f"for (int q = 0; q < {n}.length; q++) {n}[q] += q * {j};"),
+                lambda: (f"show({n}.sum() + {n}.max() - {n}.min());", f"show(Arrays.stream({n}).asLongStream().sum() + Arrays.stream({n}).max().getAsInt() - Arrays.stream({n}).min().getAsInt());"),
+                lambda: (f"show({n}.distinct().join(\" \"));", f"show(Arrays.stream({n}).distinct().mapToObj(String::valueOf).collect(Collectors.joining(\" \")));"),
+            )
+            out[0].append(a)
+            out[1].append(b)
+        for texts in out:
+            texts.append(f"show({n});")
+        return out
+
+    def numbers_from_text(self):
+        r = self.r
+        text = "".join(r.choice("0123456789-+. ex") for _ in range(r.randint(0, 5)))
+        x, y, base = self.expr("int", 2), self.expr("long", 2), r.choice([2, 8, 16, 36])
+        fall = r.randint(-3, 3)
+        return ([f'show("{text}".toInt({fall}));', f'show("{text}".toDouble({fall}));' if "x" not in text else "", f"show(({x[0]}).toString({base}));",
+                 f"show(({y[0]}).toString({base}));", f"show(int.parse(({x[0]}).toString({base}), {base}));", f"show(({y[0]}).toString().toLong());"],
+                [f'show(toNumber("{text}", {fall}));', f'show(toDouble("{text}", {fall}));' if "x" not in text else "", f"show(Integer.toString({x[1]}, {base}));",
+                 f"show(Long.toString({y[1]}, {base}));", f"show(Integer.parseInt(Integer.toString({x[1]}, {base}), {base}));", f"show(Long.parseLong(Long.toString({y[1]})));"])
+
+    def decimals(self):
+        r = self.r
+        a, b = self.field("java.math.BigDecimal", "d"), self.field("java.math.BigDecimal", "d")
+        x = f"{r.randint(-999, 999)}.{r.randint(0, 999):0{r.randint(1, 4)}d}"
+        y = f"{r.randint(-99, 99)}.{r.randint(1, 99)}"
+        op, name = r.choice([("+", "add"), ("-", "subtract"), ("*", "multiply")])
+        return ([f'decimal {a} = "{x}".toDecimal(), {b} = "{y}".toDecimal();', f"show({a} {op} {b});", f"show({a} < {b});", f"show({a} {op} 2);", f"{a} {op}= {b};", f"show({a});"],
+                [f'{a} = new java.math.BigDecimal("{x}"); {b} = new java.math.BigDecimal("{y}");', f"show({a}.{name}({b}));", f"show({a}.compareTo({b}) < 0);",
+                 f"show({a}.{name}(java.math.BigDecimal.valueOf(2)));", f"{a} = {a}.{name}({b});", f"show({a});"])
+
+    def shapes(self):
+        """Classes with parents, interfaces and type parameters, made in different ways."""
+        x, y, text = self.expr("int", 2), self.expr("int", 2), self.expr("String", 2)
+        n = self.field("Animal", "n")
+        box = self.field("Box<Integer>", "b")
+        words = self.field("Box<String>", "b")
+        a, b = self.pick(
+            lambda: pair(f"Animal {n} = new Dog($1, $0);", f"{n} = new Dog($1, $0);", x, text),
+            lambda: pair(f"Animal {n} = new Puppy($0);", f"{n} = new Puppy($0);", x),
+            lambda: pair(f"Animal {n} = new Animal($0);", f"{n} = new Animal($0);", text),
+        )
+        out = [a], [b]
+        for first, second in (
+            (f"show({n}.speak({y[0]}));", f"show({n}.speak({y[1]}));"),
+            (f"show({n});", f"show({n});"),
+            (f"if ({n} instanceof Dog d) show(d.age + d.name);", f"if ({n} instanceof Dog d) show(d.age + d.name);"),
+            (f"show({n} instanceof Puppy);", f"show({n} instanceof Puppy);"),
+            (f"auto {box} = new Box<int>({x[0]});", f"{box} = new Box<>({x[1]});"),
+            (f"show({box}.change(v -> v / 2).value);", f"show({box}.change(v -> v / 2).value);"),
+            (f"auto {words} = {box}.change(v -> v + \"?\");", f"{words} = {box}.change(v -> v + \"?\");"),
+            (f"show({words});", f"show({words});"),
+            (f"show({box}.larger({y[0]}));", f"show({box}.larger({y[1]}));"),
+            (f"{box}.value += 2; {box}.value++;", f"{box}.value += 2; {box}.value++;"),
+            (f"show({box}.value);", f"show({box}.value);"),
+            ("show(Animal.made);", "show(Animal.made);"),
+        ):
+            if self.chance(0.7) or "auto" in first:
+                out[0].append(first)
+                out[1].append(second)
+        return out
+
+    def tables(self):
+        r, n = self.r, self.field("int[][]", "g")
+        h, w, v = r.randint(1, 4), r.randint(1, 4), r.randint(-2, 9)
+        out = [f"auto {n} = new int[{h}][{w}]({v});"], [f"{n} = new int[{h}][{w}];", f"for (int[] row : {n}) Arrays.fill(row, {v});"]
+        for _ in range(r.randint(2, 6)):
+            x, i, j = self.expr("int", 2), r.randint(0, h), r.randrange(w)
+            a, b = self.pick(
+                lambda: pair(f"{n}[{i}][{j}] += $0;", f"{n}[{i}][{j}] += $0;", x),
+                lambda: pair(f"{n}[{i}][{j}] = $0;", f"{n}[{i}][{j}] = $0;", x),
+                lambda: pair(f"{n}[{i % h}][{j}] .= max($0);", f"{n}[{i % h}][{j}] = Math.max({n}[{i % h}][{j}], $0);", x),
+                lambda: (f"for (int i < {h}) for (int j < {w}) {n}[i][j] += i * 3 - j;", f"for (int i = 0; i < {h}; i++) for (int j = 0; j < {w}; j++) {n}[i][j] += i * 3 - j;"),
+                lambda: (f"for ({h} > int i >= 0) for (0 < int j < {w}) {n}[i][j] += {n}[i][j - 1];", f"for (int i = {h} - 1; i >= 0; i--) for (int j = 1; j < {w}; j++) {n}[i][j] += {n}[i][j - 1];"),
+                lambda: (f"show({n}.map(row -> row.sum()));", f"show(Arrays.stream({n}).map(row -> Arrays.stream(row).asLongStream().sum()).toList());"),
+                lambda: (f"{n}.fill({v});", f"for (int[] row : {n}) Arrays.fill(row, {v});"),
+                lambda: (f"sort({n}, row -> row[0]);", f"Arrays.sort({n}, Comparator.comparingInt(row -> row[0]));"),
+                lambda: (f"swap({n}[0], {n}[{h} - 1]);" if False else f"{n}.swap(0, {h - 1});", f"{{ int[] old = {n}[0]; {n}[0] = {n}[{h - 1}]; {n}[{h - 1}] = old; }}"),
+            )
+            out[0].append(a)
+            out[1].append(b)
+        for texts in out:
+            texts.append(f"for (int[] row : {n}) show(row);")
+        return out
+
     def program(self):
         r = self.r
         eer, java, calls = EER.strip().splitlines(), [], []
@@ -809,6 +994,35 @@ class N {
     N(int value) { this.value = value; }
     N(int value, N next) { this.value = value; this.next = next; }
     int add(int x) { value += x; return value; }
+}
+
+class Animal {
+    static int made = 0;
+    String name;
+    { made++; }
+    Animal(String name) { this.name = name; show("animal" + name.length()); }
+    String speak(int x) { return name + sound() + x; }
+    String sound() { return "..."; }
+    String toString() { return "Animal " + speak(1); }
+}
+
+class Dog extends Animal {
+    int age = t(6);
+    Dog(String name, int age) { super(name + "!"); this.age += age; }
+    String sound() { return "wuff" + age; }
+}
+
+class Puppy extends Dog {
+    Puppy(int age) { super("pup", age); }
+    String speak(int x) { return "(" + super.speak(x - 1) + ")"; }
+}
+
+class Box<T extends Comparable<T>> {
+    T value;
+    Box(T value) { this.value = value; }
+    <R extends Comparable<R>> Box<R> change((T) -> R f) { return new Box<>(f(value)); }
+    boolean larger(T other) { return value.compareTo(other) > 0; }
+    String toString() { return "Box(" + value + ")"; }
 }
 
 long trace = 7;
@@ -858,6 +1072,35 @@ public class Main {
         int add(int x) { value += x; return value; }
     }
 
+    static class Animal {
+        static int made = 0;
+        String name;
+        { made++; }
+        Animal(String name) { this.name = name; show("animal" + name.length()); }
+        String speak(int x) { return name + sound() + x; }
+        String sound() { return "..."; }
+        public String toString() { return "Animal " + speak(1); }
+    }
+
+    static class Dog extends Animal {
+        int age = t(6);
+        Dog(String name, int age) { super(name + "!"); this.age += age; }
+        String sound() { return "wuff" + age; }
+    }
+
+    static class Puppy extends Dog {
+        Puppy(int age) { super("pup", age); }
+        String speak(int x) { return "(" + super.speak(x - 1) + ")"; }
+    }
+
+    static class Box<T extends Comparable<T>> {
+        T value;
+        Box(T value) { this.value = value; }
+        <R extends Comparable<R>> Box<R> change(Function<T, R> f) { return new Box<>(f.apply(value)); }
+        boolean larger(T other) { return value.compareTo(other) > 0; }
+        public String toString() { return "Box(" + value + ")"; }
+    }
+
     static long trace = 7;
     static int lines = 0;
 
@@ -889,6 +1132,15 @@ public class Main {
             if (test.test(i == 0 ? first : values[i].getAsInt(), with) != all) return !all;
         }
         return all;
+    }
+    static String sortedLetters(String text) { char[] all = text.toCharArray(); Arrays.sort(all); return new String(all); }
+    static int toNumber(String text, int other) { try { return Integer.parseInt(text.trim()); } catch (NumberFormatException e) { return other; } }
+    static double toDouble(String text, int other) { try { return Double.parseDouble(text.trim()); } catch (NumberFormatException e) { return other; } }
+    static List<Integer> listOf(int[] a) { return Arrays.stream(a).boxed().toList(); }
+    static void rotate(int[] a, int by) {
+        List<Integer> all = new ArrayList<>(listOf(a));
+        Collections.rotate(all, by);
+        for (int i = 0; i < a.length; i++) a[i] = all.get(i);
     }
     static java.math.BigInteger big(long x) { return java.math.BigInteger.valueOf(x); }
     static Map<Integer, Integer> search(int[][] next, int start) {

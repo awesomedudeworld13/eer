@@ -57,6 +57,19 @@ pub(crate) fn is_part(name: Sym) -> bool {
     name.as_str().ends_with('&')
 }
 
+/// Whether working this out can neither fail nor change anything.
+fn is_quiet(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Const(_) | ExprKind::Local(_) => true,
+        ExprKind::Cast(a) => is_quiet(a),
+        ExprKind::Binary(op, a, b) => {
+            let may_fail = matches!(op, BinOp::Div | BinOp::Rem) && !e.ty.is_floating();
+            e.ty.is_prim() && !may_fail && is_quiet(a) && is_quiet(b)
+        }
+        _ => false,
+    }
+}
+
 impl<'a> Checker<'a> {
     // ----- local references -----
 
@@ -380,9 +393,22 @@ impl<'a> Checker<'a> {
         if self.borrowed.len() == first || value.ty.is_error() || value.ty == Ty::VOID || value.ty == Ty::NULL {
             return value;
         }
+        // `list[9].x = f()` does not call `f` if there is no `list[9]`.
+        let test = match &self.borrowed[first].load.kind {
+            StmtKind::Let(_, Some(element)) if !is_quiet(&value) && self.is_from_std(element) => Some(element.clone()),
+            _ => None,
+        };
         let (value, store) = self.once(value);
-        self.borrowed[first].before.extend(store);
+        let before = &mut self.borrowed[first].before;
+        before.extend(test.map(|e| Stmt { span: e.span, kind: StmtKind::Expr(e) }));
+        before.extend(store);
         value
+    }
+
+    /// Whether this calls a function of the library, which may run twice.
+    fn is_from_std(&self, e: &Expr) -> bool {
+        let ExprKind::Call(Callee::Func(f) | Callee::Virtual(f), _) = &e.kind else { return false };
+        matches!(&self.origins[f.0 as usize], Origin::Function(m, _) if self.template(*m).env.file == STD)
     }
 
     /// Stores the elements that `e` changed.
