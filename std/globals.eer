@@ -510,6 +510,8 @@
     static int identityHash(Object x) { return System.identityHashCode(x); }
     /// Below 0 if `a` comes before `b`, above 0 if it comes after it, and 0 if they are equal.
     static <T extends Comparable<? super T>> int compare(T a, T b) { return a.compareTo(b); }
+    /// For one of several keys in `sort(people, p -> [p.age, p.name])`.
+    static <T extends Comparable<? super T>> int $compare(T a, T b) { return a.compareTo(b); }
     static <T extends Comparable<? super T>> int compare(T[] a, T[] b) { return Arrays.compare(a, b); }
     /// The first position where two arrays differ, or -1.
     static <T> int firstDifference(T[] a, T[] b) { return Arrays.mismatch(a, b); }

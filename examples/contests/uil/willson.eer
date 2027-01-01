@@ -7,7 +7,7 @@ void main() {
     repeat (input()) {
         int n = input();
         Spot[] spots = input(n);
-        sort(spots, (a, b) -> a.x != b.x ? a.x - b.x : a.y - b.y);
+        sort(spots, s -> [s.x, s.y]);
         // The two spots are on the hull: one half forwards, one half backwards.
         var hull = new ArrayList<Spot>();
         for (int half < 2) {

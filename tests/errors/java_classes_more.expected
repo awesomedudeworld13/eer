@@ -45,7 +45,7 @@ error: `Comparator.comparing` only exists in Java's code
   |
 8 |     people.sort(Comparator.comparing((Person p) -> p.name));
   |                 ^^^^^^^^^^^^^^^^^^^^
-  = help: write `sort(people, p -> p.age)`, or `by(p -> p.age).then(p -> p.name)` for several keys
+  = help: write `sort(people, p -> p.age)`, or `sort(people, p -> [p.age, p.name])` for several keys
 
 error: `Integer::sum` only exists in Java's code
   --> tests/errors/java_classes_more.eer:10:26

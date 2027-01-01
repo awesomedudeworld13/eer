@@ -1,0 +1,52 @@
+record Person(String name, int age, double height) {}
+enum Size { SMALL, LARGE }
+struct Spot { double x, y; }
+int calls = 0;
+int second(int x) { calls++; return x; }
+String names(Collection<Person> people) { return people.map(p -> p.name()).join(" "); }
+void main() {
+    var people = [new Person("Cy", 30, 1.7), new Person("Bo", 25, 1.9), new Person("Ann", 30, 1.7), new Person("Di", 25, 1.6)];
+    sort(people, p -> [p.age(), p.name()]);
+    print(names(people));
+    sort(people, p -> [-p.age(), -p.height(), p.name()]);
+    print(names(people));
+    people.sort(p -> [p.height()]);
+    print(names(people));
+    print(max(people, p -> [p.age(), p.name()]).name(), min(people, p -> [p.age(), p.height()]).name());
+    print(names(sorted(people, (Person p) -> [p.name().length(), p.age(), p.name()])));
+
+    Spot[] spots = [new Spot(1, 2), new Spot(0.5, 3), new Spot(1, 1.5), new Spot(0.5, -1)];
+    sort(spots, s -> [s.x, s.y]);
+    for (auto s : spots) printf("%s,%s ", s.x, s.y);
+    print();
+
+    // The same as a comparison by hand, and later keys are only worked out if they matter.
+    var random = new Random(3);
+    var pairs = new int[2000][2];
+    for (auto pair : pairs) { pair[0] = random.nextInt(20) - 10; pair[1] = random.nextInt(); }
+    var other = pairs.clone();
+    sort(pairs, p -> [p[0], p[1]]);
+    sort(other, (a, b) -> a[0] != b[0] ? compare(a[0], b[0]) : compare(a[1], b[1]));
+    print(pairs.map(p -> p[1]).toList() == other.map(p -> p[1]).toList() || equal(pairs, other));
+    int[][] rows = {{3, 1}, {1, 2}, {2, 3}};
+    sort(rows, r -> [r[0], second(r[1])]);
+    print(rows, calls);
+
+    var queue = new PriorityQueue<int[]>(q -> [q[1], -q[0]]);
+    queue.add([1, 5]); queue.add([2, 5]); queue.add([3, 4]);
+    while (!queue.isEmpty()) printf("%d ", queue.poll()[0]);
+    print();
+    var words = new TreeSet<String>(w -> [w.length(), w]);
+    words.addAll(["pear", "fig", "apple", "kiwi", "fig"]);
+    print(words);
+    int shift = 2;
+    Comparator<Person> order = p -> [(p.age() + shift) % 2 == 0, p.name().length() > 2 ? Size.LARGE : Size.SMALL, [1, 2].map(i -> i * p.age())[0]];
+    print(names(sorted(people, order)), names(sorted(people, order.reversed())));
+    print(names(sorted(people, order.then(p -> p.name()))));
+    var ids = [3, 1, 2, 4];
+    sort(ids, i -> [i % 2, i]);
+    print(ids);
+    String p = "outer";
+    sort(ids, i -> [p.length(), -i]);
+    print(ids, p);
+}

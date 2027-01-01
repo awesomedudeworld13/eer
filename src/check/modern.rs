@@ -106,7 +106,7 @@ fn of_others(class: &str, name: &str) -> Option<&'static str> {
         ("Objects", "compare") => "write `order.compare(a, b)`",
         ("Objects", "toIdentityString") => "write `identityHash(x)`",
         ("Comparator", "comparing" | "comparingInt" | "comparingLong" | "comparingDouble") => {
-            "write `sort(people, p -> p.age)`, or `by(p -> p.age).then(p -> p.name)` for several keys"
+            "write `sort(people, p -> p.age)`, or `sort(people, p -> [p.age, p.name])` for several keys"
         }
         ("Comparator", "naturalOrder") => "`sort(items)` uses it anyway; as a value, it is `ascending()`",
         ("Comparator", "reverseOrder") => "write `descending()`",

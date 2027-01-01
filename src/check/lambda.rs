@@ -108,6 +108,12 @@ impl<'a> Checker<'a> {
         }
         if self.is_key(lambda, target) {
             let target = self.close(target, bounds, fallbacks);
+            if let LambdaBody::Expr(body) = &lambda.body {
+                if let Some(keys) = keys_of(body) {
+                    let lambda = by_keys(&lambda.params[0], keys, span);
+                    return self.lambda_for(&lambda, target, bounds, fallbacks, None, span);
+                }
+            }
             return self.order_by_key(lambda, target, span);
         }
         let class = self.types.class_of(target);
@@ -760,4 +766,51 @@ fn call_each(e: &ast::Expr, names: &[Sym]) -> ast::Expr {
         }
     };
     node(kind, e.span)
+}
+
+/// The keys in `p -> [p.age, p.name]`.
+fn keys_of(body: &ast::Expr) -> Option<&[ast::Expr]> {
+    match &strip_parens(body).kind {
+        Ast::ListLit(keys) if !keys.is_empty() => Some(keys),
+        _ => None,
+    }
+}
+
+/// `p -> [p.age, p.name]` for a `Comparator`: compares the first keys, and the next ones only if those are equal.
+/// It is the same as this, where `p` is first one and then the other:
+/// `(a, b) -> { var p = a; var x = p.age; p = b; int order = $compare(x, p.age); if (order != 0) return order; ... }`
+fn by_keys(param: &Param, keys: &[ast::Expr], span: Span) -> Lambda {
+    let name = |text: &str, at| node(Ast::Name(Sym::new(text)), at);
+    let stmt = |kind, span| ast::Stmt { kind, span };
+    let var = |name, ty, init, span| {
+        let vars = vec![ast::Declarator { name, span, ty, init: Some(init), by_ref: false }];
+        stmt(ast::StmtKind::Var(ast::VarDecl { is_final: false, vars }), span)
+    };
+    let of = |value: &str| {
+        let (place, value) = (node(Ast::Name(param.name), param.span), name(value, param.span));
+        let set = Ast::Assign { op: None, target: Box::new(place), value: Box::new(value) };
+        stmt(ast::StmtKind::Expr(node(set, param.span)), param.span)
+    };
+    let mut stmts = vec![var(param.name, None, name("one of two", param.span), param.span)];
+    for (i, key) in keys.iter().enumerate() {
+        let (at, first, order) = (key.span, format!("key {i}"), format!("order {i}"));
+        if i > 0 {
+            stmts.push(of("one of two"));
+        }
+        stmts.push(var(Sym::new(&first), None, key.clone(), at));
+        stmts.push(of("other of two"));
+        let args = [name(&first, at), key.clone()].map(|value| Arg { name: None, value }).to_vec();
+        let call = Ast::Call { callee: Box::new(name("$compare", at)), type_args: Vec::new(), args };
+        if i + 1 == keys.len() {
+            stmts.push(stmt(ast::StmtKind::Return(Some(node(call, at))), at));
+            break;
+        }
+        stmts.push(var(Sym::new(&order), None, node(call, at), at));
+        let zero = node(Ast::Int { value: 0, suffix: crate::lexer::IntSuffix::None, decimal: true }, at);
+        let differs = Ast::Binary(ast::BinOp::Ne, Box::new(name(&order, at)), Box::new(zero));
+        let then = Box::new(stmt(ast::StmtKind::Return(Some(name(&order, at))), at));
+        stmts.push(stmt(ast::StmtKind::If { cond: node(differs, at), then, els: None }, at));
+    }
+    let params = ["one of two", "other of two"].map(|name| Param { name: Sym::new(name), ..param.clone() }).to_vec();
+    Lambda { params, body: LambdaBody::Block(ast::Block { stmts, span }) }
 }

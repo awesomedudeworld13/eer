@@ -5,7 +5,7 @@ void main() {
     int n = input();
     Car[] cars = input(n);
     // All is over once the cars are in the order of their speeds.
-    sort(cars, by(Car::speed).then(Car::x));
+    sort(cars, c -> [c.speed(), c.x()]);
     double last = 0;
     for (1 <= int i < n) {
         auto a = cars[i - 1], b = cars[i];

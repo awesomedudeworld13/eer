@@ -36,7 +36,7 @@ void main() {
         }
         for (int i < n) if (found[i] == 0) visit(i);
         var texts = groups.map(g -> new Pair(g.size(), "{" + g.join(", ") + "}"));
-        sort(texts, by((Pair p) -> -p.size()).then(p -> p.text()));
+        sort(texts, p -> [-p.size(), p.text()]);
         print(join(texts.map(p -> p.text()), ", "));
     }
 }

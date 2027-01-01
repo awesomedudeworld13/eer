@@ -41,7 +41,7 @@ void main() {
         long from = input(), to = input();
         rows.add(new Row(from / m, to / m, from % m, i < cows));
     }
-    sort(rows, by(Row::place).then(r -> r.isCow() ? 0 : 1));
+    sort(rows, r -> [r.place(), !r.isCow()]);
 
     final int SIZE = STATES * STATES;
     int leaves = 1;

@@ -1,0 +1,12 @@
+record Person(String name, int[] ages, Object any) {}
+void main() {
+    var people = [new Person("Ann", new int[1], "x")];
+    sort(people, p -> [p.name(), p.age()]);
+    sort(people, p -> [p.name(), p.any()]);
+    sort(people, p -> [p.any(), p.name()]);
+    sort(people, p -> []);
+    sort(people, p -> { return [p.name(), "a"]; });
+    sort(people, by(p -> [p.name(), "a"]));
+    sort(people, p -> [p.name(), q]);
+    sort(people, p -> [print(1), 2]);
+}

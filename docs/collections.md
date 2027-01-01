@@ -65,6 +65,24 @@ void main() {
 }
 ```
 
+To sort by several values, put them in a list. Each one only counts if all before it are equal:
+
+```java
+record Person(String name, int age) {}
+
+void main() {
+    var people = [new Person("Cy", 30), new Person("Bo", 25), new Person("Ann", 30)];
+    sort(people, p -> [-p.age(), p.name()]);                // oldest first, then by name
+    print(people.map(p -> p.name()));                       // [Ann, Cy, Bo]
+
+    Comparator<Person> order = p -> [p.name().length(), p.name()];
+    sort(people, order.reversed());
+    print(people.map(p -> p.name()));                       // [Ann, Cy, Bo]
+}
+```
+
+No list is created for this, and it is as fast as a comparison written by hand. The values can have different types, and `false` comes before `true`.
+
 With two parameters it compares two items, and may return any kind of number. Java only allows `int`, and `(int) (a - b)` sorts wrongly if the difference is below 1:
 
 ```java
@@ -382,7 +400,7 @@ void main() {
 | `Collections.sort(x)`, `Arrays.sort(x)` | `sort(x)`, `sort(x, from, to)`, `sort(x, p -> p.age)` |
 | `Collections.reverse(x)`, `rotate`, `shuffle`, `swap` | `reverse(x)`, `rotate(x, 2)`, `shuffle(x)`, `swap(x, i, j)` |
 | `Collections.reverseOrder()` | `descending()`, `descending(p -> p.age)` |
-| `Comparator.comparing(Person::age).thenComparing(Person::name)` | `by(p -> p.age).then(p -> p.name)` |
+| `Comparator.comparing(Person::age).thenComparing(Person::name)` | `p -> [p.age, p.name]`, or `by(p -> p.age).then(p -> p.name)` |
 | `Collections.max(x)`, `frequency(x, v)`, `replaceAll(x, a, b)` | `max(x)`, `count(x, v)`, `replace(x, a, b)` |
 | `Collections.nCopies(3, v)` | `copies(v, 3)`, a list that can change |
 | `Collections.unmodifiableList(x)`, `synchronizedMap(x)` | `readOnly(x)`, `threadSafe(x)` |

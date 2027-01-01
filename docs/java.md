@@ -56,7 +56,7 @@ Files that end in `.java` keep the old forms, because they are Java. An old form
 | `Collections.sort(list)`, `reverse`, `shuffle`, `max`, … | `sort(list)` or `list.sort()`, … ([all of them](collections.md#instead-of-arrays-and-collections)) | Replaced |
 | `Arrays.sort(a)`, `fill`, `equals`, `copyOf`, `toString`, … | `sort(a)`, `fill(a, 0)`, `equal(a, b)`, `resized(a, 5)`, `print(a)`, … | Replaced |
 | `Objects.equals(a, b)`, `Objects.hash(a, b)`, `requireNonNull` | `equal(a, b)`, `hash(a, b)`, nothing | Replaced |
-| `Comparator.comparing(f).thenComparing(g)` | `by(f).then(g)` | Replaced |
+| `Comparator.comparing(f).thenComparing(g)` | `p -> [p.age, p.name]`, or `by(f).then(g)` | Replaced |
 | `Scanner` | `input()` ([more](input.md)) | Replaced |
 | `StringTokenizer`, `StringJoiner`, `Formatter`, `HexFormat` | `split`, `join`, `format`, `n.toString(16)` | Replaced |
 | `Vector`, `Hashtable`, `Dictionary`, `Enumeration` | `ArrayList`, `HashMap`, `HashMap`, `for` | Replaced |

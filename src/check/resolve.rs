@@ -758,7 +758,13 @@ impl<'a> Checker<'a> {
                         _ => "extend",
                     };
                     let msg = format!("`{a}` does not {word} `{b}`, which `{}` requires", p.name);
-                    self.report(Diagnostic::error(span, msg).note(p.span, "it is required here"));
+                    let mut d = Diagnostic::error(span, msg).note(p.span, "it is required here");
+                    let is_order = self.class_for(bound).is_some_and(|c| self.class(c).name.starts_with("Comparable<"));
+                    let is_list = is_order && self.class_for(arg).is_some_and(|c| self.class(c).name.starts_with("List<"));
+                    if is_list && !self.files[self.env.file].is_java {
+                        d = d.help("to sort by several values, write `sort(people, p -> [p.age, p.name])`");
+                    }
+                    self.report(d);
                 }
             }
         }

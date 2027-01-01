@@ -1,0 +1,90 @@
+error: `Person` has no method `age`
+ --> tests/errors/sort_keys.eer:4:36
+  |
+4 |     sort(people, p -> [p.name(), p.age()]);
+  |                                    ^^^
+  = help: did you mean `ages`?
+
+error: what this list is for is not clear
+ --> tests/errors/sort_keys.eer:7:23
+  |
+7 |     sort(people, p -> []);
+  |                       ^^
+  = help: write its type: `List<int> numbers = [];`
+
+error: there is no variable called `q`
+  --> tests/errors/sort_keys.eer:10:34
+   |
+10 |     sort(people, p -> [p.name(), q]);
+   |                                  ^
+
+error: this gives no value, so it cannot be stored
+  --> tests/errors/sort_keys.eer:11:24
+   |
+11 |     sort(people, p -> [print(1), 2]);
+   |                        ^^^^^^^^
+
+error: this gives no value that could be passed on
+  --> tests/errors/sort_keys.eer:11:24
+   |
+11 |     sort(people, p -> [print(1), 2]);
+   |                        ^^^^^^^^
+
+error: `List<String>` does not implement `Comparable<List<String>>`, which `U` requires
+ --> tests/errors/sort_keys.eer:9:18
+  |
+9 |     sort(people, by(p -> [p.name(), "a"]));
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^
+note: it is required here
+   --> std/globals.eer:546:16
+    |
+546 |     static <T, U extends Comparable<? super U>> Comparator<T> by(Function<? super T, ? extends U> key) {
+    |                ^
+  = help: to sort by several values, write `sort(people, p -> [p.age, p.name])`
+
+error: `List<String>` does not implement `Comparable<List<String>>`, which `U` requires
+ --> tests/errors/sort_keys.eer:8:18
+  |
+8 |     sort(people, p -> { return [p.name(), "a"]; });
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: it is required here
+   --> std/functions.eer:217:16
+    |
+217 |     static <T, U extends Comparable<? super U>> Comparator<T> comparing(Function<? super T, ? extends U> key) {
+    |                ^
+  = help: to sort by several values, write `sort(people, p -> [p.age, p.name])`
+
+error: `Object` does not implement `Comparable<Object>`, which `U` requires
+ --> tests/errors/sort_keys.eer:7:18
+  |
+7 |     sort(people, p -> []);
+  |                  ^^^^^^^
+note: it is required here
+   --> std/functions.eer:217:16
+    |
+217 |     static <T, U extends Comparable<? super U>> Comparator<T> comparing(Function<? super T, ? extends U> key) {
+    |                ^
+
+error: `Object` does not implement `Comparable<Object>`, which `T` requires
+ --> tests/errors/sort_keys.eer:6:24
+  |
+6 |     sort(people, p -> [p.any(), p.name()]);
+  |                        ^^^^^^^
+note: it is required here
+   --> std/globals.eer:514:13
+    |
+514 |     static <T extends Comparable<? super T>> int $compare(T a, T b) { return a.compareTo(b); }
+    |             ^
+
+error: `Object` does not implement `Comparable<Object>`, which `T` requires
+ --> tests/errors/sort_keys.eer:5:34
+  |
+5 |     sort(people, p -> [p.name(), p.any()]);
+  |                                  ^^^^^^^
+note: it is required here
+   --> std/globals.eer:514:13
+    |
+514 |     static <T extends Comparable<? super T>> int $compare(T a, T b) { return a.compareTo(b); }
+    |             ^
+
+10 errors

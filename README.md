@@ -193,7 +193,7 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | Grouping | `list.stream().collect(Collectors.groupingBy(p -> p.city()))` | `list.groupBy(p -> p.city)`; also `list.any(...)`, `list.all(...)`, `list.toIntArray()` |
 | The largest `int` | `Integer.MAX_VALUE` | `int.max`; also `int.min`, `double.infinity`, `double.nan` ([more](docs/numbers.md#limits-and-functions)) |
 | What a value is | `Character.isDigit(c)`, `Integer.toString(n, 2)` | `c.isDigit()`, `n.toString(2)` |
-| Sorting by several keys | `Comparator.comparing(Person::age).thenComparing(Person::name)` | `by(p -> p.age).then(p -> p.name)` |
+| Sorting by several keys | `Comparator.comparing(Person::age).thenComparing(Person::name)` | `sort(people, p -> [p.age, p.name])` ([more](docs/collections.md#sort-by-a-value)) |
 | Time, environment | `System.nanoTime()`, `System.getenv("HOME")` | `nanos()`, `millis()`, `env("HOME")` |
 | Everyday functions | `Math.max(a, b)`, `Arrays.stream(a).sum()`, `Collections.reverse(list)`, `Arrays.equals(a, b)` | `max(a, b)`, `sum(a)`, `reverse(list)`, `equal(a, b)` ([more](docs/collections.md)) |
 | Dates | `LocalDate.now()`, `a.isBefore(b)`, `LocalDate.parse(s, DateTimeFormatter.ofPattern("dd.MM.yyyy"))` | `today()`, `a < b`, `LocalDate.parse(s, "dd.MM.yyyy")` ([more](docs/dates.md)) |
