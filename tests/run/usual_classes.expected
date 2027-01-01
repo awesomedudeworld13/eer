@@ -1,0 +1,15 @@
+3 [1, 2, 0]
+3 [1, 2, 0]
+300 [1, 2, 0]
+3 [1, 2, 0]
+2 2 2 2
+1 2 0 3 true
+1 2 0 3 true
+1 2 0 3 true
+0 1 2 3 true
+1 2 0 3 true
+3 1 2 3 true 9 1 4 3 false 9 null
+1 2 3 3 true 1 4 9 3 false 9 null
+15 12 12 455
+cannot call `get` because `none` is null 1370
+Index 3 out of bounds for length 3

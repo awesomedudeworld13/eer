@@ -18,6 +18,10 @@ pub(crate) enum Dispatch {
     Slot(usize),
 }
 
+/// The classes that most variables of a more general type, such as `List`, hold in practice.
+const USUAL: [&str; 6] =
+    ["ArrayList", "HashMap", "HashSet", "HashMap.EntryWalk", "HashMap.KeyWalk", "HashMap.ValueWalk"];
+
 #[derive(Default)]
 pub(crate) struct Live {
     pub funcs: Vec<FuncId>,
@@ -27,6 +31,7 @@ pub(crate) struct Live {
     pub globals: Vec<GlobalId>,
     pub inits: BTreeSet<InitId>,
     pub dispatch: HashMap<FuncId, Dispatch>,
+    usual: HashMap<FuncId, Vec<(ClassId, FuncId)>>,
     /// The method table of each class.
     pub tables: HashMap<ClassId, Vec<Option<FuncId>>>,
     /// The number of each class that objects are tested for, unless a comparison is enough.
@@ -268,6 +273,12 @@ impl Live {
                 })
             };
             let slot = (0..).find(|&slot| is_free(&self.tables, slot)).unwrap();
+            let rank = |c: ClassId| {
+                let name = program.classes[c.0 as usize].name.split('<').next();
+                USUAL.iter().position(|u| Some(*u) == name)
+            };
+            let mut usual: Vec<_> = versions.iter().copied().filter(|(c, _)| rank(*c).is_some()).collect();
+            usual.sort_by_key(|(c, _)| rank(*c));
             for (c, v) in versions {
                 let table = self.tables.entry(c).or_default();
                 if table.len() <= slot {
@@ -276,7 +287,16 @@ impl Live {
                 table[slot] = Some(v);
             }
             self.dispatch.insert(f, Dispatch::Slot(slot));
+            self.usual.insert(f, usual);
         }
+    }
+
+    /// The class that the object of a virtual call most likely has, and its version of the method.
+    /// Asking for it first is faster than the method table, and its version can be inlined.
+    /// `ty` is the type of the variable: a `Set` is no `ArrayList`, though both are collections.
+    pub fn usual(&self, program: &Program, f: FuncId, ty: Ty) -> Option<(ClassId, FuncId)> {
+        let wanted = program.types.class_of(ty)?;
+        self.usual.get(&f)?.iter().copied().find(|(c, _)| belongs_to(program, *c, wanted))
     }
 
     /// The classes whose objects belong to `c`. Without type arguments, a generic class

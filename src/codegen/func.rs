@@ -65,6 +65,8 @@ pub(crate) struct FnGen<'g, 'a> {
     is_maker: bool,
     /// Where to put the object that comes next.
     place: Option<String>,
+    /// The type of the object that the next call is for, if it is known.
+    receiver: Option<Ty>,
 }
 
 impl<'g, 'a> FnGen<'g, 'a> {
@@ -101,6 +103,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             steps: Steps::default(),
             is_maker: false,
             place: None,
+            receiver: None,
         }
     }
 
@@ -1252,12 +1255,14 @@ impl<'g, 'a> FnGen<'g, 'a> {
         }
         let vals: Vec<String> = vals.into_iter().map(|v| v.c).collect();
         self.place = place;
+        self.receiver = args.first().map(|a| a.ty);
         self.call_text(callee, &vals, ret)
     }
 
     /// The C code of a call whose object is not `null`.
     fn call_text(&mut self, callee: &Callee, args: &[String], ret: Ty) -> String {
         let mut list = args.join(", ");
+        let receiver = self.receiver.take();
         let f = match callee {
             Callee::Func(f) => *f,
             Callee::Virtual(f) => match self.g.live.dispatch.get(f) {
@@ -1270,11 +1275,26 @@ impl<'g, 'a> FnGen<'g, 'a> {
                     *version
                 }
                 Some(Dispatch::Slot(slot)) => {
-                    let func = &self.g.program.funcs[f.0 as usize];
+                    let (slot, program) = (*slot, self.g.program);
+                    let func = &program.funcs[f.0 as usize];
                     let params: Vec<String> = func.params.iter().map(|p| self.g.cty(*p)).collect();
                     let (ret, params) = (self.g.cty(ret), params.join(", "));
-                    let method = format!("EER_TYPE({})->methods[{slot}]", args[0]);
-                    return format!("(({ret} (*)({params})) {method})({list})");
+                    let usual = receiver.and_then(|ty| self.g.live.usual(program, *f, ty));
+                    let mut args = args.to_vec();
+                    if usual.is_some() {
+                        // They are written twice, so nested calls must not grow with each level.
+                        for (arg, ty) in args.iter_mut().zip(&func.params) {
+                            if !is_atom(arg) {
+                                *arg = self.store(arg, *ty).c;
+                            }
+                        }
+                    }
+                    let (this, list) = (&args[0], args.join(", "));
+                    let any = format!("(({ret} (*)({params})) EER_TYPE({this})->methods[{slot}])({list})");
+                    let Some((class, version)) = usual else { return any };
+                    let class = self.g.descriptor(self.g.class(class).ty);
+                    let version = self.g.func_name(version);
+                    return format!("(EER_LIKELY(EER_TYPE({this}) == &{class}) ? {version}({list}) : {any})");
                 }
                 Some(Dispatch::Never) | None => {
                     self.emit("__builtin_unreachable();");

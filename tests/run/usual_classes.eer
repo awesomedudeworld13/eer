@@ -1,0 +1,48 @@
+// Calls through `List`, `Map`, `Set` and iterators try the most common class first. Objects of all
+// other classes, and of classes that extend the common one, still need their own version.
+class Loud extends ArrayList<int> {
+    int get(int i) { return super.get(i) * 100; }
+    int size() { return super.size() - 1; }
+}
+class Counted extends HashMap<String, int> {
+    int asked = 0;
+    int getOrDefault(String key, int other) { asked++; return super.getOrDefault(key, other) + asked; }
+}
+
+int calls = 0;
+int step(int by) { calls = calls * 3 + by; return by; }
+
+int total(List<int> list) {
+    int sum = 0;
+    for (int i < list.size()) sum += list.get(i);
+    return sum;
+}
+int nested(List<int> a, List<int> b) { return a.get(b.get(a.get(b.get(a.get(0))))); }
+String keys(Collection<int> all) {
+    String out = "";
+    Iterator<int> it = all.iterator();
+    while (it.hasNext()) out += it.next() + " ";
+    return out + all.size() + " " + all.contains(2);
+}
+int ask(Map<String, int> map) { return map.getOrDefault("a", step(1)) + map.getOrDefault("b", step(2)); }
+
+void main() {
+    List<int> array = [1, 2, 0], linked = new LinkedList<int>(array), loud = new Loud(), fixed = List.of(1, 2, 0);
+    loud.addAll(array);
+    for (List<int> list : [array, linked, loud, fixed]) print(total(list), list);
+    print(nested(array, linked), nested(linked, array), nested(array, array), nested(linked, linked));
+    print(keys(array));
+    print(keys(linked));
+    print(keys(new HashSet<int>(array)));
+    print(keys(new TreeSet<int>(array)));
+    print(keys(new ArrayDeque<int>(array)));
+    Map<int, int> squares = new HashMap<int, int>(), sorted = new TreeMap<int, int>();
+    for (int i : [3, 1, 2]) { squares.put(i, i * i); sorted.put(i, i * i); }
+    for (Map<int, int> map : [squares, sorted]) print(keys(map.keySet()), keys(map.values()), map.get(3), map.get(4));
+    Map<String, int> counted = new Counted();
+    counted.put("a", 10);
+    print(ask(counted), ask(new HashMap<String, int>(counted)), ask(new TreeMap<String, int>(counted)), calls);
+    List<int> none = null;
+    try { print(none.get(step(5))); } catch (NullException e) { print(e.getMessage(), calls); }
+    try { print(array.get(3)); } catch (IndexException e) { print(e.getMessage()); }
+}
