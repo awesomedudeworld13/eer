@@ -1,0 +1,72 @@
+// USACO, Second Contest 2026, Platinum 3: Dynamic Instability
+//
+// From a node below the root, the walk leaves its subtree for a random ancestor, each with the
+// same chance. So the time from one node to another follows from sums along the way to the root.
+final long MOD = 1000000007;
+
+long power(long x, long n) {
+    long result = 1;
+    for (; n > 0; n /= 2) {
+        if (n % 2 == 1) result = result * x % MOD;
+        x = x * x % MOD;
+    }
+    return result;
+}
+
+void main() {
+    int n = input(), queries = input();
+    var parent = new int[n](-1), depth = new int[n], children = new int[n];
+    for (1 <= int v < n) {
+        parent[v] = input() - 1;
+        depth[v] = depth[parent[v]] + 1;
+        children[parent[v]]++;
+    }
+    var inverse = new long[n + 2](1);
+    for (2 <= int i <= n + 1) inverse[i] = (MOD - MOD / i) * inverse[(int) (MOD % i)] % MOD;
+
+    // How long it takes to leave the subtree of each node, starting there.
+    var leave = new long[n], below = new long[n];
+    for (n > int v > 0) {
+        leave[v] = 1;
+        if (children[v] > 0) leave[v] = (1 + below[v] * inverse[children[v]]) % MOD * (depth[v] + 1) % MOD * inverse[depth[v]] % MOD;
+        below[parent[v]] = (below[parent[v]] + leave[v]) % MOD;
+    }
+
+    // `far[v]`: the time from the root to v, and from an ancestor a to v it is far[v] - far[a].
+    // `all[v]` is the sum for v and its ancestors.
+    var far = new long[n], all = new long[n], sum = new long[n];
+    for (1 <= int v < n) {
+        int p = parent[v];
+        far[v] = (children[p] * (far[p] + 1) + below[p] - leave[v] + MOD) % MOD;
+        long back = (children[p] - 1) * inverse[depth[v]] % MOD;
+        far[v] = (far[v] + (MOD - back) * all[p]) % MOD;
+        all[v] = (all[p] + far[v]) % MOD;
+        sum[v] = (sum[p] + leave[v] * inverse[depth[v] + 1]) % MOD;
+    }
+
+    // jump[v] skips many ancestors at once.
+    var jump = new int[n];
+    for (1 <= int v < n) {
+        int p = parent[v], q = jump[p];
+        jump[v] = depth[p] - depth[q] == depth[q] - depth[jump[q]] ? jump[q] : p;
+    }
+
+    repeat (queries) {
+        int x = input() - 1, y = input() - 1;
+        int a = x, b = y;
+        while (depth[a] > depth[b]) a = depth[jump[a]] >= depth[b] ? jump[a] : parent[a];
+        while (depth[b] > depth[a]) b = depth[jump[b]] >= depth[a] ? jump[b] : parent[b];
+        while (a != b) {
+            boolean isFar = jump[a] != jump[b];
+            a = isFar ? jump[a] : parent[a];
+            b = isFar ? jump[b] : parent[b];
+        }
+        long answer = far[y] - far[x];
+        if (a != x) {
+            // First out of the subtree below a, then from a random place between a and the root.
+            long out = (depth[x] + 1) * sum[x] % MOD - depth[x] * sum[parent[x]] % MOD - sum[a];
+            answer = far[y] + out - all[a] * inverse[depth[a] + 1] % MOD;
+        }
+        print((answer % MOD + MOD) % MOD);
+    }
+}

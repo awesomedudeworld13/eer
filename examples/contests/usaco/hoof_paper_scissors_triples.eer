@@ -1,0 +1,52 @@
+// USACO, First Contest 2026, Platinum 1: Hoof, Paper, Scissors Triples
+//
+// A strategy is a direction in the plane, and A beats B if B is less than half a turn to the
+// left. A triple counts unless one half of the plane holds all three.
+
+record Way(long x, long y) {
+    boolean isUpper() { return y > 0 || y == 0 && x > 0; }
+    long turn(Way o) { return x * o.y - y * o.x; }
+}
+
+long pairs(long n) -> n * (n - 1) / 2;
+long triples(long n) -> n * (n - 1) / 2 * (n - 2) / 3;
+
+void main() {
+    repeat (input()) {
+        int n = input();
+        List<Way> ways = [];
+        repeat (n) {
+            long h = input(), p = input(), s = input();
+            if (any(h, p) != s) ways.add([h - s, p - s]);
+        }
+        ways.sort((a, b) -> a.isUpper() != b.isUpper() ? (a.isUpper() ? -1 : 1) : -a.turn(b));
+        n = ways.size();
+        if (n < 3) {
+            print(0);
+            continue;
+        }
+
+        // Groups with the same direction: where each one starts.
+        List<int> starts = [];
+        for (int i < n) if (i == 0 || ways[i].turn(ways[i - 1]) != 0 || ways[i].isUpper() != ways[i - 1].isUpper()) starts.add(i);
+        int k = starts.size();
+        for (int i <= k) starts.add((i < k ? starts[i] : starts[0] + n) + n);
+
+        long answer = triples(n);
+        int end = 0;
+        for (int i < k) {
+            long same = starts[i + 1] - starts[i];
+            end .= max(i + 1);
+            while (end < i + k && ways[starts[i]].turn(ways[starts[end] % n]) > 0) end++;
+            long left = starts[end] - starts[i + 1];
+            answer -= triples(same + left) - triples(left);
+            // The other direction of the same line, once for both.
+            boolean isOpposite = end < i + k && end > i && ways[starts[i]].turn(ways[starts[end] % n]) == 0;
+            if (isOpposite && ways[starts[i]].isUpper()) {
+                long other = starts[end + 1] - starts[end];
+                answer -= same * other * (n - same - other) + pairs(same) * other + same * pairs(other);
+            }
+        }
+        print(answer);
+    }
+}

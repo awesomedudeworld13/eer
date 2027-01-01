@@ -1,0 +1,114 @@
+// USACO, Second Contest 2026, Platinum 2: Cow Circle
+//
+// Instead of bouncing, let the cows walk through each other. The places stay the same, and so
+// does the order of the real cows. So it is enough to know how many places are in front of the
+// one where a given walker ends: cow 1 is there if that number is 0, counted modulo n.
+// With `length` = 2k mod m and w walkers going clockwise, g of them less than `length` in front
+// of a place, this number is (2k / m) * w + g - (walkers that started before the place + k).
+final long MOD = 1000000007;
+
+long power(long x, long n) {
+    long result = 1;
+    for (; n > 0; n /= 2) {
+        if (n % 2 == 1) result = result * x % MOD;
+        x = x * x % MOD;
+    }
+    return result;
+}
+
+/// The chances for 0, 1, 2, ... of a group of cows to go clockwise.
+struct Group {
+    long[] chance;
+    int size = 0;
+
+    Group(int n) {
+        chance = new long[n + 2];
+        chance[0] = 1;
+    }
+
+    void add(long p) {
+        size++;
+        long not = MOD + 1 - p;
+        for (size >= int i > 0) chance[i] = (chance[i] * not + chance[i - 1] * p) % MOD;
+        chance[0] = chance[0] * not % MOD;
+    }
+
+    void remove(long p, long inverse) {
+        if (p == 1) {
+            for (int i < size) chance[i] = chance[i + 1];
+        } else {
+            long before = 0;
+            for (int i < size) before = chance[i] = (chance[i] + (MOD - p) * before) % MOD * inverse % MOD;
+        }
+        chance[size--] = 0;
+    }
+}
+
+void main() {
+    repeat (input()) {
+        int n = input(), m = input();
+        long k = input();
+        long[] p = input(n), at = input(n);
+        long[] inverse = p.map(x -> power(MOD + 1 - x, MOD - 2));
+        long length = 2 * (k % m) % m;
+        int turns = (int) ((2 * (k / m) + 2 * (k % m) / m) % n);
+        var result = new long[m];
+
+        for (boolean isClockwise : [false, true]) {
+            // The cows less than `length` away, on the side from which cow i comes, and the others.
+            Group near = new Group(n), others = new Group(n);
+            for (1 <= int i < n) others.add(p[i]);
+            int end = isClockwise ? 1 : 0;
+            (int, int) -> long away = (a, b) -> ((at[b % n] - at[a % n]) % m + m) % m;
+            for (int i < n) {
+                if (isClockwise) {
+                    // near: i + 1 to end - 1
+                    end .= max(i + 1);
+                    while (end < i + n && away(i, end) < length) {
+                        others.remove(p[end % n], inverse[end % n]);
+                        near.add(p[end++ % n]);
+                    }
+                } else {
+                    // near: end to i - 1, where the first ones may be below 0
+                    if (i == 0) {
+                        end = n;
+                        while (end > 1 && away(end - 1, 0) < length) {
+                            end--;
+                            others.remove(p[end], inverse[end]);
+                            near.add(p[end]);
+                        }
+                    }
+                    while (end < i + n && away(end, i) >= length) {
+                        near.remove(p[end % n], inverse[end % n]);
+                        others.add(p[end++ % n]);
+                    }
+                }
+                int before = isClockwise ? at.lowerBound((at[i] + length) % m) : i;
+                int first = isClockwise ? turns + (length > 0 ? 1 : 0) : 0;
+                int need = (before - first % n + n) % n;
+                long sum = 0;
+                for (int w < n) {
+                    if (need <= min(w, near.size) && w - need <= others.size) sum += near.chance[need] * others.chance[w - need] % MOD;
+                    need -= turns;
+                    if (need < 0) need += n;
+                }
+                long own = isClockwise ? p[i] : MOD + 1 - p[i];
+                int place = (int) (((at[i] + (isClockwise ? k : -k)) % m + m) % m);
+                result[place] = (result[place] + sum % MOD * own) % MOD;
+
+                // On to the next cow.
+                if (i == n - 1) break;
+                if (isClockwise) {
+                    if (near.size > 0) near.remove(p[i + 1], inverse[i + 1]);
+                    else others.remove(p[i + 1], inverse[i + 1]);
+                    others.add(p[i]);
+                } else {
+                    if (end == i + 1) near.remove(p[end], inverse[end++]);
+                    else others.remove(p[i + 1], inverse[i + 1]);
+                    near.add(p[i]);
+                }
+            }
+        }
+        print(result.join(" "));
+    }
+}

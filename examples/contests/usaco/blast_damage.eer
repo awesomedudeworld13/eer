@@ -1,0 +1,72 @@
+// USACO, Third Contest 2026, Platinum 2: Blast Damage
+//
+// From left to right, each enemy gets what it still needs from the attack that reaches furthest
+// to the right. An enemy can be attacked at most as often as it has points. One run for each is
+// enough, if the order is right: what an enemy gets before the end of its run must not kill it.
+
+/// How often to attack each enemy.
+long[] attacks(long[] hp) {
+    int n = hp.length;
+    var times = new long[n];
+    for (int i < n) {
+        long need = hp[i];
+        for (max(0, i - 1) <= int j <= min(i + 1, n - 1)) need -= times[j];
+        for (min(i + 1, n - 1) >= int j >= max(0, i - 1)) {
+            if (need <= 0) break;
+            long more = min(need, hp[j] - times[j]);
+            times[j] += more;
+            need -= more;
+        }
+    }
+    return times;
+}
+
+/// For each enemy, whether its run is before the one of the next enemy.
+boolean[] order(long[] hp, long[] times) {
+    int n = hp.length;
+    // from[i][b]: what comes before, if b = 1 says that i is before i + 1, or -1
+    var from = new int[n][2](-1);
+    for (int i < n) {
+        for (int before < 2) {
+            if (i == 0 && before == 1 || i > 0 && from[i - 1][before] < 0) continue;
+            for (int b < 2) {
+                long hits = times[i] + (before == 1 ? times[i - 1] : 0) + (b == 0 && i + 1 < n ? times[i + 1] : 0);
+                if (times[i] == 0 || hits <= hp[i]) from[i][b] = before;
+            }
+        }
+    }
+    var result = new boolean[n];
+    int b = 1;
+    for (n > int i >= 0) {
+        result[i] = b == 1;
+        b = from[i][b];
+    }
+    return result;
+}
+
+void main() {
+    int tests = input(), type = input();
+    repeat (tests) {
+        int n = input();
+        long[] hp = input(n);
+        long[] times = attacks(hp);
+        print(times.sum());
+        if (type == 0) continue;
+        boolean isTurned = n % 2 == 0 && times.min() > 0;
+        if (isTurned) {
+            hp.reverse();
+            times = attacks(hp);
+        }
+        boolean[] isFirst = order(hp, times);
+        print(times.count(t -> t > 0));
+        List<int> waiting = [];
+        for (int i < n) {
+            waiting.add(i);
+            if (!isFirst[i]) continue;
+            while (!waiting.isEmpty()) {
+                int j = waiting.removeLast();
+                if (times[j] > 0) print(isTurned ? n - j : j + 1, times[j]);
+            }
+        }
+    }
+}

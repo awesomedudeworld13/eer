@@ -1,0 +1,53 @@
+// USACO, US Open 2026, Platinum 3: Perfect Binary Trees
+//
+// down[v][h]: how often the part below v can be split so that v is the top of a perfect tree with
+// height h. up[v][h]: the same, but one of the two halves below v is still missing, and comes from
+// the parent of v in the input. Then v may have its own place in a larger tree further down.
+final long MOD = 1000000007;
+final int HEIGHTS = 18;
+
+void main() {
+    repeat (input()) {
+        int n = input();
+        var near = new ArrayList<int>[n]();
+        repeat (n - 1) {
+            int a = input() - 1, b = input() - 1;
+            near[a].add(b);
+            near[b].add(a);
+        }
+        var parent = new int[n](-1);
+        List<int> order = [0];
+        for (int i < n) {
+            int v = order[i];
+            for (int w : near[v]) {
+                if (w == parent[v]) continue;
+                parent[w] = v;
+                order.add(w);
+            }
+        }
+
+        var down = new long[n][HEIGHTS + 1], up = new long[n][HEIGHTS + 1];
+        var whole = new long[n];                   // v and all below it, without its parent
+        for (n > int i >= 0) {
+            int v = order[i];
+            for (int h < HEIGHTS) {
+                // ways[a][b]: `a` halves of the tree below v are chosen, and b = 1 if what is above it is.
+                long none = 1, one = 0, two = 0, top = 0, topOne = 0, topTwo = 0;
+                for (int c : near[v]) {
+                    if (c == parent[v]) continue;
+                    long cut = whole[c], half = h > 0 ? down[c][h - 1] : 0, above = up[c][h + 1];
+                    topTwo = (topTwo * cut + topOne * half + two * above) % MOD;
+                    topOne = (topOne * cut + top * half + one * above) % MOD;
+                    top = (top * cut + none * above) % MOD;
+                    two = (two * cut + one * half) % MOD;
+                    one = (one * cut + none * half) % MOD;
+                    none = none * cut % MOD;
+                }
+                down[v][h] = h == 0 ? none : two;
+                up[v][h] = h == 0 ? 0 : (one + topOne) % MOD;
+                whole[v] = (whole[v] + down[v][h] + (h == 0 ? top : topTwo)) % MOD;
+            }
+        }
+        print(whole[0]);
+    }
+}

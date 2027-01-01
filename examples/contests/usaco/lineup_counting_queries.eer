@@ -1,0 +1,31 @@
+// USACO, First Contest 2026, Platinum 2: Lineup Counting Queries
+//
+// A cow that stands at position p after t minutes is known by v = t + p until it gets to the
+// front. Going back to when it was there last, v = 3k becomes 2k - 1 and v = 3k + 1 becomes 2k.
+// For v = 3k + 2, it is cow k + 1, which never was there. So a range stays a range.
+
+long common(long a, long b, long c, long d) -> max(0, min(b, d) - max(a, c) + 1);
+
+/// Which of the cows in the places with `from <= v <= to` are between `first` and `last`.
+long count(long from, long to, long first, long last) {
+    long sum = 0;
+    while (from <= to) {
+        if (from == 0) {
+            if (first == 0) sum++;
+            from = 1;
+            continue;
+        }
+        sum += common(from / 3 + 1, (to + 1) / 3, first, last);
+        from -= from / 3 + 1;
+        to -= (to + 1) / 3 + 1;
+    }
+    return sum;
+}
+
+void main() {
+    repeat (input()) {
+        long first = input(), last = input(), from = input(), to = input(), t = input();
+        // Behind the middle, each cow is still where it came in.
+        print(common(max(from, t / 2 + 1), to, first, last) + count(t + from, t + min(to, t / 2), first, last));
+    }
+}

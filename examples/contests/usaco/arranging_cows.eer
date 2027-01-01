@@ -1,0 +1,173 @@
+// USACO, US Open 2026, Platinum 1: Arranging Cows
+//
+// Look at the places where the character changes. An operation takes one with the same distance to
+// the places on both sides, and removes those two. At an end of the string, only one is removed.
+// So each place p that stays for a while clears a range of places, and the sum of that range with
+// changing signs is p. For a range from i, and p, there is only one end.
+final long MOD = 1000000007;
+final int MOST = 2000;
+
+/// The ways to clear something, divided by (number of operations)!, and how often an end is used.
+struct Ways {
+    int ends = 1_000_000;
+    long count = 0;
+
+    void add(Ways other) {
+        if (other.count == 0 || other.ends > ends) return;
+        if (other.ends < ends) count = 0;
+        ends = other.ends;
+        count = (count + other.count) % MOD;
+    }
+}
+
+Ways both(Ways a, long b, long c, int ends) {
+    Ways w = new Ways();
+    w.ends = a.ends + ends;
+    w.count = a.count * b % MOD * c % MOD;
+    return w;
+}
+
+long[] inverse = new long[MOST](1), factorial = new long[MOST](1);
+
+/// The side of the string where the range starts that is cleared with the help of that end.
+/// `whole[i][j]` are the ways for a range in the middle, `end[i][p]` where it ends.
+Ways[] fromEnd(int n, long[] at, long[][] whole, int[][] end, HashMap<long, int> place, int[] owner) {
+    var result = new Ways[n + 1]();
+    for (1 <= int m <= n) {
+        long sum = 0;
+        for (1 <= int i <= m) sum = at[i] - sum;
+        int c = owner[m] = place[sum] ?? 0;
+        if (c == 0) continue;
+        Ways all = new Ways();
+        int k = end[1][c];
+        if (k > 0 && k < m && whole[k + 1][m] > 0) {
+            Ways one = new Ways();
+            one.ends = 0;
+            one.count = whole[1][k];
+            all.add(both(one, whole[k + 1][m], 1, 1));
+        }
+        for (1 <= int x < m) {
+            if (result[x].count == 0) continue;
+            if (owner[x] == c) all.add(both(result[x], whole[x + 1][m], 1, 1));
+            int r = end[x + 1][c];
+            if (r > 0 && r < m) all.add(both(result[x], whole[x + 1][r], whole[r + 1][m], 0));
+        }
+        if (all.count > 0) all.count = all.count * inverse[(all.ends + m - 1) / 2] % MOD;
+        result[m] = all;
+    }
+    return result;
+}
+
+void main() {
+    for (2 <= int i < MOST) {
+        inverse[i] = (MOD - MOD / i) * inverse[(int) (MOD % i)] % MOD;
+        factorial[i] = factorial[i - 1] * i % MOD;
+    }
+    repeat (input()) {
+        int runs = input(), firstSign = input();
+        int n = runs - 1;
+        var at = new long[n + 2];
+        for (1 <= int i <= runs) at[i] = at[i - 1] + (long) input();
+        long length = at[runs];
+
+        // The same from the left and, mirrored, from the right.
+        var whole = new long[2][n + 2][n + 2];
+        var end = new int[2][n + 2][n + 2];
+        HashMap<long, int> place = [], mirroredPlace = [];
+        var mirrored = new long[n + 2];
+        for (1 <= int i <= n) {
+            place[at[i]] = i;
+            mirrored[i] = length - at[n + 1 - i];
+            mirroredPlace[mirrored[i]] = i;
+        }
+        for (int size = 1; size <= n; size += 2) {
+            for (1 <= int i <= n + 1 - size) {
+                int j = i + size - 1;
+                long count = size == 1 ? 1 : 0, sum = 0;
+                for (i <= int k <= j) sum = at[k] - sum;
+                int c = place[sum] ?? 0;
+                if (c == 0) continue;
+                for (i <= int x < j) {
+                    if (whole[0][i][x] == 0) continue;
+                    int r = end[0][x + 1][c];
+                    if (r > 0 && r < j) count = (count + whole[0][i][x] * whole[0][x + 1][r] % MOD * whole[0][r + 1][j]) % MOD;
+                }
+                if (count == 0) continue;
+                count = count * inverse[size / 2] % MOD;
+                whole[0][i][j] = whole[1][n + 1 - j][n + 1 - i] = count;
+                end[0][i][c] = j;
+                end[1][n + 1 - j][n + 1 - c] = n + 1 - i;
+            }
+        }
+        var leftOwner = new int[n + 1], rightOwner = new int[n + 1];
+        Ways[] left = fromEnd(n, at, whole[0], end[0], place, leftOwner);
+        Ways[] right = fromEnd(n, mirrored, whole[1], end[1], mirroredPlace, rightOwner);
+        rightOwner = rightOwner.map(c -> c == 0 ? 0 : n + 1 - c);
+        (int) -> Ways middle = i -> {              // the places from i to the right end, without that end
+            Ways w = new Ways();
+            w.ends = 0;
+            w.count = whole[0][i][n];
+            return w;
+        };
+
+        // All places but one are cleared. The left end was used an even or odd number of times.
+        var all = new Ways[2]();
+        var owner = new int[2];
+        (int, int, Ways) -> void finish = (times, c, w) -> {
+            if (w.count == 0) return;
+            w.count = w.count * inverse[(w.ends + n - 1) / 2] % MOD;
+            owner[times % 2] = c;
+            all[times % 2].add(w);
+        };
+        // With both ends. `right[n + 1 - r]` is for the places from r on.
+        for (1 <= int a < n) {
+            if (left[a].count == 0) continue;
+            for (1 <= int c <= n) {
+                int r = end[0][a + 1][c];
+                if (r == 0 || r == n || right[n - r].count == 0) continue;
+                if (at[leftOwner[a]] + at[rightOwner[n - r]] != 2 * at[c]) continue;
+                finish(left[a].ends, c, both(left[a], whole[0][a + 1][r], right[n - r].count, right[n - r].ends));
+            }
+        }
+        for (1 <= int k < n) {
+            Ways behind = right[n - k], before = left[k];
+            if (behind.count > 0) {
+                long b = at[rightOwner[n - k]];
+                for (1 <= int c <= k) if (end[0][1][c] == k && b == 2 * at[c]) finish(1, c, both(behind, whole[0][1][k], 1, 1));
+                if (before.count > 0 && b == 2 * at[leftOwner[k]]) finish(before.ends + 1, leftOwner[k], both(behind, before.count, 1, before.ends + 1));
+            }
+            if (before.count > 0) {
+                long a = at[leftOwner[k]];
+                for (k < int c <= n) if (end[0][k + 1][c] == n && a == 2 * at[c] - length) finish(before.ends, c, both(before, whole[0][k + 1][n], 1, 1));
+                if (behind.count > 0 && a == 2 * at[rightOwner[n - k]] - length) finish(before.ends, rightOwner[n - k], both(before, behind.count, 1, behind.ends + 1));
+            }
+        }
+        // With one end or none, which is complete already.
+        for (1 <= int c <= n) {
+            if (end[0][1][c] != n) continue;
+            owner[0] = c;
+            all[0].add(middle(1));
+        }
+        if (left[n].count > 0) {
+            owner[left[n].ends % 2] = leftOwner[n];
+            all[left[n].ends % 2].add(left[n]);
+        }
+        if (right[n].count > 0) {
+            owner[0] = rightOwner[n];
+            all[0].add(right[n]);
+        }
+        // A last operation for the whole string only turns it around.
+        int times = 1 - firstSign;
+        Ways answer = all[times], turned = all[1 - times];
+        if (turned.count > 0 && 2 * at[owner[1 - times]] == length) {
+            turned.ends += 2;
+            turned.count = turned.count * inverse[(turned.ends + n - 1) / 2] % MOD;
+            answer.add(turned);
+        }
+        if (answer.count == 0) print(-1, 0);
+        else {
+            int operations = (answer.ends + n - 1) / 2;
+            print(operations, answer.count * factorial[operations] % MOD);
+        }
+    }
+}

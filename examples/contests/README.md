@@ -8,7 +8,7 @@ eer examples/contests/usaco/ski_slope.eer < examples/contests/usaco/ski_slope.in
 
 ## Results
 
-The USACO and ICPC programs ran on all official test data. Where a problem has several right answers, the ICPC judges' own checkers decided; for Sequence Construction and Forklift Certified, we wrote the checkers. The time is that of the slowest test, on one processor, with a normal `eer build`. Our own small inputs are also part of `cargo test`, except for the two problems that talk to a judge.
+The USACO and ICPC programs ran on all official test data. Where a problem has several right answers, the ICPC judges' own checkers decided; for four problems of USACO, we wrote the checkers. The time is that of the slowest test, on one processor, with a normal `eer build`. Our own small inputs are also part of `cargo test`, except for the two problems that talk to a judge.
 
 ### USACO, US Open 2025: 10 of 10 solved
 
@@ -43,6 +43,25 @@ The hardest division, all four contests. The limits are those for C++; Java gets
 | US Open 1: [forklift_certified](usaco/forklift_certified.eer) | 16 | 0.43 s | 2 s |
 | US Open 2: [lazy_sort](usaco/lazy_sort.eer) | 15 | 0.23 s | 2 s |
 | US Open 3: [package_pickup](usaco/package_pickup.eer) | 20 | 0.30 s | 4 s |
+
+### USACO Platinum, season 2025-26: 12 of 12 solved
+
+Again all four contests of the hardest division, solved without looking at the published solutions. Blast Damage and Min Max Subarrays II accept every right answer, so we wrote checkers for them.
+
+| Problem | Tests | Time | Limit |
+|---|---|---|---|
+| First 1: [hoof_paper_scissors_triples](usaco/hoof_paper_scissors_triples.eer) | 21 | 0.10 s | 2 s |
+| First 2: [lineup_counting_queries](usaco/lineup_counting_queries.eer) | 21 | 0.05 s | 2 s |
+| First 3: [pluses_and_minuses](usaco/pluses_and_minuses.eer) | 22 | 0.04 s | 2 s |
+| Second 1: [circle_of_cows](usaco/circle_of_cows.eer) | 22 | 0.25 s | 2 s |
+| Second 2: [cow_circle](usaco/cow_circle.eer) | 15 | 0.73 s | 6 s |
+| Second 3: [dynamic_instability](usaco/dynamic_instability.eer) | 23 | 0.09 s | 2 s |
+| Third 1: [all_pairs_shortest_paths](usaco/all_pairs_shortest_paths.eer) | 21 | 0.18 s | 2 s |
+| Third 2: [blast_damage](usaco/blast_damage.eer) | 13 | 0.13 s | 2 s |
+| Third 3: [min_max_subarrays_2](usaco/min_max_subarrays_2.eer) | 14 | 0.11 s | 2 s |
+| US Open 1: [arranging_cows](usaco/arranging_cows.eer) | 16 | 0.23 s | 2 s |
+| US Open 2: [haybale_stacks](usaco/haybale_stacks.eer) | 21 | 0.28 s | 2.5 s |
+| US Open 3: [perfect_binary_trees](usaco/perfect_binary_trees.eer) | 21 | 0.22 s | 2 s |
 
 ### ICPC: NWERC 2026, 12 of 12 solved
 

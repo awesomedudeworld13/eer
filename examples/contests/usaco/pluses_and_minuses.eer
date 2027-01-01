@@ -1,0 +1,55 @@
+// USACO, First Contest 2026, Platinum 3: Pluses and Minuses
+//
+// Turn around every other sign, like on a chess board. Then each row and column may change its
+// sign once, and only between two cells that were `+`. So the changes form stairs from one edge
+// of the grid to another: all cells with row + column <= d have one sign, and d says which.
+// There can be two such stairs in opposite corners, if no row or column has a change in both.
+
+record Known(char sign, int row, int column) {}
+
+/// The grids with stairs in one of the two directions. `signs[i]` is for row + column = i.
+long stairs(int rows, int columns, boolean[][] known) {
+    int size = rows + columns, apart = max(rows, columns) - 1;
+    int[] first = [size + 1, size + 1], last = [0, 0];
+    for (int s < 2) {
+        for (2 <= int i <= size) {
+            if (!known[s][i]) continue;
+            first[s] .= min(i);
+            last[s] = i;
+        }
+    }
+    long count = 0;
+    int[] before = [0, 0];                         // the last known cell of each sign so far
+    for (2 <= int d < size) {
+        for (int s < 2) if (known[s][d]) before[s] = d;
+        int s = d % 2;
+        if (last[s] <= d && first[1 - s] > d) count++;
+        // The other stairs are at e < d, where d - e is odd. The sign of both corners is 1 - s.
+        if (last[s] > d) continue;
+        int from = max(2, before[1 - s]), to = min(d - apart, first[s] - 1);
+        if (from % 2 == s) from++;
+        if (from <= to) count += (to - from) / 2 + 1;
+    }
+    return count;
+}
+
+void main() {
+    repeat (input()) {
+        int rows = input(), columns = input(), n = input();
+        var known = new boolean[2][rows + columns + 1], mirrored = new boolean[2][rows + columns + 1];
+        boolean hasMinus = false;
+        repeat (n) {
+            Known c = input();
+            int minus = c.sign == '-' ? 1 : 0, i = c.row + c.column, j = c.row + columns + 1 - c.column;
+            known[(minus + i) % 2][i] = true;
+            mirrored[(minus + j) % 2][j] = true;
+            if (minus == 1) hasMinus = true;
+        }
+        long count = stairs(rows, columns, known);
+        for (auto signs : known) if (!signs.any(x -> x)) count++;       // no stairs at all
+        if (min(rows, columns) > 1) count += stairs(rows, columns, mirrored);
+        // ++ above ++ has stairs in both directions.
+        if (all(rows, columns) == 2 && !hasMinus) count--;
+        print(count);
+    }
+}

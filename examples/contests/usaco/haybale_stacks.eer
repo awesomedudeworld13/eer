@@ -1,0 +1,78 @@
+// USACO, US Open 2026, Platinum 2: Haybale Stacks
+//
+// Between two values of p, the same cows can work. Close above such a value, each size is worked
+// out from the 100 below it. Further up, the cost is that of one of 100 sizes there plus that of
+// taking away the difference, and if that is large, most of it goes to the cow with the best price.
+final int LONGEST = 100, NEAR = 2 * LONGEST, FAR = LONGEST * LONGEST + NEAR;
+final long NONE = 2_000_000_000_000_000_000;
+
+record Cow(int p, int s, long cost) {}
+
+void main() {
+    repeat (input()) {
+        int n = input();
+        int[] size = input(n);
+        int m = input();
+        Cow[] cows = input(m);
+        cows.sort(c -> c.p);
+        var order = range(n).sorted(i -> size[i]);
+        var answer = new long[n];
+
+        // remove[d]: the least cost to take away exactly d, with cows that are never held up.
+        var remove = new long[FAR + LONGEST + 1](NONE);
+        remove[0] = 0;
+        var price = new long[LONGEST + 1](NONE);
+        List<Cow> held = [];                       // their p is so close that they may take less
+        Cow? best = null;
+        long[] last = new long[LONGEST];           // for the sizes from - 100 to from - 1
+        int next = 0;
+        for (int i = 0; i < m;) {
+            int from = cows[i].p;
+            for (; i < m && cows[i].p == from; i++) {
+                Cow c = cows[i];
+                held.add(c);
+                if (best == null || c.cost * best.s < best.cost * c.s) best = c;
+                for (c.s <= int d < remove.length) remove[d] .= min(remove[d - c.s] + c.cost);
+            }
+            int to = i < m ? cows[i].p : 1_000_000_001;
+
+            // cost[k] is for the size from - 100 + k.
+            var cost = new long[LONGEST + NEAR](NONE);
+            for (int k < LONGEST) cost[k] = last[k];
+            for (from <= int x < min(to, from + NEAR)) {
+                int k = x - from + LONGEST;
+                for (int j = held.size() - 1; j >= 0; j--) {
+                    Cow c = held[j];
+                    if (x - c.s >= c.p - 1) {
+                        price[c.s] .= min(c.cost);
+                        held[j] = held.getLast();
+                        held.removeLast();
+                    } else if (c.p - 1 - from + LONGEST >= 0) cost[k] .= min(c.cost + cost[c.p - 1 - from + LONGEST]);
+                }
+                for (1 <= int s <= LONGEST) cost[k] .= min(cost[k - s] + price[s]);
+            }
+
+            (int) -> long find = x -> {
+                if (x < from + NEAR) return cost[x - from + LONGEST];
+                long more = 0;
+                if (x - from >= FAR) {
+                    long times = (x - from - FAR) / best.s + 1;
+                    more = times * best.cost;
+                    x -= (int) times * best.s;
+                }
+                long least = NONE;
+                int start = x - from - LONGEST;
+                for (int k < LONGEST) least .= min(cost[NEAR + k] + remove[start - k]);
+                return least + more;
+            };
+            for (; next < n && size[order[next]] < to; next++) answer[order[next]] = find(size[order[next]]);
+            var now = new long[LONGEST];
+            for (int k < LONGEST) {
+                int x = to - LONGEST + k;
+                now[k] = x < from ? last[x - from + LONGEST] : find(x);
+            }
+            last = now;
+        }
+        print(answer.join(" "));
+    }
+}

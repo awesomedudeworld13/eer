@@ -1,0 +1,72 @@
+// USACO, Third Contest 2026, Platinum 1: All Pairs Shortest Paths
+//
+// The large triangles lie between lines in three directions. Between two of them, a shortest way
+// crosses each line that separates them once, and m lines take 2m - 1 steps. One more step is
+// needed at each end if the region there does not touch a line that has to be crossed, and one
+// more if both ends touch the same line, but at different places.
+
+/// A line, and the side of it.
+record Side(int direction, int line, boolean isAbove) {}
+
+/// The side of a large triangle.
+record Edge(int x, int y, int direction, boolean isAbove) {}
+
+record Triangle(int x, int y, int sum) {}
+
+long distances(List<int> at) {
+    at.sort();
+    long sum = 0;
+    for (int i, int x : at) sum += x * (2L * i - at.size() + 1);
+    return sum;
+}
+
+long pairs(long n) -> n * (n - 1) / 2;
+
+void main() {
+    int[] dx = [1, 0, -1, -1, 0, 1], dy = [0, 1, 1, 0, -1, -1];
+    repeat (input()) {
+        int n = input();
+        var at = new ArrayList<int>[3]();
+        HashMap<Triangle, int> same = [];
+        HashMap<Side, int> touching = [];
+        HashMap<Edge, int> edges = [];
+        List<Side> sides = [];
+        List<Triangle> triangles = [];
+        repeat (n) {
+            int x = input(), y = input(), z = input();
+            int a = z / 2, b = (a + 1) % 6, k = (z + 1) / 2 % 6;
+            // Three times the middle of the triangle.
+            int tx = 3 * x + dx[a] + dx[b], ty = 3 * y + dy[a] + dy[b];
+            Triangle t = [floorDiv(tx, 3), floorDiv(ty, 3), floorDiv(tx + ty, 3)];
+            at[0].add(t.y);
+            at[1].add(t.x);
+            at[2].add(t.sum);
+            int line = [y, x, x + y][k % 3];
+            boolean isAbove = [t.y, t.x, t.sum][k % 3] >= line;
+            same[t]++;
+            touching[[k % 3, line, isAbove]]++;
+            edges[[2 * x + dx[k], 2 * y + dy[k], k % 3, isAbove]]++;
+            sides.add([k % 3, line, isAbove]);
+            triangles.add(t);
+        }
+        long answer = -pairs(n);
+        for (auto list : at) answer += 2 * distances(list);
+        for (int many : same.values()) answer += 2 * pairs(many);
+        for (int many : edges.values()) answer -= pairs(many);
+
+        // at[] is sorted now.
+        for (int i < n) {
+            auto side = sides[i];
+            auto list = at[side.direction];
+            int below = list.lowerBound(side.line);
+            answer += (side.isAbove ? n - below : below) - same[triangles[i]];
+        }
+        for (Side side, int many : touching) {
+            if (side.isAbove) answer += (long) many * (touching[[side.direction, side.line, false]] ?? 0);
+        }
+        for (Edge e, int many : edges) {
+            if (e.isAbove) answer -= (long) many * (edges[[e.x, e.y, e.direction, false]] ?? 0);
+        }
+        print(answer);
+    }
+}

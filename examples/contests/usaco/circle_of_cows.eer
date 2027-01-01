@@ -1,0 +1,44 @@
+// USACO, Second Contest 2026, Platinum 1: Circle of Cows
+//
+// The best way to pair 2k cows is each one with the k-th after it. So there is a place where the
+// circle can be cut in two, with one cow of each pair on both sides.
+int n, size;
+int[] at;
+
+/// Whether `k` pairs fit, each with one cow before `cut` and one behind, at least `d` apart.
+boolean fits(int cut, int k, int d) {
+    int b = cut, left = k;
+    for (int a < cut) {
+        if (left > min(cut - a, n - b)) return false;
+        while (b < n && at[b] - at[a] < d) b++;
+        if (b == n) return false;
+        if (at[b] - at[a] > size - d) continue;
+        b++;
+        if (--left == 0) return true;
+    }
+    return false;
+}
+
+void main() {
+    n = input();
+    size = input();
+    at = input(n);
+    var best = new int[n / 2];
+    int d = 0;
+    var cuts = range(1, n).toList();
+    cuts.shuffle();
+    for (n / 2 >= int k > 0) {
+        for (int cut : cuts) {
+            if (!fits(cut, k, d + 1)) continue;
+            int high = size / 2;
+            d++;
+            while (d < high) {
+                int middle = (d + high + 1) / 2;
+                if (fits(cut, k, middle)) d = middle;
+                else high = middle - 1;
+            }
+        }
+        best[k - 1] = d;
+    }
+    print(best.join(" "));
+}

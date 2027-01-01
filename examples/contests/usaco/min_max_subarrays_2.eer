@@ -1,0 +1,95 @@
+// USACO, Third Contest 2026, Platinum 3: Min Max Subarrays II
+//
+// The largest minimum over a place is the least it can be, and the smallest maximum the most.
+// All those values differ, so a place can give one of its two limits to its range. Each limit
+// needs a place: in a graph with places as edges, a part needs as many edges as corners.
+
+/// `limit[i]`: the first of the sorted ranges that holds `i`, or -1.
+int[] firstRange(int n, int[][] ranges) {
+    var limit = new int[n](-1);
+    var next = range(n + 1);       // the next place without a limit
+    for (int r, int[] q : ranges) {
+        int i = q[1];
+        while (true) {
+            int j = i;
+            while (next[j] != j) j = next[j] = next[next[j]];
+            if (j > q[2]) break;
+            limit[j] = r;
+            next[j] = i = j + 1;
+        }
+    }
+    return limit;
+}
+
+void main() {
+    repeat (input()) {
+        int n = input(), q = input();
+        List<int[]> low = [], high = [];
+        repeat (q) {
+            int type = input(), from = input() - 1, to = input() - 1, value = input();
+            (type == 1 ? low : high).add([value, from, to]);
+        }
+        low.sort(r -> -r[0]);
+        high.sort(r -> r[0]);
+        int lows = low.size();
+        int[] atLeast = firstRange(n, low.toArray()), atMost = firstRange(n, high.toArray());
+
+        // Corners: the ranges, and one more for "no limit", which needs no place.
+        var near = new ArrayList<int>[q + 1]();
+        boolean isPossible = true;
+        for (int i < n) {
+            int a = atLeast[i], b = atMost[i];
+            if (a >= 0 && b >= 0 && low[a][0] > high[b][0]) isPossible = false;
+            near[a < 0 ? q : a].add(i);
+            near[b < 0 ? q : lows + b].add(i);
+        }
+
+        // From "no limit", or a circle in a part, each corner gets the place that leads to it.
+        var place = new int[q + 1](-1);
+        var isDone = new boolean[q + 1], isUsed = new boolean[n];
+        List<int> todo = [];
+        () -> void spread = () -> {
+            while (!todo.isEmpty()) {
+                int c = todo.removeLast();
+                for (int i : near[c]) {
+                    if (isUsed[i]) continue;
+                    int a = atLeast[i] < 0 ? q : atLeast[i], b = atMost[i] < 0 ? q : lows + atMost[i];
+                    int other = a == c ? b : a;
+                    if (isDone[other]) continue;
+                    isDone[other] = isUsed[i] = true;
+                    place[other] = i;
+                    todo.add(other);
+                }
+            }
+        };
+        isDone[q] = true;
+        todo.add(q);
+        spread();
+
+        // A place that joins what is joined already closes a circle.
+        var group = range(q + 1);
+        (int) -> int find = x -> {
+            while (group[x] != x) x = group[x] = group[group[x]];
+            return x;
+        };
+        for (int i < n) {
+            if (any(atLeast[i], atMost[i]) < 0) continue;
+            int a = atLeast[i], b = lows + atMost[i];
+            if (find(a) != find(b)) group[find(a)] = find(b);
+            else if (!isDone[a]) {
+                isDone[a] = isUsed[i] = true;
+                place[a] = i;
+                todo.add(a);
+                spread();
+            }
+        }
+
+        var result = new int[n];
+        for (int i < n) result[i] = atLeast[i] >= 0 ? low[atLeast[i]][0] : atMost[i] >= 0 ? high[atMost[i]][0] : 0;
+        for (int c < q) {
+            if (place[c] < 0) isPossible = false;
+            else result[place[c]] = c < lows ? low[c][0] : high[c - lows][0];
+        }
+        print(isPossible ? result.join(" ") : "-1");
+    }
+}
