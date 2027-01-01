@@ -31,6 +31,8 @@ const samples = {
     'print(each names.length()); int each = 3;': [['each', 'operator'], ['length', 'function']],
     'memo (int) -> long f = n -> n; memo(3);': [['memo', 'modifier'], ['f', 'variable']],
     's .= trim();': [['.=', 'operator'], ['trim', 'function']],
+    'repeat (3) go(); repeat(4);': [['repeat', 'control'], ['go', 'function']],
+    'text.repeat(3) + x': [['repeat', 'function']],
     '"never closed': [['never closed', 'string']],
     'int after = 1;': [['int', 'primitive']],
 };

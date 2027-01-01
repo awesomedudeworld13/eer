@@ -59,7 +59,7 @@ class Tree {
 void main() {
     int n = input(), m = input();
     var out = new ArrayList<Way>[n](), in = new ArrayList<Way>[n]();
-    while (m-- > 0) {
+    repeat (m) {
         int u = input(), v = input();
         long w = input();
         out[u - 1].add(new Way(v - 1, w));

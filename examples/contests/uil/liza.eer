@@ -31,8 +31,7 @@ void main() {
             add(f.name() + " " + c.name(), c.price() + f.price(), 0, 0);
         }
     }
-    int tests = input();
-    while (tests-- > 0) {
+    repeat (input()) {
         double money = input();
         auto best = orders.floorEntry((int) round(money * 200));
         print(best == null ? "Nothing" : best.getValue().join(", "));

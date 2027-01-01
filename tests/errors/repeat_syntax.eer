@@ -1,0 +1,4 @@
+void main() {
+    repeat () { }
+    repeat (int i < 3) print(i);
+    repeat (3) }

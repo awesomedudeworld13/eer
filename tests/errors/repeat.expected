@@ -1,0 +1,40 @@
+error: cannot use `String` as `int`
+ --> tests/errors/repeat.eer:2:13
+  |
+2 |     repeat ("3") print(1);
+  |             ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: cannot use `double` as `int`
+ --> tests/errors/repeat.eer:3:13
+  |
+3 |     repeat (2.5) print(1);
+  |             ^^^ expected `int`, found `double`
+  = help: write `(int) value` to drop the fraction
+
+error: cannot use `boolean` as `int`
+ --> tests/errors/repeat.eer:4:13
+  |
+4 |     repeat (true) { print(x); }
+  |             ^^^^ expected `int`, found `boolean`
+  = help: write `value ? 1 : 0`
+
+error: there is no variable called `x`
+ --> tests/errors/repeat.eer:4:27
+  |
+4 |     repeat (true) { print(x); }
+  |                           ^
+
+error: there is no function called `repeat`
+ --> tests/errors/repeat.eer:5:5
+  |
+5 |     repeat (3);
+  |     ^^^^^^
+
+error: `y` might not have a value yet
+ --> tests/errors/repeat.eer:8:11
+  |
+8 |     print(y);
+  |           ^
+
+6 errors

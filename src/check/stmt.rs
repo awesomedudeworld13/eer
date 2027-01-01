@@ -94,6 +94,29 @@ impl<'a> Checker<'a> {
                     fresh: Vec::new(),
                 }
             }
+            Ast::Repeat { count, body } => {
+                if self.files[self.env.file].is_java {
+                    self.error(Span { hi: span.lo + "repeat".len() as u32, ..span }, "`repeat` is not Java");
+                }
+                let at = count.span;
+                let times = self.expr(count, Some(Ty::INT));
+                let ty = if self.types.unboxed(times.ty).unwrap_or(times.ty) == Ty::LONG { Ty::LONG } else { Ty::INT };
+                let times = self.coerce(times, ty);
+                let mut code = Vec::new();
+                let done = self.store_changing("i", Expr::constant(Const::Int(0), ty, at), &mut code);
+                let times = self.store("times", times, &mut code);
+                let cond = ExprKind::Binary(BinOp::Lt, Box::new(done.clone()), Box::new(times));
+                let cond = Expr::new(cond, Ty::BOOL, at);
+                let target = self.push_target(label, true);
+                let after_cond = self.cx().flow.clone();
+                let body = self.body(body, &[]);
+                self.join_continues();
+                self.end_loop(&cond, after_cond);
+                let step = vec![super::fused::add_to(&done, Expr::constant(Const::Int(1), ty, at))];
+                let fresh = Vec::new();
+                code.push(Stmt { kind: StmtKind::Loop { target, cond: Some(cond), test_first: true, step, body, fresh }, span });
+                StmtKind::Block(None, code)
+            }
             Ast::DoWhile { body, cond } => {
                 let target = self.push_target(label, true);
                 let body = self.body(body, &[]);
@@ -149,7 +172,7 @@ impl<'a> Checker<'a> {
                 }
                 if matches!(
                     inner.kind,
-                    Ast::While { .. } | Ast::DoWhile { .. } | Ast::For { .. } | Ast::ForEach(_)
+                    Ast::While { .. } | Ast::DoWhile { .. } | Ast::Repeat { .. } | Ast::For { .. } | Ast::ForEach(_)
                 ) {
                     return self.stmt(inner, Some(*label), out);
                 }

@@ -17,7 +17,7 @@ void main() {
 
     for (int v : vote) change(v, 1);
     var counts = new int[n + 1], lowest = new int[n + 1], highest = new int[n + 1];
-    while (queries-- > 0) {
+    repeat (queries) {
         int i = input(), x = input();
         change(vote[i - 1], -1);
         change(x, 1);

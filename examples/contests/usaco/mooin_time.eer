@@ -13,7 +13,7 @@ void main() {
         }
         for (int i < n) last[c][i + 1] = s[i] - 'a' == c ? i : last[c][i];
     }
-    while (queries-- > 0) {
+    repeat (queries) {
         int l = input(), r = input();
         l--;
         long best = -1;

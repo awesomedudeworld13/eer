@@ -187,6 +187,7 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | Going through a map | `for (var e : map.entrySet())` with `e.getKey()` and `e.getValue()` | `for (String key, int value : map)` ([more](docs/collections.md)) |
 | Counting with a loop | `for (int i = 0; i < n; i++)`, `for (int i = n - 1; i >= 0; i--)` | `for (int i < n)`, `for (n > int i >= 0)` ([more](docs/numbers.md#counting-loops)) |
 | Going through a list with the position | A `for` loop with `get(i)` | `for (int i, String name : names)` |
+| Something n times | `while (n-- > 0) { ... }` | `repeat (n) { ... }` ([more](docs/numbers.md#counting-loops)) |
 | Counting | `map.merge(word, 1, Integer::sum)` | `map[word]++` |
 | Chains | `list.stream().filter(f).map(g).toList()`, `IntStream.range(0, n)` | `list.filter(f).map(g)`, `range(n)`; also `take`, `distinct`, `flatten`, `find` and more, all in one loop ([more](docs/collections.md#chains)) |
 | Grouping | `list.stream().collect(Collectors.groupingBy(p -> p.city()))` | `list.groupBy(p -> p.city)`; also `list.any(...)`, `list.all(...)`, `list.toIntArray()` |

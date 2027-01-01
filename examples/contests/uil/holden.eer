@@ -21,7 +21,7 @@ void main() {
         auto p = stations[a], q = stations[b];
         return sqrt(pow(p.x() - q.x(), 2) + pow(p.y() - q.y(), 2) + pow(p.z() - q.z(), 2));
     }
-    while (tests-- > 0) {
+    repeat (tests) {
         String[] w = input();
         int from = number[w[0]], to = number[w[1]], fuel = w[2].toInt();
         var far = new double[n](double.max);

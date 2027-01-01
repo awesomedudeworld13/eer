@@ -4,8 +4,7 @@ struct Spot { double x, y; }
 double turn(Spot a, Spot b, Spot c) { return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); }
 
 void main() {
-    int tests = input();
-    while (tests-- > 0) {
+    repeat (input()) {
         int n = input();
         Spot[] spots = input(n);
         sort(spots, (a, b) -> a.x != b.x ? a.x - b.x : a.y - b.y);

@@ -97,8 +97,7 @@ Contest problems often do not say how much is on a line. An array takes what is 
 
 ```java
 void main() {
-    int cases = input();                // 2
-    while (cases-- > 0) {
+    repeat (input()) {                  // 2
         String name = inputWord();      // Ann 3 4 5
         int[] scores = input();         // the rest of the line, here [3, 4, 5]
         print(name, scores.length, sum(scores));

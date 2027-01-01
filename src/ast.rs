@@ -470,6 +470,8 @@ pub enum StmtKind {
     If { cond: Expr, then: Box<Stmt>, els: Option<Box<Stmt>> },
     While { cond: Expr, body: Box<Stmt> },
     DoWhile { body: Box<Stmt>, cond: Expr },
+    /// `repeat (3) { ... }`
+    Repeat { count: Expr, body: Box<Stmt> },
     For { init: Vec<Stmt>, cond: Option<Expr>, step: Vec<Expr>, body: Box<Stmt> },
     ForEach(Box<ForEach>),
     Switch(Rc<Switch>),

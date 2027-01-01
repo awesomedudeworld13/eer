@@ -1366,6 +1366,28 @@ impl Parser {
         Ok(Stmt { kind, span: start.to(self.prev_span()) })
     }
 
+    /// `repeat (n) { ... }` or `repeat (n) step();`. Without anything behind it, it calls a function with that name.
+    fn at_repeat(&self) -> bool {
+        if *self.tok_at(1) != Tok::P(P::LParen) {
+            return false;
+        }
+        let (mut depth, mut n) = (1, 2);
+        while depth > 0 {
+            match self.tok_at(n) {
+                Tok::P(P::LParen | P::LBracket | P::LBrace) => depth += 1,
+                Tok::P(P::RParen | P::RBracket | P::RBrace) => depth -= 1,
+                Tok::Eof => return false,
+                _ => {}
+            }
+            n += 1;
+        }
+        match self.tok_at(n) {
+            Tok::Ident(_) | Tok::P(P::LBrace | P::PlusPlus | P::MinusMinus) => true,
+            Tok::Kw(k) => !matches!(k, Kw::Instanceof),
+            _ => false,
+        }
+    }
+
     fn condition(&mut self, word: &str) -> PResult<Expr> {
         if !self.at(P::LParen) {
             let d = Diagnostic::error(self.span(), format!("expected `(` after `{word}`"))
@@ -1407,6 +1429,17 @@ impl Parser {
                         let value = self.expr()?;
                         self.expect_semi();
                         return Ok(StmtKind::Yield(value));
+                    }
+                    "repeat" if self.at_repeat() => {
+                        self.bump();
+                        self.bump();
+                        if self.at(P::RParen) || prim_of(self.tok()).is_some() && matches!(self.tok_at(1), Tok::Ident(_)) {
+                            let d = Diagnostic::error(self.span(), "expected how many times to repeat this");
+                            return self.fail(d.help("write `repeat (3)`, or `for (int i < 3)` to count with a variable"));
+                        }
+                        let count = self.expr()?;
+                        self.expect(P::RParen)?;
+                        return Ok(StmtKind::Repeat { count, body: Box::new(self.stmt()?) });
                     }
                     "asm" if *self.tok_at(1) == Tok::P(P::LParen) => return self.asm(),
                     "record" if self.at_class_start() => {

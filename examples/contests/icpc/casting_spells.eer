@@ -7,8 +7,7 @@ void main() {
     var knows = new int[n];
     var count = new int[all];
     for (auto& person : knows) {
-        int known = input();
-        while (known-- > 0) person |= 1 << spells[inputWord()];
+        repeat (input()) person |= 1 << spells[inputWord()];
         count[person]++;
     }
 

@@ -1,7 +1,6 @@
 // UIL Computer Science, State 2025, problem 8
 void main() {
-    int tests = input();
-    while (tests-- > 0) {
+    repeat (input()) {
         int n = input(), limit = input(), least = input();
         int length = 0, best = 0;
         for (int i < n) {

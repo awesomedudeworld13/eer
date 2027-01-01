@@ -1,0 +1,9 @@
+void main() {
+    repeat ("3") print(1);
+    repeat (2.5) print(1);
+    repeat (true) { print(x); }
+    repeat (3);
+    int y;
+    repeat (3) y = 1;
+    print(y);
+}

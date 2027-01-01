@@ -1,0 +1,21 @@
+error: expected how many times to repeat this
+ --> tests/errors/repeat_syntax.eer:2:13
+  |
+2 |     repeat () { }
+  |             ^
+  = help: write `repeat (3)`, or `for (int i < 3)` to count with a variable
+
+error: expected how many times to repeat this
+ --> tests/errors/repeat_syntax.eer:3:13
+  |
+3 |     repeat (int i < 3) print(i);
+  |             ^^^
+  = help: write `repeat (3)`, or `for (int i < 3)` to count with a variable
+
+error: expected `;` after this
+ --> tests/errors/repeat_syntax.eer:4:14
+  |
+4 |     repeat (3) }
+  |              ^
+
+3 errors

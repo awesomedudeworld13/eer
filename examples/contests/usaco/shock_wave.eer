@@ -29,8 +29,7 @@ boolean works(long[] p, long punches) {
 }
 
 void main() {
-    int tests = input();
-    while (tests-- > 0) {
+    repeat (input()) {
         int n = input();
         long[] p = input();
         long low = 0, high = 2 * ceilDiv(max(p), n - 1);

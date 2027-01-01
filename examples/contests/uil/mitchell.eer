@@ -1,7 +1,6 @@
 // UIL Computer Science, State 2025, problem 9
 void main() {
-    int tests = input();
-    while (tests-- > 0) {
+    repeat (input()) {
         int n = input(), queries = input();
         var size = new HashMap<int, long>();
         var parent = new HashMap<int, int>();
@@ -27,7 +26,7 @@ void main() {
             return total[id] = all;
         }
         if (children.containsKey(-1)) for (int id : children[-1]) add(id);
-        while (queries-- > 0) {
+        repeat (queries) {
             int id = input();
             print(total[id]);
         }

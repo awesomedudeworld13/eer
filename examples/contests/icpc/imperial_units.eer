@@ -20,7 +20,7 @@ void main() {
     }
     for (String unit : graph.keySet()) walk(unit, group.size(), 1);
 
-    while (queries-- > 0) {
+    repeat (queries) {
         String[] w = input();                   // 42 yard to inch
         if (group[w[1]] != group[w[3]]) print("impossible");
         else print(w[0].toDouble() * (size[w[3]] / size[w[1]]));

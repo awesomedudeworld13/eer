@@ -1,7 +1,6 @@
 // USACO, US Open 2025, Bronze 2: More Cow Photos
 void main() {
-    int tests = input();
-    while (tests-- > 0) {
+    repeat (input()) {
         int n = input();
         int[] heights = input();
         var count = new int[n + 1];

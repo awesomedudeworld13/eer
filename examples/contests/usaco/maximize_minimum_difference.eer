@@ -92,10 +92,9 @@ void main() {
     }
     for (2 <= int i <= n) inverse[i] = inverse[i] * inverse[i - 1] % MOD;
     where = new int[n];
-    while (tests-- > 0) {
+    repeat (tests) {
         fill(where, -1);
-        int k = input();
-        while (k-- > 0) {
+        repeat (input()) {
             int position = input(), number = input();
             where[number] = position;
         }

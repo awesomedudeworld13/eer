@@ -84,6 +84,5 @@ long solve(long a, long b, long c, long d) {
 }
 
 void main() {
-    int queries = input();
-    while (queries-- > 0) print(solve(input(), input(), input(), input()));
+    repeat (input()) print(solve(input(), input(), input(), input()));
 }

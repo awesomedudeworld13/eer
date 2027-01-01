@@ -3,8 +3,7 @@ int minutes(String time) { return time.substring(0, 2).toInt() * 60 + time.subst
 
 void main() {
     final int DAY = 24 * 60;
-    int days = input();
-    while (days-- > 0) {
+    repeat (input()) {
         int people = input();
         var free = new int[DAY];                // how many people can at this minute
         for (int p < people) {

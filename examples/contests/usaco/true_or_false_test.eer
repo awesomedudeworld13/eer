@@ -58,5 +58,5 @@ void main() {
         solve(k + 1, to, best, high);
     }
     solve(0, n, 0, n);
-    while (queries-- > 0) print(answer[input()]);
+    repeat (queries) print(answer[input()]);
 }

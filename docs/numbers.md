@@ -241,6 +241,23 @@ It reads like the mathematical `1 ≤ i ≤ n`. Without anything in front, it st
 
 The end is worked out once, before the first round. So `for (int i < list.size()) list.add(i);` ends, while `for (int i = 0; i < list.size(); i++) list.add(i);` does not. The loop with two semicolons is still there, for that and for all other steps, such as `i += 2`.
 
+If the number itself does not matter, `repeat` does something that many times:
+
+```java
+void main() {
+    repeat (3) printf("ho ");                               // ho ho ho
+    print();
+
+    int lives = 2;
+    repeat (lives) {
+        lives += 5;
+        print(lives);                                       // 7, then 12
+    }
+}
+```
+
+It also works out the number only once, and does nothing for 0 or less. `break` and `continue` work as in every loop. With `input()` it reads the number first, so `repeat (input()) { ... }` goes through all cases of a contest problem. `repeat` is not reserved: `text.repeat(3)` and your own `repeat(5);` still work.
+
 ## Nearly equal
 
 A `double` can only store most fractions roughly, so calculated numbers are rarely exactly equal. `within` says how far apart they may be:

@@ -1,0 +1,50 @@
+int calls = 0;
+int times(int n) { calls++; return n; }
+class Robot { int steps; void repeat(int n) { steps += n; } void go() { repeat(5); repeat (2) steps++; repeat(1); } }
+int find(int limit) {
+    int n = 0;
+    repeat (limit) {
+        n += 3;
+        if (n > 10) return n;
+    }
+    return -1;
+}
+void main() {
+    repeat (3) print("hello");
+    repeat (input()) {
+        int a = input(), b = input();
+        print(a + b);
+    }
+    int n = 2;
+    repeat (n) { n++; print(n); }               // the number of rounds does not change
+    repeat (times(3)) printf("x");
+    print();
+    print(calls);
+    repeat (0) print("never");
+    repeat (-4) print("never");
+    long many = 3_000_000_000L, sum = 0;
+    repeat (many) { sum++; if (sum == 5) break; }
+    print(sum);
+    outer: repeat (3) {
+        repeat (3) { sum++; if (sum % 2 == 0) continue outer; }
+    }
+    print(sum);
+    repeat (2) repeat (2) ++sum;
+    repeat (2) if (sum > 0) sum--; else print("no");
+    print(sum);
+    byte few = 2; Integer boxed = 2; int[] a = {1, 2};
+    repeat (few) print("few");
+    repeat (boxed) print("boxed");
+    repeat (a.length) printf(".");
+    print();
+    var robot = new Robot();
+    robot.go();
+    robot.repeat(4);
+    print(robot.steps, "ab".repeat(2), find(10), find(2));
+    int repeat = 7;
+    repeat++;
+    print(repeat);
+    var later = new ArrayList<() -> int>();
+    repeat (2) { int x = input(); later.add(() -> x); }
+    print(later.map(f -> f()));
+}

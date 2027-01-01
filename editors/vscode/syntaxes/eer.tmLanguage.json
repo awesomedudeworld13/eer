@@ -186,7 +186,7 @@
         },
         {
           "name": "keyword.control.eer",
-          "match": "(?<!\\.)\\b(if|else|for|while|do|switch|case|default|break|continue|return|yield(?=\\s+[^=;.\\s])|try|catch|finally|throw|assert|goto)\\b"
+          "match": "(?<!\\.)\\b(if|else|for|while|do|switch|case|default|break|continue|return|yield(?=\\s+[^=;.\\s])|try|catch|finally|throw|assert|goto|repeat(?=\\s*\\(.*\\)\\s*([\\w{+-]|$)))\\b"
         },
         {
           "name": "keyword.operator.new.eer",
