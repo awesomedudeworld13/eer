@@ -24,7 +24,7 @@ void main() {
     server.get("/", request -> Response.html("<h1>Players</h1>"));
     server.get("/players", request -> players);
     server.get("/players/{name}", request ->
-        players.find(p -> p.name() == request["name"]));
+        players.find(p -> p.name == request["name"]));
     server.post("/players", request -> {
         Player player = fromJson(request);
         players.add(player);
@@ -76,7 +76,7 @@ void main() {
     var server = new WebServer(port = 0);     // any port that is free
     server.post("/price", request -> {
         House house = fromJson(request);
-        return ["price": model.predict(house.size(), house.rooms())];
+        return ["price": model.predict(house.size, house.rooms)];
     });
     server.start();
 

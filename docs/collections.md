@@ -55,13 +55,13 @@ record Person(String name, int age, double height) {}
 void main() {
     var people = [new Person("Ann", 30, 1.62), new Person("Bo", 25, 1.95)];
 
-    sort(people, p -> p.age());                             // youngest first
-    sort(people, p -> -p.height());                         // tallest first
-    print(max(people, p -> p.age()).name());                // Ann
+    sort(people, p -> p.age);                               // youngest first
+    sort(people, p -> -p.height);                           // tallest first
+    print(max(people, p -> p.age).name);                    // Ann
 
-    var queue = new PriorityQueue<Person>(p -> p.age());    // anything that takes a Comparator
+    var queue = new PriorityQueue<Person>(p -> p.age);      // anything that takes a Comparator
     queue.addAll(people);
-    print(queue.poll().name());                             // Bo
+    print(queue.poll().name);                               // Bo
 }
 ```
 
@@ -72,12 +72,12 @@ record Person(String name, int age) {}
 
 void main() {
     var people = [new Person("Cy", 30), new Person("Bo", 25), new Person("Ann", 30)];
-    sort(people, p -> [-p.age(), p.name()]);                // oldest first, then by name
-    print(people.map(p -> p.name()));                       // [Ann, Cy, Bo]
+    sort(people, p -> [-p.age, p.name]);                    // oldest first, then by name
+    print(people.map(p -> p.name));                         // [Ann, Cy, Bo]
 
-    Comparator<Person> order = p -> [p.name().length(), p.name()];
+    Comparator<Person> order = p -> [p.name.length(), p.name];
     sort(people, order.reversed());
-    print(people.map(p -> p.name()));                       // [Ann, Cy, Bo]
+    print(people.map(p -> p.name));                         // [Ann, Cy, Bo]
 }
 ```
 
@@ -94,7 +94,7 @@ void main() {
 }
 ```
 
-`sort` works on lists and arrays, also written as `people.sort(p -> p.age())`, and never takes more than about n log n steps, whatever the input is. Numbers are sorted like in C++'s `std::sort`: quicksort, which changes to heapsort if it goes badly. Everything else is sorted by merging, so items that are equal keep their order.
+`sort` works on lists and arrays, also written as `people.sort(p -> p.age)`, and never takes more than about n log n steps, whatever the input is. Numbers are sorted like in C++'s `std::sort`: quicksort, which changes to heapsort if it goes badly. Everything else is sorted by merging, so items that are equal keep their order.
 
 ## Arrays
 

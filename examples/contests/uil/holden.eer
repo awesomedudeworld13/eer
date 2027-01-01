@@ -19,21 +19,21 @@ void main() {
     }
     double distance(int a, int b) {
         auto p = stations[a], q = stations[b];
-        return sqrt(pow(p.x() - q.x(), 2) + pow(p.y() - q.y(), 2) + pow(p.z() - q.z(), 2));
+        return sqrt(pow(p.x - q.x, 2) + pow(p.y - q.y, 2) + pow(p.z - q.z, 2));
     }
     repeat (tests) {
         String[] w = input();
         int from = number[w[0]], to = number[w[1]], fuel = w[2].toInt();
         var far = new double[n](double.max);
         far[from] = 0;
-        var queue = new PriorityQueue<Way>(p -> p.length());
+        var queue = new PriorityQueue<Way>(p -> p.length);
         queue.add(new Way(from, 0));
         while (!queue.isEmpty()) {
             auto at = queue.poll();
-            if (at.length() > far[at.to()]) continue;
+            if (at.length > far[at.to]) continue;
             for (int i < n) {
-                double d = at.length() + distance(at.to(), i);
-                if (blocked[at.to()][i] || d >= far[i]) continue;
+                double d = at.length + distance(at.to, i);
+                if (blocked[at.to][i] || d >= far[i]) continue;
                 far[i] = d;
                 queue.add(new Way(i, d));
             }

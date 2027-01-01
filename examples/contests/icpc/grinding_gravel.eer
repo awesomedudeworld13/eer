@@ -24,7 +24,7 @@ void main() {
             if (left[size] == 0) continue;
             sum += size * left[size];
             left[size]--;
-            best = max(best, most(left));
+            best .= max(most(left));
             left[size]++;
         }
         if (sum > 0 && sum % k == 0) best++;

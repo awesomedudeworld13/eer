@@ -28,7 +28,7 @@ void main() {
                 }
                 return steps[at] = min(walk(next) + 1, NEVER);
             }
-            farthest[from] = max(farthest[from], walk(from));
+            farthest[from] .= max(walk(from));
         }
     }
     int best = 1;

@@ -6,19 +6,19 @@ int n;
 long miss(int count, int from, long goal) {
     long best = long.max;
     if (count == 1) {
-        for (from <= int i < n) best = min(best, abs(goal - x[i]));
+        for (from <= int i < n) best .= min(abs(goal - x[i]));
         return best;
     }
     if (count == 2) {
         int low = from, high = n - 1;
         while (low < high) {
             long more = goal - x[low] - x[high];
-            best = min(best, abs(more));
+            best .= min(abs(more));
             if (more > 0) low++; else high--;
         }
         return best;
     }
-    for (from <= int i <= n - count) best = min(best, miss(count - 1, i + 1, goal - x[i]));
+    for (from <= int i <= n - count) best .= min(miss(count - 1, i + 1, goal - x[i]));
     return best;
 }
 
@@ -32,7 +32,7 @@ void main() {
     double best = (double) abs(total - wish * n) / n;
     for (1 <= int out <= k) {
         int left = n - out;
-        best = min(best, (double) miss(out, 0, total - wish * left) / left);
+        best .= min((double) miss(out, 0, total - wish * left) / left);
     }
     print(best);
 }

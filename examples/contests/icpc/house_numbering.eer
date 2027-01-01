@@ -8,8 +8,8 @@ void main() {
     Street[] streets = input(n);
     var at = new ArrayList<int>[n + 1]();
     for (int i < n) {
-        at[streets[i].u()].add(i);
-        at[streets[i].v()].add(i);
+        at[streets[i].u].add(i);
+        at[streets[i].v].add(i);
     }
 
     // There are as many streets as intersections, so one starts at every intersection.
@@ -31,7 +31,7 @@ void main() {
     boolean works() {
         for (1 <= int i <= n) {
             var numbers = new HashSet<Integer>();
-            for (int s : at[i]) if (!numbers.add(start[s] == i ? 1 : streets[s].houses())) return false;
+            for (int s : at[i]) if (!numbers.add(start[s] == i ? 1 : streets[s].houses)) return false;
         }
         return true;
     }
@@ -39,7 +39,7 @@ void main() {
     var ring = range(n).filter(s -> start[s] == 0).toList();
     for (int way < 2) {
         for (int s : ring) start[s] = 0;
-        int first = ring[0], here = way == 0 ? streets[first].u() : streets[first].v();
+        int first = ring[0], here = way == 0 ? streets[first].u : streets[first].v;
         for (int s = first; s >= 0;) {
             start[s] = here;
             here = streets[s].other(here);

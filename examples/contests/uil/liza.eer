@@ -10,25 +10,25 @@ void main() {
     var concretes = items("Small Concrete 4, Large Concrete 6");
     var flavors = items("Vanilla 0, Chocolate 0.25, Strawberry 0.35, Banana 0.7, Cake Batter 1, Brownie Batter 1.25");
     var toppings = items("Cheesecake Bites 2.5, Gummy Bears 1, Chocolate Chips 0.5, Caramel 0.6, Sprinkles 0.1, Boba 2, M&Ms 1.2, Hot Fudge 1.4");
-    sort(toppings, t -> t.name());
+    sort(toppings, t -> t.name);
 
     var orders = new TreeMap<int, TreeSet<String>>();
     void offer(String text, int price) { orders[price].add(text); }
     for (auto f : flavors) {
-        offer(f.name() + " Shake", 1100 + f.price());
+        offer(f.name + " Shake", 1100 + f.price);
         for (auto c : concretes) {
-            for (auto t : toppings) offer(f.name() + " " + c.name() + " with " + t.name(), c.price() + f.price() + t.price() / 2);
+            for (auto t : toppings) offer(f.name + " " + c.name + " with " + t.name, c.price + f.price + t.price / 2);
         }
         for (auto c : cups) {
             void add(String text, int price, int from, int count) {
                 offer(text, price);
                 if (count == 3) return;
                 for (from <= int i < toppings.size()) {
-                    String more = text + (count == 0 ? " with " : " and ") + toppings[i].name();
-                    add(more, price + toppings[i].price(), i + 1, count + 1);
+                    String more = text + (count == 0 ? " with " : " and ") + toppings[i].name;
+                    add(more, price + toppings[i].price, i + 1, count + 1);
                 }
             }
-            add(f.name() + " " + c.name(), c.price() + f.price(), 0, 0);
+            add(f.name + " " + c.name, c.price + f.price, 0, 0);
         }
     }
     repeat (input()) {

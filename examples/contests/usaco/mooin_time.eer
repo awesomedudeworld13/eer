@@ -22,7 +22,7 @@ void main() {
             if (i >= k) continue;
             int middle = (i + k) / 2;
             for (int j : new int[] {last[c][middle + 1], next[c][middle]}) {
-                if (i < j && j < k) best = max(best, (long) (j - i) * (k - j));
+                if (i < j && j < k) best .= max((long) (j - i) * (k - j));
             }
         }
         print(best);

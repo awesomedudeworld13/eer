@@ -8,10 +8,10 @@ double steepest(List<Point> points) {
     for (auto p : points) {
         while (hull.size() > 1) {
             auto b = hull.peek(), a = hull[hull.size() - 2];
-            if ((b.y() - a.y()) * (p.x() - b.x()) > (p.y() - b.y()) * (b.x() - a.x())) break;
+            if ((b.y - a.y) * (p.x - b.x) > (p.y - b.y) * (b.x - a.x)) break;
             hull.pop();
         }
-        if (!hull.isEmpty()) best = max(best, (double) (p.y() - hull.peek().y()) / (p.x() - hull.peek().x()));
+        if (!hull.isEmpty()) best .= max((double) (p.y - hull.peek().y) / (p.x - hull.peek().x));
         hull.push(p);
     }
     return best;
@@ -21,6 +21,6 @@ void main() {
     int n = input();
     List<Point> points = input(n);
     double left = steepest(points);
-    var mirrored = points.reversed().map(p -> new Point(-p.x(), p.y()));
+    var mirrored = points.reversed().map(p -> new Point(-p.x, p.y));
     print(toDegrees(atan(max(left, steepest(mirrored)))));
 }

@@ -46,7 +46,7 @@ void main() {
             int first = 0, second = 0;
             for (i <= int j < i + size) {
                 if (a[j] > first) { second = first; first = a[j]; }
-                else second = max(second, a[j]);
+                else second .= max(a[j]);
             }
             total += real(i) - second;
         }

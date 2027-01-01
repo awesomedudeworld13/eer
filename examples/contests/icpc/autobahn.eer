@@ -5,11 +5,11 @@ void main() {
     int n = input();
     Car[] cars = input(n);
     // All is over once the cars are in the order of their speeds.
-    sort(cars, c -> [c.speed(), c.x()]);
+    sort(cars, c -> [c.speed, c.x]);
     double last = 0;
     for (1 <= int i < n) {
         auto a = cars[i - 1], b = cars[i];
-        if (b.speed() > a.speed()) last = max(last, (double) (a.x() - b.x()) / (b.speed() - a.speed()));
+        if (b.speed > a.speed) last .= max((double) (a.x - b.x) / (b.speed - a.speed));
     }
     print(last);
 }

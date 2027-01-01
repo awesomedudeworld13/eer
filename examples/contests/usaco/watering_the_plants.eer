@@ -29,7 +29,7 @@ void main() {
         }
         // `w` counts from the first piece that is left.
         long flat = min(water[i], water[i] - w);
-        w = max(w, 0);
+        w .= max(0);
         while (total > w) {
             int last = turned ? low : high - 1;
             long real = sign * slope[last] + more, cut = min(length[last], total - w);

@@ -15,7 +15,7 @@ void main() {
         for (int i < n) if (!done[i] && (next < 0 || near[i] < near[next])) next = i;
         done[next] = true;
         road += near[next];
-        for (int i < n) near[i] = min(near[i], hypot(towns[i][0] - towns[next][0], towns[i][1] - towns[next][1]));
+        for (int i < n) near[i] .= min(hypot(towns[i][0] - towns[next][0], towns[i][1] - towns[next][1]));
     }
     printf("%,.2f miles of road are required.\n", road);
 }

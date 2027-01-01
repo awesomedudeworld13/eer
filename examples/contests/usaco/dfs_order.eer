@@ -20,7 +20,7 @@ void main() {
             for (from + 1 <= int child <= to) {
                 // The last child has no edge to what the others have.
                 int cut = remove[child - 1][to] - remove[from][to] - remove[child - 1][child - 1] + remove[from][child - 1];
-                best = min(best, cost[from][child - 1] + cost[child][to] + add[from][child] + cut);
+                best .= min(cost[from][child - 1] + cost[child][to] + add[from][child] + cut);
             }
             cost[from][to] = best;
         }

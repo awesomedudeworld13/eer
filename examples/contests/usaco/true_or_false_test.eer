@@ -5,21 +5,21 @@ void main() {
     int n = input(), queries = input();
     Question[] questions = input(n);
     // Elsie changes the k answered ones with the largest a + b, so all later ones are worth answering.
-    sort(questions, (x, y) -> y.a() + y.b() - x.a() - x.b());
+    sort(questions, (x, y) -> y.a + y.b - x.a - x.b);
     var gain = new long[n + 1];
-    for (n > int i >= 0) gain[i] = gain[i + 1] + questions[i].a();
+    for (n > int i >= 0) gain[i] = gain[i + 1] + questions[i].a;
 
     // The lowest b among the first `size` questions, in a tree of sums.
     auto byB = new ArrayList<int>();
     for (int i < n) byB.add(i);
-    sort(byB, (x, y) -> questions[x].b() - questions[y].b());
+    sort(byB, (x, y) -> questions[x].b - questions[y].b);
     var rank = new int[n];
     for (int i < n) rank[byB[i]] = i + 1;
     int top = n.highestOneBit(), size = 0;
     var count = new int[n + 1];
     var sums = new long[n + 1];
     void change(int question, int by) {
-        long b = (long) by * questions[question].b();
+        long b = (long) by * questions[question].b;
         for (int i = rank[question]; i <= n; i += i & -i) {
             count[i] += by;
             sums[i] += b;

@@ -9,8 +9,8 @@ boolean works(long[] p, long punches) {
         long missing = p[i] - punches * i;
         int gain = last - 2 * i;
         if (gain == 0 && missing > 0) return false;
-        if (gain > 0) least = max(least, ceilDiv(missing, gain));
-        if (gain < 0) most = min(most, floorDiv(missing, gain));
+        if (gain > 0) least .= max(ceilDiv(missing, gain));
+        if (gain < 0) most .= min(floorDiv(missing, gain));
     }
     if (least <= most) return true;
     long right = least - 1, left = punches - least;

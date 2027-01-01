@@ -10,7 +10,7 @@ void main() {
         for (i > int j >= 0) {
             double x = planets[i].x - planets[j].x, y = planets[i].y - planets[j].y, z = planets[i].z - planets[j].z;
             if (x * x >= best) break;
-            best = min(best, x * x + y * y + z * z);
+            best .= min(x * x + y * y + z * z);
         }
     }
     print(sqrt(best));

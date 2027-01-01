@@ -24,7 +24,7 @@ void main() {
     print(json[0]["name"]);                   // Ada
 
     List<Player> players = fromJson(fetch("https://api.example.com/players"));
-    print(players[1].score());                // 7
+    print(players[1].score);                  // 7
 
     writeFile("players.json", fetch("https://api.example.com/players").bytes());    // a download
 }

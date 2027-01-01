@@ -8,11 +8,11 @@ void main() {
         // First the cuts further up, then all others at the branch itself.
         var branch = new double[k + 1];
         for (int inner <= k)
-            for (inner <= int all <= k) branch[all] = max(branch[all], size[node][inner] * (1 + all - inner));
+            for (inner <= int all <= k) branch[all] .= max(size[node][inner] * (1 + all - inner));
         auto& parent = size[parents[node - 2]];
         var both = new double[k + 1];
         for (int a <= k)
-            for (int b = 0; a + b <= k; b++) both[a + b] = max(both[a + b], parent[a] + branch[b]);
+            for (int b = 0; a + b <= k; b++) both[a + b] .= max(parent[a] + branch[b]);
         parent = both;
     }
     print(size[1][k]);

@@ -20,7 +20,7 @@ long moo(int at) {
 void add(long[] into, long[] a, long[] b, int more, long extra) {
     int i = 0, j = 0;
     while (true) {
-        into[i + j + more] = min(into[i + j + more], a[i] + b[j] + extra);
+        into[i + j + more] .= min(a[i] + b[j] + extra);
         boolean first = i + 1 < a.length, second = j + 1 < b.length;
         if (first && (!second || a[i + 1] - a[i] <= b[j + 1] - b[j])) i++;
         else if (second) j++;

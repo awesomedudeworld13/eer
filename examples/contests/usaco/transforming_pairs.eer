@@ -42,16 +42,16 @@ long cross(long a, long b, long c, long d) {
         if (a > b) {
             // (x, -b) becomes (x, x - b), which has to be one of (c, d), (c - d, d), ...
             for (auto s : states) {
-                long x = b + s.d();
-                if (x > a || x > s.c() || (a - x) % b != 0 || (s.c() - x) % s.d() != 0) continue;
-                best = min(best, steps + (a - x) / b + 1 + s.steps() + (s.c() - x) / s.d());
+                long x = b + s.d;
+                if (x > a || x > s.c || (a - x) % b != 0 || (s.c - x) % s.d != 0) continue;
+                best .= min(steps + (a - x) / b + 1 + s.steps + (s.c - x) / s.d);
             }
         }
         if (a == b) {
             if (a != common) return -1;
             // Or b becomes 0, and then the same as a.
-            long rest = grow(a, 0, wanted.c(), wanted.d());
-            if (rest >= 0) best = min(best, steps + 1 + rest);
+            long rest = grow(a, 0, wanted.c, wanted.d);
+            if (rest >= 0) best .= min(steps + 1 + rest);
             break;
         }
         if (a > b) {

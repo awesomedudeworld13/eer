@@ -14,16 +14,16 @@ class Tree {
         distance = new long[n](long.max);
         parent = new int[n];
         distance[0] = 0;
-        var next = new PriorityQueue<Step>((a, b) -> compare(a.distance(), b.distance()));
+        var next = new PriorityQueue<Step>((a, b) -> compare(a.distance, b.distance));
         next.add(new Step(0, 0));
         while (!next.isEmpty()) {
             var step = next.poll();
-            if (step.distance() > distance[step.at()]) continue;
-            for (auto way : ways[step.at()]) {
-                long now = step.distance() + way.length();
-                if (now >= distance[way.to()]) continue;
-                distance[way.to()] = now;
-                next.add(new Step(way.to(), now));
+            if (step.distance > distance[step.at]) continue;
+            for (auto way : ways[step.at]) {
+                long now = step.distance + way.length;
+                if (now >= distance[way.to]) continue;
+                distance[way.to] = now;
+                next.add(new Step(way.to, now));
             }
         }
         children = new ArrayList<int>[n]();
@@ -31,8 +31,8 @@ class Tree {
             // Of several shortest routes, only the one with the most stops can see all.
             int best = -1;
             for (auto way : back[i]) {
-                if (distance[way.to()] + way.length() != distance[i]) continue;
-                if (best < 0 || distance[way.to()] > distance[best]) best = way.to();
+                if (distance[way.to] + way.length != distance[i]) continue;
+                if (best < 0 || distance[way.to] > distance[best]) best = way.to;
             }
             parent[i] = best;
             children[best].add(i);
@@ -84,8 +84,8 @@ void main() {
     void change(int node, boolean enters) {
         if (!enters) isBefore[node] = false;
         int by = enters ? 1 : -1;
-        for (auto way : out[node]) if (!isBefore[way.to()] && isShortcut(node, way.to(), way.length())) shortcuts += by;
-        for (auto way : in[node]) if (isBefore[way.to()] && isShortcut(way.to(), node, way.length())) shortcuts -= by;
+        for (auto way : out[node]) if (!isBefore[way.to] && isShortcut(node, way.to, way.length)) shortcuts += by;
+        for (auto way : in[node]) if (isBefore[way.to] && isShortcut(way.to, node, way.length)) shortcuts -= by;
         if (enters) isBefore[node] = true;
         before += by * code[node];
     }

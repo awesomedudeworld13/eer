@@ -16,8 +16,8 @@ class Lowest {
     int before(int x) {
         int best = int.max;
         for (int l = size, r = size + x; l < r; l /= 2, r /= 2) {
-            if (l % 2 == 1) best = min(best, y[l++]);
-            if (r % 2 == 1) best = min(best, y[--r]);
+            if (l % 2 == 1) best .= min(y[l++]);
+            if (r % 2 == 1) best .= min(y[--r]);
         }
         return best;
     }
@@ -29,26 +29,26 @@ void main() {
         int n = input();
         Box[] boxes = input(n);
         var byY = new int[2 * n + 1];
-        for (int i < n) byY[boxes[i].y1()] = i;
+        for (int i < n) byY[boxes[i].y1] = i;
         var left = new Lowest(2 * n + 1);
         if (mode == 2) {
             string answer = "";
             for (n > int i >= 0) {
-                answer += left.before(boxes[i].x2()) > boxes[i].y2() ? "1" : "0";
-                left.set(boxes[i].x1(), boxes[i].y1());
+                answer += left.before(boxes[i].x2) > boxes[i].y2 ? "1" : "0";
+                left.set(boxes[i].x1, boxes[i].y1);
             }
             answer.reverse();
             print(answer);
             continue;
         }
-        for (var box : boxes) left.set(box.x1(), box.y1());
+        for (var box : boxes) left.set(box.x1, box.y1);
         var gone = new boolean[n];
         var order = new ArrayList<Integer>();
         void take(int i) {
             gone[i] = true;
-            left.set(boxes[i].x1(), int.max);
+            left.set(boxes[i].x1, int.max);
             int y;
-            while ((y = left.before(boxes[i].x2())) < boxes[i].y2()) take(byY[y]);
+            while ((y = left.before(boxes[i].x2)) < boxes[i].y2) take(byY[y]);
             order.add(i + 1);
         }
         for (int i < n) if (!gone[i]) take(i);

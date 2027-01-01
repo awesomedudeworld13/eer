@@ -34,10 +34,10 @@ void main() {
         for (int k < size) {
             while (other > 0 && counts[other - 1] + counts[k] >= counts[size - 1]) {
                 other--;
-                low = min(low, lowest[other]);
-                high = max(high, highest[other]);
+                low .= min(lowest[other]);
+                high .= max(highest[other]);
             }
-            best = max(best, max(high - lowest[k], highest[k] - low));
+            best .= max(max(high - lowest[k], highest[k] - low));
         }
         print(best);
     }

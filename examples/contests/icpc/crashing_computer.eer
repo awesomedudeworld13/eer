@@ -10,7 +10,7 @@ void main() {
     var best = new double[c + 1];
     for (1 <= int i <= c) {
         best[i] = double.max;
-        for (1 <= int k <= i) best[i] = min(best[i], best[i - k] + time[k]);
+        for (1 <= int k <= i) best[i] .= min(best[i - k] + time[k]);
     }
     print(best[c]);
 }

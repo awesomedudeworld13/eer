@@ -16,7 +16,7 @@ void main() {
         if (group.containsKey(unit)) return;
         group[unit] = number;
         size[unit] = factor;
-        for (var to : graph[unit]) walk(to.name(), number, factor * to.factor());
+        for (var to : graph[unit]) walk(to.name, number, factor * to.factor);
     }
     for (String unit : graph.keySet()) walk(unit, group.size(), 1);
 
