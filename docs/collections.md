@@ -162,7 +162,7 @@ void main() {
 | `cell.row`, `cell.column` | its parts, which can change |
 | `a == b`, `new HashSet<Cell>()` | cells are compared by their row and column |
 
-A grid is an array of arrays or of texts, such as `int[][]`, `char[][]` or `String[]`, and its rows can have different lengths. The cells always come row by row, from the left to the right. They are stored in place, without the garbage collector. The loop with the queue takes about 0.7 times as long as the usual one with an `int[]` for each place, but `search` with cells about 9 times as long. A class or record of your own with the name `Cell` goes first.
+A grid is an array of arrays or of texts, such as `int[][]`, `char[][]` or `String[]`, and its rows can have different lengths. The cells always come row by row, from the left to the right. They are stored in place, without the garbage collector. The loop with the queue takes about 0.8 times as long as the usual one with an `int[]` for each place, and `search` with cells about 4 times as long. A class or record of your own with the name `Cell` goes first.
 
 ## Chains
 

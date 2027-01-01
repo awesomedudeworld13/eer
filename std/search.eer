@@ -36,10 +36,50 @@ final class PlaceNumbers {
     }
 }
 
+/// The same for the cells of a grid: a table for each row. Those that would need too much space go to a map.
+final class CellNumbers {
+    private int[][] rows = new int[16][];    // one more than the number, or 0
+    private int count;
+    private long space = 16;
+    private HashMap<Cell, int> far;
+
+    /// -1 if there is none.
+    @Inline int find(Cell place) {
+        int r = place.row, c = place.column;
+        if (r >= 0 && r < rows.length) {
+            int[] row = rows[r];
+            if (row != null && c >= 0 && c < row.length && row[c] != 0) return row[c] - 1;
+        }
+        return far == null ? -1 : far.getOrDefault(place, -1);
+    }
+    void add(Cell place, int number) {
+        count++;
+        int r = place.row, c = place.column;
+        if (r >= 0 && c >= 0 && (r < rows.length && rows[r] != null && c < rows[r].length || makeRoom(r, c))) {
+            rows[r][c] = number + 1;
+            return;
+        }
+        if (far == null) far = new HashMap<Cell, int>();
+        far.put(place, number);
+    }
+    private boolean makeRoom(int r, int c) {
+        int height = rows.length, width = r < height && rows[r] != null ? rows[r].length : 0;
+        long higher = r < height ? height : Math.max(r + 1L, height * 2L);
+        long wider = Math.max(c + 1L, Math.max(16L, width * 2L));
+        long more = higher - height + wider - width;
+        if (space + more > MemoTable.limit(count)) return false;
+        space += more;
+        if (higher > height) rows = Arrays.copyOf(rows, (int) higher);
+        rows[r] = width == 0 ? new int[(int) wider] : Arrays.copyOf(rows[r], (int) wider);
+        return true;
+    }
+}
+
 /// What `search(...)` found: how far away every place is, and the way there.
 public final class Distances<T, D> {
-    // One of the two is null.
+    // Two of the three are null.
     private final PlaceNumbers numbers;
+    private final CellNumbers cells;
     private final HashMap<T, int> others;
     T[] places = new T[16];
     D[] distances = new D[16];
@@ -52,11 +92,14 @@ public final class Distances<T, D> {
     Distances() {
         boolean isNumber = (Object) places instanceof int[] || (Object) places instanceof Integer[];
         numbers = isNumber ? new PlaceNumbers() : null;
-        others = isNumber ? null : new HashMap<T, int>();
+        boolean isCell = (Object) places instanceof Cell[];
+        cells = isCell ? new CellNumbers() : null;
+        others = isNumber || isCell ? null : new HashMap<T, int>();
     }
 
     @Inline int find(T place) {
         if (numbers != null && place != null) return numbers.find((int) (Object) place);
+        if (cells != null) return cells.find((Cell) (Object) place);
         return others == null ? -1 : others.getOrDefault(place, -1);
     }
 
@@ -68,6 +111,7 @@ public final class Distances<T, D> {
             before = Arrays.copyOf(before, count * 2);
         }
         if (numbers != null) numbers.add((int) (Object) place, number);
+        else if (cells != null) cells.add((Cell) (Object) place, number);
         else others.put(place, number);
         places[number] = place;
         distances[number] = distance;

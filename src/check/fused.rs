@@ -57,6 +57,8 @@ enum Start {
     /// The numbers from one to another, with or without the last one.
     Range(Expr, Expr, bool),
     Collection(Expr),
+    /// The cells around another one.
+    Around(Expr),
     /// A stream that the library runs.
     Stream(Expr),
 }
@@ -461,6 +463,9 @@ impl<'a> Checker<'a> {
             steps.push(step);
             return self.unfold_items(&args[0], steps);
         }
+        if let Some(cells) = self.neighbors_of(e) {
+            return Some(Start::Around(cells));
+        }
         Some(match self.types.elem(e.ty).is_some() {
             true => Start::Array(e.clone()),
             false => Start::Collection(e.clone()),
@@ -714,6 +719,12 @@ impl<'a> Checker<'a> {
                 Start::Range(from, to, is_closed)
             }
             Start::Collection(items) => Start::Collection(self.store("items", items, &mut code)),
+            Start::Around(cells) => {
+                let cells = self.store_changing("cells", cells, &mut code);
+                let count = self.call_plain(cells.clone(), "count");
+                size = self.store("count", count, &mut code);
+                Start::Around(cells)
+            }
             Start::Stream(stream) => Start::Stream(self.store("stream", stream, &mut code)),
         };
         let mut now = match &start {
@@ -727,6 +738,7 @@ impl<'a> Checker<'a> {
                 let iterable = self.super_instance(class, self.special.iterable?)?;
                 *self.class(iterable).args.first()?
             }
+            Start::Around(cells) => self.call_plain(cells.clone(), "next").ty,
             Start::Stream(stream) => self.stream_of(stream.ty)?,
             Start::Array(_) => unreachable!("it is a range of positions now"),
         };
@@ -782,7 +794,7 @@ impl<'a> Checker<'a> {
             }
             End::Collect(how, result) => {
                 let args = match how {
-                    "gather" => vec![if is_whole { size } else { no_size }],
+                    "gather" => vec![if is_whole || matches!(start, Start::Around(_)) { size } else { no_size }],
                     _ => Vec::new(),
                 };
                 let of = if matches!(how, "gather" | "seen") { vec![of] } else { Vec::new() };
@@ -887,6 +899,10 @@ impl<'a> Checker<'a> {
             Start::Collection(items) => {
                 let (cond, value) = self.walk(items, &mut code);
                 (cond, Vec::new(), value)
+            }
+            Start::Around(cells) => {
+                let cond = self.call_plain(cells.clone(), "hasNext");
+                (cond, Vec::new(), self.call_plain(cells, "next"))
             }
             Start::Stream(stream) => {
                 let from = self.stream_of(stream.ty)?;

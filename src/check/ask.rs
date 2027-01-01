@@ -114,7 +114,7 @@ const INTERNAL: &str = "Math Objects StrictMath System AbstractEntry ActionTask 
     CartModel ClassStats Clocks Codes Collections CollectionSource Connection CopyWalk CsvReader Disk DistinctSource DoubleTotals Gathered IntTotals LongTotals \
     Division DropWhileSource Eigen Failure FilterSource FixedCollection FixedEntry FixedList FixedMap FixedSet \
     FixedWalk FlatSource Fn0 Fn1 Fn2 Fn3 FormulaLoss Globals GradientStats HalfRows Holder HttpText Inspector input InputBytes IteratorSource JoinSource \
-    JsonParser JsonReader JsonScanner Labels Layer Lbfgs LineSource LinearSolver ListPlaces ListSource ListWalk LockCondition NearestFirst Neighbors PlaceNumbers Searches MemoFour MemoMap MemoPair MemoRow MemoTable MemoTables MemoTriple \
+    JsonParser JsonReader JsonScanner Labels Layer Lbfgs LineSource LinearSolver ListPlaces ListSource ListWalk LockCondition NearestFirst Neighbors CellNumbers PlaceNumbers Searches MemoFour MemoMap MemoPair MemoRow MemoTable MemoTables MemoTriple \
     LockedQueue Locks LongNumber LongRangeSource MadeSource MapKeys MapSet MapSource MapValues ModelBytes ModelFile \
     ModelStore ModelText ModelTextReader ParallelLoop ParallelSource PartSource PeekSource RangeSource Rate \
     RegexAtomic RegexCheck RegexChoice RegexEnd RegexJoin RegexLook RegexLoop RegexLoopStart RegexMark RegexNode \

@@ -1,0 +1,43 @@
+// `search` keeps the numbers of cells in tables, and those that do not fit in a map.
+record Key(int row, int column) {}
+
+void main() {
+    for (int round < 200) {
+        int rows = random(1, 12), columns = random(1, 40);
+        var map = new int[rows][columns];
+        for (auto& row : map) for (auto& x : row) x = random(0, 3);
+        boolean diagonal = round % 2 == 0;
+        // Moved, so that some or all cells are below zero or far away.
+        Cell move = [new Cell(0, 0), new Cell(-5, -20), new Cell(1_000_000_000, 7), new Cell(3, 2_000_000_000), new Cell(int.min, int.max - 50)][round % 5];
+        Cell start = new Cell(random(0, rows - 1), random(0, columns - 1)) + move;
+        var fast = search(start, at -> around(map, at - move, diagonal).filter(n -> map[n] > 0).map(n -> n + move));
+        var slow = search(new Key(start.row, start.column), at -> {
+            var next = new ArrayList<Key>();
+            for (Cell n : around(map, new Cell(at.row, at.column) - move, diagonal)) if (map[n] > 0) next.add(new Key(n.row + move.row, n.column + move.column));
+            return next;
+        });
+        same(fast.size() == slow.size());
+        for (int i, Cell c : fast.places()) {
+            same(new Key(c.row, c.column) == slow.places()[i] || slow.places()[i].equals(new Key(c.row, c.column)));
+            same(fast[c] == slow[new Key(c.row, c.column)] && fast.path(c).size() == fast[c] + 1);
+        }
+        var cost = search(start, at -> around(map, at - move).map(n -> n + move), (a, b) -> map[b - move]);
+        var far = search(new Key(start.row, start.column), at -> around(map, new Cell(at.row, at.column) - move).map(n -> new Key(n.row + move.row, n.column + move.column)),
+            (a, b) -> map[new Cell(b.row, b.column) - move]);
+        for (Cell c : cost.places()) same(cost[c] == far[new Key(c.row, c.column)]);
+        same(cost.size() == rows * columns && !fast.contains(new Cell(-1, -1) + move));
+    }
+    // A long thin way, in which each row has one cell far to the right.
+    var thin = search(new Cell(0, 0), c -> c.row < 3000 ? [new Cell(c.row + 1, c.column + 1_000_003)] : new Cell[0]);
+    print(thin.size(), thin[new Cell(2000, 2_000_006_000)], thin[new Cell(2000, 5)] ?? -1);
+
+    // A filter on its own, and in a chain.
+    int[] numbers = range(1000);
+    for (int n <= 20) same(equal(numbers.take(n).filter(x -> x % 3 != 1).toList(), range(n).toList().filter(x -> x % 3 != 1)));
+    print(numbers.filter(x -> x > 996), numbers.filter(x -> x < 0), ["a", "bb"].filter(s -> s.length() > 1));
+    int[][] small = [[1, 2], [3, 4]];
+    print(around(small, new Cell(0, 0), true).filter(c -> small[c] > 2).map(c -> small[c]).sum(), around(small, new Cell(1, 1)).map(c -> small[c]));
+    print("same");
+}
+
+void same(boolean isSame) { if (!isSame) throw "different"; }
