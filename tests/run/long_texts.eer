@@ -1,0 +1,32 @@
+// Long texts are reversed and hashed several characters at a time.
+int slowHash(String s) {
+    int h = 0;
+    for (char c : s) h = h * 31 + c;
+    return h;
+}
+String slowReverse(String s) {
+    String out = "";
+    for (char c : s) out = c + out;
+    return out;
+}
+String backwards(String s) {
+    string out = s;
+    out.reverse();
+    return out.toString();
+}
+
+void main() {
+    int wrong = 0;
+    String plain = "", mixed = "";
+    for (int i < 70) {
+        for (String s : [plain, mixed]) {
+            if (s.hashCode() != slowHash(s)) wrong++;
+            if (backwards(s) != slowReverse(s)) wrong++;
+        }
+        plain += (char) ('!' + i * 37 % 90);
+        mixed += i % 5 == 3 ? 'ä' : i % 11 == 7 ? '€' : (char) ('a' + i % 26);
+    }
+    print(wrong, plain.hashCode(), mixed.hashCode());
+    print(backwards(plain));
+    print(backwards(mixed));
+}

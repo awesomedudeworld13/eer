@@ -316,7 +316,13 @@ i32 eer_String_hashCode(EerString *s) {
     u32 h = 0;
     i32 size = eer_string_size(s);
     if (is_ascii(s)) {
-        for (i32 i = 0; i < size; i++) h = h * 31 + s->data[i];
+        const u8 *p = s->data;
+        i32 i = 0;
+        /* Four at a time, since each step has to wait for the one before. */
+        for (; i + 4 <= size; i += 4) {
+            h = h * (31 * 31 * 31 * 31) + (p[i] * (31 * 31 * 31u) + p[i + 1] * (31 * 31u) + p[i + 2] * 31u + p[i + 3]);
+        }
+        for (; i < size; i++) h = h * 31 + p[i];
     } else {
         for (i32 i = 0; i < size; i += char_size(s->data[i])) {
             u32 c = decode(s->data + i);
@@ -541,8 +547,10 @@ void eer_String_copyChars(const EerString *s, i32 from, i32 to, void *chars, i32
 
 EerString *eer_String_ofChars(const void *chars, i32 from, i32 count) {
     const u32 *in = (const u32 *) EER_DATA(chars) + from;
-    i64 size = 0;
-    for (i32 i = 0; i < count; i++) size += in[i] < 0x80 ? 1 : in[i] < 0x800 ? 2 : in[i] < 0x10000 || in[i] > 0x10FFFF ? 3 : 4;
+    u32 all = 0;
+    for (i32 i = 0; i < count; i++) all |= in[i];
+    i64 size = all < 0x80 ? count : 0;
+    for (i32 i = 0; i < count && all >= 0x80; i++) size += in[i] < 0x80 ? 1 : in[i] < 0x800 ? 2 : in[i] < 0x10000 || in[i] > 0x10FFFF ? 3 : 4;
     if (size > INT32_MAX) eer_fail_size(INT32_MIN);
     EerString *s = eer_string_alloc((i32) size, count);
     u8 *out = s->data;
@@ -665,6 +673,15 @@ u32 eer_bytes_decode(const void *bytes, i32 at) {
 /* Puts characters into the opposite order. */
 void eer_bytes_reverse(void *bytes, i32 size, bool ascii) {
     u8 *a = part_of(bytes, 0, size), *b = a + size - 1;
+    for (; b - a >= 15; a += 8, b -= 8) {
+        u64 first, last;
+        memcpy(&first, a, 8);
+        memcpy(&last, b - 7, 8);
+        first = __builtin_bswap64(first);
+        last = __builtin_bswap64(last);
+        memcpy(a, &last, 8);
+        memcpy(b - 7, &first, 8);
+    }
     for (; a < b; a++, b--) {
         u8 c = *a;
         *a = *b;
