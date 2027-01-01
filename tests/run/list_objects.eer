@@ -1,0 +1,65 @@
+record Way(int to, long length) {}
+record Named(String name, Way way, int... more) { Named(String name) { this(name, [0, 0]); } }
+record Pair<A, B>(A first, B second) {}
+struct Spot { double x, y; }
+int made = 0;
+int next() { return ++made; }
+Way best(List<Way> ways) {
+    if (ways.isEmpty()) return [-1, 0];
+    return ways[0];
+}
+String what(List<int> list) { return "list " + list; }
+String what(Way way) { return "way " + way; }
+String only(Way way) { return "way " + way.to; }
+String only(String text) { return text; }
+long total(Way... ways) { return sum(ways, w -> w.length); }
+Spot middle(Spot a, Spot b = [0, 0]) { return [(a.x + b.x) / 2, (a.y + b.y) / 2]; }
+void main() {
+    var queue = new PriorityQueue<Way>(w -> w.length);
+    queue.add([1, 9]);
+    queue.add([2, 4]);
+    queue.addAll([[3, 5], [4, 1]]);
+    while (auto w = queue.poll()) printf("%d ", w.to);
+    print();
+
+    Way way = [1, 2];
+    way = [next(), next()];
+    Way[] ways = [[1, 2], [3, 4]];
+    List<Way> list = [[5, 6], way];
+    print(way, ways, list, best([]), best(list));
+    print(what([1, 2]), only([7, 8]), total([1, 2], [3, 4]), total());
+    Named a = ["Ann"], b = ["Bo", [1, 2]], c = ["Cy", [3, 4], 5, 6];
+    print(a, b, c);
+    Pair<String, int> pair = ["x", 3];
+    print(pair.first + pair.second);
+
+    Spot s = [1, 2];
+    Spot? none = null;
+    none = [3, 4];
+    Spot m = middle(s), k = middle([2, 2], [4, 6]);
+    print(m.x, m.y, none.x, k.x, k.y);
+    var grid = new int[3][3];
+    Cell at = [1, 2];
+    grid[at] = 5;
+    print(grid);
+
+    var seen = new HashSet<Way>();
+    print(seen.add([1, 2]), seen.add([1, 2]), seen.contains([1, 2]), seen.remove([1, 2]), seen.size());
+    var l = new ArrayList<Way>();
+    l.add([1, 2]); l.add(0, [3, 4]); l.add([5, 6]);
+    l[2] = [7, 8];
+    l.remove([3, 4]);
+    print(l, l.indexOf([7, 8]), l.contains([5, 6]));
+    var far = new HashMap<Cell, int>();
+    far[[1, 2]] = 3; far[[1, 2]]++;
+    print(far, far[[1, 2]], far.containsKey([2, 1]));
+    var names = ["a": new Way(1, 1)];
+    names["b"] = [2, 2];
+    print(names, names["c"] ?? [9, 9]);
+    var roads = new HashMap<String, List<Way>>();
+    roads["a"].add([1, 5]);
+    print(roads);
+    (int) -> Way make = i -> [i, i * i];
+    print(make(3), true ? make(1) : [0, 0]);
+    print(range(3).map(i -> [i, 1]).toList());               // without a type, still a list
+}

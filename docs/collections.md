@@ -45,6 +45,33 @@ void main() {
 
 If two keys turn out to be equal, the later value counts. Writing the same text or number twice is an error.
 
+## Records from values
+
+Where a record or a struct of yours is expected, `[ ]` makes one, so its name does not have to be repeated:
+
+```java
+record Way(int to, int length) {}
+
+Way shorter(Way a, Way b) { return a.length < b.length ? a : b; }
+
+void main() {
+    List<Way> ways = [[1, 9], [2, 4]];                      // two objects of Way
+    print(shorter(ways[0], [3, 7]).to);                     // 3
+
+    var queue = new PriorityQueue<Way>(w -> w.length);
+    queue.add([5, 2]);                                      // queue.add(new Way(5, 2));
+    queue.addAll(ways);
+    while (auto way = queue.poll()) print(way.to);          // 5, 2, 1
+
+    Cell start = [0, 3];
+    var steps = new HashMap<Cell, int>();
+    steps[start] = 1;
+    print(steps[[0, 3]]);                                   // 1
+}
+```
+
+A function can give back several values this way: `return [low, high];` with a record as its result. The values go to the constructor, so their number and types are checked as with `new`. Where no type is known, as in `var a = [1, 2];`, it stays a list, and ordinary classes always need `new`.
+
 ## Sort by a value
 
 Where Java needs a `Comparator`, a lambda with one parameter says what to sort by:

@@ -1,0 +1,12 @@
+record Way(int to, long length) {}
+class Dog { Dog(String name) {} }
+void main() {
+    var q = new ArrayList<Way>();
+    q.add([1]);
+    q.add([1, "a"]);
+    q.add([]);
+    q.add([1, 2, 3]);
+    Dog d = ["Rex"];
+    Way w = [1, missing];
+    Way v = ["a": 1];
+}

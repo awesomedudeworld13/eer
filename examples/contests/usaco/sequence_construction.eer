@@ -9,7 +9,7 @@ void main() {
             a[0] = 2;
             rest--;
         } else if (rest % 2 != 0) {
-            a.addAll(List.of(1, 2));
+            a.addAll([1, 2]);
             rest -= 3;
         }
         if (rest < 0) {

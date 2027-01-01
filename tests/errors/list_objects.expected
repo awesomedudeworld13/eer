@@ -1,0 +1,48 @@
+error: the argument `length` of `Way` is missing
+ --> tests/errors/list_objects.eer:5:11
+  |
+5 |     q.add([1]);
+  |           ^^^
+  = help: its declaration is `Way(int to, long length)`
+
+error: cannot use `String` as `long`
+ --> tests/errors/list_objects.eer:6:15
+  |
+6 |     q.add([1, "a"]);
+  |               ^^^ expected `long`, found `String`
+  = help: to read a number from text, write `text.toLong()`
+
+error: the argument `to` of `Way` is missing
+ --> tests/errors/list_objects.eer:7:11
+  |
+7 |     q.add([]);
+  |           ^^
+  = help: its declaration is `Way(int to, long length)`
+
+error: `Way` takes 2 arguments, but got 3
+ --> tests/errors/list_objects.eer:8:18
+  |
+8 |     q.add([1, 2, 3]);
+  |                  ^
+  = help: its declaration is `Way(int to, long length)`
+
+error: `[...]` cannot be used as `Dog`
+ --> tests/errors/list_objects.eer:9:13
+  |
+9 |     Dog d = ["Rex"];
+  |             ^^^^^^^
+  = help: it can be a list, a set or an array
+
+error: there is no variable called `missing`
+  --> tests/errors/list_objects.eer:10:17
+   |
+10 |     Way w = [1, missing];
+   |                 ^^^^^^^
+
+error: a map cannot be used as `Way`
+  --> tests/errors/list_objects.eer:11:13
+   |
+11 |     Way v = ["a": 1];
+   |             ^^^^^^^^
+
+7 errors

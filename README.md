@@ -166,6 +166,7 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | All processors | `ForkJoinPool`, `parallelStream()` | `multithread(images, i -> resize(i));` ([more](docs/threads.md)) |
 | Lists and maps | `list.get(0)`, `map.put(key, 1)` | Also `list[0]` and `map[key] = 1` |
 | Sorting | `list.sort(Comparator.comparing(p -> p.age()))` | `list.sort(p -> p.age())` or `sort(list, p -> p.age())`; `list.sort()` for the usual order ([more](docs/collections.md)) |
+| A new record where its type is known | `queue.add(new Way(to, length));` | `queue.add([to, length]);` ([more](docs/collections.md#records-from-values)) |
 | A list with values | `new ArrayList<>(List.of(1, 2, 3))` | `[1, 2, 3]`; also for sets and arrays: `int[] a = [1, 2];` ([more](docs/collections.md#lists-with-values)) |
 | An array as an argument | `queue.add(new int[] {r, c})` | `queue.add([r, c])` |
 | Changing a variable with a function | `name = name.trim();`, `best = Math.max(best, x);` | `name .= trim();`, `best .= max(x);` ([more](docs/text.md#keep-the-result)) |

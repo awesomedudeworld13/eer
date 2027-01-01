@@ -39,7 +39,7 @@ void main() {
     var rows = new ArrayList<Row>();
     for (int i < n) {
         long from = input(), to = input();
-        rows.add(new Row(from / m, to / m, from % m, i < cows));
+        rows.add([from / m, to / m, from % m, i < cows]);
     }
     sort(rows, r -> [r.place, !r.isCow]);
 
@@ -79,8 +79,8 @@ void main() {
 
     var events = new ArrayList<Event>();
     for (int i < n) {
-        events.add(new Event(rows[i].from, i, true));
-        events.add(new Event(rows[i].to + 1, i, false));
+        events.add([rows[i].from, i, true]);
+        events.add([rows[i].to + 1, i, false]);
     }
     sort(events, by(Event::time));
 

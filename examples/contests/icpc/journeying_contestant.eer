@@ -15,14 +15,14 @@ class Tree {
         parent = new int[n];
         distance[0] = 0;
         var next = new PriorityQueue<Step>((a, b) -> compare(a.distance, b.distance));
-        next.add(new Step(0, 0));
+        next.add([0, 0]);
         while (auto step = next.poll()) {
             if (step.distance > distance[step.at]) continue;
             for (auto way : ways[step.at]) {
                 long now = step.distance + way.length;
                 if (now >= distance[way.to]) continue;
                 distance[way.to] = now;
-                next.add(new Step(way.to, now));
+                next.add([way.to, now]);
             }
         }
         children = new ArrayList<int>[n]();
@@ -61,8 +61,8 @@ void main() {
     repeat (m) {
         int u = input(), v = input();
         long w = input();
-        out[u - 1].add(new Way(v - 1, w));
-        in[v - 1].add(new Way(u - 1, w));
+        out[u - 1].add([v - 1, w]);
+        in[v - 1].add([u - 1, w]);
     }
     auto from = new Tree(out, in), to = new Tree(in, out);
 

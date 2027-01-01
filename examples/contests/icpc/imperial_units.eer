@@ -7,8 +7,8 @@ void main() {
     for (int i < n) {
         String[] w = input();                   // 1 foot = 12 inch
         double factor = w[3].toDouble();
-        graph[w[1]].add(new Unit(w[4], factor));
-        graph[w[4]].add(new Unit(w[1], 1 / factor));
+        graph[w[1]].add([w[4], factor]);
+        graph[w[4]].add([w[1], 1 / factor]);
     }
     var group = new HashMap<String, Integer>();
     var size = new HashMap<String, Double>();

@@ -28,7 +28,7 @@ long cross(long a, long b, long c, long d) {
     long steps = 0;
     while (c > 0 && d > 0) {
         if (c >= d) {
-            states.add(new State(c, d, steps));
+            states.add([c, d, steps]);
             steps += c / d;
             c %= d;
         } else {

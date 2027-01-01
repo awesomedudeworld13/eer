@@ -965,16 +965,20 @@ impl<'a> Checker<'a> {
         Some(self.call_method(&found, None, None, all))
     }
 
-    /// `Planet p = input();` reads the parts of a record or struct one after the other. A `String` among them is one word.
-    fn input_object(&mut self, call: &Call) -> Option<Expr> {
-        let ty = call.want?;
+    /// The class, if it is a record or a struct of the program, or a `Cell`: something made of its parts.
+    pub(crate) fn with_parts(&self, ty: Ty) -> Option<ClassId> {
         let c = self.types.class_of(ty)?;
         let template = self.class_template(c);
         let is_own = template.env.file != STD || self.special.cell == Some(self.class(c).template);
+        let has_parts = self.types.is_struct(ty) || template.ast.kind == ClassKind::Record;
+        (is_own && has_parts).then_some(c)
+    }
+
+    /// `Planet p = input();` reads the parts of a record or struct one after the other. A `String` among them is one word.
+    fn input_object(&mut self, call: &Call) -> Option<Expr> {
+        let ty = call.want?;
+        let c = self.with_parts(ty)?;
         let is_struct = self.types.is_struct(ty);
-        if !is_own || !is_struct && template.ast.kind != ClassKind::Record {
-            return None;
-        }
         if self.inputs.contains(&c) {
             let shown = self.show(ty);
             self.error(call.span, format!("`input` cannot read a `{shown}`, because it has another one in it"));
@@ -1304,6 +1308,14 @@ impl<'a> Checker<'a> {
         if let Some(ty) = self.expected(list, arg) {
             return Some(ty);
         }
+        // `addAll(Collection<? extends Way> items)` takes `[[1, 2], [3, 4]]`.
+        if let [only] = list {
+            let ty = self.pairs(only).into_iter().find(|(a, _)| *a == arg).map(|(_, ty)| ty);
+            let ty = ty.map(|ty| self.close(ty, &only.bounds, &only.sig.fallbacks));
+            if ty.is_some_and(|ty| self.object_of(ty).is_some()) && !self.files[self.env.file].is_java {
+                return ty;
+            }
+        }
         let mut choices = self.choices(list, arg);
         let own = self.own_array_type(items);
         if let Some(elem) = own.and_then(|own| self.types.elem(own)) {
@@ -1322,13 +1334,14 @@ impl<'a> Checker<'a> {
         if own.is_some_and(|own| choices.iter().any(|t| *t == own || self.types.is_open(*t) && self.types.elem(*t).is_some())) {
             return own;
         }
+        let objects: Vec<Ty> = choices.iter().copied().filter(|t| self.with_parts(*t).is_some()).collect();
         choices.retain(|t| {
             let of = if self.types.is_open(*t) { None } else { self.item_of(*t) };
             let array = of.map(|of| self.types.array(of));
             array.is_some_and(|array| self.array_fits(array, items))
         });
-        match choices[..] {
-            [one] => Some(one),
+        match (&choices[..], &objects[..]) {
+            ([one], _) | ([], [one]) => Some(*one),
             _ => None,
         }
     }

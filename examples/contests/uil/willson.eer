@@ -24,7 +24,7 @@ void main() {
         for (int i = 0, far = 1 % h; i < h; i++) {
             auto a = hull[i], b = hull[(i + 1) % h];
             while (turn(a, b, hull[(far + 1) % h]) > turn(a, b, hull[far])) far = (far + 1) % h;
-            for (auto p : List.of(a, b)) best .= max(hypot(p.x - hull[far].x, p.y - hull[far].y));
+            for (auto p : [a, b]) best .= max(hypot(p.x - hull[far].x, p.y - hull[far].y));
         }
         printf("%.4f\n", best);
     }

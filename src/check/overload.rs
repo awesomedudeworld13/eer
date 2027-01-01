@@ -137,7 +137,7 @@ impl<'a> Checker<'a> {
         // `map["x"] ?? []`
         if let (None, ast::ExprKind::ListLit(_) | ast::ExprKind::MapLit(_)) = (want, &crate::parser::strip_parens(e).kind) {
             let other = self.scoped(|c| other(c)).filter(|t| !t.is_error() && !self.types.is_open(*t));
-            let other = other.filter(|t| self.item_of(*t).is_some() || self.entry_of(*t).is_some());
+            let other = other.filter(|t| self.item_of(*t).is_some() || self.entry_of(*t).is_some() || self.with_parts(*t).is_some());
             return self.expr_wanted(e, other);
         }
         if want.is_some() || !super::call::is_flexible(e) {

@@ -2,7 +2,7 @@
 double degrees(String wind) {
     int n = wind.length();
     if (n == 1) return "NESW".indexOf(wind) * 90;
-    double at = List.of("NE", "SE", "SW", "NW").indexOf(wind.substring(n - 2)) * 90 + 45, step = 22.5;
+    double at = ["NE", "SE", "SW", "NW"].indexOf(wind.substring(n - 2)) * 90 + 45, step = 22.5;
     for (n - 3 >= int i >= 0) {
         double to = degrees("" + wind[i]);
         if (to == 0 && at > 180) to = 360;

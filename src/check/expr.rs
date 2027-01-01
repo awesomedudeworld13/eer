@@ -1354,7 +1354,15 @@ impl<'a> Checker<'a> {
                 return self.construct_implicitly(m, param, array, ty);
             }
         }
-        let known = want.and_then(|ty| self.item_of(ty));
+        // `queue.add([to, length])` for a queue of records, without `new` and the name.
+        let object = want.map(|ty| (ty, self.types.unboxed(ty).unwrap_or(ty)));
+        let object = object.filter(|_| !self.files[self.env.file].is_java);
+        if let Some((ty, c)) = object.and_then(|(ty, of)| Some((ty, self.with_parts(of)?))) {
+            let args: Vec<Arg> = items.iter().map(|i| Arg { name: None, value: i.clone() }).collect();
+            let object = self.construct(c, &args, None, span).unwrap_or_else(|| Expr::error(span));
+            return if object.ty.is_error() { object } else { self.coerce(object, ty) };
+        }
+        let known = want.and_then(|ty| self.item_of(ty).or_else(|| self.object_of(ty)));
         if want.is_some_and(|ty| self.entry_of(ty).is_some()) {
             if items.is_empty() {
                 return self.map_literal(&[], want, span);
@@ -1396,6 +1404,14 @@ impl<'a> Checker<'a> {
         }
         self.report(d);
         Expr::error(span)
+    }
+
+    /// `Way` for a `Collection<? extends Way>`, if it is a record or struct.
+    pub(crate) fn object_of(&mut self, ty: Ty) -> Option<Ty> {
+        let class = self.class_for(ty)?;
+        let iterable = self.super_instance(class, self.special.iterable?)?;
+        let of = self.types.plain(*self.class(iterable).args.first()?);
+        self.with_parts(of).map(|_| of)
     }
 
     /// The types of the keys and the values in a map.

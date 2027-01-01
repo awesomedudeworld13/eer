@@ -1,0 +1,14 @@
+4 2 3 1 
+Way[to=1, length=2] [Way[to=1, length=2], Way[to=3, length=4]] [Way[to=5, length=6], Way[to=1, length=2]] Way[to=-1, length=0] Way[to=5, length=6]
+list [1, 2] way 7 6 0
+Named[name=Ann, way=Way[to=0, length=0], more=[]] Named[name=Bo, way=Way[to=1, length=2], more=[]] Named[name=Cy, way=Way[to=3, length=4], more=[5, 6]]
+x3
+0.5 1.0 3.0 3.0 4.0
+[[0, 0, 0], [0, 0, 5], [0, 0, 0]]
+true false true true 0
+[Way[to=1, length=2], Way[to=7, length=8]] 1 false
+{(1, 2)=4} 4 false
+{a=Way[to=1, length=1], b=Way[to=2, length=2]} Way[to=9, length=9]
+{a=[Way[to=1, length=5]]}
+Way[to=3, length=9] Way[to=1, length=1]
+[[0, 1], [1, 1], [2, 1]]

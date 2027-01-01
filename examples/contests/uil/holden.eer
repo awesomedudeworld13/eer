@@ -27,14 +27,14 @@ void main() {
         var far = new double[n](double.max);
         far[from] = 0;
         var queue = new PriorityQueue<Way>(p -> p.length);
-        queue.add(new Way(from, 0));
+        queue.add([from, 0]);
         while (auto at = queue.poll()) {
             if (at.length > far[at.to]) continue;
             for (int i < n) {
                 double d = at.length + distance(at.to, i);
                 if (blocked[at.to][i] || d >= far[i]) continue;
                 far[i] = d;
-                queue.add(new Way(i, d));
+                queue.add([i, d]);
             }
         }
         if (far[to] > fuel) print("Stuck in the Slow Zone."); else printf("%,.2f\n", far[to]);
