@@ -128,6 +128,25 @@ void main() {
 
 If the value before `?.` is `null`, everything behind it is left out, up to the end of the chain. With `?.`, a method that gives an `int` gives an `int?`.
 
+A variable as the condition of `if` or `while` asks whether there is a value, and gives it a name:
+
+```java
+String find(String name) { return name == "Ann" ? "Ann Lee" : null; }
+
+void main() {
+    if (String user = find("Ann")) print(user);             // Ann Lee
+    else print("nobody");
+
+    var queue = new ArrayDeque<int>();
+    queue.addAll([3, 0, 2]);
+    while (int x = queue.poll()) {                          // 3, 0, 2
+        print(x);
+    }
+}
+```
+
+The variable only exists inside, where it is never `null`. Instead of the type, `auto` works as well. Only `null` counts as nothing: unlike in C++, 0 is a value like any other, and something that can never be `null` is an error.
+
 ## Numbers from text
 
 ```java

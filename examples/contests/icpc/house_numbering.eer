@@ -18,8 +18,7 @@ void main() {
     var degree = at.map(a -> a == null ? 0 : a.size());
     var ends = new ArrayDeque<Integer>();
     for (1 <= int i <= n) if (degree[i] == 1) ends.add(i);
-    while (!ends.isEmpty()) {
-        int i = ends.poll();
+    while (int i = ends.poll()) {
         for (int s : at[i]) {
             if (start[s] != 0) continue;
             start[s] = i;

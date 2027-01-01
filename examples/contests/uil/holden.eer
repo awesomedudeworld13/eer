@@ -28,8 +28,7 @@ void main() {
         far[from] = 0;
         var queue = new PriorityQueue<Way>(p -> p.length);
         queue.add(new Way(from, 0));
-        while (!queue.isEmpty()) {
-            auto at = queue.poll();
+        while (auto at = queue.poll()) {
             if (at.length > far[at.to]) continue;
             for (int i < n) {
                 double d = at.length + distance(at.to, i);

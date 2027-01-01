@@ -63,6 +63,13 @@ impl<'a> Checker<'a> {
                 let value = self.instance_of(value, pattern, &mut names, span);
                 (value, Bindings { if_true: names, if_false: Vec::new() })
             }
+            Ast::Found { ty, name, name_span, is_final, value } => {
+                let mut names = Vec::new();
+                let value = self.found(ty.as_ref(), value, |c, value| {
+                    c.bind_pattern((*name, *is_final), value, *name_span, &mut names)
+                }, span);
+                (value, Bindings { if_true: names, if_false: Vec::new() })
+            }
             // `if (x = 5)`; with a boolean variable it is legal, as in Java.
             Ast::Assign { op: None, target, .. } => {
                 let value = self.expr(e, Some(Ty::BOOL));
@@ -99,6 +106,50 @@ impl<'a> Checker<'a> {
         }
         let (value, store) = self.once(value);
         let test = self.pattern(value, pattern, names, true);
+        Expr::new(ExprKind::Block(store.into_iter().collect(), Box::new(test)), Ty::BOOL, span)
+    }
+
+    /// `auto x = value` as a condition: whether the value is there, so not `null`. `bind` makes the variable.
+    fn found(
+        &mut self,
+        ty: Option<&TypeExpr>,
+        value: &ast::Expr,
+        bind: impl FnOnce(&mut Self, Expr) -> Expr,
+        span: Span,
+    ) -> Expr {
+        if self.files[self.env.file].is_java {
+            self.error(span, "a variable as a condition is not Java");
+        }
+        let ty = ty.map(|ty| self.resolve_value_type(ty));
+        let want = ty.map(|ty| self.types.nullable(ty));
+        let value = self.expr(value, want.filter(|ty| !ty.is_error()));
+        if value.ty.is_error() || ty.is_some_and(|ty| ty.is_error()) {
+            bind(self, Expr::error(span));
+            return Expr::error(span);
+        }
+        if !self.types.is_nullable(value.ty) {
+            let d = if value.ty == Ty::VOID {
+                Diagnostic::error(value.span, "this gives no value")
+            } else {
+                let shown = self.show(value.ty);
+                let d = Diagnostic::error(value.span, format!("`{shown}` is never `null`, so this would always be true"));
+                d.help("a variable as a condition asks if there is a value, not if it is `true` or 0")
+            };
+            self.report(d);
+            let ty = ty.unwrap_or(if value.ty == Ty::VOID { Ty::ERROR } else { value.ty });
+            bind(self, Expr { ty, ..Expr::error(span) });
+            return Expr::error(span);
+        }
+        let (value, store) = self.once(value);
+        let null = Expr::constant(Const::Null, value.ty, span);
+        let is_there = self.make_binary(ast::BinOp::Ne, value.clone(), null, Ty::BOOL, span);
+        let value = if ty.is_some_and(|ty| self.types.unboxed(ty).is_some()) { value } else { self.unbox(value) };
+        let value = match ty {
+            Some(ty) => self.coerce(value, ty),
+            None => value,
+        };
+        let bound = bind(self, value);
+        let test = both(is_there, bound, span);
         Expr::new(ExprKind::Block(store.into_iter().collect(), Box::new(test)), Ty::BOOL, span)
     }
 

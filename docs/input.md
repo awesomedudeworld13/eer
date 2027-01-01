@@ -73,23 +73,22 @@ Each value is read like one of its type, so nothing else has to be learned:
 | `Cell start = input();` | a row and a column |
 
 - A `String` in a record is one word, and an array in it takes the rest of the line.
-- Without anything left, a record is `null`, so `while ((p = input()) != null)` works. If fewer than `n` values are there, `input(n)` throws a `MissingException`.
+- Without anything left, a record is `null`, so `while (Planet p = input())` goes on until the end. If fewer than `n` values are there, `input(n)` throws a `MissingException`.
 - It is as fast as a loop that reads each part by itself.
 
 ## Until the end
 
-A type that can be `null` gives `null` when there is nothing left. This adds up all numbers in a file:
+A variable as the condition of `while` goes on as long as there is a value. This adds up all numbers in a file:
 
 ```java
 void main() {
     int sum = 0;
-    int? n;
-    while ((n = input()) != null) sum += n;
+    while (int n = input()) sum += n;
     print(sum);
 }
 ```
 
-The same works with `String line`. Other types throw a `MissingException` at the end.
+The same works with `String line`. Elsewhere, a type that can be `null`, such as `int?` or `String`, gives `null` at the end, and all others throw a `MissingException`.
 
 ## Lines of any length
 
@@ -102,8 +101,7 @@ void main() {
         int[] scores = input();         // the rest of the line, here [3, 4, 5]
         print(name, scores.length, sum(scores));
     }
-    String line;                        // all other lines, until the end
-    while ((line = input()) != null) {
+    while (String line = input()) {     // all other lines, until the end
         String[] words = line.split(" ");
         print(words.length, "words");
     }
@@ -114,9 +112,9 @@ void main() {
 |---|---|
 | one number, maybe with more behind it | `int n = input();` |
 | a line of unknown length | `int[] row = input();` or `String[] words = input();` |
-| numbers until the end, on any lines | `int? n; while ((n = input()) != null)` |
-| lines until the end | `String line; while ((line = input()) != null)` |
-| words until the end, on any lines | `String word; while ((word = inputWord()) != null)` |
+| numbers until the end, on any lines | `while (int n = input())` |
+| lines until the end | `while (String line = input())` |
+| words until the end, on any lines | `while (String word = inputWord())` |
 
 ## From a file
 

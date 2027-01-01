@@ -388,6 +388,8 @@ pub enum ExprKind {
     Field { base: Box<Expr>, name: Sym, name_span: Span },
     Cast(TypeExpr, Box<Expr>),
     InstanceOf(Box<Expr>, Pattern),
+    /// The condition in `while (auto next = queue.poll())`: true if there is a value, which then has a name.
+    Found { ty: Option<TypeExpr>, name: Sym, name_span: Span, is_final: bool, value: Box<Expr> },
     New { ty: TypeExpr, args: Vec<Arg>, body: Option<Rc<ClassDecl>> },
     /// `outer.new Inner()`; the second part is a `New`.
     InnerNew(Box<Expr>, Box<Expr>),

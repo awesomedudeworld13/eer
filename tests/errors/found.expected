@@ -1,0 +1,90 @@
+error: `int` is never `null`, so this would always be true
+ --> tests/errors/found.eer:5:20
+  |
+5 |     while (int x = count()) print(x);
+  |                    ^^^^^^^
+  = help: a variable as a condition asks if there is a value, not if it is `true` or 0
+
+error: `boolean` is never `null`, so this would always be true
+ --> tests/errors/found.eer:6:19
+  |
+6 |     if (auto ok = count() > 2) print(ok);
+  |                   ^^^^^^^^^^^
+  = help: a variable as a condition asks if there is a value, not if it is `true` or 0
+
+error: this gives no value
+ --> tests/errors/found.eer:7:18
+  |
+7 |     if (auto n = nothing()) print(n);
+  |                  ^^^^^^^^^
+
+error: cannot use `String` as `int`
+ --> tests/errors/found.eer:8:17
+  |
+8 |     if (int n = name()) print(n);
+  |                 ^^^^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: `String` has no method `size`
+ --> tests/errors/found.eer:9:34
+  |
+9 |     if (auto n = name()) print(n.size());
+  |                                  ^^^^
+  = help: did you mean `length`?
+
+error: there is no variable called `n`
+  --> tests/errors/found.eer:10:11
+   |
+10 |     print(n);
+   |           ^
+
+error: there is no variable called `n`
+  --> tests/errors/found.eer:11:41
+   |
+11 |     if (auto n = name()) { } else print(n);
+   |                                         ^
+
+error: there is no type `Dog`
+  --> tests/errors/found.eer:12:12
+   |
+12 |     while (Dog d = name()) print(d);
+   |            ^^^
+
+error: cannot use `String` as `boolean`
+  --> tests/errors/found.eer:13:18
+   |
+13 |     if (auto n = name() && count() > 2) print(n);
+   |                  ^^^^^^ expected `boolean`, found `String`
+
+error: `boolean` is never `null`, so this would always be true
+  --> tests/errors/found.eer:13:18
+   |
+13 |     if (auto n = name() && count() > 2) print(n);
+   |                  ^^^^^^^^^^^^^^^^^^^^^
+   = help: a variable as a condition asks if there is a value, not if it is `true` or 0
+
+error: there is no function called `missing`
+  --> tests/errors/found.eer:14:18
+   |
+14 |     if (auto n = missing()) print(n);
+   |                  ^^^^^^^
+
+error: this assigns a value where a condition is expected
+  --> tests/errors/found.eer:16:9
+   |
+16 |     if (a = 2) print(a);
+   |         ^^^^^
+   = help: use `==` to compare: `a == ...`
+
+error: `a` is already declared
+  --> tests/errors/found.eer:17:16
+   |
+17 |     if (String a = name()) print(a);
+   |                ^
+note: the first declaration is here
+  --> tests/errors/found.eer:15:9
+   |
+15 |     int a = 1;
+   |         ^
+
+13 errors

@@ -111,7 +111,7 @@ impl<'a> Checker<'a> {
                 value.span = span;
                 value
             }
-            Ast::Unary(AstUnOp::Not, _) | Ast::And(..) | Ast::Or(..) | Ast::InstanceOf(..) => {
+            Ast::Unary(AstUnOp::Not, _) | Ast::And(..) | Ast::Or(..) | Ast::InstanceOf(..) | Ast::Found { .. } => {
                 self.condition(e).0
             }
             Ast::Unary(op, operand) => self.unary(*op, operand, want, span),

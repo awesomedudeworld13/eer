@@ -184,6 +184,7 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | A number that may be missing | `Integer age = null;` | `int? age = null;` ([more](docs/numbers.md#numbers-that-may-be-missing)) |
 | What to use instead of `null` | `name != null ? name : "nobody"` | `name ?? "nobody"`; `name ??= "nobody"` keeps it ([more](docs/numbers.md#null)) |
 | Going on only if there is something | `user != null ? user.boss : null`, `if (user != null) user.save();` | `user?.boss`, `user?.save();` |
+| Until nothing is left | `while (!queue.isEmpty()) { int x = queue.poll(); ... }`, `while ((line = in.readLine()) != null)` | `while (int x = queue.poll())`, `while (String line = input())` ([more](docs/numbers.md#null)) |
 | Going through a map | `for (var e : map.entrySet())` with `e.getKey()` and `e.getValue()` | `for (String key, int value : map)` ([more](docs/collections.md)) |
 | Counting with a loop | `for (int i = 0; i < n; i++)`, `for (int i = n - 1; i >= 0; i--)` | `for (int i < n)`, `for (n > int i >= 0)` ([more](docs/numbers.md#counting-loops)) |
 | Going through a list with the position | A `for` loop with `get(i)` | `for (int i, String name : names)` |

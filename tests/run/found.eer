@@ -1,0 +1,54 @@
+record Way(int to, long length) {}
+struct Spot { int x, y; }
+enum Color { RED, GREEN }
+class Node { int value; Node next; Node(int value, Node next) { this.value = value; this.next = next; } }
+int asked = 0;
+String find(String name) { asked++; return name == "Ann" ? "found " + name : null; }
+int? half(int x) { return x % 2 == 0 ? x / 2 : null; }
+void main() {
+    // Until the queue is empty. A 0 is a value like any other.
+    var queue = new ArrayDeque<int>();
+    queue.addAll([3, 0, 2]);
+    while (auto x = queue.poll()) {
+        printf("%d ", x);
+        if (x == 3) queue.add(7);
+    }
+    print(queue.size());
+    var ways = new PriorityQueue<Way>(w -> w.length);
+    ways.add(new Way(1, 9)); ways.add(new Way(2, 4));
+    while (Way w = ways.poll()) print(w.to, w.length);
+    var spots = new LinkedList<Spot>(); spots.add(new Spot(1, 2)); spots.add(new Spot(3, 4));
+    while (auto s = spots.poll()) { s.x += 10; printf("%d,%d ", s.x, s.y); }
+    print();
+
+    if (auto user = find("Ann")) print(user, user.length()); else print("nobody");
+    if (String user = find("Bo")) print(user); else print("nobody");
+    print(asked);
+    if (var h = half(8)) print(h + 1);
+    if (int h = half(0)) print("zero", h);
+    if (long h = half(7)) print("no"); else if (long h = half(6)) print("long", h);
+    if (int? h = half(10)) print(h);
+    var colors = ["a": Color.GREEN];
+    if (auto c = colors["a"]) print(c);
+    if (auto c = colors["b"]) print(c);
+    String user = "outside";
+    print(user);
+
+    var list = new Node(1, new Node(2, null));
+    while (auto node = list) { printf("%d ", node.value); list = node.next; }
+    print();
+    // Each round has a variable of its own.
+    var later = new LinkedList<() -> int>();
+    queue.addAll([5, 6]);
+    while (final int x = queue.poll()) { if (x == 9) continue; later.add(() -> x * x); }
+    print(later.map(f -> f()));
+    outer: while (auto f = later.pollFirst()) { while (auto g = later.pollFirst()) { print(f(), g()); continue outer; } }
+    int a = 4, b = 3, c;
+    if (a * b > 3) print("product");
+    if ((c = a) == 4) print(c);
+    boolean yes;
+    if (yes = a > b) print(yes);
+    while (int x = input()) { printf("%d ", x); if (x == 0) break; }
+    while (String line = input()) print("[" + line + "]");
+    while (String line = input()) print("never");
+}

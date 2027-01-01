@@ -16,8 +16,7 @@ class Tree {
         distance[0] = 0;
         var next = new PriorityQueue<Step>((a, b) -> compare(a.distance, b.distance));
         next.add(new Step(0, 0));
-        while (!next.isEmpty()) {
-            var step = next.poll();
+        while (auto step = next.poll()) {
             if (step.distance > distance[step.at]) continue;
             for (auto way : ways[step.at]) {
                 long now = step.distance + way.length;

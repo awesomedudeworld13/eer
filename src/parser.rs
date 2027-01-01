@@ -1400,6 +1400,39 @@ impl Parser {
         Ok(cond)
     }
 
+    /// The condition of `if` and `while`, which can also be `(auto user = find(name))`.
+    fn condition_or_found(&mut self, word: &str) -> PResult<Expr> {
+        let is_found = self.at(P::LParen)
+            && self.looks_like(|p| {
+                p.bump();
+                p.eat_kw(Kw::Final);
+                if p.at_auto() {
+                    p.bump();
+                } else {
+                    p.ty()?;
+                }
+                Ok(matches!(p.tok(), Tok::Ident(_)) && *p.tok_at(1) == Tok::P(P::Eq))
+            });
+        if !is_found {
+            return self.condition(word);
+        }
+        self.bump();
+        let start = self.span();
+        let is_final = self.eat_kw(Kw::Final);
+        let ty = if self.at_auto() {
+            self.bump();
+            None
+        } else {
+            Some(self.ty()?)
+        };
+        let (name, name_span) = self.expect_name("a variable name")?;
+        self.expect(P::Eq)?;
+        let value = Box::new(self.expr()?);
+        let found = self.make(ExprKind::Found { ty, name, name_span, is_final, value }, start);
+        self.expect(P::RParen)?;
+        Ok(found)
+    }
+
     fn stmt_kind(&mut self) -> PResult<StmtKind> {
         match self.tok().clone() {
             Tok::P(P::Semi) => {
@@ -1502,7 +1535,7 @@ impl Parser {
         Ok(Some(match k {
             Kw::If => {
                 self.bump();
-                let cond = self.condition("if")?;
+                let cond = self.condition_or_found("if")?;
                 let then = Box::new(self.stmt()?);
                 let els = if self.eat_kw(Kw::Else) { Some(Box::new(self.stmt()?)) } else { None };
                 StmtKind::If { cond, then, els }
@@ -1512,7 +1545,7 @@ impl Parser {
             }
             Kw::While => {
                 self.bump();
-                let cond = self.condition("while")?;
+                let cond = self.condition_or_found("while")?;
                 StmtKind::While { cond, body: Box::new(self.stmt()?) }
             }
             Kw::Do => {

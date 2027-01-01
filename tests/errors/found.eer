@@ -1,0 +1,18 @@
+int count() { return 3; }
+void nothing() {}
+String name() { return null; }
+void main() {
+    while (int x = count()) print(x);
+    if (auto ok = count() > 2) print(ok);
+    if (auto n = nothing()) print(n);
+    if (int n = name()) print(n);
+    if (auto n = name()) print(n.size());
+    print(n);
+    if (auto n = name()) { } else print(n);
+    while (Dog d = name()) print(d);
+    if (auto n = name() && count() > 2) print(n);
+    if (auto n = missing()) print(n);
+    int a = 1;
+    if (a = 2) print(a);
+    if (String a = name()) print(a);
+}
