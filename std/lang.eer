@@ -114,6 +114,9 @@ final class String implements Comparable<String>, CharSequence {
 
     boolean contains(String part) { return find(part, 0) >= 0; }
     boolean contains(CharSequence part) { return find(part.toString(), 0) >= 0; }
+    boolean contains(char c) { return findChar(c, 0) >= 0; }
+    boolean startsWith(char c) { return length() > 0 && charAt(0) == c; }
+    boolean endsWith(char c) { return length() > 0 && charAt(length() - 1) == c; }
     boolean startsWith(String start) { return hasAt(start, 0); }
     boolean startsWith(String start, int from) { return hasAt(start, from); }
     int indexOf(String part) { return find(part, 0); }
@@ -207,11 +210,17 @@ final class String implements Comparable<String>, CharSequence {
 
     /// The parts between everything that fits a pattern. Empty ones at the end are left out.
     String[] split(String regex) { return split(regex, 0); }
+    /// The same between characters, which are never a pattern: `"1.2.3".split('.')`.
+    String[] split(char between) { return splitAt(String.valueOf(between), 0); }
     /// The same with at most `limit` parts, unless that is 0 or less. Below 0, empty ones at the
     /// end stay.
     String[] split(String regex, int limit) {
         String between = Pattern.plain(regex);
         if (between == null) return Pattern.compile(regex).split(this, limit);
+        return splitAt(between, limit);
+    }
+
+    private String[] splitAt(String between, int limit) {
         List<String> parts = new ArrayList<>();
         int from = 0;
         while (limit <= 0 || parts.size() < limit - 1) {

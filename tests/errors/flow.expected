@@ -24,18 +24,21 @@ error: `a` might not have a value yet
    |
 25 |     print(a);
    |           ^
+   = help: give it one at the start: `int a = 0;`
 
 error: `b` might not have a value yet
   --> tests/errors/flow.eer:28:11
    |
 28 |     print(b);
    |           ^
+   = help: give it one at the start: `int b = 0;`
 
 error: `d` might not have a value yet
   --> tests/errors/flow.eer:34:11
    |
 34 |     print(d);
    |           ^
+   = help: give it one at the start: `int d = 0;`
 
 error: `e` is `final`, so its value cannot change
   --> tests/errors/flow.eer:36:5
@@ -64,6 +67,7 @@ error: `f` might not have a value yet
    |
 38 |     int f = f + 1;
    |             ^
+   = help: give it one at the start: `int f = 0;`
 
 error: `break` is outside a loop
   --> tests/errors/flow.eer:39:5

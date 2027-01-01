@@ -7,3 +7,18 @@ void main() {
     print("abc".sqrt());
     print(2 * input());
 }
+
+class Dog { String name; }
+
+void variables() {
+    x = 5;
+    x = x + 1;
+    nam = "a";
+    int length = 3;
+    lenght = 4;
+    int count;
+    count++;
+    String t = 5;
+    Dog d = new Dog("Rex");
+    print(2 ** 3, [1, 2].last(), [1, 2].first());
+}

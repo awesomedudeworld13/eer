@@ -41,13 +41,15 @@ void main() {
 void main() {
     String s = "hello, world";
     int vowels = 0;
-    for (char c : s) if ("aeiou".indexOf(c) >= 0) vowels++;
+    for (char c : s) if ("aeiou".contains(c)) vowels++;
     print(vowels);                                          // 3
     print(s.count('l'), s.count("lo"), s.count(c -> c > 'm'));  // 3 1 4
     print("listen".sorted().equals("silent".sorted()));     // true, the same letters
     print(s.reversed());                                    // dlrow ,olleh
 }
 ```
+
+`contains`, `startsWith`, `endsWith` and `split` take a text or a character. With a character, `split('.')` needs no `\\.` as a pattern would.
 
 `s[i]` reads a character of either; only a `string` can also change it.
 

@@ -3,7 +3,7 @@ error: cannot use `int` as `String`
    |
 17 |     Box<String> a = new Box<>(5);
    |                               ^ expected `String`, found `int`
-   = help: write `String.valueOf(value)` to turn it into text
+   = help: write `"" + value` to turn it into text
 
 error: cannot use `String` as `int`
   --> tests/errors/generics.eer:18:31
@@ -17,7 +17,7 @@ error: cannot use `int` as `String`
    |
 19 |     String s = b.get();
    |                ^^^^^^^ expected `String`, found `int`
-   = help: write `String.valueOf(value)` to turn it into text
+   = help: write `"" + value` to turn it into text
 
 error: `Box` takes 1 type argument, but got 2
   --> tests/errors/generics.eer:20:5

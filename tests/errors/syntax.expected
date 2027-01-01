@@ -3,7 +3,7 @@ error: this string is never closed
    |
 16 |     print("unfinished);
    |           ^
-   = help: use a text block for several lines: """..."""
+   = help: put a `"` at its end, or use a text block for several lines: """..."""
 
 error: `def` is not used in Eer
  --> tests/errors/syntax.eer:1:1

@@ -679,15 +679,22 @@ fn reference_tables() {
 
 /// The code between ```java and ``` in a guide. Code without `main` becomes the body of one, in
 /// a program with some `data`. What is at `https://api.example.com` comes from our own server.
-fn code_blocks(text: &str) -> Vec<String> {
-    let blocks = text.split("```java\n").skip(1).map(|b| b.split("```").next().unwrap());
+/// A block ```text right after the code is what the program prints.
+fn code_blocks(text: &str) -> Vec<(String, Option<String>)> {
     let program = |b: &str| match b.contains("void main(") {
         true => b.to_string(),
         false => format!(
             "Dataset data = Dataset.load(\"tests/data/ml/small.csv\", target = \"value\");\nvoid main() {{\n{b}}}\n"
         ),
     };
-    blocks.map(program).collect()
+    text.split("```java\n")
+        .skip(1)
+        .map(|block| {
+            let (code, rest) = block.split_once("```").unwrap();
+            let output = rest.trim_start().strip_prefix("```text\n").map(|t| t.split("```").next().unwrap());
+            (program(code), output.map(str::to_string))
+        })
+        .collect()
 }
 
 #[test]
@@ -702,12 +709,15 @@ fn guides_and_examples() {
     std::os::windows::fs::symlink_dir(root().join("tests"), dir.join("tests")).unwrap();
     for guide in files(&root().join("docs"), "md") {
         let name = guide.file_stem().unwrap().to_string_lossy();
-        for (i, code) in code_blocks(&std::fs::read_to_string(&guide).unwrap()).iter().enumerate() {
+        for (i, (code, output)) in code_blocks(&std::fs::read_to_string(&guide).unwrap()).iter().enumerate() {
             let path = dir.join(format!("{name}-{}.eer", i + 1));
             std::fs::write(&path, code.replace("https://api.example.com", server::address())).unwrap();
             // What someone would type.
             let typed = root().join("tests/data/guides").join(format!("{name}-{}.in", i + 1));
             let _ = std::fs::copy(typed, path.with_extension("in"));
+            if let Some(output) = output {
+                std::fs::write(path.with_extension("expected"), output).unwrap();
+            }
             programs.push(path);
         }
     }

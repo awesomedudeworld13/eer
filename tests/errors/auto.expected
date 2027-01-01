@@ -124,5 +124,6 @@ error: `unset` might not have a value yet
    |
 24 |     auto& u = unset;
    |               ^^^^^
+   = help: give it one at the start: `int unset = 0;`
 
 15 errors

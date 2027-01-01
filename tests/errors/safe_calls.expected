@@ -37,6 +37,7 @@ error: `z` might not have a value yet
    |
 13 |     print(dog?.name.repeat(z = 3), z);
    |                                    ^
+   = help: give it one at the start: `int z = 0;`
 
 error: `n` is `final`, so its value cannot change
   --> tests/errors/safe_calls.eer:15:5

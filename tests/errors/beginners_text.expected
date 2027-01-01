@@ -1,0 +1,21 @@
+error: unexpected character ```
+ --> tests/errors/beginners_text.eer:2:11
+  |
+2 |     print(`Hi`);
+  |           ^
+  = help: a text stands in double quotes: "..."
+
+error: this string is never closed
+ --> tests/errors/beginners_text.eer:3:11
+  |
+3 |     print("Hi;
+  |           ^
+  = help: put a `"` at its end, or use a text block for several lines: """..."""
+
+error: expected `,` or `)`, found `}`
+ --> tests/errors/beginners_text.eer:4:1
+  |
+4 | }
+  | ^
+
+3 errors

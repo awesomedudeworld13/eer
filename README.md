@@ -38,6 +38,11 @@ void main() {
 }
 ```
 
+Then go on with one of these:
+
+- **New to programming?** [Learn Eer step by step](docs/tutorial.md)
+- **You know Java?** [Cheat sheet](docs/cheat-sheet.md): everything that is new, on one page
+
 ### VS Code
 
 The [extension](editors/vscode/README.md) suggests what you can write next, underlines mistakes while you type, explains names under the mouse, finds all uses of a name (Shift+F12), changes it everywhere (F2), and has a Run button and a [debugger](docs/debugger.md): stop at any line, go on step by step, and look at all variables. Download `eer.vsix` from the [newest version](https://github.com/awesomedudeworld13/eer/releases/tag/latest), and install it with "Extensions: Install from VSIX..." in the command palette, or in a terminal:
@@ -271,3 +276,4 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 35. [108 single operations](bench/README.md#operations) timed against Java
 - [x] 36. Faster where Eer was behind: short-lived objects, sorted numbers, searching in texts, collections shared by threads
 - [x] 37. `int?`, `a ?? b`, `a?.b`, `a ??= b` and `[1, 2, 3]`
+- [x] 38. A [tutorial](docs/tutorial.md), a [cheat sheet](docs/cheat-sheet.md), and messages that help beginners

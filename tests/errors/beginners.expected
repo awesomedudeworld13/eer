@@ -25,4 +25,68 @@ error: `input()` gives text here, because nothing says what to read
   |               ^^^^^^^
   = help: write `(int) input()`
 
-4 errors
+error: there is no variable called `x`
+  --> tests/errors/beginners.eer:14:5
+   |
+14 |     x = 5;
+   |     ^
+   = help: to make a new one, start with its type: `int x = ...;`
+
+error: there is no variable called `nam`
+  --> tests/errors/beginners.eer:16:5
+   |
+16 |     nam = "a";
+   |     ^^^
+   = help: to make a new one, start with its type: `String nam = ...;`
+
+error: there is no variable called `lenght`
+  --> tests/errors/beginners.eer:18:5
+   |
+18 |     lenght = 4;
+   |     ^^^^^^
+   = help: did you mean `length`?
+
+error: `count` might not have a value yet
+  --> tests/errors/beginners.eer:20:5
+   |
+20 |     count++;
+   |     ^^^^^
+   = help: give it one at the start: `int count = 0;`
+
+error: cannot use `int` as `String`
+  --> tests/errors/beginners.eer:21:16
+   |
+21 |     String t = 5;
+   |                ^ expected `String`, found `int`
+   = help: write `"" + value` to turn it into text
+
+error: `Dog` takes 0 arguments, but got 1
+  --> tests/errors/beginners.eer:22:21
+   |
+22 |     Dog d = new Dog("Rex");
+   |                     ^^^^^
+   = help: name the field: `new Dog(name = ...)`
+   = help: or write a constructor: `Dog(...) { ... }`
+
+error: `*` works on pointers, and this is of type `int`
+  --> tests/errors/beginners.eer:23:14
+   |
+23 |     print(2 ** 3, [1, 2].last(), [1, 2].first());
+   |              ^^^
+   = help: for a power, write `pow(a, b)`
+
+error: `List<int>` has no method `last`
+  --> tests/errors/beginners.eer:23:26
+   |
+23 |     print(2 ** 3, [1, 2].last(), [1, 2].first());
+   |                          ^^^^
+   = help: did you mean `getLast`?
+
+error: `List<int>` has no method `first`
+  --> tests/errors/beginners.eer:23:41
+   |
+23 |     print(2 ** 3, [1, 2].last(), [1, 2].first());
+   |                                         ^^^^^
+   = help: did you mean `getFirst`?
+
+13 errors

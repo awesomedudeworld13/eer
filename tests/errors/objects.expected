@@ -78,7 +78,8 @@ error: `Point` takes 0 arguments, but got 2
    |
 32 |     Point p = new Point(1, 2);
    |                         ^
-   = help: its declaration is `Point()`
+   = help: name the field: `new Point(x = ...)`
+   = help: or write a constructor: `Point(...) { ... }`
 
 error: `Point` has no method `size`
   --> tests/errors/objects.eer:33:7

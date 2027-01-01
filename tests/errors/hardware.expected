@@ -48,6 +48,7 @@ error: `y` might not have a value yet
    |
 21 |         asm("inc %0" : "+r"(y));
    |                             ^
+   = help: give it one at the start: `int y = 0;`
 
 error: calling `allocate` is only allowed in `unsafe` code
   --> tests/errors/hardware.eer:23:12

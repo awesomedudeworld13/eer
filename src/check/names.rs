@@ -460,6 +460,19 @@ impl<'a> Checker<'a> {
         self.report(d);
     }
 
+    /// An assignment to a name that does not exist. With a type, it may be meant as a declaration.
+    pub(crate) fn unknown_name_or_new(&mut self, name: Sym, span: Span, ty: Option<String>) {
+        let Some(ty) = ty else { return self.unknown_name(name, span, "variable") };
+        let count = self.diags.len();
+        self.unknown_name(name, span, "variable");
+        if let Some(d) = self.diags.get_mut(count).filter(|d| d.help.is_empty()) {
+            d.help.push(format!("to make a new one, start with its type: `{ty} {name} = ...;`"));
+            // One message is enough.
+            let id = self.new_local(name, Ty::ERROR, false, span);
+            self.cx().scopes.last_mut().unwrap().push((name, id));
+        }
+    }
+
     pub(crate) fn unknown_name(&mut self, name: Sym, span: Span, what: &str) {
         if super::ask::is_mark(name) {
             self.suggest_names();

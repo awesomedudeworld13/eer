@@ -73,6 +73,7 @@ error: `a` might not have a value yet
    |
 49 |     print(b, c, a);
    |                 ^
+   = help: give it one at the start: `int a = 0;`
 
 error: `once` is `final`, so its value cannot change
   --> tests/errors/exceptions.eer:55:9

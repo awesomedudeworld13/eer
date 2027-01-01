@@ -43,14 +43,14 @@ error: cannot use `int` as `String`
    |
 11 |     a.filter(isShort);
    |              ^^^^^^^ expected `String`, found `int`
-   = help: write `String.valueOf(value)` to turn it into text
+   = help: write `"" + value` to turn it into text
 
 error: cannot use `int` as `String`
   --> tests/errors/function_names.eer:12:24
    |
 12 |     a.filter(isEven && isShort);
    |                        ^^^^^^^ expected `String`, found `int`
-   = help: write `String.valueOf(value)` to turn it into text
+   = help: write `"" + value` to turn it into text
 
 error: the argument `b` of `add` is missing
   --> tests/errors/function_names.eer:13:14

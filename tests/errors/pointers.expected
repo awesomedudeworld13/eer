@@ -17,6 +17,7 @@ error: `*` works on pointers, and this is of type `int`
    |
 11 |     print(*n);
    |           ^^
+   = help: for a power, write `pow(a, b)`
 
 error: this is only a value and has no address
   --> tests/errors/pointers.eer:12:12

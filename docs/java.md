@@ -25,6 +25,7 @@ Files that end in `.java` keep the old forms, because they are Java. An old form
 | `new int[] {1, 2}` as an argument | `{1, 2}` | Kept, but not needed |
 | `BigInteger`, `BigDecimal`, `short`, `float` | `bigint`, `decimal`, `int`, `double` | Replaced |
 | `for (int i = 0; i < n; i++)` | the same, or `for (int i < n)` | Kept |
+| `case 1 -> { return "one"; }` | `case 1 -> return "one";`, and the same with `continue` | Kept, but not needed |
 | records, enums, sealed types, patterns, `switch`, text blocks, `var` | the same | Kept |
 
 ## `java.lang`

@@ -1,0 +1,9 @@
+void main() {
+    for (int i < 3) {
+        if (i > 1) {
+            print(i);
+    }
+    print("end");
+}
+
+int f() { return 1; }

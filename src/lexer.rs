@@ -227,6 +227,9 @@ impl<'a> Lexer<'a> {
                     false => "comments start with `//`",
                 });
                 self.skip_line();
+            } else if ch == '`' {
+                d = d.help("a text stands in double quotes: \"...\"");
+                self.skip_line();
             }
             self.diags.push(d);
             return self.next_token();
@@ -435,7 +438,7 @@ impl<'a> Lexer<'a> {
                 let span = Span::new(self.file, start, start + 1);
                 self.diags.push(
                     Diagnostic::error(span, "this string is never closed")
-                        .help("use a text block for several lines: \"\"\"...\"\"\""),
+                        .help("put a `\"` at its end, or use a text block for several lines: \"\"\"...\"\"\""),
                 );
                 break;
             }

@@ -243,7 +243,7 @@ impl<'a> Checker<'a> {
         } else if self.is_string(to) && from_prim.is_prim() {
             d = d.help("write `\"\" + value` to turn it into text");
         } else if to == Ty::STRING && from_prim.is_prim() {
-            d = d.help("write `String.valueOf(value)` to turn it into text");
+            d = d.help("write `\"\" + value` to turn it into text");
         } else if (from == Ty::STRING || self.may_be_string(from)) && to_prim.is_numeric() {
             let parse = match to_prim {
                 Ty::INT => "text.toInt()",

@@ -2111,7 +2111,19 @@ impl<'a> Checker<'a> {
                 let at = args[ast.params.len()].value.span;
                 let most = if required < ast.params.len() { "at most " } else { "" };
                 let takes = count(ast.params.len(), "argument");
-                Diagnostic::error(at, format!("`{name}` takes {most}{takes}, but got {}", args.len()))
+                let d = Diagnostic::error(at, format!("`{name}` takes {most}{takes}, but got {}", args.len()));
+                if ast.kind == FuncKind::Constructor && ast.params.is_empty() && !self.files[self.env.file].is_java {
+                    let class = self.template(id).owner.expect("a constructor has a class");
+                    let fields: Vec<Sym> = self.class(class).fields.iter().map(|f| f.name).collect();
+                    self.report(match fields.first() {
+                        Some(f) => d
+                            .help(format!("name the field: `new {name}({f} = ...)`"))
+                            .help(format!("or write a constructor: `{name}(...) {{ ... }}`")),
+                        None => d.help(format!("write a constructor: `{name}(...) {{ ... }}`")),
+                    });
+                    return;
+                }
+                d
             }
             MapError::Missing(p) => {
                 Diagnostic::error(span, format!("the argument `{p}` of `{name}` is missing"))
@@ -2194,6 +2206,8 @@ impl<'a> Checker<'a> {
                 self.report(d);
                 return;
             }
+            "last" | "back" | "peekLast" | "end" if names.contains(&"getLast") => Some("getLast"),
+            "first" | "front" | "peekFirst" | "begin" if names.contains(&"getFirst") => Some("getFirst"),
             "length" | "len" | "count" if names.contains(&"size") => Some("size"),
             "add" | "set" | "insert" if names.contains(&"put") => Some("put"),
             "size" | "len" | "count" if names.contains(&"length") => Some("length"),

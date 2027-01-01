@@ -3,7 +3,7 @@ error: cannot use `int` as `String`
   |
 2 |     Map<String, int> a = [1: 1];
   |                           ^ expected `String`, found `int`
-  = help: write `String.valueOf(value)` to turn it into text
+  = help: write `"" + value` to turn it into text
 
 error: cannot use `String` as `int`
  --> tests/errors/map_literal_types.eer:3:32

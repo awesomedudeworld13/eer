@@ -44,6 +44,7 @@ error: `z` might not have a value yet
    |
 10 |     if (changed(z = 3)) print(1);
    |                 ^
+   = help: give it one at the start: `int z = 0;`
 
 error: `f` is `final`, so its value cannot change
   --> tests/errors/changed.eer:12:17

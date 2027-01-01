@@ -5,8 +5,8 @@ use crate::check::{self, Ask, Program};
 use crate::diag::{self, Diagnostic};
 use crate::editor::{Kind, Request};
 use crate::uses;
-use crate::source::{SourceMap, Sym};
-use crate::lexer::{self, Kw, Tok, Token};
+use crate::source::{SourceMap, Span, Sym};
+use crate::lexer::{self, Kw, Tok, Token, P};
 use crate::{ast, codegen, parser};
 use std::collections::{HashMap, HashSet};
 use std::io::{IsTerminal, Read, Write};
@@ -342,6 +342,29 @@ fn answer(file: &Path, typed: Option<String>, request: &Request, root: Option<&P
     Ok(request.answer(&text, &SourceMap::default(), None))
 }
 
+/// Where a `}` is missing, judging by the spaces in front of the lines: a `}` at the start of a
+/// line stands below the line with its `{`. If one does not, its `{` is probably an outer one.
+fn unclosed(text: &str, tokens: &[Token]) -> Option<Span> {
+    let line_start = |at: u32| text[..at as usize].rfind('\n').map_or(0, |i| i + 1);
+    let indent = |at: u32| text[line_start(at)..].chars().take_while(|c| matches!(c, ' ' | '\t')).count();
+    let mut open = Vec::new();
+    for t in tokens {
+        match t.tok {
+            Tok::P(P::LBrace) => open.push(t.span),
+            Tok::P(P::RBrace) => {
+                let is_first = text[line_start(t.span.lo)..t.span.lo as usize].trim().is_empty();
+                let inner = *open.last()?;
+                if is_first && indent(inner.lo) > indent(t.span.lo) {
+                    return Some(inner);
+                }
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    open.pop()
+}
+
 /// Reads the library, a program and the files that it needs.
 fn read(file: &Path, typed: Option<String>) -> Result<Files, String> {
     let mut changed = Changed::default();
@@ -374,7 +397,13 @@ impl Files {
     }
 
     fn parse_tokens(&mut self, id: u32, tokens: Vec<Token>, is_std: bool) -> ast::Module {
-        let (module, errors) = parser::parse(tokens, is_std || self.sources.file(id).is_java());
+        let (module, mut errors) = parser::parse(tokens, is_std || self.sources.file(id).is_java());
+        if let Some(d) = errors.iter_mut().find(|d| d.message == "this `{` is never closed") {
+            let text = &self.sources.file(id).text;
+            if let Some(open) = unclosed(text, &lexer::lex(text, id).0) {
+                d.span = open;
+            }
+        }
         self.diags.extend(errors);
         module
     }

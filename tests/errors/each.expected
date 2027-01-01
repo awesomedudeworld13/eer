@@ -42,6 +42,6 @@ error: cannot use `int` as `String`
    |
 13 |     String[] names = each a;
    |                      ^^^^^^ expected `String`, found `int`
-   = help: write `String.valueOf(value)` to turn it into text
+   = help: write `"" + value` to turn it into text
 
 7 errors

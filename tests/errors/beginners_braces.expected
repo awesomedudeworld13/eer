@@ -1,0 +1,7 @@
+error: this `{` is never closed
+ --> tests/errors/beginners_braces.eer:3:20
+  |
+3 |         if (i > 1) {
+  |                    ^
+
+1 error

@@ -133,7 +133,11 @@ impl<'a> Checker<'a> {
         let TyKind::Ptr(to, _) = *self.types.kind(ty) else {
             if !ty.is_error() {
                 let shown = self.show(ty);
-                self.error(span, format!("`*` works on pointers, and this is of type `{shown}`"));
+                let mut d = Diagnostic::error(span, format!("`*` works on pointers, and this is of type `{shown}`"));
+                if ty.is_numeric() {
+                    d = d.help("for a power, write `pow(a, b)`");
+                }
+                self.report(d);
             }
             return Expr::error(span);
         };

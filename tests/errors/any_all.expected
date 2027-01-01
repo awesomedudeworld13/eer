@@ -56,6 +56,7 @@ error: `z` might not have a value yet
    |
 12 |     if (any(a, (z = 3)) == 1) print(z);
    |                                     ^
+   = help: give it one at the start: `int z = 0;`
 
 error: this gives no value to compare
   --> tests/errors/any_all.eer:13:9

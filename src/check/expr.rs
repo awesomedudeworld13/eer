@@ -267,6 +267,13 @@ impl<'a> Checker<'a> {
                             d = d.help(format!("an object has to be created: `{shown} {name} = new {shown}(...);`"));
                         }
                     }
+                    if class.is_none() && !is_early {
+                        let shown = self.show(ty);
+                        let start = if ty == Ty::BOOL { "false" } else { "0" };
+                        if ty.is_prim() {
+                            d = d.help(format!("give it one at the start: `{shown} {name} = {start};`"));
+                        }
+                    }
                     self.report(d);
                 }
                 self.variable_value(id, span)
@@ -1247,7 +1254,7 @@ impl<'a> Checker<'a> {
         let (f, t) = (self.show(from), self.show(to));
         let mut d = Diagnostic::error(span, format!("`{f}` cannot be cast to `{t}`"));
         if to == Ty::STRING {
-            d = d.help("write `String.valueOf(value)` to turn it into text");
+            d = d.help("write `\"\" + value` to turn it into text");
         } else if from == Ty::BOOL {
             d = d.help("write `value ? 1 : 0`");
         } else if from == Ty::STRING && target.is_numeric() {
@@ -1517,6 +1524,15 @@ impl<'a> Checker<'a> {
             _ => None,
         };
         let first = self.borrowed.len();
+        if let Ast::Name(name) = &strip_parens(target).kind {
+            if want.is_none() && self.find_name(*name, target.span).is_none() {
+                // `x = 5;` from languages where this makes a variable.
+                let value = self.expr(value, None);
+                let has_type = !value.ty.is_error() && value.ty != Ty::VOID && value.ty != Ty::NULL;
+                self.unknown_name_or_new(*name, target.span, has_type.then(|| self.show(value.ty)));
+                return Expr::error(span);
+            }
+        }
         let (place, value) = match want {
             Some(want) => {
                 let value = self.expr(value, Some(want));

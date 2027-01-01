@@ -17,7 +17,7 @@ error: cannot use `int` as `String`
   |
 5 |     for (String i, int x : new int[3]) print(i, x);
   |                 ^ expected `String`, found `int`
-  = help: write `String.valueOf(value)` to turn it into text
+  = help: write `"" + value` to turn it into text
 
 error: `i` is `final`, so its value cannot change
  --> tests/errors/loop_pairs.eer:6:43

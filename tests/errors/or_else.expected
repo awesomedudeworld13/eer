@@ -16,6 +16,7 @@ error: `once` might not have a value yet
    |
 10 |     print(once);
    |           ^^^^
+   = help: give it one at the start: `int once = 0;`
 
 error: this gives no value
   --> tests/errors/or_else.eer:11:11

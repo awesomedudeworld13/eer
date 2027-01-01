@@ -24,6 +24,7 @@ error: `y` might not have a value yet
   |
 9 |     y .= max(3);
   |     ^
+  = help: give it one at the start: `int y = 0;`
 
 error: `z` is `final`, so its value cannot change
   --> tests/errors/become.eer:11:5

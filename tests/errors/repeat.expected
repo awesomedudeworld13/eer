@@ -36,5 +36,6 @@ error: `y` might not have a value yet
   |
 8 |     print(y);
   |           ^
+  = help: give it one at the start: `int y = 0;`
 
 6 errors

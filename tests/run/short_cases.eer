@@ -1,0 +1,34 @@
+// `return`, `continue` and `break name` right behind `->`, and characters as parts of a text.
+
+String name(int n) {
+    switch (n) {
+        case 1 -> return "one";
+        case 2, 3 -> return "few";
+        default -> return "many";
+    }
+}
+
+void main() {
+    print(name(1), name(3), name(9));
+    all: for (int i < 10) {
+        switch (i) {
+            case 2, 4 -> continue;
+            case 7 -> break all;
+            default -> {}
+        }
+        printf(i, "");
+    }
+    print();
+    (int) -> void show = n -> {
+        switch (n) { case 0 -> return; default -> printf(n, ""); }
+        print("shown");
+    };
+    show(0);
+    show(1);
+
+    String s = "a.b..c.";
+    print(s.contains('b'), s.contains('x'), s.startsWith('a'), s.endsWith('a'), "".startsWith('a'), "".endsWith('a'));
+    print(s.split('.'), s.split('.').length, "abc".split('|'), "1|2".split('|'), "".split(',').length);
+    string t = "x,y";
+    print(t.split(','), t.contains(','), t.startsWith('x'), t.endsWith('y'));
+}

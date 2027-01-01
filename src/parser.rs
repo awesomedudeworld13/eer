@@ -31,6 +31,8 @@ pub struct Parser {
     hardware: Vec<std::ops::Range<usize>>,
     /// True where a value can stand for a parameter: `int f(0) { ... }`.
     allows_cases: bool,
+    /// True for the library and for `.java` files, which may have what is a mistake in Eer.
+    is_java: bool,
 }
 
 /// With `all_types`, `short` and `float` are allowed everywhere and not just in code for hardware.
@@ -46,6 +48,7 @@ pub fn parse(tokens: Vec<Token>, all_types: bool) -> (Module, Vec<Diagnostic>) {
     let own_steps = ["stream", "map", "filter", "forEach"].into_iter().filter(|n| declares(n)).map(Sym::new).collect();
     let own_iterator = declares("iterator");
     let mut p = Parser::new(tokens);
+    p.is_java = all_types;
     let mut module = p.module();
     (module.own_steps, module.own_iterator) = (own_steps, own_iterator);
     if !all_types && p.diags.is_empty() {
@@ -99,7 +102,7 @@ enum Member {
 
 impl Parser {
     fn new(toks: Vec<Token>) -> Parser {
-        Parser { toks, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false, in_test: false, each: Vec::new(), marked: None, hardware: Vec::new(), allows_cases: false }
+        Parser { toks, pos: 0, diags: Vec::new(), quiet: 0, in_case_label: false, in_test: false, each: Vec::new(), marked: None, hardware: Vec::new(), allows_cases: false, is_java: false }
     }
 
     /// `short`, `ushort` and `float` only exist for code that has to match hardware or C, where
@@ -1512,6 +1515,11 @@ impl Parser {
         ) {
             let mut d = Diagnostic::error(e.span, "this value is not used");
             match &e.kind {
+                // `greet "Ann";`
+                ExprKind::Name(name) if matches!(self.tok(), Tok::Str(_) | Tok::Int { .. }) => {
+                    let d = Diagnostic::error(self.span(), format!("expected `(` after `{name}`"));
+                    return self.fail(d.help(format!("what goes to a function stands in parentheses: `{name}(...)`")));
+                }
                 ExprKind::Binary(BinOp::Eq, ..) => d = d.help("`==` compares; use `=` to assign"),
                 ExprKind::Binary(BinOp::Shl | BinOp::Shr, left, _) => match first_shifted(left) {
                     Some("cout" | "cerr") => d = d.help("to print, write `print(a, b);`"),
@@ -1536,7 +1544,20 @@ impl Parser {
             Kw::If => {
                 self.bump();
                 let cond = self.condition_or_found("if")?;
+                if self.at(P::Semi) && !self.is_java {
+                    let d = Diagnostic::error(self.span(), "this `;` ends the `if`, so it does nothing");
+                    return self.fail(d.help("leave out the `;`: `if (x > 0) print(x);`"));
+                }
+                if matches!((self.tok(), self.tok_at(1)), (Tok::Ident(n), Tok::Ident(_)) if n.as_str() == "then") {
+                    let d = Diagnostic::error(self.span(), "`then` is not used in Eer");
+                    return self.fail(d.help("write `if (x > 0) print(x);`"));
+                }
                 let then = Box::new(self.stmt()?);
+                let is_elif = |n: Sym| matches!(n.as_str(), "elif" | "elsif" | "elseif");
+                if matches!((self.tok(), self.tok_at(1)), (Tok::Ident(n), Tok::P(P::LParen)) if is_elif(*n)) && !self.is_java {
+                    let d = Diagnostic::error(self.span(), format!("{} is not used in Eer", self.tok().describe()));
+                    return self.fail(d.help("write `else if (...)`"));
+                }
                 let els = if self.eat_kw(Kw::Else) { Some(Box::new(self.stmt()?)) } else { None };
                 StmtKind::If { cond, then, els }
             }
@@ -1546,6 +1567,7 @@ impl Parser {
             Kw::While => {
                 self.bump();
                 let cond = self.condition_or_found("while")?;
+                self.reject_empty_loop()?;
                 StmtKind::While { cond, body: Box::new(self.stmt()?) }
             }
             Kw::Do => {
@@ -1880,8 +1902,15 @@ impl Parser {
             self.expect(P::Colon)?;
             let iter = self.expr()?;
             self.expect(P::RParen)?;
+            self.reject_empty_loop()?;
             let body = self.stmt_or_marked()?;
             return Ok(StmtKind::ForEach(Box::new(ForEach { first, ty, by_ref, name, name_span, is_final, iter, body })));
+        }
+        if matches!(self.tok(), Tok::Ident(_)) && matches!(self.tok_at(1), Tok::Ident(n) if n.as_str() == "in") {
+            let name = self.bump();
+            let d = Diagnostic::error(self.span(), "expected `:`, found `in`");
+            let Tok::Ident(name) = name.tok else { unreachable!() };
+            return self.fail(d.help(format!("write `for (int {name} : list)`, or `for (int {name} < 10)` to count")));
         }
         if self.at_count() {
             let start = self.pos;
@@ -1913,6 +1942,11 @@ impl Parser {
                 .help("write `for (int x : list)`");
             return self.fail(d);
         }
+        if !self.at(P::Semi) {
+            let msg = format!("expected `;`, found {}", self.tok().describe());
+            let d = Diagnostic::error(self.span(), msg);
+            return self.fail(d.help("the three parts of a loop stand between `;`: `for (int i = 0; i < 10; i++)`"));
+        }
         let start = self.pos;
         match self.for_rest() {
             Ok((cond, step, body)) => Ok(StmtKind::For { init, cond, step, body: Box::new(body) }),
@@ -1923,6 +1957,15 @@ impl Parser {
                 Ok(StmtKind::For { init, cond: None, step: Vec::new(), body })
             }
         }
+    }
+
+    /// `while (x < 5); { ... }`
+    fn reject_empty_loop(&mut self) -> PResult<()> {
+        if self.is_java || !self.at(P::Semi) || *self.tok_at(1) != Tok::P(P::LBrace) {
+            return Ok(());
+        }
+        let d = Diagnostic::error(self.span(), "this `;` ends the loop, so the block after it runs only once");
+        self.fail(d.help("leave out the `;`"))
     }
 
     /// Whether this is `int i < n` or `1 <= int i <= n`, behind the parenthesis of a `for`.
@@ -2017,6 +2060,7 @@ impl Parser {
         if starts_behind {
             init.push(Stmt { span: name_span, kind: StmtKind::Expr(step.clone()) });
         }
+        self.reject_empty_loop()?;
         Ok(StmtKind::For { init, cond: Some(cond), step: vec![step], body: Box::new(self.stmt_or_marked()?) })
     }
 
@@ -2033,6 +2077,7 @@ impl Parser {
             }
         }
         self.expect(P::RParen)?;
+        self.reject_empty_loop()?;
         Ok((cond, step, self.stmt_or_marked()?))
     }
 
@@ -2124,7 +2169,15 @@ impl Parser {
             self.eat(P::Semi);
             CaseBody::Old(Vec::new())
         } else if self.eat(P::Arrow) {
-            if self.at(P::LBrace) || self.at_kw(Kw::Throw) {
+            if self.at_kw(Kw::Break) && *self.tok_at(1) == Tok::P(P::Semi) {
+                let d = Diagnostic::error(self.span(), "`break` would only leave the `switch`, and a case ends by itself")
+                    .help("for a case that does nothing, write `{}`")
+                    .help("to leave a loop around it, give the loop a name: `all: while (...)` and `break all;`");
+                self.report(d);
+                self.bump();
+                self.bump();
+                CaseBody::Old(Vec::new())
+            } else if self.at(P::LBrace) || [Kw::Throw, Kw::Return, Kw::Continue, Kw::Break].iter().any(|k| self.at_kw(*k)) {
                 CaseBody::Stmt(self.stmt()?)
             } else {
                 let value = self.expr()?;
@@ -2505,6 +2558,7 @@ impl Parser {
                 continue;
             }
             let rhs = self.binary(prec + 1)?;
+            self.reject_chain(&lhs, op, &rhs);
             let span = lhs.span.to(rhs.span);
             let (l, r) = (Box::new(lhs), Box::new(rhs));
             lhs = self.make(
@@ -2532,13 +2586,32 @@ impl Parser {
         Ok(lhs)
     }
 
+    /// `1 < x < 10` and `x == 1 || 2`, which compare a truth value, or take a number for one.
+    fn reject_chain(&mut self, lhs: &Expr, op: Infix, rhs: &Expr) {
+        let span = lhs.span.to(rhs.span);
+        let is_order = |op| matches!(op, BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge);
+        match (op, &lhs.kind, &rhs.kind) {
+            (Infix::Bin(op), ExprKind::Binary(first, ..), _) if is_order(op) && is_order(*first) => {
+                let (a, b) = (first.text(), op.text());
+                let d = Diagnostic::error(span, "a comparison has only two sides");
+                self.report(d.help(format!("write `a {a} b && b {b} c`")));
+            }
+            (Infix::Or | Infix::And, _, ExprKind::Int { .. } | ExprKind::Str(_) | ExprKind::Char(_)) => {
+                let sign = if op == Infix::Or { "||" } else { "&&" };
+                let d = Diagnostic::error(rhs.span, format!("`{sign}` stands between two conditions, and this is none"));
+                self.report(d.help("to compare with several values, write `x == any(1, 2)`"));
+            }
+            _ => {}
+        }
+    }
+
     /// Catches `a and b` from Python and similar.
     fn reject_word_operator(&mut self) -> PResult<()> {
         let Tok::Ident(word) = self.tok() else { return Ok(()) };
         let instead = match word.as_str() {
             "and" => "&&",
             "or" => "||",
-            "is" => "==",
+            "is" => "instanceof",
             _ => return Ok(()),
         };
         let msg = format!("`{word}` is not an operator");

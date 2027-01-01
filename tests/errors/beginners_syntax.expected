@@ -1,0 +1,93 @@
+error: `||` stands between two conditions, and this is none
+ --> tests/errors/beginners_syntax.eer:3:19
+  |
+3 |     if (x == 1 || 2) print(1);
+  |                   ^
+  = help: to compare with several values, write `x == any(1, 2)`
+
+error: a comparison has only two sides
+ --> tests/errors/beginners_syntax.eer:4:9
+  |
+4 |     if (1 < x <= 3 && x > 2) print(2);
+  |         ^^^^^^^^^^
+  = help: write `a < b && b <= c`
+
+error: `elif` is not used in Eer
+ --> tests/errors/beginners_syntax.eer:5:5
+  |
+5 |     elif (x > 3) print(3);
+  |     ^^^^
+  = help: write `else if (...)`
+
+error: `then` is not used in Eer
+ --> tests/errors/beginners_syntax.eer:6:16
+  |
+6 |     if (x > 2) then print(1);
+  |                ^^^^
+  = help: write `if (x > 0) print(x);`
+
+error: this `;` ends the `if`, so it does nothing
+ --> tests/errors/beginners_syntax.eer:7:15
+  |
+7 |     if (x > 2);
+  |               ^
+  = help: leave out the `;`: `if (x > 0) print(x);`
+
+error: this `;` ends the loop, so the block after it runs only once
+ --> tests/errors/beginners_syntax.eer:9:18
+  |
+9 |     while (x > 2); { x--; }
+  |                  ^
+  = help: leave out the `;`
+
+error: this `;` ends the loop, so the block after it runs only once
+  --> tests/errors/beginners_syntax.eer:10:20
+   |
+10 |     for (int i < 3); { print(3); }
+   |                    ^
+   = help: leave out the `;`
+
+error: this `;` ends the loop, so the block after it runs only once
+  --> tests/errors/beginners_syntax.eer:11:32
+   |
+11 |     for (int i = 0; i < 3; i++); { print(3); }
+   |                                ^
+   = help: leave out the `;`
+
+error: expected `:`, found `in`
+  --> tests/errors/beginners_syntax.eer:12:12
+   |
+12 |     for (i in [1, 2]) print(i);
+   |            ^^
+   = help: write `for (int i : list)`, or `for (int i < 10)` to count
+
+error: expected `;`, found `<`
+  --> tests/errors/beginners_syntax.eer:13:23
+   |
+13 |     for (int i = 0, i < 5, i++) print(i);
+   |                       ^
+   = help: the three parts of a loop stand between `;`: `for (int i = 0; i < 10; i++)`
+
+error: `is` is not an operator
+  --> tests/errors/beginners_syntax.eer:14:11
+   |
+14 |     if (x is int) print(1);
+   |           ^^
+   = help: use `instanceof`
+
+error: expected `(` after `print`
+  --> tests/errors/beginners_syntax.eer:15:11
+   |
+15 |     print "hello";
+   |           ^^^^^^^
+   = help: what goes to a function stands in parentheses: `print(...)`
+
+error: `break` would only leave the `switch`, and a case ends by itself
+  --> tests/errors/beginners_syntax.eer:17:32
+   |
+17 |         switch (x) { case 1 -> break; default -> print(1); }
+   |                                ^^^^^
+   = help: for a case that does nothing, write `{}`
+   = help: to leave a loop around it, give the loop a name: `all: while (...)` and `break all;`
+
+13 errors
