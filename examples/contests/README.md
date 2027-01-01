@@ -82,6 +82,25 @@ The regional contest of northwestern Europe, from November 2026. For J and L, we
 | K: [karlsruhe_commute](icpc/karlsruhe_commute.eer) | 78 | 0.09 s | 6 s |
 | L: [long_shot](icpc/long_shot.eer) | 88 | 1.25 s | 8 s |
 
+### ICPC: NWERC 2025, 12 of 12 solved
+
+The same contest one year earlier, from the problem statements alone. H runs again on the rooms that it has changed itself, and has to change them back.
+
+| Problem | Tests | Time | Limit |
+|---|---|---|---|
+| A: [arcade_crane](icpc/arcade_crane.eer) | 94 | 0.01 s | 2 s |
+| B: [bisecting_bargain](icpc/bisecting_bargain.eer) | 212 | 0.14 s | 2 s |
+| C: [canal_crossing](icpc/canal_crossing.eer) | 82 | 0.06 s | 4 s |
+| D: [dreamcatcher](icpc/dreamcatcher.eer) | 88 | 0.01 s | 1 s |
+| E: [erratic_lights](icpc/erratic_lights.eer) | 178 | 0.01 s | 2 s |
+| F: [fair_share](icpc/fair_share.eer) | 101 | 0.01 s | 3 s |
+| G: [group_photo](icpc/group_photo.eer) | 146 | 0.06 s | 4 s |
+| H: [hasty_haul](icpc/hasty_haul.eer) | 68 | 0.02 s | 3 s |
+| I: [illuminated_stalls](icpc/illuminated_stalls.eer) | 150 | 2.95 s | 8 s |
+| J: [juggling_keys](icpc/juggling_keys.eer) | 102 | 0.08 s | 5 s |
+| K: [kit_finding](icpc/kit_finding.eer) | 139 | 0.01 s | 2 s |
+| L: [last_christmas](icpc/last_christmas.eer) | 71 | 0.01 s | 1 s |
+
 ### ICPC: BAPC 2022, 12 of 12 solved
 
 The preliminary contest of Belgium, the Netherlands and Luxembourg.

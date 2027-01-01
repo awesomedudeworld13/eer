@@ -1,0 +1,24 @@
+// ICPC, NWERC 2025, L: Last Christmas
+void main() {
+    int n = input();
+    Map<String, int[]> hits = [];
+    repeat (n) {
+        for (int i < 10) {
+            int[] counts = hits.computeIfAbsent(inputWord(), name -> new int[11]);
+            counts[0]++;
+            counts[i + 1]++;
+        }
+    }
+    String best = "";
+    var most = new int[11];
+    for (String name, int[] counts : hits) {
+        int order = compare(counts, most);
+        if (order > 0) {
+            best = name;
+            most = counts;
+        } else if (order == 0) {
+            best = "tie";
+        }
+    }
+    print(best);
+}

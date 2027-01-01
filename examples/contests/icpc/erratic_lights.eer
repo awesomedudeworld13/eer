@@ -1,0 +1,26 @@
+// ICPC, NWERC 2025, E: Erratic Lights
+void main() {
+    int n = input();
+    String lights = input();
+    // `best[r][g]` is the expected number of touches, with n - r - g blue lights. If we touch a red one, it
+    // stays red in a third of the cases: t = 1 + t/3 + green/3 + blue/3, so t = 1.5 + (green + blue) / 2.
+    var best = new double[n + 2][n + 2];
+    double change = 1;
+    while (change > 1e-10) {
+        change = 0;
+        for (int r <= n) {
+            for (int g <= n - r) {
+                int b = n - r - g;
+                if (max(r, g, b) == n) continue;
+                double least = double.infinity;
+                if (r > 0) least .= min(best[r - 1][g + 1] + best[r - 1][g]);
+                if (g > 0) least .= min(best[r + 1][g - 1] + best[r][g - 1]);
+                if (b > 0) least .= min(best[r + 1][g] + best[r][g + 1]);
+                double now = 1.5 + least / 2;
+                change .= max(now - best[r][g]);
+                best[r][g] = now;
+            }
+        }
+    }
+    print(best[lights.count('r')][lights.count('g')]);
+}

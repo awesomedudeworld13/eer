@@ -1,0 +1,54 @@
+// ICPC, NWERC 2025, G: Group Photo
+void main() {
+    int n = input();
+    var place = new int[n + 1];
+    for (int i < n) place[(int) input()] = i;
+
+    // From the smallest to the tallest, everyone goes to the first free place on the left or on the right.
+    // Someone with `l` people on the left and `r` on the right before them stays if that place is their own.
+    // So each climber has one chance at (l, r) to stay on the left, and one to stay on the right; what comes
+    // later needs at least as many people on both sides. Here are the climbers with a chance, by `l`.
+    var starts = new int[n + 2];
+    for (1 <= int height <= n) {
+        int others = height - 1, left = place[height], right = others - (n - 1 - left);
+        if (left <= others) starts[left + 1]++;
+        if (right >= 0) starts[right + 1]++;
+    }
+    for (1 <= int l <= n + 1) starts[l] += starts[l - 1];
+    var climbers = new int[starts[n + 1]];
+    var next = starts.clone();
+    for (1 <= int height <= n) {
+        int others = height - 1, left = place[height], right = others - (n - 1 - left);
+        if (left <= others) climbers[next[left]++] = height;
+        if (right >= 0) climbers[next[right]++] = -height;
+    }
+
+    // The most people who stay, for each number on the right.
+    var most = new int[n + 2];
+    var later = new int[n];
+    int best = 0;
+    for (int l < n) {
+        if (l > 0) {
+            for (starts[l - 1] <= int i < starts[l]) {
+                if (climbers[i] > 0) raise(most, climbers[i] - 1 - (l - 1), later[climbers[i] - 1]);
+            }
+        }
+        for (starts[l] <= int i < starts[l + 1]) {
+            int height = abs(climbers[i]), r = height - 1 - l;
+            int stay = highest(most, r) + 1;
+            best .= max(stay);
+            if (climbers[i] > 0) later[height - 1] = stay;
+            else raise(most, r + 1, stay);
+        }
+    }
+    print(n - best);
+}
+
+void raise(int[] most, int r, int value) {
+    for (r++; r < most.length; r += r & -r) most[r] .= max(value);
+}
+int highest(int[] most, int r) {
+    int best = 0;
+    for (r++; r > 0; r -= r & -r) best .= max(most[r]);
+    return best;
+}

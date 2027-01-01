@@ -1,0 +1,15 @@
+// ICPC, NWERC 2025, F: Fair Share
+record Person(int cash, int share) {}
+
+void main() {
+    int n = input();
+    Person[] people = input(n);
+    int missing = sum(people, p -> p.share - p.cash);
+    for (int i, auto p : people) {
+        if (missing + p.cash <= p.share) {
+            print(i + 1);
+            return;
+        }
+    }
+    print("impossible");
+}

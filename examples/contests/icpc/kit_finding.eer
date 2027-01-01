@@ -1,0 +1,8 @@
+// ICPC, NWERC 2025, K: KIT Finding
+void main() {
+    int h = input(), w = input(), k = input(), i = input(), t = input();
+    // The word is in the corner, where its I has no letters above it. All other I's come last, so the
+    // letter below or to the right of each is also an I, and never a K or a T.
+    String letters = "KIT" + "T".repeat(t - 1) + "K".repeat(k - 1) + "I".repeat(i - 1);
+    for (int row < h) print(letters.substring(row * w, row * w + w));
+}

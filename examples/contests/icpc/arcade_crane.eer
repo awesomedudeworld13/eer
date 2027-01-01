@@ -1,0 +1,50 @@
+// ICPC, NWERC 2025, A: Arcade Crane
+int[] moved(int[] row, int from, int to) {
+    int[] grabbed = row.slice(from, from + 3);
+    var out = new int[row.length];
+    int next = 0;
+    for (int i < row.length) {
+        if (i >= to && i < to + 3) {
+            out[i] = grabbed[i - to];
+        } else {
+            if (next == from) next += 3;
+            out[i] = row[next++];
+        }
+    }
+    return out;
+}
+
+void main() {
+    int n = input();
+    int[] row = input(n);
+    var moves = new ArrayList<String>();
+
+    // One after another goes to its place, until five are left. Near the end, that can take two moves.
+    for (int i < n - 5) {
+        while (row[i] != i + 1) {
+            int from = min(row.indexOf(i + 1), n - 3);
+            moves.add((from + 1) + " " + (i + 1));
+            row = moved(row, from, i);
+        }
+    }
+
+    // The last five only have 120 orders, so we can search them all.
+    int first = n - 5;
+    List<int> last = row.slice(first, n).toList(), sorted = last.sorted();
+    Map<List<int>, List<String>> how = [last: moves];
+    Queue<List<int>> queue = [last];
+    while (!how.containsKey(sorted)) {
+        List<int> order = queue.remove();
+        for (int from < 3) {
+            for (int to < 3) {
+                List<int> next = moved(order.toArray(), from, to).toList();
+                if (how.containsKey(next)) continue;
+                how[next] = new ArrayList<String>(how[order]);
+                how[next].add((first + from + 1) + " " + (first + to + 1));
+                queue.add(next);
+            }
+        }
+    }
+    print(how[sorted].size());
+    for (String move : how[sorted]) print(move);
+}

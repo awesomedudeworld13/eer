@@ -1,0 +1,8 @@
+// ICPC, NWERC 2025, D: Dreamcatcher
+void main() {
+    int n = input();
+    // The yarn should use all notches, and go through the middle as closely as possible.
+    int k = n / 2;
+    while (gcd(n, k) != 1) k--;
+    print(k);
+}

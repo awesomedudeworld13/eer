@@ -1,0 +1,149 @@
+// ICPC, NWERC 2025, I: Illuminated Stalls
+record Light(int x1, int y1, int x2, int y2) {
+    boolean isVertical() -> x1 == x2;
+    int length() -> x2 - x1 + y2 - y1;
+    Light turned() -> new Light(y1, x1, y2, x2);
+    Light flipped() -> new Light(x1, -y2, x2, -y1);
+}
+
+/// The vertical lights that stick out far enough above a line, from left to right. For each part of them, this
+/// has the first and the last one, and up to which height two neighbors there make a square.
+class Row {
+    int size = 1;
+    int[] first, last, top;
+    Light[] lights;
+
+    Row(Light[] lights) {
+        this.lights = lights;
+        while (size < lights.length) size *= 2;
+        first = new int[2 * size](-1);
+        last = new int[2 * size](-1);
+        top = new int[2 * size](int.min);
+    }
+
+    int together(int i, int j) {
+        if (i < 0 || j < 0) return int.min;
+        return min(lights[i].y2, lights[j].y2) - (lights[j].x1 - lights[i].x1);
+    }
+
+    void set(int i, boolean isThere) {
+        int at = i + size;
+        first[at] = last[at] = isThere ? i : -1;
+        for (at /= 2; at > 0; at /= 2) {
+            int a = 2 * at, b = a + 1;
+            first[at] = first[a] >= 0 ? first[a] : first[b];
+            last[at] = last[b] >= 0 ? last[b] : last[a];
+            top[at] = max(top[a], top[b], together(last[a], first[b]));
+        }
+    }
+
+    /// The same for the lights from `from` to before `to`.
+    int highest(int from, int to) {
+        int best = int.min, left = -1, right = -1;
+        for (int a = from + size, b = to + size; a < b; a /= 2, b /= 2) {
+            if (a % 2 == 1) {
+                best = max(best, top[a], together(left, first[a]));
+                if (last[a] >= 0) left = last[a];
+                a++;
+            }
+            if (b % 2 == 1) {
+                b--;
+                best = max(best, top[b], together(last[b], right));
+                if (first[b] >= 0) right = first[b];
+            }
+        }
+        return max(best, together(left, right));
+    }
+}
+
+/// Whether two vertical lights and a horizontal one are the left, right and lower side of a square.
+boolean hasCorners(List<Light> lights) {
+    Light[] up = lights.filter(l -> l.isVertical()).toArray(), flat = lights.filter(l -> !l.isVertical()).toArray();
+    if (up.length < 2 || flat.length == 0) return false;
+    sort(up, l -> l.x1);
+    sort(flat, l -> l.y1);
+    int[] xs = up.map(l -> l.x1).toArray();
+    var from = flat.map(l -> xs.lowerBound(l.x1)).toArray();
+    var to = flat.map(l -> xs.upperBound(l.x2)).toArray();
+
+    // Squares with sides from `size` to before 2 * size. Only lights that go on for at least `size` count. With
+    // another one between its sides, two neighbors would be closer than `size` and make a smaller square.
+    // So neighbors are all that matters.
+    int[] starts = range(up.length).sorted(i -> up[i].y1).toArray(), ends = range(up.length).sorted(i -> up[i].y2).toArray();
+    int longest = min(max(up.map(l -> l.length())), max(flat.map(l -> l.length())));
+    for (int size = 1; size <= longest; size *= 2) {
+        var row = new Row(up);
+        int start = 0, end = 0;
+        for (int i, Light l : flat) {
+            if (l.length() < size || to[i] - from[i] < 2) continue;
+            for (; start < up.length && up[starts[start]].y1 <= l.y1; start++) {
+                if (up[starts[start]].length() >= size) row.set(starts[start], true);
+            }
+            for (; end < up.length && up[ends[end]].y2 - size < l.y1; end++) {
+                if (up[ends[end]].length() >= size) row.set(ends[end], false);
+            }
+            if (row.highest(from[i], to[i]) >= l.y1) return true;
+        }
+    }
+    return false;
+}
+
+List<Light> flipped(List<Light> lights) -> lights.map(l -> l.flipped()).toList();
+List<Light> turned(List<Light> lights) -> lights.map(l -> l.turned()).toList();
+
+/// Whether three of the lights are sides of a square.
+boolean hasThreeSides(List<Light> lights) {
+    List<Light> other = turned(lights);
+    return hasCorners(lights) || hasCorners(flipped(lights)) || hasCorners(other) || hasCorners(flipped(other));
+}
+
+/// Whether the three longest lights are the lower, left and right side of a square that the others can complete.
+boolean canComplete(List<Light> lights) {
+    List<Light> sides = lights.take(3).filter(l -> l.isVertical()).toList();
+    Light base = lights.take(3).find(l -> !l.isVertical());
+    if (sides.size() != 2 || base == null) return false;
+    sort(sides, l -> l.x1);
+    Light left = sides[0], right = sides[1];
+    int from = left.x1, to = right.x1, y = base.y1, up = y + to - from;
+    if (from < base.x1 || to > base.x2 || from == to) return false;
+    if (max(left.y1, right.y1) > y || min(left.y2, right.y2) < up) return false;
+
+    // What moves is the longest light, unless it is part of the upper side itself. Lights there do not
+    // touch, so the gaps begin right after the light at the left corner, and end before that at the right.
+    Light first = null, last = null;
+    for (int i, Light l : lights) {
+        if (i < 3 || l.isVertical() || l.y1 != up) continue;
+        if (l.x1 <= from && l.x2 >= from) first = l;
+        if (l.x1 <= to && l.x2 >= to) last = l;
+    }
+    for (int i, Light l : lights) {
+        if (i < 3) continue;
+        int start = first == null || first == l ? from : first.x2, end = last == null || last == l ? to : last.x1;
+        if (l.length() >= end - start) return true;
+    }
+    return false;
+}
+
+boolean solve(List<Light> lights) {
+    if (!hasThreeSides(lights)) return false;
+    // If one of the three longest lights is no side, it can become the fourth side.
+    sort(lights, l -> -l.length());
+    List<Light> longest = lights.take(3).toList();
+    if (!hasThreeSides(longest)) return true;
+    List<Light> other = turned(lights);
+    if (canComplete(lights) || canComplete(flipped(lights)) || canComplete(other) || canComplete(flipped(other))) return true;
+    for (int i < 3) {
+        var rest = new ArrayList<Light>(lights);
+        rest.remove(i);
+        if (hasThreeSides(rest)) return true;
+    }
+    return false;
+}
+
+void main() {
+    repeat (input()) {
+        int n = input();
+        List<Light> lights = input(n);
+        print(solve(lights) ? "yes" : "no");
+    }
+}

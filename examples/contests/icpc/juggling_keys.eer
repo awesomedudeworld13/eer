@@ -1,0 +1,29 @@
+// ICPC, NWERC 2025, J: Juggling Keys
+record Event(int time, int trip, boolean isReturn) {}
+
+void main() {
+    int n = input(), keys = input(), trips = input();
+    var events = new ArrayList<Event>();
+    for (int i < trips) {
+        int person = input();
+        events.add(new Event(input(), i, false));
+        events.add(new Event(input(), i, true));
+    }
+    sort(events, e -> e.time);
+
+    // Only those who come back to an empty flat need a key.
+    var needsKey = new boolean[trips];
+    int out = 0;
+    for (auto e : events) {
+        if (e.isReturn) needsKey[e.trip] = out-- == n;
+        else out++;
+    }
+    for (auto e : events) {
+        if (needsKey[e.trip]) keys += e.isReturn ? 1 : -1;
+        if (keys < 0) {
+            print("impossible");
+            return;
+        }
+    }
+    print(needsKey.map(key -> key ? "1" : "0").join(""));
+}

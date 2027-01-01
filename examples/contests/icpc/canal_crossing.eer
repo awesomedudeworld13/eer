@@ -1,0 +1,45 @@
+// ICPC, NWERC 2025, C: Canal Crossing
+record Street(int a, int b, int length) {}
+
+void main() {
+    int n = input();
+    Street[] streets = input(n - 1);
+    var ends = new int[n + 1];
+    for (auto s : streets) {
+        ends[s.a] ^= s.b;
+        ends[s.b] ^= s.a;
+    }
+    var degree = new int[n + 1];
+    for (auto s : streets) { degree[s.a]++; degree[s.b]++; }
+    var isOdd = new boolean[n + 1];
+    repeat (input()) {
+        int a = input(), b = input();
+        isOdd[a] = !isOdd[a];
+        isOdd[b] = !isOdd[b];
+    }
+
+    // A tour leaves each place as often as it comes there. So a street is part of it if the bridges
+    // on one side have an odd number of ends there, and there is no choice. Leaves of the tree go first;
+    // `ends` holds the neighbors that are left, all in one number.
+    var parent = new int[n + 1];
+    var odd = new boolean[n + 1];
+    for (1 <= int start <= n) {
+        int v = start;
+        while (degree[v] == 1) {
+            int p = ends[v];
+            parent[v] = p;
+            odd[v] = isOdd[v];
+            if (isOdd[v]) isOdd[p] = !isOdd[p];
+            ends[p] ^= v;
+            degree[v] = 0;
+            degree[p]--;
+            v = p;
+        }
+    }
+    long total = 0;
+    for (auto s : streets) {
+        int child = parent[s.a] == s.b ? s.a : s.b;
+        if (odd[child]) total += s.length;
+    }
+    print(total);
+}

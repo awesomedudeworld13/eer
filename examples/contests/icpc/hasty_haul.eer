@@ -1,0 +1,33 @@
+// ICPC, NWERC 2025, H: Hasty Haul
+memo (int, int) -> long choose = (n, k) -> k == 0 || k == n ? 1 : choose(n - 1, k - 1) + choose(n - 1, k);
+
+// All ways to choose `k` of `n` places, in an order where each differs from the one before by a single
+// move: first those without the last place, and then those with it, backwards.
+long rank(long set, int n, int k) {
+    if (k == 0 || k == n) return 0;
+    if ((set >> (n - 1) & 1) == 0) return rank(set, n - 1, k);
+    return choose(n, k) - 1 - rank(set ^ 1L << (n - 1), n - 1, k - 1);
+}
+long unrank(long at, int n, int k) {
+    if (k == 0) return 0;
+    if (k == n) return -1L >>> (64 - n);
+    if (at < choose(n - 1, k)) return unrank(at, n - 1, k);
+    return 1L << (n - 1) | unrank(choose(n, k) - 1 - at, n - 1, k - 1);
+}
+
+void main() {
+    repeat (input()) {
+        int h = input(), w = input(), k = input();
+        long set = 0;
+        for (int r < h) for (int c, char cell : inputWord()) if (cell == '#') set |= 1L << (r * w + c);
+        // Both teams swap the first way with the second, the third with the fourth, and so on.
+        if (choose(h * w, k) % 2 == 1) {
+            print("risky");
+            continue;
+        }
+        long changed = set ^ unrank(rank(set, h * w, k) ^ 1, h * w, k);
+        int from = (changed & set).numberOfTrailingZeros(), to = (changed & ~set).numberOfTrailingZeros();
+        print(from / w + 1, from % w + 1);
+        print(to / w + 1, to % w + 1);
+    }
+}

@@ -12,7 +12,7 @@ Eer is a Java-like programming language that compiles to native code. If you kno
 
 ## Install
 
-On Linux, with an x86-64 or ARM64 processor, or in WSL:
+On Linux, with an x86-64 processor from 2009 or later or an ARM64 one, or in WSL:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/awesomedudeworld13/eer/main/install.sh | sh
@@ -266,7 +266,7 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 25. [An extension for VS Code](editors/vscode/README.md): colors, mistakes while you type, and a Run button
 - [x] 26. Suggestions, explanations and help with calls while you type
 - [x] 27. [A debugger](docs/debugger.md): breakpoints with conditions, single steps, and all variables, also in lambdas and threads
-- [x] 28. [Contest problems](examples/contests/README.md): 69 from USACO, ICPC and UIL, with two whole seasons of USACO Platinum and a whole ICPC regional, with times and how each was checked
+- [x] 28. [Contest problems](examples/contests/README.md): 81 from USACO, ICPC and UIL, with two whole seasons of USACO Platinum and two whole ICPC regionals, with times and how each was checked
 - [x] 29. Finding all uses of a name, and changing it in all files without breaking anything
 - [x] 30. `input.readFile("data.txt")`: then `input()` reads a file, as fast as `cin` in C++
 - [x] 31. [Windows](#install): everything works as on Linux, without WSL

@@ -1,0 +1,35 @@
+// ICPC, NWERC 2025, B: Bisecting Bargain
+final int[] COINS = [500, 200, 100, 50, 20, 10, 5, 2, 1];
+
+/// Whether some of the coins are worth exactly half of them all.
+boolean canSplit(List<int> coins) {
+    int all = sum(coins);
+    // Bit number x says whether some coins are worth x.
+    bigint worth = 1;
+    for (int coin : coins) worth |= worth << coin;
+    return all % 2 == 0 && worth.testBit(all / 2);
+}
+
+void main() {
+    int n = input();
+    // Two coins of the same kind can go to different sides, so they hardly ever help to split the others.
+    // So we try each kind at most once, and fill up with pairs of coins that are as large as possible. Still,
+    // the largest ones can help, as in 5 * 200 = 2 * 500, so we also try it without them.
+    for (int largest < 5) {
+        for (int set < 1 << COINS.length) {
+            var coins = new ArrayList<int>();
+            for (int i, int coin : COINS) if ((set >> i & 1) == 1) coins.add(coin);
+            int rest = n - sum(coins);
+            if (rest < 0 || rest % 2 == 1) continue;
+            for (largest <= int i < COINS.length) {
+                int coin = COINS[i];
+                for (; rest >= 2 * coin; rest -= 2 * coin) coins.addAll([coin, coin]);
+            }
+            if (canSplit(coins)) continue;
+            print(coins.size());
+            print(coins.join(" "));
+            return;
+        }
+    }
+    print("splittable");
+}
