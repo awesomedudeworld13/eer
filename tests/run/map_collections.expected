@@ -1,0 +1,20 @@
+{0=[0, 3, 6, 9], 1=[1, 4, 7], 2=[2, 5, 8]}
+{foot=[Way[to=inch, factor=12.0], Way[to=yard, factor=3.0]], inch=[Way[to=foot, factor=0.08333333333333333]]}
+true false true {a=[x], b=[p, q]}
+{a={b=2, c=1}, d={e=5}, z={y=1}, q={r=2}} 1
+{1={2={x=[8, 7]}, 3={y=[1]}}}
+[{}, {a=1}]
+[{5=[6]}]
+true false null true 4
+NullException: cannot call `size` because `groups[9]` is null
+NullException: cannot call `contains` because `groups[9]` is null
+NullException: cannot call `operator[]=` because `groups[9]` is null
+3
+1 {a=[2]}
+1
+[1]
+[[1, 3], [2]]
+{a=[1, 2]}
+UnsupportedException
+{n=9}
+{t=[t]}

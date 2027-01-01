@@ -19,7 +19,7 @@ void main() {
             order.add(id);
         }
         var children = new HashMap<int, ArrayList<int>>();
-        for (int id : order) children.computeIfAbsent(parent[id], k -> new ArrayList<int>()).add(id);
+        for (int id : order) children[parent[id]].add(id);
         var total = new HashMap<int, long>();
         long add(int id) {
             long all = size[id];

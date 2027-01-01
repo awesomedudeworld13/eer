@@ -1,0 +1,35 @@
+record Way(String to, double factor) {}
+int calls = 0;
+String key(String s) { calls++; return s; }
+void main() {
+    var groups = new HashMap<int, ArrayList<int>>();
+    for (int x < 10) groups[x % 3].add(x);
+    print(groups);
+    var graph = new TreeMap<String, List<Way>>();
+    graph["foot"].add(new Way("inch", 12)); graph["inch"].add(new Way("foot", 1 / 12.0)); graph["foot"].add(new Way("yard", 3));
+    print(graph);
+    var sets = new HashMap<String, Set<String>>();
+    print(sets["a"].add("x"), sets["a"].add("x"), sets["b"].addAll(["p", "q"]), sets);
+    var nested = new HashMap<String, Map<String, int>>();
+    nested["a"]["b"] = 3; nested["a"]["c"]++; nested["d"]["e"] += 5; nested[key("a")]["b"]--; nested["z"].put("y", 1); nested["q"].merge("r", 2, (a, b) -> a + b);
+    print(nested, calls);
+    var deep = new TreeMap<int, TreeMap<int, HashMap<String, ArrayDeque<int>>>>();
+    deep[1][2]["x"].push(7); deep[1][2]["x"].push(8); deep[1][3]["y"].addLast(1); print(deep);
+    Map<char, int>[] tries = new HashMap<char, int>[2](); tries[1]['a']++; print(tries);
+    var lists = new Map<int, List<int>>[1]; lists[0] = new HashMap<int, List<int>>(); lists[0][5].add(6); print(lists);
+    // Reading creates nothing.
+    print(groups[9] == null, groups.containsKey(9), groups[9]?.size(), nested["none"] == null, nested.size());
+    try { print(groups[9].size()); } catch (e) { print(e); }
+    try { print(groups[9].contains(1)); } catch (e) { print(e); }
+    try { groups[9][0] = 1; } catch (e) { print(e); }
+    print(groups.size());
+    var queue = new HashMap<String, Queue<int>>(); queue["a"].offer(1); queue["a"].add(2); print(queue["a"].poll(), queue);
+    var smallest = new HashMap<String, PriorityQueue<int>>(); smallest["a"].add(3); smallest["a"].add(1); print(smallest["a"].poll());
+    (groups[77]).add(1); print(groups[77]);
+    ArrayList<ArrayList<int>> plain = [[1], [2]]; plain[0].add(3); print(plain);
+    Map<String, List<int>> fixed = Map.of("a", [1]); fixed["a"].add(2); print(fixed);
+    try { fixed["b"].add(2); } catch (e) { print(e); }
+    nested["m"]["n"] ??= 4; nested["m"]["n"] .= max(9); print(nested["m"]);
+    total(new HashMap<String, List<String>>());
+}
+<T> void total(Map<T, List<T>> all) { T x = (T) (Object) "t"; all[x].add(x); print(all); }

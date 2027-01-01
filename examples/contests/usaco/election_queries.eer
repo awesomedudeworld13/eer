@@ -12,7 +12,7 @@ void main() {
             if (group.isEmpty()) groups.remove(votes[cow]);
         }
         votes[cow] += by;
-        if (votes[cow] > 0) groups.computeIfAbsent(votes[cow], c -> new TreeSet<int>()).add(cow);
+        if (votes[cow] > 0) groups[votes[cow]].add(cow);
     }
 
     for (int v : vote) change(v, 1);

@@ -1,0 +1,50 @@
+error: cannot use `String` as `int`
+ --> tests/errors/map_collections.eer:4:12
+  |
+4 |     groups["a"].add(1);
+  |            ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: cannot use `String` as `int`
+ --> tests/errors/map_collections.eer:5:19
+  |
+5 |     groups[1].add("b");
+  |                   ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: no `remove` takes 2 arguments like these
+ --> tests/errors/map_collections.eer:6:5
+  |
+6 |     groups[1].remove("b", 1);
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: there is `int remove(int index)`
+  = help: there is `boolean remove(int item)`
+
+error: `HashMap<int, ArrayList<int>>` has no field `b`
+ --> tests/errors/map_collections.eer:7:12
+  |
+7 |     groups.b[1].add(2);
+  |            ^
+
+error: cannot use `String` as `int`
+ --> tests/errors/map_collections.eer:9:10
+  |
+9 |     m[1]["a"] = 2;
+  |          ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: cannot use `String` as `int`
+  --> tests/errors/map_collections.eer:10:7
+   |
+10 |     m["x"][2] = 2;
+   |       ^^^ expected `int`, found `String`
+   = help: to read a number from text, write `text.toInt()`
+
+error: cannot use `String` as `int`
+  --> tests/errors/map_collections.eer:11:15
+   |
+11 |     m[1][2] = "s";
+   |               ^^^ expected `int`, found `String`
+   = help: to read a number from text, write `text.toInt()`
+
+7 errors

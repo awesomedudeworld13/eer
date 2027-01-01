@@ -13,7 +13,7 @@ void main() {
     sort(toppings, t -> t.name());
 
     var orders = new TreeMap<int, TreeSet<String>>();
-    void offer(String text, int price) { orders.computeIfAbsent(price, k -> new TreeSet<String>()).add(text); }
+    void offer(String text, int price) { orders[price].add(text); }
     for (auto f : flavors) {
         offer(f.name() + " Shake", 1100 + f.price());
         for (auto c : concretes) {

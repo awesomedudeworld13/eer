@@ -370,6 +370,88 @@ impl<'a> Checker<'a> {
 
     fn index_place(&mut self, base: &ast::Expr, index: &[ast::Expr], span: Span) -> Place {
         let object = self.expr_part(base, None);
+        self.element_place(object, index, span)
+    }
+
+    /// `groups[key]` in front of `.add(x)` or, with `is_outer`, of `[x] = y`: a collection that is missing in
+    /// a map is created and put there.
+    pub(crate) fn collection(&mut self, e: &ast::Expr, is_outer: bool) -> Expr {
+        let Ast::Index(base, index) = &strip_parens(e).kind else { return self.expr_part(e, None) };
+        if self.files[self.env.file].is_java {
+            return self.expr_part(e, None);
+        }
+        let map = self.collection(base, true);
+        let made = match index.len() {
+            1 => self.made_for(map.ty, is_outer),
+            _ => None,
+        };
+        let Some((key_type, class)) = made else {
+            return match self.element_place(map, index, e.span) {
+                Place::Error => Expr::error(e.span),
+                Place::At(e) => e,
+                Place::Operator { object, index, .. } => self.get_element(object, index, e.span),
+            };
+        };
+        let key = self.expr_to(&index[0], key_type);
+        if key.ty.is_error() {
+            return Expr::error(e.span);
+        }
+        let mut code = Vec::new();
+        let map = self.once_into(map, &mut code);
+        let key = self.once_into(key, &mut code);
+        let found = self.get_element(map.clone(), vec![key.clone()], e.span);
+        let found = self.once_into(found, &mut code);
+        let Some(made) = self.construct(class, &[], None, e.span) else { return Expr::error(e.span) };
+        let mut add = Vec::new();
+        let made = self.coerce(made, found.ty);
+        let made = self.once_into(made, &mut add);
+        // Another thread may have put one there in the meantime. Then that one counts.
+        let before = self.call_operator("putIfAbsent", map, vec![key, made.clone()], e.span);
+        let before = self.once_into(before, &mut add);
+        let made = self.unless_null(before, made, e.span);
+        let value = self.unless_null(found, super::call::after(add, made), e.span);
+        super::call::after(code, value)
+    }
+
+    /// `value`, or `other` if it is `null`. It must be a variable.
+    fn unless_null(&mut self, value: Expr, other: Expr, span: Span) -> Expr {
+        let ty = value.ty;
+        let null = Expr::constant(ir::Const::Null, ty, span);
+        let is_null = self.make_binary(ast::BinOp::Eq, value.clone(), null, Ty::BOOL, span);
+        Expr::new(ExprKind::Cond(Box::new(is_null), Box::new(other), Box::new(value)), ty, span)
+    }
+
+    /// The type of the keys of a map, and the class of a new value, if its values are collections; with
+    /// `is_outer` only if they are maps.
+    fn made_for(&mut self, map: Ty, is_outer: bool) -> Option<(Ty, ClassId)> {
+        let map = self.types.class_of(map)?;
+        let of_maps = self.special.map?;
+        let map = self.super_instance(map, of_maps)?;
+        let (key, value) = (self.class(map).args[0], self.types.class_of(self.class(map).args[1])?);
+        if is_outer && self.super_instance(value, of_maps).is_none() {
+            return None;
+        }
+        if self.types.is_any(key) || self.class_template(value).env.file != STD {
+            return None;
+        }
+        let args = self.class(value).args.clone();
+        let name = self.class(value).name.split('<').next()?.to_string();
+        let name = match name.as_str() {
+            "List" => "ArrayList",
+            "Set" => "HashSet",
+            "Map" => "HashMap",
+            "Queue" | "Deque" => "ArrayDeque",
+            "SortedSet" | "NavigableSet" => "TreeSet",
+            "SortedMap" | "NavigableMap" => "TreeMap",
+            "ArrayList" | "LinkedList" | "HashSet" | "LinkedHashSet" | "TreeSet" | "HashMap" | "LinkedHashMap" | "TreeMap" | "ArrayDeque"
+            | "PriorityQueue" => return Some((key, value)),
+            _ => return None,
+        };
+        let id = *self.files[STD].classes.get(&Sym::new(name))?;
+        Some((key, self.instantiate(id, None, args)))
+    }
+
+    fn element_place(&mut self, object: Expr, index: &[ast::Expr], span: Span) -> Place {
         if object.ty.is_error() {
             index.iter().for_each(|i| drop(self.expr(i, None)));
             return Place::Error;
@@ -616,7 +698,8 @@ impl<'a> Checker<'a> {
                 }
             }
             Ast::Index(base, index) => {
-                let mut place = self.index_place(base, index, span);
+                let object = self.collection(base, true);
+                let mut place = self.element_place(object, index, span);
                 if let Place::At(e) = &mut place {
                     self.check_change(e, span);
                 }

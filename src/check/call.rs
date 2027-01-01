@@ -291,6 +291,15 @@ impl<'a> Checker<'a> {
             }
             return self.call_on(object, call);
         }
+        // `groups[key].add(x)` creates the list if there is none.
+        if adds(name.as_str()) && matches!(strip_parens(base).kind, Ast::Index(..)) && !self.files[self.env.file].is_java {
+            let object = self.collection(base, false);
+            if object.ty.is_error() {
+                self.check_anyway(args);
+                return Expr::error(span);
+            }
+            return self.call_on(object, call);
+        }
         match self.base(base) {
             Base::Error => {
                 // Even without a type for `p`, it is clear that this is an order.
@@ -2370,6 +2379,15 @@ pub(crate) fn returns_value(stmts: &[ast::Stmt]) -> bool {
 /// Makes a syntax node for code that the compiler adds itself.
 pub(crate) fn node(kind: Ast, span: Span) -> ast::Expr {
     ast::Expr { kind, span }
+}
+
+/// Methods that put something into a collection.
+fn adds(name: &str) -> bool {
+    matches!(
+        name,
+        "add" | "addAll" | "addFirst" | "addLast" | "push" | "offer" | "offerFirst" | "offerLast" | "put" | "putAll"
+            | "putIfAbsent" | "computeIfAbsent" | "merge"
+    )
 }
 
 /// Lets a statement run before an expression.

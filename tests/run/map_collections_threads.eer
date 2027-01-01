@@ -1,0 +1,12 @@
+void main() {
+    for (int round < 30) {
+        var all = new ConcurrentHashMap<int, TreeMap<int, int>>();
+        var seen = new Object[4][50];
+        var workers = new Thread[4];
+        for (int t < 4) workers[t] = new Thread(() -> { for (int k < 50) { all[k].putAll(new TreeMap<int, int>()); seen[t][k] = all[k]; } });
+        for (auto w : workers) w.start();
+        for (auto w : workers) w.join();
+        for (int t < 4) for (int k < 50) if (seen[t][k] != seen[0][k]) print("lost", t, k);
+    }
+    print("done");
+}

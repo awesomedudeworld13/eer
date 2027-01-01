@@ -1,0 +1,12 @@
+class Dog { ArrayList<int> ages; void add(int x) {} }
+void main() {
+    var groups = new HashMap<int, ArrayList<int>>();
+    groups["a"].add(1);
+    groups[1].add("b");
+    groups[1].remove("b", 1);
+    groups.b[1].add(2);
+    var m = new HashMap<int, HashMap<int, int>>();
+    m[1]["a"] = 2;
+    m["x"][2] = 2;
+    m[1][2] = "s";
+}

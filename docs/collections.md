@@ -288,6 +288,27 @@ void main() {
 }
 ```
 
+If the values are lists, sets, queues or maps, adding to a missing one creates it:
+
+```java
+void main() {
+    var roads = new HashMap<String, List<String>>();
+    roads["Austin"].add("Dallas");
+    roads["Austin"].add("Houston");
+    print(roads);                                           // {Austin=[Dallas, Houston]}
+
+    var scores = new TreeMap<String, Map<int, int>>();
+    scores["Ada"][1] = 50;
+    scores["Ada"][2] += 8;
+    print(scores);                                          // {Ada={1=50, 2=8}}
+
+    print(roads["Waco"], roads.size());                     // null 1
+}
+```
+
+Only methods that add do this, such as `add`, `push`, `put` and `merge`, and `[ ]` with a new value. Reading never creates
+anything, so `roads["Waco"]` stays `null`. A `List` becomes an `ArrayList`, a `Set` a `HashSet`, a `Map` a `HashMap`.
+
 ## Everyday calls
 
 ```java
