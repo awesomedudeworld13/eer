@@ -771,10 +771,18 @@ impl<'a> Checker<'a> {
         }
         let Some(&id) = found.first() else {
             let span = Span::new(self.main_file, 0, 0);
-            self.report(
-                Diagnostic::error(span, NO_MAIN)
-                    .help("add one: `void main() { ... }`"),
-            );
+            let names: Vec<Sym> = self.files[file].funcs.keys().copied().collect();
+            let other = names.iter().find(|n| n.as_str().eq_ignore_ascii_case("main"));
+            let classes: Vec<ClassTemplateId> = self.files[file].classes.values().copied().collect();
+            let class = classes.into_iter().map(|c| self.class_templates[c.0 as usize].ast.clone()).find(|ast| {
+                ast.methods.iter().any(|m| m.name == name)
+            });
+            let help = match (other, class) {
+                (Some(other), _) => format!("`{other}` has to be called `main`, with small letters"),
+                (_, Some(class)) => format!("`main` stands on its own, outside of `{}`", class.name),
+                _ => "add one: `void main() { ... }`".to_string(),
+            };
+            self.report(Diagnostic::error(span, NO_MAIN).help(help));
             return None;
         };
         let sig = self.signature(id);

@@ -297,8 +297,8 @@ impl Parser {
             d = d.help(format!("`{}` is a keyword and cannot be used as a name", k.text()));
         }
         if self.at(P::LBracket) {
-            d = d.help("the length of an array in place goes after the name: `int data[4]`")
-                .help("a reference to an array has none: `int[] data = new int[4]`");
+            d = d.help("the length of an array belongs to the value: `int[] data = new int[4];`")
+                .help("only an array in place, for hardware, has it behind the name: `int data[4];`");
         }
         self.fail(d)
     }
@@ -636,6 +636,12 @@ impl Parser {
                 return self.fail(d);
             }
             return self.func(FuncKind::Normal, mods, type_params, ty, name, name_span);
+        }
+        if self.at(P::LBrace) && matches!(&ty, Some(TypeExpr { kind: TypeExprKind::Prim(Prim::Void), .. })) {
+            let d = Diagnostic::error(name_span, format!("expected `(` after `{name}`"));
+            self.fail::<()>(d.help(format!("a function has parentheses, even without parameters: `void {name}() {{ ... }}`"))).ok();
+            self.block()?;
+            return Ok(Member::Fields(Vec::new()));
         }
         // One or more fields.
         let mut fields = Vec::new();
@@ -1838,6 +1844,16 @@ impl Parser {
         let mut items = Vec::new();
         while !self.at(P::RBrace) {
             items.push(self.initializer()?);
+            if self.at(P::Colon) {
+                let d = Diagnostic::error(self.span(), "expected `}`, found `:`");
+                self.fail::<()>(d.help("a map with values stands in `[ ]`: `[\"a\": 1, \"b\": 2]`")).ok();
+                while !matches!(self.tok(), Tok::P(P::RBrace | P::Semi) | Tok::Eof) {
+                    self.bump();
+                }
+                let end = self.span();
+                self.eat(P::RBrace);
+                return Ok((items, start.to(end)));
+            }
             if !self.eat(P::Comma) {
                 break;
             }
@@ -1937,14 +1953,17 @@ impl Parser {
                 }
             }
         }
-        if matches!(self.tok(), Tok::Ident(s) if s.as_str() == "in") {
-            let d = Diagnostic::error(self.span(), "expected `:`, found `in`")
+        if let Some(word) = ["in", "of"].into_iter().find(|w| matches!(self.tok(), Tok::Ident(s) if s.as_str() == *w)) {
+            let d = Diagnostic::error(self.span(), format!("expected `:`, found `{word}`"))
                 .help("write `for (int x : list)`");
             return self.fail(d);
         }
         if !self.at(P::Semi) {
             let msg = format!("expected `;`, found {}", self.tok().describe());
             let d = Diagnostic::error(self.span(), msg);
+            if self.at(P::Colon) {
+                return self.fail(d.help("write the types, too: `for (int x : list)`, `for (String key, int value : map)`"));
+            }
             return self.fail(d.help("the three parts of a loop stand between `;`: `for (int i = 0; i < 10; i++)`"));
         }
         let start = self.pos;
@@ -2465,6 +2484,9 @@ impl Parser {
                 | ExprKind::Unary(UnOp::Deref, _)
         ) {
             let mut d = Diagnostic::error(lhs.span, "this cannot be assigned to");
+            if op.is_none() && matches!(lhs.kind, ExprKind::Str(_)) {
+                d = d.help("between a key and its value of a map stands a `:`");
+            }
             if op.is_none() && matches!(lhs.kind, ExprKind::Binary(..) | ExprKind::And(..) | ExprKind::Or(..)) {
                 d = d.help("use `==` to compare");
             }
@@ -2930,7 +2952,13 @@ impl Parser {
         }
         if !self.at(P::RParen) {
             let msg = format!("expected `,` or `)`, found {}", self.tok().describe());
-            return self.fail(Diagnostic::error(self.span(), msg));
+            let mut d = Diagnostic::error(self.span(), msg);
+            // `print("She said "hi"");`
+            let before = self.pos.checked_sub(1).map(|i| &self.toks[i]);
+            if before.is_some_and(|t| matches!(t.tok, Tok::Str(_)) && t.span.hi == self.span().lo) && matches!(self.tok(), Tok::Ident(_)) {
+                d = d.help("a quote inside of a text needs a backslash: `\"She said \\\"hi\\\"\"`");
+            }
+            return self.fail(d);
         }
         self.bump();
         Ok(args)

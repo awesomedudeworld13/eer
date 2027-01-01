@@ -1,0 +1,64 @@
+error: `2nd` is neither a number nor a name
+  --> tests/errors/beginners_signs.eer:12:9
+   |
+12 |     int 2nd = 2;
+   |         ^^^
+   = help: a name cannot start with a digit, and times is written `2 * nd`
+
+error: expected `(` after `start`
+ --> tests/errors/beginners_signs.eer:1:6
+  |
+1 | void start {
+  |      ^^^^^
+  = help: a function has parentheses, even without parameters: `void start() { ... }`
+
+error: expected `}`, found `:`
+ --> tests/errors/beginners_signs.eer:6:35
+  |
+6 |     Map<String, int> ages = {"Ann": 31, "Bo": 12};
+  |                                   ^
+  = help: a map with values stands in `[ ]`: `["a": 1, "b": 2]`
+
+error: this cannot be assigned to
+ --> tests/errors/beginners_signs.eer:7:30
+  |
+7 |     Map<String, int> more = ["Ann" = 31];
+  |                              ^^^^^
+  = help: between a key and its value of a map stands a `:`
+
+error: expected `;`, found `:`
+ --> tests/errors/beginners_signs.eer:8:20
+  |
+8 |     for (name, age : ages) print(name);
+  |                    ^
+  = help: write the types, too: `for (int x : list)`, `for (String key, int value : map)`
+
+error: expected `:`, found `of`
+ --> tests/errors/beginners_signs.eer:9:16
+  |
+9 |     for (int x of [1, 2]) print(x);
+  |                ^^
+  = help: write `for (int x : list)`
+
+error: expected a variable name, found `[`
+  --> tests/errors/beginners_signs.eer:10:8
+   |
+10 |     int[3] numbers;
+   |        ^
+   = help: the length of an array belongs to the value: `int[] data = new int[4];`
+   = help: only an array in place, for hardware, has it behind the name: `int data[4];`
+
+error: expected `,` or `)`, found `hi`
+  --> tests/errors/beginners_signs.eer:11:22
+   |
+11 |     print("She said "hi"");
+   |                      ^^
+   = help: a quote inside of a text needs a backslash: `"She said \"hi\""`
+
+error: expected a variable name, found number `2`
+  --> tests/errors/beginners_signs.eer:12:9
+   |
+12 |     int 2nd = 2;
+   |         ^^^
+
+9 errors

@@ -1,0 +1,44 @@
+error: `Box` takes 0 arguments, but got 1
+ --> tests/errors/beginners_more.eer:9:21
+  |
+9 |     Box b = new Box(3);
+  |                     ^
+  = help: a constructor has no `void` in front of it: `Box(...) { ... }`
+
+error: `Point` has no method `getX`
+  --> tests/errors/beginners_more.eer:11:13
+   |
+11 |     print(p.getX());
+   |             ^^^^
+   = help: write `value.x`
+
+error: cannot use `String` as `char`
+  --> tests/errors/beginners_more.eer:12:14
+   |
+12 |     char c = "a";
+   |              ^^^ expected `char`, found `String`
+   = help: a single character stands in single quotes: 'a'
+   = help: the first one of a text is `text[0]`
+
+error: `==` does not work on `char` and `String`
+  --> tests/errors/beginners_more.eer:14:9
+   |
+14 |     if (s[0] == "a") print(c);
+   |         ^^^^^^^^^^^
+   = help: a single character stands in single quotes: 'a'
+
+error: `+` does not work on `List<int>`
+  --> tests/errors/beginners_more.eer:15:18
+   |
+15 |     int[] both = [1, 2] + [3];
+   |                  ^^^^^^^^^^^^
+   = help: to put all items of one list into another, write `a.addAll(b)`
+
+error: this program has no `main` function
+ --> tests/errors/beginners_more.eer:1:1
+  |
+1 | class Box {
+  | ^
+  = help: `Main` has to be called `main`, with small letters
+
+6 errors

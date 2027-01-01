@@ -1,0 +1,13 @@
+void start {
+    print("x");
+}
+
+void main() {
+    Map<String, int> ages = {"Ann": 31, "Bo": 12};
+    Map<String, int> more = ["Ann" = 31];
+    for (name, age : ages) print(name);
+    for (int x of [1, 2]) print(x);
+    int[3] numbers;
+    print("She said "hi"");
+    int 2nd = 2;
+}

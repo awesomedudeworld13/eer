@@ -44,7 +44,8 @@ error: cannot use `String` as `char`
    |
 11 |     char c = j[0] + j;
    |              ^^^^^^^^ expected `char`, found `String`
-   = help: to read a number from text, write `text.toDouble()`
+   = help: a single character stands in single quotes: 'a'
+   = help: the first one of a text is `text[0]`
 
 error: `String` has no method `insert`
   --> tests/errors/string.eer:12:7

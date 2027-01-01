@@ -1,0 +1,16 @@
+class Box {
+    int size = 1;
+    void Box(int size) { this.size = size; }
+}
+
+record Point(int x, int y) {}
+
+void Main() {
+    Box b = new Box(3);
+    Point p = new Point(1, 2);
+    print(p.getX());
+    char c = "a";
+    String s = "abc";
+    if (s[0] == "a") print(c);
+    int[] both = [1, 2] + [3];
+}

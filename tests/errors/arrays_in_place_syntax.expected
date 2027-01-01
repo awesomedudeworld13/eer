@@ -3,7 +3,7 @@ error: expected a variable name, found `[`
   |
 2 |     int[4] data;
   |        ^
-  = help: the length of an array in place goes after the name: `int data[4]`
-  = help: a reference to an array has none: `int[] data = new int[4]`
+  = help: the length of an array belongs to the value: `int[] data = new int[4];`
+  = help: only an array in place, for hardware, has it behind the name: `int data[4];`
 
 1 error

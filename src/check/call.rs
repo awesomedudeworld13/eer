@@ -2114,6 +2114,12 @@ impl<'a> Checker<'a> {
                 let d = Diagnostic::error(at, format!("`{name}` takes {most}{takes}, but got {}", args.len()));
                 if ast.kind == FuncKind::Constructor && ast.params.is_empty() && !self.files[self.env.file].is_java {
                     let class = self.template(id).owner.expect("a constructor has a class");
+                    let method = self.methods_named(class, Sym::new(name)).first().copied();
+                    if method.is_some() {
+                        let help = format!("a constructor has no `void` in front of it: `{name}(...) {{ ... }}`");
+                        self.report(d.help(help));
+                        return;
+                    }
                     let fields: Vec<Sym> = self.class(class).fields.iter().map(|f| f.name).collect();
                     self.report(match fields.first() {
                         Some(f) => d
@@ -2216,9 +2222,12 @@ impl<'a> Checker<'a> {
             "has" | "contains" if names.contains(&"containsKey") => Some("containsKey"),
             "upper" | "toUpper" if names.contains(&"toUpperCase") => Some("toUpperCase"),
             "lower" | "toLower" if names.contains(&"toLowerCase") => Some("toLowerCase"),
-            n => closest(n, names.into_iter()),
+            n => closest(n, names.iter().copied()),
         };
-        if let Some(n) = instead {
+        let part = name.as_str().strip_prefix("get").map(|n| n.to_lowercase()).filter(|n| names.contains(&n.as_str()));
+        if let Some(n) = part {
+            d = d.help(format!("write `value.{n}`"));
+        } else if let Some(n) = instead {
             d = d.help(format!("did you mean `{n}`?"));
         } else if self.find_field(c, name).is_some() || self.find_static(c, name).is_some() {
             d = d.help(format!("`{name}` is a field; write it without `()`"));

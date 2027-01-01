@@ -1,0 +1,8 @@
+error: this program has no `main` function
+ --> tests/errors/beginners_main.eer:1:1
+  |
+1 | class Program {
+  | ^
+  = help: `main` stands on its own, outside of `Program`
+
+1 error

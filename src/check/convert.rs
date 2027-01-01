@@ -244,6 +244,8 @@ impl<'a> Checker<'a> {
             d = d.help("write `\"\" + value` to turn it into text");
         } else if to == Ty::STRING && from_prim.is_prim() {
             d = d.help("write `\"\" + value` to turn it into text");
+        } else if (from == Ty::STRING || self.may_be_string(from)) && to_prim == Ty::CHAR {
+            d = d.help("a single character stands in single quotes: 'a'").help("the first one of a text is `text[0]`");
         } else if (from == Ty::STRING || self.may_be_string(from)) && to_prim.is_numeric() {
             let parse = match to_prim {
                 Ty::INT => "text.toInt()",

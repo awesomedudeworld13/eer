@@ -420,13 +420,11 @@ impl<'a> Lexer<'a> {
         }
         let suffix_start = self.pos;
         self.word();
-        let suffix = &self.src[suffix_start..self.pos];
-        let msg = format!("numbers have no `{suffix}` suffix");
-        let span = self.span_from(start);
-        self.diags.push(
-            Diagnostic::error(span, msg)
-                .help("the suffixes are L (long), F (float), D (double), U (uint) and UL (ulong)"),
-        );
+        let text = self.src[start..self.pos].to_string();
+        let (number, name) = text.split_at(suffix_start - start);
+        let d = Diagnostic::error(self.span_from(start), format!("`{text}` is neither a number nor a name"))
+            .help(format!("a name cannot start with a digit, and times is written `{number} * {name}`"));
+        self.diags.push(d);
     }
 
     fn string(&mut self) -> Tok {

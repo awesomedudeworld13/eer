@@ -740,8 +740,20 @@ impl<'a> Checker<'a> {
             // `x & 1 == 0` groups as `x & (1 == 0)`, as in Java and C.
             d = d.help(format!("comparisons bind tighter than `{}`; add parentheses", op.text()));
         } else if let Some(c) = self.types.class_of(lt).filter(|_| is_class(self, lt) && !op.is_comparison()) {
-            let kind = self.class(c).kind.text();
-            d = d.help(format!("a {kind} can define it: `{l} operator{}({r} other) {{ ... }}`", op.text()));
+            let kind = match self.class(c).kind.text() {
+                "interface" => "an interface",
+                "class" => "a class",
+                "enum" => "an enum",
+                "record" => "a record",
+                _ => "a struct",
+            };
+            let is_library = self.class_template(c).env.file == STD;
+            d = d.help(match op {
+                BinOp::Add if is_library => "to put all items of one list into another, write `a.addAll(b)`".into(),
+                _ => format!("{kind} can define it: `{l} operator{}({r} other) {{ ... }}`", op.text()),
+            });
+        } else if [lt, rt].contains(&Ty::CHAR) && (is_text(self, lt) || is_text(self, rt)) {
+            d = d.help("a single character stands in single quotes: 'a'");
         } else if (lt == Ty::NULL && self.types.is_value(rt)) || (rt == Ty::NULL && self.types.is_value(lt)) {
             d = d.help(format!("`{}` is never `null`", if lt == Ty::NULL { &r } else { &l }));
         }
