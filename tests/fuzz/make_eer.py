@@ -701,7 +701,7 @@ class Maker:
             op = self.r.choice(["=", "+=", "-="])
             out[0].append(f"{m}[{a[0]}][{b[0]}] {op} {c[0]};")
             now = {"=": "value", "+=": "inner.getOrDefault(key, 0) + value", "-=": "inner.getOrDefault(key, 0) - value"}[op]
-            out[1].append(f"{{ String first = {a[1]}; int key = {b[1]}; int value = {c[1]}; var inner = {m}.computeIfAbsent(first, k -> new LinkedHashMap<>()); inner.put(key, {now}); }}")
+            out[1].append(f"{{ String outer = {a[1]}; int key = {b[1]}; int value = {c[1]}; var inner = {m}.computeIfAbsent(outer, k -> new LinkedHashMap<>()); inner.put(key, {now}); }}")
         for texts in out:
             texts.append(f"show({m});")
         return out
