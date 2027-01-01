@@ -3,8 +3,7 @@ record Car(long x, long speed) {}
 
 void main() {
     int n = input();
-    var cars = new Car[n];
-    for (int i < n) cars[i] = new Car(input(), input());
+    Car[] cars = input(n);
     // All is over once the cars are in the order of their speeds.
     sort(cars, by(Car::speed).then(Car::x));
     double last = 0;

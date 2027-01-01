@@ -1,0 +1,27 @@
+record Planet(int x, int y, double size) {}
+record Person(String name, int age) {}
+record Road(Cell from, Cell to, String kind) {}
+struct Pair { int a; long b; }
+record Team(String name, int[] scores) {}
+void main() {
+    int n = input();
+    Planet[] planets = input(n);
+    print(planets);
+    List<Person> people = input(2);
+    people.add(new Person("Zed", 1)); print(people);
+    String[] map = input(3); print(map, map[new Cell(0, 2)]);
+    char[][] grid = input(3); print(grid);
+    int[][] rows = input(2); print(rows);
+    int[] six = input(6); print(six);
+    Cell start = input(); print(start);
+    Road r = input(); print(r);
+    Pair[] pairs = input(2); print(pairs);
+    Team[] teams = input(2); print(teams);
+    char[] line = input(); print(line);
+    Person p; while ((p = input()) != null) print(p);
+    Person q = input(); print(q);
+    try { int[] more = input(2); print(more); } catch (e) { print(e); }
+    try { String[] more = input(2); print(more); } catch (e) { print(e); }
+    int[] none = input(0); print(none);
+    try { int[] bad = input(-1); print(bad); } catch (e) { print(e); }
+}

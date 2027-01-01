@@ -155,6 +155,7 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | The characters of a text | `for (char c : s.toCharArray())` | `for (char c : s)` ([more](docs/text.md)) |
 | Parts of a record | `p.score()`; `p.score` only in the same outer class | `p.score` or `p.score()` |
 | Input | `new Scanner(System.in).nextInt()` | `int n = input();` ([more](docs/input.md)) |
+| Input of many values | a loop with `nextInt()` for each part of each object | `Planet[] planets = input(n);`, `String[] maze = input(rows);` ([more](docs/input.md#many-at-once)) |
 | Files | `Files.readString(Path.of("a.txt"))` | `readFile("a.txt")` ([more](docs/files.md)) |
 | JSON | a library such as Gson or Jackson | `toJson(player)`, `Player p = fromJson(text)` ([more](docs/json.md)) |
 | Web requests | `HttpClient`, `HttpRequest.newBuilder()`, `BodyHandlers` | `fetch("https://...").text()` ([more](docs/web.md)) |

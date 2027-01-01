@@ -4,12 +4,12 @@ error: cannot use `String` as `Dog`
 3 |     Dog d = input();
   |             ^^^^^^^ expected `Dog`, found `String`
 
-error: cannot use `int` as `String`
- --> tests/errors/input.eer:4:19
+error: `input` with a number reads that many values, so it needs an array or a list
+ --> tests/errors/input.eer:4:13
   |
 4 |     int x = input(5);
-  |                   ^ expected `String`, found `int`
-  = help: write `String.valueOf(value)` to turn it into text
+  |             ^^^^^^^^
+  = help: write `int[] numbers = input(n);`, or `input()` for one value
 
 error: there is no function called `cin`
  --> tests/errors/input.eer:5:13

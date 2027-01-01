@@ -1,0 +1,46 @@
+error: `input` with a number reads that many values, so it needs an array or a list
+ --> tests/errors/input_many.eer:5:13
+  |
+5 |     int x = input(5);
+  |             ^^^^^^^^
+  = help: write `int[] numbers = input(n);`, or `input()` for one value
+
+error: `input` with a number reads that many values, so it needs an array or a list
+ --> tests/errors/input_many.eer:6:13
+  |
+6 |     var y = input(3);
+  |             ^^^^^^^^
+  = help: write `int[] numbers = input(n);`, or `input()` for one value
+
+error: `input` cannot read a `Node`, because it has another one in it
+ --> tests/errors/input_many.eer:7:14
+  |
+7 |     Node n = input();
+  |              ^^^^^^^
+
+error: cannot use `String` as `Map<int, int>`
+ --> tests/errors/input_many.eer:8:13
+  |
+8 |     Bad b = input();
+  |             ^^^^^^^ expected `Map<int, int>`, found `String`
+
+error: cannot use `String` as `Dog`
+ --> tests/errors/input_many.eer:9:13
+  |
+9 |     Dog d = input();
+  |             ^^^^^^^ expected `Dog`, found `String`
+
+error: cannot use `String` as `Dog`
+  --> tests/errors/input_many.eer:10:18
+   |
+10 |     Dog[] dogs = input(3);
+   |                  ^^^^^^^^ expected `Dog`, found `String`
+
+error: `input` with a number reads that many values, so it needs an array or a list
+  --> tests/errors/input_many.eer:12:11
+   |
+12 |     print(input(2));
+   |           ^^^^^^^^
+   = help: write `int[] numbers = input(n);`, or `input()` for one value
+
+7 errors

@@ -3,8 +3,7 @@ struct Planet { double x, y, z; }
 
 void main() {
     int n = input();
-    var planets = new Planet[n];
-    for (auto& p : planets) p = new Planet(input(), input(), input());
+    Planet[] planets = input(n);
     sort(planets, p -> p.x);
     double best = double.max;             // squared
     for (int i < n) {

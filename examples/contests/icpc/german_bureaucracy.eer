@@ -5,12 +5,9 @@ int color(int row, int column) { return (row + column) / 2 % 2 * 2 + floorDiv(ro
 
 void main() {
     int h = input(), w = input();
-    var map = new String[h];
+    String[] map = input(h);
     var count = new int[4];
-    for (int r < h) {
-        map[r] = input();
-        for (int c < w) if (map[r][c] == '.') count[color(r, c)]++;
-    }
+    for (int r < h) for (int c < w) if (map[r][c] == '.') count[color(r, c)]++;
     int best = 0;
     for (1 <= int i < 4) if (count[i] > count[best]) best = i;
     for (int r < h) {

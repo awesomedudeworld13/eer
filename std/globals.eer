@@ -699,6 +699,18 @@
 
     /// The next word that the user types, or `null` at the end. `String line = input();` reads a whole line.
     static String inputWord(String question = "") { return Input.nextWord(question); }
+    // What is behind `Planet[] planets = input(n);` and `Planet planet = input();`.
+    static <T> T[] $inputArray(int count, () -> T read) {
+        T[] all = new T[checkCount(count)];
+        for (int i < count) {
+            T item = read();
+            if ((Object) item == null) Input.missing(i, count);
+            all[i] = item;
+        }
+        return all;
+    }
+    static <T> ArrayList<T> $inputList(int count, () -> T read) { T[] all = $inputArray(count, read); return ArrayList.filled(all, count); }
+    static boolean $inputEnds(String question = "") { return Input.ends(question); }
     /// The text in a file.
     static String readFile(String path) { return Files.readString(path); }
     /// The lines of a file, without the line ends.

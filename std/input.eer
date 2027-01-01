@@ -80,6 +80,10 @@ final class InputBytes {
         if (c >= 0) at += size;
         return c;
     }
+    boolean ends() {
+        skipSpaces();
+        return peek(0) < 0;
+    }
     void skipSpaces() {
         while (isSpace(peek(0))) next();
         line = linesBefore + 1;
@@ -251,6 +255,14 @@ final class Input {
         ask(prompt);
         return in.line();
     }
+    /// Whether nothing but spaces is left.
+    static synchronized boolean ends(String prompt) {
+        ask(prompt);
+        return in.ends();
+    }
+    /// What reads several values, and gets `null` for one of them.
+    static void missing(int i, int count) { throw new NoSuchElementException(ended() + "value " + (i + 1) + " of " + count); }
+
     static synchronized String nextWord(String prompt) {
         ask(prompt);
         return in.word();
@@ -303,6 +315,12 @@ final class Input {
     static synchronized double[] readDoubles(String prompt = "") {
         ask(prompt);
         return row(prompt, "numbers", s -> Double.parseDouble(s));
+    }
+    /// The characters of a line, with the spaces between them.
+    static synchronized char[] readChars(String prompt = "") {
+        ask(prompt);
+        String text = in.line();
+        return text == null ? null : text.toCharArray();
     }
     static synchronized String[] readWords(String prompt = "") {
         ask(prompt);

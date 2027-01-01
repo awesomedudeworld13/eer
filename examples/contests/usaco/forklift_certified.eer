@@ -28,12 +28,9 @@ void main() {
     int tests = input(), mode = input();
     while (tests-- > 0) {
         int n = input();
-        var boxes = new Box[n];
+        Box[] boxes = input(n);
         var byY = new int[2 * n + 1];
-        for (int i < n) {
-            boxes[i] = new Box(input(), input(), input(), input());
-            byY[boxes[i].y1()] = i;
-        }
+        for (int i < n) byY[boxes[i].y1()] = i;
         var left = new Lowest(2 * n + 1);
         if (mode == 2) {
             string answer = "";

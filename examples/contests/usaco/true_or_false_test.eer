@@ -3,8 +3,7 @@ record Question(int a, int b) {}
 
 void main() {
     int n = input(), queries = input();
-    var questions = new Question[n];
-    for (int i < n) questions[i] = new Question(input(), input());
+    Question[] questions = input(n);
     // Elsie changes the k answered ones with the largest a + b, so all later ones are worth answering.
     sort(questions, (x, y) -> y.a() + y.b() - x.a() - x.b());
     var gain = new long[n + 1];

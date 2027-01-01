@@ -1,8 +1,7 @@
 // ICPC, BAPC 2022, K: Kiosk Construction
 void main() {
     int h = input(), w = input(), n = h * w;
-    var plots = new int[h][];
-    for (auto& row : plots) row = input();
+    int[][] plots = input(h);
     var near = new ArrayList<Integer>[n + 1];
     for (int r < h) {
         for (int c < w) {

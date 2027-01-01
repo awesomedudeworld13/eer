@@ -305,6 +305,8 @@ pub struct Checker<'a> {
     /// Whether the program has methods with the names `stream` and `iterator`.
     own_steps: Vec<Sym>,
     own_iterator: bool,
+    /// The classes of which `input()` is reading the parts.
+    inputs: Vec<ClassId>,
     /// How many pieces of code are being tried out, one inside the other.
     trials: u32,
     /// Mistakes in declarations, found while something was tried out.
@@ -420,6 +422,7 @@ pub fn check_and_ask(
         twins: HashSet::new(),
         own_steps: Vec::new(),
         own_iterator: false,
+        inputs: Vec::new(),
         trials: 0,
         late_diags: Vec::new(),
         uses_json: false,

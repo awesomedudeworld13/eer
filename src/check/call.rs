@@ -216,7 +216,7 @@ impl<'a> Checker<'a> {
             let call = Call { name: Sym::new("fromJson"), at, explicit, args, want, span };
             return self.call_method(&found, None, None, call);
         }
-        if name.as_str() == "input" {
+        if matches!(name.as_str(), "input" | "$input") {
             let call = Call { name, at, explicit, args, want, span };
             return self.input(call);
         }
@@ -905,6 +905,12 @@ impl<'a> Checker<'a> {
 
     /// `input("Your age: ")` gives the type that is needed where it stands, or else text.
     fn input(&mut self, call: Call) -> Expr {
+        if let Some(all) = self.input_many(&call) {
+            return all;
+        }
+        if let Some(object) = self.input_object(&call) {
+            return object;
+        }
         let holder = self.special.input.expect("part of the standard library");
         let holder = self.class_templates[holder.0 as usize].raw;
         let mut readers = self.members(holder).methods.to_vec();
@@ -918,6 +924,90 @@ impl<'a> Checker<'a> {
         // Text of the kind that is needed comes from a `String`.
         let method = call.want.and_then(|ty| find(self, ty)).or_else(|| find(self, Ty::STRING));
         self.call_method(&[method.unwrap()], None, None, call)
+    }
+
+    /// `Planet[] all = input(n);` reads `n` of them, each like `Planet p = input();`.
+    fn input_many(&mut self, call: &Call) -> Option<Expr> {
+        let [Arg { name: None, value: count }] = call.args else { return None };
+        let of = self.quietly(|c| c.expr(count, None).ty)?;
+        if !self.types.unboxed(of).unwrap_or(of).is_integral() || of == Ty::CHAR {
+            return None;
+        }
+        let item = call.want.and_then(|ty| match self.types.elem(ty) {
+            Some(item) => Some((item, false)),
+            None => {
+                let c = self.types.class_of(ty)?;
+                let name = self.class(c).name.split('<').next()?;
+                let is_list = matches!(name, "List" | "ArrayList") && self.class(c).args.len() == 1;
+                is_list.then(|| (self.class(c).args[0], true))
+            }
+        });
+        let Some((item, is_list)) = item else {
+            let d = Diagnostic::error(call.span, "`input` with a number reads that many values, so it needs an array or a list");
+            self.report(d.help("write `int[] numbers = input(n);`, or `input()` for one value"));
+            return Some(Expr::error(call.span));
+        };
+        let read = Ast::Call { callee: Box::new(node(Ast::Name(Sym::new("$input")), call.at)), type_args: Vec::new(), args: Vec::new() };
+        let read = ast::Lambda { params: Vec::new(), body: ast::LambdaBody::Expr(node(read, call.span)) };
+        let read = node(Ast::Lambda(Rc::new(read)), call.span);
+        let args = [Arg { name: None, value: count.clone() }, Arg { name: None, value: read }];
+        let found = self.global_functions(Sym::new(if is_list { "$inputList" } else { "$inputArray" }));
+        let all = Call { name: call.name, at: call.at, explicit: &[item], args: &args, want: call.want, span: call.span };
+        Some(self.call_method(&found, None, None, all))
+    }
+
+    /// `Planet p = input();` reads the parts of a record or struct one after the other. A `String` among them is one word.
+    fn input_object(&mut self, call: &Call) -> Option<Expr> {
+        let ty = call.want?;
+        let c = self.types.class_of(ty)?;
+        let template = self.class_template(c);
+        let is_own = template.env.file != STD || self.special.cell == Some(self.class(c).template);
+        let is_struct = self.types.is_struct(ty);
+        if !is_own || !is_struct && template.ast.kind != ClassKind::Record {
+            return None;
+        }
+        if self.inputs.contains(&c) {
+            let shown = self.show(ty);
+            self.error(call.span, format!("`input` cannot read a `{shown}`, because it has another one in it"));
+            return Some(Expr::error(call.span));
+        }
+        self.members(c);
+        let parts: Vec<Ty> = self.class(c).fields.iter().map(|f| f.ty).collect();
+        let mut code = Vec::new();
+        self.inputs.push(c);
+        let object = self.scoped(|checker| {
+            let mut args = Vec::new();
+            for (i, part) in parts.into_iter().enumerate() {
+                let name = Sym::new(if part == Ty::STRING { "inputWord" } else { "$input" });
+                let given = if i == 0 && is_struct { call.args } else { &[] };
+                let value = if part == Ty::STRING {
+                    let found = checker.global_functions(name);
+                    let read = Call { name, at: call.at, explicit: &[], args: given, want: Some(part), span: call.span };
+                    checker.call_method(&found, None, None, read)
+                } else {
+                    checker.input(Call { name, at: call.at, explicit: &[], args: given, want: Some(part), span: call.span })
+                };
+                let value = checker.coerce(value, part);
+                let value = checker.once_into(value, &mut code);
+                let name = Sym::new(&format!("part {i}"));
+                checker.name_value(name.as_str(), value);
+                args.push(Arg { name: None, value: node(Ast::Name(name), call.span) });
+            }
+            checker.construct(c, &args, None, call.span)
+        });
+        self.inputs.pop();
+        let object = object.unwrap_or_else(|| Expr::error(call.span));
+        if object.ty.is_error() || is_struct {
+            return Some(after(code, object));
+        }
+        // At the end of the input there is no object.
+        let found = self.global_functions(Sym::new("$inputEnds"));
+        let ask = Call { name: call.name, at: call.at, explicit: &[], args: call.args, want: None, span: call.span };
+        let has_ended = self.call_method(&found, None, None, ask);
+        let nothing = Expr::constant(Const::Null, ty, call.span);
+        let object = self.coerce(after(code, object), ty);
+        let kind = ExprKind::Cond(Box::new(has_ended), Box::new(nothing), Box::new(object));
+        Some(Expr::new(kind, ty, call.span))
     }
 
     /// Reports a named argument that does not exist. It may have been meant as an assignment.

@@ -29,6 +29,8 @@ If someone types something else than a number, `input` says so and asks again. I
 | `char` | the next character that is not a space |
 | `String` `string` | a whole line |
 | `int[]` `long[]` `double[]` `String[]` | a whole line of them |
+| `char[]` | the characters of a line |
+| a record or struct | its parts, one after the other |
 
 A `String` that is only one word comes from `inputWord()`, for lines such as `Ann 31 1.70`:
 
@@ -42,6 +44,37 @@ void main() {
 ```
 
 Where nothing says which type is needed, as in `var x = input();`, it is a `String`. A cast tells it, too: `print((int) input() + 1)`.
+
+## Many at once
+
+With a number, `input` reads that many values into an array or a list. Records and structs are read part by part, in the order of their declaration:
+
+```java
+record Planet(String name, int x, int y) {}
+
+void main() {
+    int n = input();                    // 2
+    Planet[] planets = input(n);        // Earth 3 4
+                                        // Mars 8 1
+    for (var p : planets) print(p.name, p.x + p.y);
+}
+```
+
+Each value is read like one of its type, so nothing else has to be learned:
+
+| | Reads |
+|---|---|
+| `int[] a = input(n);` | `n` numbers, on any number of lines |
+| `int[][] table = input(rows);` | `rows` lines of numbers |
+| `String[] maze = input(rows);` | `rows` whole lines |
+| `char[][] maze = input(rows);` | the same, as characters that can change |
+| `List<Planet> planets = input(n);` | `n` planets, into a list that can grow |
+| `Planet p = input();` | one planet |
+| `Cell start = input();` | a row and a column |
+
+- A `String` in a record is one word, and an array in it takes the rest of the line.
+- Without anything left, a record is `null`, so `while ((p = input()) != null)` works. If fewer than `n` values are there, `input(n)` throws a `MissingException`.
+- It is as fast as a loop that reads each part by itself.
 
 ## Until the end
 
