@@ -128,6 +128,13 @@ static void prepare_text(int *count, char ***args) {
 #endif
 
 int main(int count, char **args) {
+#if defined(__x86_64__) && defined(__SSE4_2__)
+    __builtin_cpu_init();
+    if (!__builtin_cpu_supports("sse4.2") || !__builtin_cpu_supports("popcnt")) {
+        fputs("This program needs a newer processor, from about 2009 or later.\n", stderr);
+        return 1;
+    }
+#endif
 #ifdef _WIN32
     prepare_text(&count, &args);
 #endif

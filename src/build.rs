@@ -190,6 +190,9 @@ fn flags(options: &Options, for_windows: bool) -> Vec<String> {
     }
     if options.native {
         flags.push("-march=native".into());
+    } else if for_windows || cfg!(target_arch = "x86_64") {
+        // Every such processor since about 2009 has these. Programs check that before they start.
+        flags.extend(["-msse4.2", "-mpopcnt"].map(String::from));
     }
     flags
 }
