@@ -57,7 +57,7 @@ error: no `sum` takes these arguments: (List<String>)
    = help: there is `long sum(Collection<int?> numbers)`
    = help: there is `long sum(long[] numbers)`
    = help: there is `long sum(Collection<long> numbers)`
-   = help: and 10 more
+   = help: and 13 more
 
 error: `++` does not work on `A`
   --> tests/errors/shorter.eer:14:5

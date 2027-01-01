@@ -293,6 +293,11 @@ impl<'a> Checker<'a> {
                 of = c.funcs[f.func.0 as usize].ret;
                 steps.push(Step::Map(f, of));
             }
+            // Numbers that may be missing, as in `a.map(x -> ages[x]).max()`.
+            if let Some(number) = c.types.unboxed(of).filter(|t| matches!(*t, Ty::INT | Ty::LONG | Ty::DOUBLE)) {
+                of = number;
+                steps.push(Step::Convert(of));
+            }
             Some(match of {
                 Ty::INT => "Int",
                 Ty::LONG => "Long",
@@ -801,7 +806,12 @@ impl<'a> Checker<'a> {
                 let made = self.stream_helper(how, of, args, span)?;
                 let all = self.store_changing("all", made, &mut state);
                 let result = if result.is_empty() { all.clone() } else { self.call_plain(all.clone(), result) };
-                (Last::Add(all), self.upcast(result, call.ty))
+                // The largest one of an `int?[]` is an `int?`, too.
+                let result = match result.ty.is_prim() {
+                    true => self.coerce(result, call.ty),
+                    false => self.upcast(result, call.ty),
+                };
+                (Last::Add(all), result)
             }
             End::Count(is_long) => {
                 let n = self.store_changing("n", Expr::constant(Const::Int(0), Ty::LONG, span), &mut state);
@@ -843,8 +853,8 @@ impl<'a> Checker<'a> {
                     Ty::BOOL => Const::Bool(false),
                     ty if ty.is_floating() => Const::Float(0.0),
                     ty if ty.is_prim() => Const::Int(0),
-                    ty if self.types.class_of(ty).is_some() && !self.types.is_struct(ty) => Const::Null,
-                    ty if self.types.elem(ty).is_some() => Const::Null,
+                    ty if self.types.class_of(ty).is_some() => Const::Null,
+                    ty if self.types.elem(ty).is_some() || self.types.is_nullable(ty) => Const::Null,
                     _ => return None,
                 };
                 let or_null = matches!(end, End::FirstOrNull);

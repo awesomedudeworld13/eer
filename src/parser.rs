@@ -35,12 +35,12 @@ pub struct Parser {
 
 /// With `all_types`, `short` and `float` are allowed everywhere and not just in code for hardware.
 pub fn parse(tokens: Vec<Token>, all_types: bool) -> (Module, Vec<Diagnostic>) {
-    // Not `list.stream()`.
+    // Not `list.stream()` or `list .= filter(f)`.
     let declares = |name: &str| {
         tokens.windows(3).any(|t| {
             matches!(t[1].tok, Tok::Ident(n) if n.as_str() == name)
                 && t[2].tok == Tok::P(P::LParen)
-                && t[0].tok != Tok::P(P::Dot)
+                && !matches!(t[0].tok, Tok::P(P::Dot | P::SafeDot | P::DotEq))
         })
     };
     let own_steps = ["stream", "map", "filter", "forEach"].into_iter().filter(|n| declares(n)).map(Sym::new).collect();
@@ -2604,7 +2604,8 @@ impl Parser {
                 Tok::Ident(s) => !matches!(s.as_str(), "and" | "or" | "is" | "when"),
                 Tok::Int { .. } | Tok::Float { .. } | Tok::Str(_) | Tok::Char(_) => true,
                 Tok::P(P::LParen | P::Bang | P::Tilde) => true,
-                Tok::P(P::Minus | P::Plus | P::Star | P::Amp | P::PlusPlus | P::MinusMinus) => unmistakable,
+                // `(a)[0]` is an item of `a`, but `(int) [1, 2].sum()` casts.
+                Tok::P(P::Minus | P::Plus | P::Star | P::Amp | P::PlusPlus | P::MinusMinus | P::LBracket) => unmistakable,
                 Tok::Kw(k) => matches!(
                     k,
                     Kw::This | Kw::Super | Kw::New | Kw::True | Kw::False | Kw::Null | Kw::Switch

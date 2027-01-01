@@ -1042,7 +1042,14 @@ impl<'a> Checker<'a> {
                 let call = super::call::Call { name, at: span, explicit: &[], args: &args, want: None, span };
                 c.call_method(&found, None, None, call)
             } else {
-                c.expr(&at(Ast::Binary(BinOp::Eq, before, after), span), None)
+                let mut same = at(Ast::Binary(BinOp::Eq, before.clone(), after.clone()), span);
+                if ty.is_floating() {
+                    // `double.nan` does not equal itself, but it is still the same value.
+                    let is_nan = |x: &Box<ast::Expr>| Box::new(at(Ast::Binary(BinOp::Ne, x.clone(), x.clone()), span));
+                    let both = at(Ast::And(is_nan(&before), is_nan(&after)), span);
+                    same = at(Ast::Or(Box::new(same), Box::new(both)), span);
+                }
+                c.expr(&same, None)
             };
             let differs = c.make_unary(UnOp::Not, is_same, span);
             super::call::after(std::mem::take(&mut stmts), differs)

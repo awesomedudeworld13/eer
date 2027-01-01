@@ -37,9 +37,10 @@ impl<'a> Checker<'a> {
     }
 
     pub(crate) fn declare_local(&mut self, name: Sym, ty: Ty, is_final: bool, span: Span) -> LocalId {
-        // A lambda cannot reuse the name of a variable around it, as in Java.
+        // A lambda cannot reuse the name of a variable around it, as in Java. Only an `each` can stand inside another.
+        let is_hidden = name.as_str() == super::fused::EACH_PLACE;
         let mut depth = self.fns.len() - 1;
-        loop {
+        while !is_hidden {
             let cx = &self.fns[depth];
             if let Some(first) = find_in(cx, name) {
                 let first = cx.info[first.0 as usize].span;

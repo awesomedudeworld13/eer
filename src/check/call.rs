@@ -372,6 +372,9 @@ impl<'a> Checker<'a> {
             self.error(at, format!("`{shown}` has no methods"));
             return Expr::error(span);
         };
+        if self.types.elem(object.ty).is_some() {
+            self.mark_live(c);
+        }
         let mut found = self.methods_named(c, name);
         if matches!(name.as_str(), "addAll" | "removeAll" | "retainAll" | "containsAll") {
             if let Some(args) = self.with_lists(c, &found, args) {

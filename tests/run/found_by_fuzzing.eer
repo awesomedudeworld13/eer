@@ -1,0 +1,50 @@
+// What random programs found, see tests/fuzz.
+
+int t(int x) {
+    printf("t%d ", x);
+    return x;
+}
+
+struct Spot { int x; }
+
+int? some(int x) { return x; }
+
+boolean isSmall(int x) { return t(x) < 5; }
+
+void main() {
+    // A `.=` with `filter` somewhere made all chains in the program run step by step.
+    List<int> v = [1, 2];
+    v .= filter(x -> x > 1);
+    print([1, 9, 2].filter(isSmall).map(x -> t(x * 10)), v);
+
+    // A cast in front of a list.
+    print((int) [1, 2].sum(), (long) [3].size(), (double) [1, 2][0], (List<double>) [1, 2]);
+    int[] a = {5, 6};
+    int i = 1;
+    print((a)[0] + (a)[i]);
+
+    // `each` inside another one.
+    List<int> b = [10, 20];
+    print(each a * sum(each b + 1));
+    print(sum(each a * max(each b - sum(each a))));
+
+    // Arrays of numbers that may be missing.
+    int? n = 4;
+    long? l = 5L;
+    double? d = 1.5;
+    print(range(3).map(x -> n).sum(), range(3).map(x -> l).sum(), range(3).map(x -> d).sum());
+    int whole = range(3).map(x -> n).sum();
+    bigint big = range(3).map(x -> l).sum();
+    print(whole, big);
+
+    // Chains whose values are structs or may be missing stop as early as others.
+    print([1, 2, 3].map(x -> t(x)).map(x -> some(x)).find(x -> x > 1));
+    print([1, 2, 3].map(x -> new Spot(t(x))).find(spot -> spot.x > 1));
+    print([1, 2, 3].map(x -> t(x)).map(x -> some(x)).max());
+    List<Integer> gaps = [4, null, 9];
+    print(gaps.find(x -> x == null), gaps.filter(x -> x != null).max());
+
+    // No number stays no number.
+    double none = double.nan, zero = 0;
+    print(changed(none = none), changed(none = 1), changed(none = double.nan), changed(zero += 0), changed(zero += 1));
+}
