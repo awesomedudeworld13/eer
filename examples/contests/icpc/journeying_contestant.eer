@@ -7,13 +7,12 @@ record Step(int at, long distance) {}
 class Tree {
     long[] distance;
     int[] parent;
-    ArrayList<ArrayList<int>> children = new ArrayList<>();
+    ArrayList<int>[] children;
 
-    Tree(List<List<Way>> ways, List<List<Way>> back) {
-        int n = ways.size();
-        distance = new long[n];
+    Tree(ArrayList<Way>[] ways, ArrayList<Way>[] back) {
+        int n = ways.length;
+        distance = new long[n](long.max);
         parent = new int[n];
-        fill(distance, long.max);
         distance[0] = 0;
         var next = new PriorityQueue<Step>((a, b) -> compare(a.distance(), b.distance()));
         next.add(new Step(0, 0));
@@ -27,7 +26,7 @@ class Tree {
                 next.add(new Step(way.to(), now));
             }
         }
-        for (int i < n) children.add(new ArrayList<int>());
+        children = new ArrayList<int>[n]();
         for (1 <= int i < n) {
             // Of several shortest routes, only the one with the most stops can see all.
             int best = -1;
@@ -59,11 +58,7 @@ class Tree {
 
 void main() {
     int n = input(), m = input();
-    List<List<Way>> out = new ArrayList<>(), in = new ArrayList<>();
-    for (int i < n) {
-        out.add(new ArrayList<>());
-        in.add(new ArrayList<>());
-    }
+    var out = new ArrayList<Way>[n](), in = new ArrayList<Way>[n]();
     while (m-- > 0) {
         int u = input(), v = input();
         long w = input();

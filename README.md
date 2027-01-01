@@ -174,6 +174,7 @@ This is the short list. [From Java 26 to Eer](docs/java.md) goes through all pac
 | Dynamic programming | a recursive method, an array for the results, and a check in front | `memo (int) -> long fib = n -> n < 2 ? n : fib(n - 1) + fib(n - 2);` ([more](docs/references.md#lambdas-that-remember)) |
 | Shortest ways | a queue, an array of distances and a loop; with costs a `PriorityQueue` | `var steps = search(start, v -> next[v]);` ([more](docs/references.md#shortest-ways)) |
 | Neighbours in a grid | arrays of directions, and `if (r >= 0 && r < rows && c >= 0 && c < columns)` | `for (Cell next : around(grid, cell))`, `grid[next]` ([more](docs/collections.md#grids)) |
+| Arrays that start with something | `int[] far = new int[n]; Arrays.fill(far, -1);`, a loop for an array of lists | `new int[n](-1)`, `new ArrayList<int>[n]()` ([more](docs/collections.md#arrays)) |
 | Two lists together | a loop over positions, or `IntStream.range(0, n).map(i -> a[i] * b[i]).sum()` | `sum(each a * each b)` ([more](docs/collections.md#calculate-with-whole-lists)) |
 | Maps with values | `Map.of("a", 1, "b", 2)`, which cannot change | `["a": 1, "b": 2]` ([more](docs/collections.md#maps-with-values)) |
 | Certain values | `int fib(int n) { if (n == 0) return 0; ... }` | `int fib(0) -> 0;` above `int fib(int n) -> ...;` ([more](docs/references.md#cases-for-certain-values)) |

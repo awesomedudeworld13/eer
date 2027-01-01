@@ -52,6 +52,14 @@
     }
     static void $eachDo(int[] places, (int) -> void action) { for (int place : places) action(place); }
 
+    // What is behind `new int[3](-1)` and `new ArrayList<int>[3]()`, for one to three dimensions.
+    static <T> T[] $filled1(T[] all, T value) { Arrays.fill(all, value); return all; }
+    static <T> T[][] $filled2(T[][] all, T value) { for (T[] row : all) Arrays.fill(row, value); return all; }
+    static <T> T[][][] $filled3(T[][][] all, T value) { for (T[][] part : all) $filled2(part, value); return all; }
+    static <T> T[] $made1(T[] all, () -> T make) { for (int i < all.length) all[i] = make(); return all; }
+    static <T> T[][] $made2(T[][] all, () -> T make) { for (T[] row : all) $made1(row, make); return all; }
+    static <T> T[][][] $made3(T[][][] all, () -> T make) { for (T[][] part : all) $made2(part, make); return all; }
+
     // ----- grids -----
 
     /// Whether there is such a cell.

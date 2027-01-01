@@ -96,6 +96,22 @@ void main() {
 
 `join` takes lists and arrays of anything, not only of text.
 
+Parentheses behind the length say what each place starts with. For a class they make a new object for each place:
+
+```java
+void main() {
+    var far = new int[2][3](-1);
+    print(far);                                             // [[-1, -1, -1], [-1, -1, -1]]
+
+    var next = new ArrayList<int>[3]();                     // three empty lists
+    next[0].add(2);
+    next[2].add(1);
+    print(next);                                            // [[2], [], [1]]
+}
+```
+
+Without them, numbers start at 0 and everything else at `null`. This works for up to three dimensions.
+
 A loop can have two variables. For a map they are the key and the value, for everything else the position and the value:
 
 ```java

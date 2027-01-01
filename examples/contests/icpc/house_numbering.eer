@@ -6,8 +6,7 @@ record Street(int u, int v, int houses) {
 void main() {
     int n = input();
     Street[] streets = input(n);
-    var at = new ArrayList<Integer>[n + 1];
-    for (1 <= int i <= n) at[i] = new ArrayList<>();
+    var at = new ArrayList<int>[n + 1]();
     for (int i < n) {
         at[streets[i].u()].add(i);
         at[streets[i].v()].add(i);

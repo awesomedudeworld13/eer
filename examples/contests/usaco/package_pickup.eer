@@ -84,8 +84,7 @@ void main() {
     }
     sort(events, by(Event::time));
 
-    var best = new long[STATES], next = new long[STATES];
-    fill(best, NEVER);
+    var best = new long[STATES](NEVER), next = new long[STATES];
     best[NOBODY] = 0;
     var period = new long[SIZE], square = new long[SIZE];
     for (int e = 0; e < events.size(); ) {

@@ -393,6 +393,8 @@ pub enum ExprKind {
     InnerNew(Box<Expr>, Box<Expr>),
     /// `new int[3][]` has one length and one more dimension.
     NewArray { elem: TypeExpr, dims: Vec<Expr>, extra_dims: usize },
+    /// `new int[3](-1)` or `new ArrayList<int>[3]()`: the `NewArray`, and what each place starts with.
+    NewFilled(Box<Expr>, Vec<Arg>),
     /// `new int[] {1, 2}`; the type is that of the whole array.
     ArrayLit(TypeExpr, Vec<Expr>),
     /// `{1, 2}` where the type comes from the declaration.

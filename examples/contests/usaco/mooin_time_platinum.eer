@@ -40,8 +40,7 @@ Part solve(int from, int to) {
     auto left = solve(from, middle), right = solve(middle, to);
     for (int i < l)
         for (int j = 0; j < l && i + j <= n; j++) {
-            var best = new long[(n - i - j) / l + 1];
-            fill(best, long.max);
+            var best = new long[(n - i - j) / l + 1](long.max);
             // A moo can begin `cut` characters before the middle.
             for (int cut < l) {
                 int rest = cut == 0 ? 0 : l - cut;

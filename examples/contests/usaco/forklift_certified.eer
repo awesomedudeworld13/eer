@@ -7,8 +7,7 @@ class Lowest {
     int[] y;
     Lowest(int width) {
         size = width.highestOneBit() * 2;
-        y = new int[2 * size];
-        fill(y, int.max);
+        y = new int[2 * size](int.max);
     }
     void set(int x, int value) {
         y[x += size] = value;

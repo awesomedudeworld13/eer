@@ -2990,7 +2990,16 @@ impl Parser {
                 return self.fail(d);
             }
             let span = start.to(self.prev_span());
-            return Ok(self.make(ExprKind::NewArray { elem: ty, dims, extra_dims }, span));
+            let array = self.make(ExprKind::NewArray { elem: ty, dims, extra_dims }, span);
+            if !self.at(P::LParen) {
+                return Ok(array);
+            }
+            if extra_dims > 0 {
+                let d = Diagnostic::error(span, "an array can only be filled if all its dimensions have a length");
+                return self.fail(d.help("for example `new int[3][4](-1)`"));
+            }
+            let args = self.args()?;
+            return Ok(self.make(ExprKind::NewFilled(Box::new(array), args), start.to(self.prev_span())));
         }
         if !self.at(P::LParen) {
             let msg = format!("expected `(` or `[` after `new`, found {}", self.tok().describe());

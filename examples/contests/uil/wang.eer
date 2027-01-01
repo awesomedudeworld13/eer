@@ -6,8 +6,7 @@ void main() {
         String[] names = input();
         var number = new HashMap<String, int>();
         for (int i < n) number[names[i]] = i;
-        var friends = new ArrayList<int>[n];
-        for (auto& f : friends) f = new ArrayList<int>();
+        var friends = new ArrayList<int>[n]();
         for (int i < relations) {
             String[] pair = input();
             friends[number[pair[0]]].add(number[pair[1]]);

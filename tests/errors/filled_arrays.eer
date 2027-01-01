@@ -1,0 +1,12 @@
+interface Animal {}
+class Cat { Cat(int a) {} }
+void main() {
+    print(new int[3]());
+    print(new int[3]("a"));
+    print(new int[3](1, 2));
+    print(new Animal[3]());
+    print(new Cat[3]());
+    print(new Cat[3]("x"));
+    print(new int[1][1][1][1](1));
+    print(new List<int>[3]());
+}

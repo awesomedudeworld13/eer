@@ -5,7 +5,7 @@ use super::names::Named;
 use super::resolve::Big;
 use super::switch::Goal;
 use super::*;
-use crate::ast::{BinOp, ExprKind as Ast, TypeExpr, TypeExprKind, UnOp as AstUnOp};
+use crate::ast::{Arg, BinOp, ExprKind as Ast, TypeExpr, TypeExprKind, UnOp as AstUnOp};
 use crate::ir::{Const, Expr, ExprKind, Stmt, StmtKind, UnOp};
 use crate::lexer::IntSuffix;
 use crate::parser::strip_parens;
@@ -146,6 +146,7 @@ impl<'a> Checker<'a> {
                 let elem = self.array_elem(elem, dims.len() + extra_dims, want);
                 self.new_array(elem, dims, *extra_dims, span)
             }
+            Ast::NewFilled(array, args) => self.new_filled(array, args, want, span),
             Ast::ArrayLit(ty, items) => {
                 let ty = self.resolve_value_type(ty);
                 self.array_literal(ty, items, span)
@@ -1284,6 +1285,43 @@ impl<'a> Checker<'a> {
             ty = self.types.array(ty);
         }
         Expr::new(ExprKind::NewArray(lengths), ty, span)
+    }
+
+    /// `new int[3](-1)` puts a value into each place, and `new ArrayList<int>[3]()` a new object.
+    fn new_filled(&mut self, array: &ast::Expr, args: &[Arg], want: Option<Ty>, span: Span) -> Expr {
+        let Ast::NewArray { elem, dims, .. } = &array.kind else { unreachable!("it was parsed as one") };
+        let of = self.array_elem(elem, dims.len(), want);
+        if of.is_error() {
+            return Expr::error(span);
+        }
+        if dims.len() > 3 {
+            self.error(span, "only arrays with up to three dimensions can be filled like this");
+            return Expr::error(span);
+        }
+        let inner = self.types.unboxed(of).unwrap_or(of);
+        let class = self.types.class_of(inner);
+        let is_known = class.is_some_and(|c| matches!(self.class(c).name.as_str(), "bigint" | "decimal" | "string"));
+        let is_enum = class.is_some_and(|c| self.class_template(c).ast.kind == ClassKind::Enum);
+        let is_value = inner.is_prim() || inner == Ty::STRING || is_known || is_enum;
+        let (name, content) = match args {
+            [Arg { name: None, value }] if is_value => ("$filled", value.clone()),
+            _ if is_value => {
+                let shown = self.show(of);
+                let d = Diagnostic::error(span, format!("this needs one value for all places, of type `{shown}`"));
+                self.report(d.help("write `new int[3](-1)`, or `new int[3]` for zeros"));
+                return Expr::error(span);
+            }
+            _ => {
+                let make = Ast::New { ty: elem.clone(), args: args.to_vec(), body: None };
+                let body = ast::LambdaBody::Expr(super::call::node(make, span));
+                let make = Ast::Lambda(Rc::new(ast::Lambda { params: Vec::new(), body }));
+                ("$made", super::call::node(make, span))
+            }
+        };
+        let found = self.global_functions(Sym::new(&format!("{name}{}", dims.len())));
+        let args = [array.clone(), content].map(|value| Arg { name: None, value });
+        let call = super::call::Call { name: Sym::new("new"), at: span, explicit: &[of], args: &args, want: None, span };
+        self.call_method(&found, None, None, call)
     }
 
     fn array_literal(&mut self, ty: Ty, items: &[ast::Expr], span: Span) -> Expr {

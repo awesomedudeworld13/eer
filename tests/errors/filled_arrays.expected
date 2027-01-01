@@ -1,0 +1,56 @@
+error: this needs one value for all places, of type `int`
+ --> tests/errors/filled_arrays.eer:4:11
+  |
+4 |     print(new int[3]());
+  |           ^^^^^^^^^^^^
+  = help: write `new int[3](-1)`, or `new int[3]` for zeros
+
+error: cannot use `String` as `int`
+ --> tests/errors/filled_arrays.eer:5:22
+  |
+5 |     print(new int[3]("a"));
+  |                      ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: this needs one value for all places, of type `int`
+ --> tests/errors/filled_arrays.eer:6:11
+  |
+6 |     print(new int[3](1, 2));
+  |           ^^^^^^^^^^^^^^^^
+  = help: write `new int[3](-1)`, or `new int[3]` for zeros
+
+error: `Animal` is an interface, so it has no objects of its own
+ --> tests/errors/filled_arrays.eer:7:15
+  |
+7 |     print(new Animal[3]());
+  |               ^^^^^^
+  = help: create a class that implements it, or add its methods in braces
+
+error: the argument `a` of `Cat` is missing
+ --> tests/errors/filled_arrays.eer:8:11
+  |
+8 |     print(new Cat[3]());
+  |           ^^^^^^^^^^^^
+  = help: its declaration is `Cat(int a)`
+
+error: cannot use `String` as `int`
+ --> tests/errors/filled_arrays.eer:9:22
+  |
+9 |     print(new Cat[3]("x"));
+  |                      ^^^ expected `int`, found `String`
+  = help: to read a number from text, write `text.toInt()`
+
+error: only arrays with up to three dimensions can be filled like this
+  --> tests/errors/filled_arrays.eer:10:11
+   |
+10 |     print(new int[1][1][1][1](1));
+   |           ^^^^^^^^^^^^^^^^^^^^^^
+
+error: `List<int>` is an interface, so it has no objects of its own
+  --> tests/errors/filled_arrays.eer:11:15
+   |
+11 |     print(new List<int>[3]());
+   |               ^^^^^^^^^
+   = help: the usual class for it is `ArrayList`: `new ArrayList<>()`
+
+8 errors

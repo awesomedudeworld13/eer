@@ -1,0 +1,20 @@
+enum Color { RED, GREEN }
+class Dog { String name; int age; static int made; Dog(String name) { this.name = name; age = made++; } String toString() -> name + age; }
+record P(int x, int y) {}
+void main() {
+    int n = 3;
+    var near = new ArrayList<int>[n]();
+    near[0].add(1); near[2].add(5); print(near);
+    List<String>[] words = new ArrayList<String>[2](); words[1].add("a"); print(words);
+    print(new int[n](-1), new int[2][n](-1), new long[2][2][2](7));
+    double[] far = new double[n](double.max); print(far[2] == double.max);
+    print(new String[2]("a"), new string[2]("b"), new char[3]('x'), new boolean[2](true), new Color[2](Color.GREEN), new bigint[2](5), new int?[2](null));
+    string[] s = new string[2]("ab"); s[0] += "c"; print(s);
+    Dog[] dogs = new Dog[3]("Rex"); print(dogs, dogs[0] == dogs[1]);
+    print(new P[2](1, 2), new Cell[2](1, 2));
+    var table = new HashMap<String, int>[2][2](); table[1][0]["a"]++; print(table);
+    var copies = new ArrayList<int>[2](near[0]); copies[0].add(9); print(copies, near[0]);
+    int calls = 0;
+    (() -> int) next = () -> ++calls; print(new int[3](next()), calls);
+    print(new int[2](-1)[0], new int[3](4).length);
+}
