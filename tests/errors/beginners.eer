@@ -1,0 +1,9 @@
+int twice(int x) { return 2 * x; }
+
+void main() {
+    int a = -7;
+    print(a.floorDiv(3));
+    print(a.twice());
+    print("abc".sqrt());
+    print(2 * input());
+}

@@ -361,9 +361,9 @@ impl<'a> Checker<'a> {
         let is_literal = |e: &ast::Expr| {
             matches!(strip_parens(e).kind, Ast::Int { suffix: IntSuffix::None, .. })
         };
-        // In `int rest = 10 - sum(a)`, the sum is an `int` as well.
+        // In `int rest = 10 - sum(a)`, the sum is an `int` as well, and `int i = input() - 1` reads one.
         let want = want.filter(|_| !op.is_comparison());
-        let part = |e: &ast::Expr| want.filter(|_| has_sum(e));
+        let part = |e: &ast::Expr| want.filter(|_| takes_type(e));
         let adapts = |c: &Self, t: Ty| {
             let t = c.types.unboxed(t).unwrap_or(t);
             let is_big = c.big_kind(t).is_some();
@@ -1572,7 +1572,7 @@ impl<'a> Checker<'a> {
         let prim = self.types.unboxed(ty).unwrap_or(ty);
         let is_long = prim == Ty::LONG || prim == Ty::UINT || prim == Ty::ULONG;
         let adapts = (is_long || self.big_kind(prim).is_some()) && !op.is_shift();
-        let value = self.expr(value, (adapts || has_sum(value)).then_some(prim));
+        let value = self.expr(value, (adapts || takes_type(value)).then_some(prim));
         let value = self.before_borrowed(first, value);
         self.update(op, place, ty, value, false, span)
     }
@@ -1746,12 +1746,12 @@ fn constant_text(e: &Expr) -> Option<String> {
     }
 }
 
-/// If a calculation adds up something with `sum(...)`, whose type depends on what is needed.
-fn has_sum(e: &ast::Expr) -> bool {
+/// If a calculation has a `sum(...)` or `input()` in it, whose type depends on what is needed.
+fn takes_type(e: &ast::Expr) -> bool {
     match &strip_parens(e).kind {
-        Ast::Call { callee, .. } => matches!(&callee.kind, Ast::Name(n) if n.as_str() == "sum"),
-        Ast::Unary(AstUnOp::Neg, e) => has_sum(e),
-        Ast::Binary(_, l, r) => has_sum(l) || has_sum(r),
+        Ast::Call { callee, .. } => matches!(&callee.kind, Ast::Name(n) if matches!(n.as_str(), "sum" | "input")),
+        Ast::Unary(AstUnOp::Neg, e) => takes_type(e),
+        Ast::Binary(_, l, r) => takes_type(l) || takes_type(r),
         _ => false,
     }
 }

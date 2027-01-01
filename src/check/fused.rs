@@ -351,7 +351,7 @@ impl<'a> Checker<'a> {
                 Some(End::Collect("seen", ""))
             }
             ("toList", []) => Some(End::Collect("gather", "toGrowing")),
-            ("toIntArray" | "toLongArray" | "toDoubleArray", []) => {
+            ("toArray" | "toIntArray" | "toLongArray" | "toDoubleArray", []) => {
                 let of = self.types.elem(call.ty)?;
                 steps.push(Step::Convert(of));
                 Some(End::Collect("gather", "toArray"))

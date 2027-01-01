@@ -1,0 +1,28 @@
+error: `int` has no method `floorDiv`
+ --> tests/errors/beginners.eer:5:13
+  |
+5 |     print(a.floorDiv(3));
+  |             ^^^^^^^^
+  = help: `floorDiv` is a function: write `floorDiv(value, ...)`
+
+error: `int` has no method `twice`
+ --> tests/errors/beginners.eer:6:13
+  |
+6 |     print(a.twice());
+  |             ^^^^^
+  = help: `twice` is a function: write `twice(value)`
+
+error: `String` has no method `sqrt`
+ --> tests/errors/beginners.eer:7:17
+  |
+7 |     print("abc".sqrt());
+  |                 ^^^^
+
+error: `input()` gives text here, because nothing says what to read
+ --> tests/errors/beginners.eer:8:15
+  |
+8 |     print(2 * input());
+  |               ^^^^^^^
+  = help: write `(int) input()`
+
+4 errors

@@ -378,7 +378,7 @@ void main() {
 }
 ```
 
-All of these can also stand after the list or the array, whichever you find easier to read. The names are `sort`, `sorted`, `reverse`, `rotate`, `shuffle`, `swap`, `fill`, `replace`, `slice`, `resized`, `equal`, `binarySearch`, `sum`, `mean`, `max`, `min`, `count`, `any`, `all`, `groupBy`, `join`, `indexOf`, `contains`, and for lists `toIntArray`, `toLongArray` and `toDoubleArray`:
+All of these can also stand after the list or the array, whichever you find easier to read. The names are `sort`, `sorted`, `reverse`, `rotate`, `shuffle`, `swap`, `fill`, `replace`, `slice`, `resized`, `equal`, `binarySearch`, `lowerBound`, `upperBound`, `sum`, `mean`, `max`, `min`, `count`, `any`, `all`, `groupBy`, `join`, `indexOf`, `contains`, and for lists `toIntArray`, `toLongArray` and `toDoubleArray`:
 
 ```java
 void main() {
@@ -404,6 +404,19 @@ void main() {
 ```
 
 If a class has a method of that name itself, the call means that one.
+
+In something sorted, `lowerBound` says how many items are less than a value, which is also the place of the first one that is not. `upperBound` is the place behind the last one that is not greater:
+
+```java
+void main() {
+    int[] a = {1, 3, 3, 3, 8};
+    print(a.lowerBound(3), a.upperBound(3));        // 1 4
+    print(a.upperBound(3) - a.lowerBound(3));       // 3, how many there are
+    print(a.lowerBound(9));                         // 5, all are less
+}
+```
+
+They take about log n steps. `binarySearch` is like in Java: it finds any one of several equal items.
 
 ### Instead of `Arrays` and `Collections`
 

@@ -36,9 +36,9 @@ error: `List<String>` does not implement `Comparable<List<String>>`, which `U` r
 9 |     sort(people, by(p -> [p.name(), "a"]));
   |                  ^^^^^^^^^^^^^^^^^^^^^^^^
 note: it is required here
-   --> std/globals.eer:549:16
+   --> std/globals.eer:590:16
     |
-549 |     static <T, U extends Comparable<? super U>> Comparator<T> by(Function<? super T, ? extends U> key) {
+590 |     static <T, U extends Comparable<? super U>> Comparator<T> by(Function<? super T, ? extends U> key) {
     |                ^
   = help: to sort by several values, write `sort(people, p -> [p.age, p.name])`
 
@@ -71,9 +71,9 @@ error: `Object` does not implement `Comparable<Object>`, which `T` requires
 6 |     sort(people, p -> [p.any(), p.name()]);
   |                        ^^^^^^^
 note: it is required here
-   --> std/globals.eer:517:13
+   --> std/globals.eer:522:13
     |
-517 |     static <T extends Comparable<? super T>> int $compare(T a, T b) { return a.compareTo(b); }
+522 |     static <T extends Comparable<? super T>> int $compare(T a, T b) { return a.compareTo(b); }
     |             ^
 
 error: `Object` does not implement `Comparable<Object>`, which `T` requires
@@ -82,9 +82,9 @@ error: `Object` does not implement `Comparable<Object>`, which `T` requires
 5 |     sort(people, p -> [p.name(), p.any()]);
   |                                  ^^^^^^^
 note: it is required here
-   --> std/globals.eer:517:13
+   --> std/globals.eer:522:13
     |
-517 |     static <T extends Comparable<? super T>> int $compare(T a, T b) { return a.compareTo(b); }
+522 |     static <T extends Comparable<? super T>> int $compare(T a, T b) { return a.compareTo(b); }
     |             ^
 
 10 errors

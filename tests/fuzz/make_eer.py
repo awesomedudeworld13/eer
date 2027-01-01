@@ -687,7 +687,7 @@ class Maker:
         if arrays and self.chance(0.5):
             a, i = r.choice(arrays), self.index(1)
             return ([f"int& {n} = {a}[{i[0]}];", f"{n} = {x[0]};", f"{n} .= max({y[0]});", f"show({n});", f"show({a});"],
-                    [f"int {n} = {i[1]};", f"check({a}, {n});", f"{{ int now = {x[1]}; {a}[{n}] = now; }}", f"{a}[{n}] = Math.max({a}[{n}], {y[1]});", f"show({a}[{n}]);", f"show({a});"])
+                    [f"int {n} = {i[1]};", f"{a}[{n}] = {x[1]};", f"{a}[{n}] = Math.max({a}[{n}], {y[1]});", f"show({a}[{n}]);", f"show({a});"])
         if lists:
             a, i = r.choice(lists), self.index(1)
             return ([f"auto& {n} = {a}[{i[0]}];", f"{n} += {y[0]};", f"{n} *= 2;", f"show({a});"],
@@ -845,8 +845,8 @@ class Maker:
         for _ in range(r.randint(1, 5)):
             key, x = self.expr("String", 1), self.expr("int", 2)
             a, b = self.pick(
-                lambda: pair(f"{n}[$0].add($1);", f"{{ String key = $0; int x = $1; {n}.computeIfAbsent(key, k -> new {made}<>()).add(x); }}", key, x),
-                lambda: pair(f"{n}[$0].add($1);", f"{{ String key = $0; int x = $1; {n}.computeIfAbsent(key, k -> new {made}<>()).add(x); }}", key, x),
+                lambda: pair(f"{n}[$0].add($1);", f"{{ String key = $0; int item = $1; {n}.computeIfAbsent(key, k -> new {made}<>()).add(item); }}", key, x),
+                lambda: pair(f"{n}[$0].add($1);", f"{{ String key = $0; int item = $1; {n}.computeIfAbsent(key, k -> new {made}<>()).add(item); }}", key, x),
                 lambda: pair(f"show({n}[$0]);", f"show({n}.get($0));", key),
                 lambda: pair(f"show({n}[$0]?.size() ?? t(3));", f"{{ var old = {n}.get($0); show(old == null ? t(3) : old.size()); }}", key),
                 lambda: (f"for (String k, {kind} v : {n}) show(k + v.size());", f"for (var e : {n}.entrySet()) show(e.getKey() + e.getValue().size());"),
@@ -1134,7 +1134,7 @@ public class Main {
         return all;
     }
     static String sortedLetters(String text) { char[] all = text.toCharArray(); Arrays.sort(all); return new String(all); }
-    static int toNumber(String text, int other) { try { return Integer.parseInt(text.trim()); } catch (NumberFormatException e) { return other; } }
+    static int toNumber(String text, int other) { try { return Integer.parseInt(text.strip()); } catch (NumberFormatException e) { return other; } }
     static double toDouble(String text, int other) { try { return Double.parseDouble(text.trim()); } catch (NumberFormatException e) { return other; } }
     static List<Integer> listOf(int[] a) { return Arrays.stream(a).boxed().toList(); }
     static void rotate(int[] a, int by) {

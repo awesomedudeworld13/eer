@@ -43,6 +43,17 @@ void main() {
 }
 ```
 
+It also works inside a calculation, which reads the type that the result has:
+
+```java
+void main() {
+    int[] parent = [0, 0, 1];
+    int start = input() - 1;                // counted from 1 in the input
+    parent[input() - 1] += input();
+    print(start, parent);
+}
+```
+
 Where nothing says which type is needed, as in `var x = input();`, it is a `String`. A cast tells it, too: `print((int) input() + 1)`.
 
 ## Many at once

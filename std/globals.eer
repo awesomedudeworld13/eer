@@ -301,6 +301,9 @@
         return groups;
     }
 
+    /// The items of a list or set as an array of the same type: `String[] names = list.toArray();`.
+    static <T> T[] toArray(Collection<T> items) { T[] all = new T[items.size()]; int i = 0; for (T x : items) all[i++] = x; return all; }
+    static <T> T[] toArray(T[] items) { return items.clone(); }
     /// An array of plain numbers from a list: `int[] a = list.toIntArray();`.
     static int[] toIntArray(Collection<Integer> items) { int[] all = new int[items.size()]; int i = 0; for (int x : items) all[i++] = x; return all; }
     static int[] toIntArray(Collection<int> items) { int[] all = new int[items.size()]; int i = 0; for (int x : items) all[i++] = x; return all; }
@@ -513,6 +516,8 @@
     static int identityHash(Object x) { return System.identityHashCode(x); }
     /// Below 0 if `a` comes before `b`, above 0 if it comes after it, and 0 if they are equal.
     static <T extends Comparable<? super T>> int compare(T a, T b) { return a.compareTo(b); }
+    static int compare(long a, long b) { return Long.compare(a, b); }
+    static int compare(double a, double b) { return Double.compare(a, b); }
     /// For one of several keys in `sort(people, p -> [p.age, p.name])`.
     static <T extends Comparable<? super T>> int $compare(T a, T b) { return a.compareTo(b); }
     static <T extends Comparable<? super T>> int compare(T[] a, T[] b) { return Arrays.compare(a, b); }
@@ -531,6 +536,42 @@
     static <T extends Comparable<? super T>> int binarySearch(List<T> items, T value) { return Collections.binarySearch(items, value); }
     static <T> int binarySearch(T[] items, T value, Comparator<? super T> order) { return Arrays.binarySearch(items, value, order); }
     static <T> int binarySearch(List<T> items, T value, Comparator<? super T> order) { return Collections.binarySearch(items, value, order); }
+
+    /// How many items of something sorted are less than `value`. That is also the place of the
+    /// first one that is not.
+    static <T extends Comparable<? super T>> int lowerBound(T[] items, T value) {
+        int from = 0, to = items.length;
+        while (from < to) {
+            int middle = (from + to) >>> 1;
+            if (items[middle].compareTo(value) < 0) from = middle + 1; else to = middle;
+        }
+        return from;
+    }
+    static <T extends Comparable<? super T>> int lowerBound(List<T> items, T value) {
+        int from = 0, to = items.size();
+        while (from < to) {
+            int middle = (from + to) >>> 1;
+            if (items.get(middle).compareTo(value) < 0) from = middle + 1; else to = middle;
+        }
+        return from;
+    }
+    /// How many items of something sorted are not greater than `value`: the place behind them.
+    static <T extends Comparable<? super T>> int upperBound(T[] items, T value) {
+        int from = 0, to = items.length;
+        while (from < to) {
+            int middle = (from + to) >>> 1;
+            if (items[middle].compareTo(value) <= 0) from = middle + 1; else to = middle;
+        }
+        return from;
+    }
+    static <T extends Comparable<? super T>> int upperBound(List<T> items, T value) {
+        int from = 0, to = items.size();
+        while (from < to) {
+            int middle = (from + to) >>> 1;
+            if (items.get(middle).compareTo(value) <= 0) from = middle + 1; else to = middle;
+        }
+        return from;
+    }
 
     /// From the largest to the smallest: `sort(names, descending())`.
     static <T extends Comparable<? super T>> Comparator<T> descending() { return Collections.reverseOrder(); }

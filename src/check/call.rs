@@ -66,8 +66,8 @@ enum Rule {
 
 /// The functions of `Globals` for a list or an array that can also be written after it.
 pub(crate) const AFTER_DOT: &[&str] = &[
-    "sort", "sorted", "reverse", "shuffle", "swap", "rotate", "fill", "replace", "slice", "resized", "equal", "binarySearch", "sum", "mean", "dot", "max", "min", "count", "join", "indexOf", "contains",
-    "any", "all", "groupBy", "countBy", "toIntArray", "toLongArray", "toDoubleArray", "toSet", "toMap",
+    "sort", "sorted", "reverse", "shuffle", "swap", "rotate", "fill", "replace", "slice", "resized", "equal", "binarySearch", "lowerBound", "upperBound", "sum", "mean", "dot", "max", "min", "count", "join", "indexOf", "contains",
+    "any", "all", "groupBy", "countBy", "toArray", "toIntArray", "toLongArray", "toDoubleArray", "toSet", "toMap",
     "take", "skip", "takeWhile", "skipWhile", "distinct", "flatten", "toList", "reduce", "find",
 ];
 
@@ -399,7 +399,12 @@ impl<'a> Checker<'a> {
             found = own;
         }
         // `list.sort()`, for which Java wants `null` as the order.
-        let needs_more = name.as_str() == "sort" && args.is_empty() && !found.iter().any(|m| self.takes(*m, 0));
+        let mut needs_more = name.as_str() == "sort" && args.is_empty() && !found.iter().any(|m| self.takes(*m, 0));
+        if name.as_str() == "toArray" && args.is_empty() && !self.files[self.env.file].is_java {
+            // Java only gives an `Object[]`.
+            let wants_objects = want.and_then(|ty| self.types.elem(ty)) == Some(Ty::OBJECT);
+            needs_more = !wants_objects && self.item_of(object.ty).is_some();
+        }
         if found.is_empty() || needs_more {
             if self.may_stand_after(c, name) {
                 let all = self.global_functions(name);
@@ -435,6 +440,22 @@ impl<'a> Checker<'a> {
             let text = self.unbox(object);
             let text = self.as_string(text);
             return self.call_on(text, call);
+        }
+        let is_function = !self.files[self.env.file].is_java && {
+            let call = |s: &mut Self| {
+                s.with_hidden(object, |s, object| {
+                    let first = Arg { name: None, value: object };
+                    let args: Vec<Arg> = std::iter::once(first).chain(args.iter().cloned()).collect();
+                    s.call_name(name, at, &[], &args, None, span)
+                })
+            };
+            self.quietly(call).is_some()
+        };
+        if is_function {
+            let more = if args.is_empty() { "" } else { ", ..." };
+            let d = Diagnostic::error(at, format!("`{shown}` has no method `{name}`"));
+            self.report(d.help(format!("`{name}` is a function: write `{name}(value{more})`")));
+            return Expr::error(span);
         }
         self.check_anyway(args);
         self.unknown_method(c, name, at, &shown);
