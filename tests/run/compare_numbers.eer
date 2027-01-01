@@ -1,0 +1,23 @@
+// `compare` with all kinds of numbers, some of which may be missing.
+
+void main() {
+    int? a = 3, none = null;
+    long? l = 4L;
+    double? d = 2.5;
+    char? c = 'x';
+    boolean? b = true;
+    byte? y = 1;
+    byte small = 2;
+    int i = 5; long k = 9; double e = 1.5;
+    print(compare(i, a), compare(a, i), compare(a, a), compare(l, k), compare(k, l), compare(d, e), compare(e, d));
+    print(compare('a', c), compare(c, 'a'), compare(true, b), compare(b, false), compare(small, y), compare(y, small));
+    print(compare(a, k), compare(k, a), compare(a, e), compare(d, i), compare(l, d), compare(small, i), compare('a', i));
+    print(compare(0.0, -0.0), compare(double.nan, 1.0), compare(int.min, int.max), compare(long.min, long.max));
+    bigint big = 3; decimal dec = 2.5;
+    print(compare(big, big), compare(dec, dec));
+    unsafe { ulong p = 18446744073709551615UL, q = 18446744073709551614UL; print(compare(p, q), compare(q, p)); }
+    print([3, 1, 2].sorted((x, z) -> compare(z, x)), ["b", "a"].sorted((x, z) -> compare(x, z)));
+    (int, int) -> int f = compare; print(f(1, 2));
+    Comparator<Integer> order = (x, z) -> compare(x, z); print(order.compare(4, 2));
+    try { print(compare(none, 1)); } catch (e2) { print("null"); }
+}

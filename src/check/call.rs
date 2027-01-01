@@ -1191,7 +1191,16 @@ impl<'a> Checker<'a> {
                     .collect();
                 hints[a] = self.function_hint(&types, &arg.value);
             }
-            let mut best = self.pick(&list, args, &values, &hints);
+            let mut best = Vec::new();
+            if name.to_string() == "compare" && list.iter().all(|c| self.template(c.id).env.file == STD) {
+                // Those for `long` and `double` are only there for two different types.
+                let for_one_type = |c: &&Candidate| !self.template(c.id).ast.type_params.is_empty();
+                let general: Vec<Candidate> = list.iter().filter(for_one_type).cloned().collect();
+                best = self.pick(&general, args, &values, &hints);
+            }
+            if best.is_empty() {
+                best = self.pick(&list, args, &values, &hints);
+            }
             if best.is_empty() {
                 let before = std::mem::replace(&mut self.allows_keys, true);
                 best = self.pick(&list, args, &values, &hints);
