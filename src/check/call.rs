@@ -217,6 +217,9 @@ impl<'a> Checker<'a> {
             let call = Call { name, at, explicit, args, want, span };
             return self.call_method(&found, None, None, call);
         }
+        if name.as_str() == "$default" {
+            return self.json_default(args).unwrap_or_else(|| Expr::error(span));
+        }
         if name.as_str() == "$json" {
             let holder = self.special.json.expect("part of the standard library");
             let found = self.static_methods(self.class_templates[holder.0 as usize].raw, Sym::new("of"));
@@ -2066,7 +2069,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Checks a default value where the function is declared, not where it is called.
-    fn default_value(&mut self, id: TemplateId, type_args: &[Ty], param: usize) -> Expr {
+    pub(crate) fn default_value(&mut self, id: TemplateId, type_args: &[Ty], param: usize) -> Expr {
         let ast = self.template(id).ast.clone();
         let known: Vec<Option<Ty>> = type_args.iter().copied().map(Some).collect();
         let ty = self.signature(id).params[param];

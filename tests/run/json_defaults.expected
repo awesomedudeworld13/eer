@@ -1,0 +1,5 @@
+Item[id=1, kind=B, most=7, number=1, names=[x], part=Part[k=A, own=3], day=null]
+Item[id=2, kind=A, most=7, number=2, names=[x], part=Part[k=A, own=3], day=null]
+Item[id=3, kind=B, most=7, number=9, names=[x], part=Part[k=B, own=3], day=2027-01-02]
+Pair[a=4, b=null, k=A, all=[]] Pair[a=B, b=Item[id=5, kind=B, most=7, number=3, names=[x], part=Part[k=A, own=3], day=null], k=A, all=[]]
+B A4 4

@@ -1,0 +1,29 @@
+// Values that `fromJson` takes for what is missing, when they need other names of the program.
+enum Kind { A, B }
+int next() { return ++count; }
+int count = 0;
+final int MOST = 7;
+
+record Item(int id, Kind kind = Kind.B, int most = MOST, int number = next(), List<String> names = ["x"], Part part = new Part(), LocalDate day = null) {}
+record Part(Kind k = Kind.A, int own = size()) { static int size() -> 3; }
+record Pair<A, B>(A a, B b = null, Kind k = Kind.valueOf("A"), List<A> all = []) {}
+class Box {
+    Kind k;
+    String text;
+    Box(Kind k = Kind.B, String text = Kind.A.toString() + next()) {
+        this.k = k;
+        this.text = text;
+    }
+}
+
+void main() {
+    Item x = fromJson("{\"id\": 1}");
+    print(x);
+    List<Item> all = fromJson("[{\"id\": 2, \"kind\": \"A\"}, {\"id\": 3, \"part\": {\"k\": \"B\"}, \"number\": 9, \"day\": \"2027-01-02\"}]");
+    for (var i : all) print(i);
+    Pair<int, String> p = fromJson("{\"a\": 4}");
+    Pair<Kind, Item> q = fromJson("{\"a\": \"B\", \"b\": {\"id\": 5}}");
+    print(p, q);
+    Box b = fromJson("{}");
+    print(b.k, b.text, count);
+}

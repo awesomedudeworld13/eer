@@ -5,7 +5,7 @@
 
 use super::call::{node, Call};
 use super::*;
-use crate::ast::{Arg, ClassKind, ExprKind as Ast, FuncKind, StmtKind as AstStmt, TypeExprKind};
+use crate::ast::{Arg, ClassKind, ExprKind as Ast, FuncKind, TypeExprKind};
 use crate::ir::Expr;
 use crate::parser::parse_members;
 use std::fmt::Write;
@@ -250,7 +250,6 @@ impl<'a> Checker<'a> {
         env.class = Some(class);
         env.sees_all = true;
         let mut code = String::new();
-        let mut defaults = Vec::new();
         let mut types = 0;
         let mut type_name = |ty: Ty| {
             types += 1;
@@ -274,20 +273,21 @@ impl<'a> Checker<'a> {
             if is_abstract {
                 let _ = write!(code, "throw v.noClass(\"{name}\", \"{}\");", known.iter().map(|k| format!("\\\"{k}\\\"")).collect::<Vec<_>>().join(" or "));
             } else {
-                self.reader_of_fields(class, &own, &mut type_name, &mut code, &mut defaults);
+                self.reader_of_fields(class, &own, &mut type_name, &mut code);
             }
         }
         let made = parse_members(&format!("Object $make() {{ {code} }}"), name, ClassKind::Class, span);
-        let mut body = made.methods[0].body.clone().unwrap();
-        // What a parameter gets if it is missing was written by the program.
-        for s in &mut body.stmts {
-            let AstStmt::Var(decl) = &mut s.kind else { continue };
-            if let Some(Ast::Ternary(_, _, other)) = decl.vars[0].init.as_mut().map(|e| &mut e.kind) {
-                let Ast::Int { value, .. } = other.kind else { continue };
-                **other = defaults[value as usize].clone();
-            }
-        }
-        body
+        made.methods[0].body.clone().unwrap()
+    }
+
+    /// `$default(2)` in a reader: what the third parameter gets if it is missing. The program wrote
+    /// it, so its names are those of the program.
+    pub(crate) fn json_default(&mut self, args: &[ast::Arg]) -> Option<Expr> {
+        let ast::ExprKind::Int { value, .. } = args.first()?.value.kind else { return None };
+        let class = self.env.class?;
+        let parts = self.json_parts(class);
+        let (constructor, _) = self.json_constructor(class, &parts)?;
+        Some(self.default_value(constructor, &[], value as usize))
     }
 
     fn reader_of_fields(
@@ -296,7 +296,6 @@ impl<'a> Checker<'a> {
         own: &str,
         type_name: &mut dyn FnMut(Ty) -> String,
         code: &mut String,
-        defaults: &mut Vec<ast::Expr>,
     ) {
         let parts = self.json_parts(class);
         let (constructor, chosen) = self.json_constructor(class, &parts).expect("found before");
@@ -307,11 +306,7 @@ impl<'a> Checker<'a> {
         for (i, part) in chosen.iter().enumerate() {
             let (ty, json) = (type_name(sig.params[i]), synth::quoted(&parts[*part].json));
             let _ = match &params[i].default {
-                Some(value) => {
-                    defaults.push(value.clone());
-                    let n = defaults.len() - 1;
-                    write!(code, "{ty} $a{i} = v.has({json}) ? $fromJson(v[{json}]) : {n}; ")
-                }
+                Some(_) => write!(code, "{ty} $a{i} = v.has({json}) ? $fromJson(v[{json}]) : $default({i}); "),
                 None => write!(code, "{ty} $a{i} = $fromJson(v[{json}]); "),
             };
         }
