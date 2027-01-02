@@ -64,6 +64,11 @@ public class FarPositions {
                 System.out.println(length + " " + rare + " " + hash + " " + b.toString().equals(copy.toString()) + " " + b.toString().hashCode() + " " + b.chars().sum());
             }
         }
+        StringBuilder cut = new StringBuilder("plain text that is long");
+        cut.insert(20, "xy");
+        cut.setLength(5);
+        cut.append("äö").append(cut);
+        System.out.println(cut + " " + cut.charAt(5) + cut.charAt(8) + cut.charAt(13) + " " + cut.substring(4, 7));
         for (String s : new String[]{"ab", "äb", ""}) {
             StringBuilder b = new StringBuilder(s);
             for (int i : new int[]{-1, 0, 1, 2}) {

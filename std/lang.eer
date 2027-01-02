@@ -250,6 +250,14 @@ final class String implements Comparable<String>, CharSequence {
     String stripTrailing() { return strip(2, false); }
     String trim() { return strip(3, true); }
 
+    /// Fills the text up in front or behind until it has this length. A longer one stays as it is.
+    String padLeft(int length, char with = ' ') {
+        return length <= length() ? this : String.valueOf(with).repeat(length - length()) + this;
+    }
+    String padRight(int length, char with = ' ') {
+        return length <= length() ? this : this + String.valueOf(with).repeat(length - length());
+    }
+
     String repeat(int count) {
         if (count < 0) throw new IllegalArgumentException("count is negative: " + count);
         if ((long) byteSize() * count > Integer.MAX_VALUE) {
@@ -716,6 +724,7 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
         if (length < 0) throw new StringIndexOutOfBoundsException(length);
         if (length <= count) {
             size = place(length);
+            mark = (long) length << 32 | size;
         } else {
             int more = length - count;
             reserve(more);

@@ -1,0 +1,29 @@
+// A function in a field is called like a method, also in a record, where `f()` is the accessor.
+record Rule(String name, (int) -> boolean test, () -> String later) {
+    boolean both(int x, int y) -> test(x) && this.test(y);
+}
+record Change((int, int) -> int by) {
+    int by(int x) -> by(x, x);                  // a method with other parameters
+}
+class Button {
+    (String) -> String onClick = s -> "[" + s + "]";
+    private (int) -> int twice = x -> 2 * x;
+    int use(int x) -> twice(x);
+}
+
+void main() {
+    Rule even = new Rule("even", x -> x % 2 == 0, () -> "now");
+    print(even.test(4), even.test(5), even.both(2, 4), even.both(2, 3));
+    var f = even.test();
+    print(f(6), even.test()(7), even.name(), even.later()());
+    List<Rule> rules = [even, ["small", x -> x < 10, () -> "then"]];
+    print(rules.filter(r -> r.test(12)).map(r -> r.name), rules.all(r -> r.test(8)));
+    Change add = new Change((a, b) -> a + b);
+    print(add.by(2, 3), add.by(4));
+    print(new Button().onClick("ok"), new Button().use(21));
+
+    // Text with a certain length.
+    for (String s : ["a", "abc", "abcdef", "", "größe"]) print("|" + s.padLeft(5) + "|" + s.padRight(5) + "|" + s.padLeft(5, '.') + "|" + s.padRight(6, '-') + "|");
+    string s = "7";
+    print(s.padLeft(3, '0'), (12).toString().padLeft(4) + "|", "x".padLeft(-1), "x".padRight(0));
+}

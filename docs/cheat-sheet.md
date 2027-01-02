@@ -88,6 +88,7 @@ More: [numbers](numbers.md)
 | `s .= trim();` | keeps the result |
 | `s.contains('a')`, `s.split(',')`, `s.count('a')`, `s.reversed()`, `s.sorted()` | |
 | `words.join(", ")`, `c.isDigit()` | |
+| `name.padRight(10)`, `"7".padLeft(3, '0')` | fills it up to a length, with spaces or another character |
 
 More: [text](text.md)
 

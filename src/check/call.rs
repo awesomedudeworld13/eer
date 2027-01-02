@@ -142,6 +142,13 @@ impl<'a> Checker<'a> {
             {
                 methods.found = Vec::new();
             }
+            // In a record with a function `f`, `f(1)` calls it. Only `f()` is the accessor.
+            if !methods.found.iter().any(|m| self.takes(*m, args.len()))
+                && self.find_name(name, at).is_some()
+                && self.quietly(|c| c.name(name, at)).is_some_and(|f| self.is_callable(f.ty))
+            {
+                methods.found = Vec::new();
+            }
         }
         if !methods.found.is_empty() {
             let call = Call { name, at, explicit, args, want, span };
@@ -413,6 +420,18 @@ impl<'a> Checker<'a> {
                     let args: Vec<Arg> = std::iter::once(first).chain(args.iter().cloned()).collect();
                     s.call_method(&all, None, None, Call { args: &args, ..call })
                 });
+            }
+        }
+        // In a record with a function `f`, `r.f(1)` calls it. Only `r.f()` is the accessor.
+        let is_java = self.files[self.env.file].is_java;
+        if !is_java && !found.is_empty() && !found.iter().any(|m| self.takes(*m, args.len())) {
+            if let Some((owner, i)) = self.find_field(c, name) {
+                let at = object.span.to(at);
+                let before = object.clone();
+                let f = self.field_of(before, owner, i, call.at, at);
+                if self.is_callable(f.ty) {
+                    return self.call_value(f, args, want, span);
+                }
             }
         }
         if !found.is_empty() {

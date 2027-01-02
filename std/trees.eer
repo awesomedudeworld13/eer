@@ -795,7 +795,7 @@
         return tree.whole().size() != before;
     }
     boolean addAll(Collection<? extends T> items) {
-        if (!isEmpty() || !(items instanceof TreeSet<T> others)) return super.addAll(items);
+        if (!isEmpty() || !(items instanceof TreeSet<T> others) || others.comparator() != comparator()) return super.addAll(items);
         tree.putAll(others.tree);
         return !isEmpty();
     }

@@ -66,6 +66,29 @@ A `string` also has all methods of `String`. Those change nothing and give a new
 | `s.reverse()` | turns it around |
 | `s.setLength(n)`, `s.clear()` | cuts it, or empties it |
 
+## Columns
+
+`padLeft` and `padRight` fill a text up with spaces, or with another character, until it has a certain length:
+
+```java
+void main() {
+    Map<String, int> stock = ["apples": 12, "figs": 3, "grapes": 150];
+    for (String fruit, int count : stock) {
+        print(fruit.padRight(8) + count.toString().padLeft(4));
+    }
+    print("7".padLeft(3, '0'));
+}
+```
+
+```text
+apples    12
+figs       3
+grapes   150
+007
+```
+
+A text that is too long already stays as it is.
+
 ## Copies
 
 A `string` is a value, like an `int`. A method gets a copy, so it cannot change the text of its caller. It can return the new one:
