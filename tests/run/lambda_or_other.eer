@@ -1,0 +1,19 @@
+// `? :` between a lambda and something with a known type: the lambda gets its types from there.
+(int) -> int twice() -> x -> 2 * x;
+(String, int) -> String pick(boolean first) -> first ? (s, n) -> s + n : (s, n) -> s;
+
+void main() {
+    for (boolean b : [true, false]) {
+        var f = b ? x -> x + 1 : twice();
+        var g = b ? twice() : x -> -x;
+        var h = b ? x -> 0 : b ? x -> 1 : twice();
+        print(f(5), g(5), h(5), pick(b)("a", 1));
+        var all = [1, 2].map(n -> n == 1 ? x -> x * n : twice()).toList();
+        print(all[0](7), all[1](7));
+        var nothing = b ? null : twice();
+        print(nothing == null);
+        var effect = b ? (s, n) -> { print("effect", s, n.toString(2)); } : other();
+        effect("x", 5);
+    }
+}
+(String, int) -> void other() -> (s, n) -> print("other", s.length(), n);

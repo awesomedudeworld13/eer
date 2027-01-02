@@ -140,6 +140,13 @@ impl<'a> Checker<'a> {
             let other = other.filter(|t| self.item_of(*t).is_some() || self.entry_of(*t).is_some() || self.with_parts(*t).is_some());
             return self.expr_wanted(e, other);
         }
+        // `isEmpty ? x -> 0 : code(x)`
+        if let (None, ast::ExprKind::Lambda(lambda)) = (want, &crate::parser::strip_parens(e).kind) {
+            if lambda.params.iter().any(|p| p.ty.is_none()) {
+                let other = self.scoped(|c| other(c)).filter(|t| !t.is_error() && self.is_callable(*t));
+                return self.expr(e, other);
+            }
+        }
         if want.is_some() || !super::call::is_flexible(e) {
             return self.expr(e, want);
         }

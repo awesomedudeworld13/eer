@@ -569,7 +569,7 @@ impl<'a> Checker<'a> {
     }
 
     /// True for functions and for objects with an `operator()`.
-    fn is_callable(&mut self, ty: Ty) -> bool {
+    pub(crate) fn is_callable(&mut self, ty: Ty) -> bool {
         let Some(c) = self.types.class_of(ty) else { return false };
         self.function_of(c).is_some() || !self.methods_named(c, Sym::new("operator()")).is_empty()
     }
