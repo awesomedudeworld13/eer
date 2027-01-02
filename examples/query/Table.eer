@@ -1,0 +1,124 @@
+/// A column holds numbers, where NaN stands for a missing one, or else texts.
+class Column {
+    String name;
+    double[] numbers;
+    String[] texts;
+
+    Column(String name, double[] numbers) { this.name = name; this.numbers = numbers; }
+    Column(String name, String[] texts) { this.name = name; this.texts = texts; }
+
+    /// A column of numbers, if that is all there is.
+    static Column of(String name, String[] texts) {
+        double[] numbers = new double[texts.length];
+        for (int i < texts.length) {
+            if (texts[i] == null) numbers[i] = double.NaN;
+            else if (double.isNaN(numbers[i] = texts[i].toDouble(double.NaN))) return new Column(name, texts);
+        }
+        return new Column(name, numbers);
+    }
+
+    boolean isText() -> texts != null;
+
+    /// These rows in this order; -1 gives a missing value.
+    Column pick(int[] rows) {
+        if (isText()) return new Column(name, rows.map(r -> r < 0 ? null : texts[r]).toArray());
+        return new Column(name, rows.map(r -> r < 0 ? double.NaN : numbers[r]).toArray());
+    }
+
+    /// How a value looks. A missing one is empty.
+    String show(int row) {
+        if (isText()) return texts[row] ?? "";
+        double x = numbers[row];
+        if (double.isNaN(x)) return "";
+        return x == floor(x) && abs(x) < 1e15 ? "" + (long) x : "" + x;
+    }
+}
+
+class Table {
+    String name;
+    List<Column> columns = [];
+    int rows;
+
+    Table(String name, int rows) { this.name = name; this.rows = rows; }
+
+    static String nameOf(String path) {
+        String file = path.substring(path.lastIndexOf('/') + 1);
+        return file.endsWith(".csv") ? file.substring(0, file.length() - 4) : file;
+    }
+
+    static Table read(String path) {
+        List<List<String>> lines = split(readFile(path));
+        if (lines.isEmpty()) throw new QueryException(path + " is empty.");
+        List<String> names = lines.removeFirst();
+        var table = new Table(nameOf(path), lines.size());
+        for (int c, String name : names) {
+            String[] texts = lines.map(line -> c < line.size() && !line[c].isEmpty() ? line[c] : null).toArray();
+            table.columns.add(Column.of(name.trim(), texts));
+        }
+        return table;
+    }
+
+    /// The fields of each line. One in quotes can hold commas, ends of lines, and two quotes for one.
+    private static List<List<String>> split(String text) {
+        List<List<String>> lines = [];
+        List<String> line = [];
+        int i = 0, n = text.length();
+        while (i < n) {
+            if (text[i] == '"') {
+                string field = "";
+                for (i++; i < n; i++) {
+                    if (text[i] == '"' && (++i >= n || text[i] != '"')) break;
+                    field += text[i];
+                }
+                line.add(field);
+            } else {
+                int start = i;
+                while (i < n && text[i] != ',' && text[i] != '\n') i++;
+                line.add(text.substring(start, i).trim());
+            }
+            if (i < n && text[i] == '\r') i++;
+            if (i >= n || text[i++] == '\n') {
+                if (line.size() > 1 || !line[0].isEmpty()) lines.add(line);
+                line = [];
+            } else if (i == n || text[i] == '\n') {
+                line.add("");
+            }
+        }
+        if (!line.isEmpty()) lines.add(line);
+        return lines;
+    }
+
+    Table pick(int[] places) {
+        var table = new Table(name, places.length);
+        table.columns = columns.map(c -> c.pick(places)).toList();
+        return table;
+    }
+
+    void show() {
+        List<List<String>> cells = [];
+        for (Column c : columns) cells.add(range(rows).map(r -> c.show(r)).toList());
+        int[] widths = columns.map(c -> c.name.length()).toArray();
+        for (int c < widths.length) for (String cell : cells[c]) widths[c] .= max(cell.length());
+        print(range(columns.size()).map(c -> columns[c].name.padRight(widths[c])).join("  ").stripTrailing());
+        print(widths.map(w -> "-".repeat(w)).join("  "));
+        for (int r < rows) {
+            string line = "";
+            for (int c, int width : widths) {
+                if (c > 0) line += "  ";
+                line += columns[c].isText() ? cells[c][r].padRight(width) : cells[c][r].padLeft(width);
+            }
+            print(line.stripTrailing());
+        }
+        print("(" + rows, rows == 1 ? "row)" : "rows)");
+    }
+
+    String toCsv() {
+        string out = columns.map(c -> quoted(c.name)).join(",");
+        for (int r < rows) out += "\n" + columns.map(c -> quoted(c.show(r))).join(",");
+        return out;
+    }
+    private static String quoted(String text) {
+        boolean isPlain = !text.contains(',') && !text.contains('"') && !text.contains('\n');
+        return isPlain ? text : "\"" + text.replace("\"", "\"\"") + "\"";
+    }
+}

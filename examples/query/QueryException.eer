@@ -1,0 +1,8 @@
+/// Something is wrong with a question. `at` is the place in its text, or -1.
+class QueryException extends Exception {
+    int at;
+    QueryException(String message, int at = -1) {
+        super(message);
+        this.at = at;
+    }
+}

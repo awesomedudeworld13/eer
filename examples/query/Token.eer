@@ -1,0 +1,47 @@
+enum Kind { NAME, NUMBER, TEXT, SIGN, END }
+
+/// A word, a number, a text in quotes or a sign.
+record Token(Kind kind, String text, int at) {
+    static final String[] SIGNS = ["<=", ">=", "<>", "!=", "||", "(", ")", ",", ".", "*", "/", "%", "+", "-", "<", ">", "="];
+
+    boolean is(String word) -> (kind == Kind.NAME || kind == Kind.SIGN) && text.equalsIgnoreCase(word);
+
+    /// Takes a question apart.
+    static List<Token> all(String text) {
+        List<Token> tokens = [];
+        int i = 0, n = text.length();
+        while (i < n) {
+            int start = i;
+            char c = text[i];
+            if (c.isWhitespace()) {
+                i++;
+            } else if (c.isLetter() || c == '_') {
+                while (i < n && (text[i].isLetterOrDigit() || text[i] == '_')) i++;
+                tokens.add([Kind.NAME, text.substring(start, i), start]);
+            } else if (c.isDigit() || c == '.' && i + 1 < n && text[i + 1].isDigit()) {
+                while (i < n && (text[i].isDigit() || text[i] == '.')) i++;
+                if (text.substring(start, i).count('.') > 1) throw new QueryException("This is not a number.", start);
+                tokens.add([Kind.NUMBER, text.substring(start, i), start]);
+            } else if (c == '\'' || c == '"') {
+                // Two quotes inside stand for one. Names can have double quotes.
+                string inside = "";
+                while (true) {
+                    if (++i >= n) throw new QueryException("This text has no end.", start);
+                    if (text[i] == c) {
+                        i++;
+                        if (i >= n || text[i] != c) break;
+                    }
+                    inside += text[i];
+                }
+                tokens.add([c == '"' ? Kind.NAME : Kind.TEXT, inside, start]);
+            } else {
+                String sign = SIGNS.find(s -> text.startsWith(s, start));
+                if (sign == null) throw new QueryException("`" + c + "` has no meaning here.", start);
+                tokens.add([Kind.SIGN, sign, start]);
+                i += sign.length();
+            }
+        }
+        tokens.add([Kind.END, "", n]);
+        return tokens;
+    }
+}

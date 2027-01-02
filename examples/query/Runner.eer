@@ -1,0 +1,443 @@
+import Query;
+import Table;
+
+/// Answers a question step by step: tables, joins, `where`, groups, `having`, order, limit.
+class Runner {
+    private final String folder;
+    /// What the names in the question stand for at the moment.
+    private Table table;
+    /// The columns of the table that belong to each source: its name, and where they start and end.
+    private List<Part> parts = [];
+    /// Expressions that are columns already: groups and summaries.
+    private Map<Expr, Column> known = [];
+    private boolean isGrouped = false;
+
+    private record Part(String name, int from, int to) {}
+
+    Runner(String folder) { this.folder = folder; }
+
+    Table run(Query q) {
+        table = read(q.from);
+        parts.add([q.from.name, 0, table.columns.size()]);
+        for (Join j : q.joins) join(j);
+        if (q.where != null) keep(q.where);
+
+        List<Output> outputs = [];
+        for (Output o : q.outputs) {
+            if (o != null) outputs.add(o);
+            else for (Part p : parts) for (int i : range(p.from, p.to)) outputs.add([new Expr.Column(p.name, table.columns[i].name), null]);
+        }
+        // Later parts can use the names of the results, and `order by 2` the second one.
+        List<Order> orders = q.orders.map(o -> new Order(named(o.what, outputs, true), o.isDown)).toList();
+        List<Expr> groups = q.groups.map(g -> named(g, outputs, true)).toList();
+        Expr having = q.having == null ? null : named(q.having, outputs, false);
+
+        List<Expr> all = outputs.map(o -> o.what).toList();
+        for (Order o : orders) all.add(o.what);
+        if (having != null) all.add(having);
+        Set<Expr> summaries = all.map(e -> e.summaries()).flatten().toSet();
+        if (!groups.isEmpty() || !summaries.isEmpty()) group(groups, summaries);
+        if (having != null) keep(having);
+
+        List<Column> results = [];
+        for (Output o : outputs) results.add(value(o.what).toColumn(o.name ?? nameOf(o.what), table.rows));
+        int[] places = range(table.rows).toArray();
+        if (q.isDistinct) places = firsts(results);
+        if (!orders.isEmpty()) places = sorted(places, orders);
+        int from = min(q.offset, places.length), to = (int) min((long) from + q.limit, places.length);
+        var answer = new Table("answer", table.rows);
+        answer.columns = results;
+        return answer.pick(places.slice(from, to));
+    }
+
+    private Table read(Source source) {
+        String path = source.path;
+        if (!path.contains('.')) path = folder + "/" + path + ".csv";
+        if (!fileExists(path)) throw new QueryException("There is no file " + path + ".");
+        return Table.read(path);
+    }
+
+    /// What a column is called without `as`.
+    private String nameOf(Expr e) -> switch (e) {
+        case Expr.Column c -> c.name;
+        case Expr.Call(String name, List<Expr> args, boolean d) -> args.size() == 1 && args[0] instanceof Expr.Column c ? name + "(" + c.name + ")" : name;
+        default -> "value";
+    };
+
+    /// Puts an output in the place of its name or its number.
+    private Expr named(Expr e, List<Output> outputs, boolean byNumber) {
+        if (e instanceof Expr.Number(double x) && byNumber) {
+            if (x != floor(x) || x < 1 || x > outputs.size()) throw new QueryException("There is no column " + (long) x + " in the result.");
+            return outputs[(int) x - 1].what;
+        }
+        if (e instanceof Expr.Column c && c.table == null && places(c).isEmpty()) {
+            Output o = outputs.find(x -> x.name != null && x.name.equalsIgnoreCase(c.name));
+            if (o != null) return o.what;
+        }
+        if (e instanceof Expr.Binary b) return new Expr.Binary(b.sign, named(b.left, outputs, false), named(b.right, outputs, false));
+        if (e instanceof Expr.Unary u) return new Expr.Unary(u.sign, named(u.of, outputs, false));
+        return e;
+    }
+
+    // ----- rows -----
+
+    private void keep(Expr condition) {
+        var test = value(condition).numbers();
+        int[] rows = range(table.rows).filter(r -> isTrue(test(r))).toArray();
+        table = table.pick(rows);
+        for (Expr e, Column c : known) known[e] = c.pick(rows);
+    }
+    private static boolean isTrue(double x) -> x != 0 && !double.isNaN(x);
+
+    private void join(Join j) {
+        Table left = table, right = read(j.source);
+        int middle = left.columns.size();
+        // Finds `a.x = b.y`, so that only rows that fit are looked at. Anything else is tested after that.
+        List<Expr> tests = [];
+        void split(Expr e) {
+            if (e instanceof Expr.Binary b && b.sign == "and") {
+                split(b.left);
+                split(b.right);
+            } else {
+                tests.add(e);
+            }
+        }
+        split(j.on);
+        List<Part> before = parts, after = [[j.source.name, 0, right.columns.size()]];
+        Value leftKey = null, rightKey = null;
+        for (int i < tests.size()) {
+            if (!(tests[i] instanceof Expr.Binary b) || b.sign != "=") continue;
+            for (boolean turned : [false, true]) {
+                Expr one = turned ? b.right : b.left, other = turned ? b.left : b.right;
+                if (!fits(one, left, before) || !fits(other, right, after)) continue;
+                use(left, before);
+                leftKey = value(one);
+                use(right, after);
+                rightKey = value(other);
+                break;
+            }
+            if (leftKey != null) break;
+        }
+
+        List<int> lefts = [], rights = [];
+        if (leftKey != null) {
+            Map<Object, List<int>> byKey = [];
+            for (int r < right.rows) if (!rightKey.isMissing(r)) byKey[rightKey.key(r)].add(r);
+            for (int l < left.rows) {
+                for (int r : byKey.getOrDefault(leftKey.key(l), [])) {
+                    lefts.add(l);
+                    rights.add(r);
+                }
+            }
+        } else {
+            for (int l < left.rows) for (int r < right.rows) {
+                lefts.add(l);
+                rights.add(r);
+            }
+        }
+        Table both = new Table(left.name, lefts.size());
+        both.columns.addAll(left.pick(lefts.toArray()).columns);
+        both.columns.addAll(right.pick(rights.toArray()).columns);
+        before.add([j.source.name, middle, both.columns.size()]);
+        use(both, before);
+        var test = value(j.on).numbers();
+        int[] rows = range(both.rows).filter(r -> isTrue(test(r))).toArray();
+        if (j.keepsAll) {
+            // Rows without a partner stay, in their old place.
+            boolean[] found = new boolean[left.rows];
+            for (int r : rows) found[lefts[r]] = true;
+            List<int> withAlone = [];
+            int next = 0;
+            for (int l < left.rows) {
+                if (!found[l]) {
+                    withAlone.add(lefts.size());
+                    lefts.add(l);
+                    rights.add(-1);
+                }
+                while (next < rows.length && lefts[rows[next]] == l) withAlone.add(rows[next++]);
+            }
+            rows = withAlone.toArray();
+        }
+        table = new Table(left.name, rows.length);
+        table.columns.addAll(left.pick(rows.map(r -> lefts[r]).toArray()).columns);
+        table.columns.addAll(right.pick(rows.map(r -> rights[r]).toArray()).columns);
+    }
+    private void use(Table table, List<Part> parts) {
+        this.table = table;
+        this.parts = parts;
+    }
+    /// Whether all columns of an expression are in this table.
+    private boolean fits(Expr e, Table table, List<Part> parts) {
+        use(table, parts);
+        if (e instanceof Expr.Column c) return places(c).size() == 1;
+        return e.parts().all(p -> fits(p, table, parts));
+    }
+
+    /// The first row of each kind.
+    private int[] firsts(List<Column> columns) {
+        List<Value> values = columns.map(c -> Value.of(c)).toList();
+        Set<List<Object>> seen = [];
+        return range(table.rows).filter(r -> seen.add(values.map(v -> v.key(r)).toList())).toArray();
+    }
+
+    private int[] sorted(int[] places, List<Order> orders) {
+        List<Value> values = orders.map(o -> value(o.what)).toList();
+        int compareRows(int a, int b) {
+            for (int i, Value v : values) {
+                int c = v.compareRows(a, b);
+                if (c != 0) return orders[i].isDown ? -c : c;
+            }
+            return 0;
+        }
+        return places.sorted((a, b) -> compareRows(a, b)).toArray();
+    }
+
+    // ----- groups -----
+
+    private void group(List<Expr> groups, Set<Expr> summaries) {
+        List<Value> keys = groups.map(g -> value(g)).toList();
+        int[] groupOf = new int[table.rows];
+        List<int> firsts = [];
+        Map<List<Object>, int> numbers = [];
+        for (int r < table.rows) {
+            List<Object> key = keys.map(k -> k.key(r)).toList();
+            groupOf[r] = numbers.computeIfAbsent(key, k -> {
+                firsts.add(r);
+                return firsts.size() - 1;
+            });
+        }
+        // Without `group by`, everything is one group, even if that is empty.
+        int count = groups.isEmpty() ? 1 : firsts.size();
+        Map<Expr, Column> results = [];
+        for (Expr e : summaries) if (e instanceof Expr.Call c) results[e] = summary(c, groupOf, count);
+        for (int i, Expr g : groups) results[g] = keys[i].toColumn("", table.rows).pick(firsts.toArray());
+        known = results;
+        isGrouped = true;
+        table = new Table(table.name, count);
+    }
+
+    private Column summary(Expr.Call call, int[] groupOf, int groups) {
+        int rows = table.rows;
+        if (call.args.isEmpty()) {
+            if (call.name != "count") throw new QueryException("`" + call.name + "` needs a value.");
+            double[] counts = new double[groups];
+            for (int g : groupOf) counts[g]++;
+            return new Column("", counts);
+        }
+        Value of = value(call.args[0]);
+        int[] used = range(rows).filter(r -> !of.isMissing(r)).toArray();
+        if (call.isDistinct) {
+            Set<List<Object>> seen = [];
+            used .= filter(r -> seen.add([groupOf[r], of.key(r)])).toArray();
+        }
+        if (call.name == "min" || call.name == "max") {
+            int sign = call.name == "min" ? 1 : -1;
+            int[] best = new int[groups](-1);
+            for (int r : used) {
+                int g = groupOf[r];
+                if (best[g] < 0 || sign * of.compareRows(r, best[g]) < 0) best[g] = r;
+            }
+            return of.toColumn("", rows).pick(best);
+        }
+        double[] counts = new double[groups], sums = new double[groups];
+        for (int r : used) counts[groupOf[r]]++;
+        if (call.name == "count") return new Column("", counts);
+        var number = of.numbers();
+        for (int r : used) sums[groupOf[r]] += number(r);
+        for (int g < groups) {
+            if (counts[g] == 0) sums[g] = double.NaN;
+            else if (call.name == "avg") sums[g] /= counts[g];
+        }
+        return new Column("", sums);
+    }
+
+    // ----- values -----
+
+    private List<int> places(Expr.Column c) {
+        List<int> found = [];
+        for (Part p : parts) {
+            if (c.table != null && !p.name.equalsIgnoreCase(c.table)) continue;
+            for (int i : range(p.from, p.to)) {
+                if (i < table.columns.size() && table.columns[i].name.equalsIgnoreCase(c.name)) found.add(i);
+            }
+        }
+        return found;
+    }
+
+    private Value value(Expr e) {
+        if (Column c = known[e]) return Value.of(c);
+        return switch (e) {
+            case Expr.Number(double x) -> new Value.Numbers(r -> x);
+            case Expr.Text(String s) -> new Value.Texts(r -> s);
+            case Expr.Column c -> {
+                String name = (c.table == null ? "" : c.table + ".") + c.name;
+                if (isGrouped) throw new QueryException("`" + name + "` has many values here. Put it after `group by`, or into a summary such as max(" + name + ").");
+                List<int> found = places(c);
+                if (found.isEmpty()) throw new QueryException("There is no column " + name + ". There are: " + table.columns.map(x -> x.name).join(", ") + ".");
+                if (found.size() > 1) throw new QueryException("Several tables have a column " + name + ".");
+                yield Value.of(table.columns[found[0]]);
+            }
+            case Expr.Unary(String sign, Expr of) -> {
+                var x = value(of).numbers();
+                yield new Value.Numbers(sign == "-" ? r -> 0 - x(r) : r -> isMissing(x(r)) ? x(r) : x(r) == 0 ? 1 : 0);
+            }
+            case Expr.IsMissing(Expr what) -> {
+                Value v = value(what);
+                yield condition(r -> v.isMissing(r));
+            }
+            case Expr.OneOf o -> {
+                Expr test = new Expr.Number(0);
+                for (Expr choice : o.choices) test = new Expr.Binary("or", test, new Expr.Binary("=", o.what, choice));
+                yield value(test);
+            }
+            case Expr.Binary b -> binary(b.sign, value(b.left), value(b.right));
+            case Expr.Case c -> choice(c);
+            case Expr.Call c -> call(c);
+        };
+    }
+    private static boolean isMissing(double x) -> double.isNaN(x);
+    private static Value condition((int) -> boolean test) -> new Value.Numbers(r -> test(r) ? 1 : 0);
+
+    private Value binary(String sign, Value a, Value b) {
+        if (sign == "||") {
+            var s = a.texts(), t = b.texts();
+            return new Value.Texts(r -> s(r) == null || t(r) == null ? null : s(r) + t(r));
+        }
+        if (sign == "like") {
+            var s = a.texts(), t = b.texts();
+            return new Value.Numbers(r -> s(r) == null || t(r) == null ? double.NaN : like(s(r).toLowerCase(), t(r).toLowerCase()) ? 1 : 0);
+        }
+        (int) -> boolean anyMissing = r -> a.isMissing(r) || b.isMissing(r);
+        if ("<=>=<>".contains(sign)) {
+            (int) -> int order;
+            if (a.isText() != b.isText()) {
+                throw new QueryException("`" + sign + "` cannot compare a text with a number.");
+            } else if (a.isText()) {
+                var s = a.texts(), t = b.texts();
+                order = r -> compare(s(r), t(r));
+            } else {
+                var x = a.numbers(), y = b.numbers();
+                order = r -> compare(x(r), y(r));
+            }
+            (int) -> boolean test = switch (sign) {
+                case "=" -> r -> order(r) == 0;
+                case "<>" -> r -> order(r) != 0;
+                case "<" -> r -> order(r) < 0;
+                case "<=" -> r -> order(r) <= 0;
+                case ">" -> r -> order(r) > 0;
+                default -> r -> order(r) >= 0;
+            };
+            return new Value.Numbers(r -> anyMissing(r) ? double.NaN : test(r) ? 1 : 0);
+        }
+        var x = a.numbers(), y = b.numbers();
+        // `+ 0.0` turns -0.0 into 0, which would be another value for `group by`.
+        return new Value.Numbers(switch (sign) {
+            case "+" -> r -> x(r) + y(r);
+            case "-" -> r -> x(r) - y(r);
+            case "*" -> r -> x(r) * y(r) + 0.0;
+            case "/" -> r -> y(r) == 0 ? double.NaN : x(r) / y(r) + 0.0;
+            case "%" -> r -> y(r) == 0 ? double.NaN : x(r) % y(r) + 0.0;
+            // One side can be enough to tell.
+            case "and" -> r -> x(r) == 0 || y(r) == 0 ? 0 : anyMissing(r) ? double.NaN : 1;
+            case "or" -> r -> isTrue(x(r)) || isTrue(y(r)) ? 1 : anyMissing(r) ? double.NaN : 0;
+            default -> throw new QueryException("There is no sign " + sign + ".");
+        });
+    }
+
+    /// `%` stands for any text, and `_` for any character.
+    private static boolean like(String text, String pattern) {
+        int t = 0, p = 0, star = -1, from = 0;
+        while (t < text.length()) {
+            if (p < pattern.length() && pattern[p] == '%') {
+                star = p++;
+                from = t;
+            } else if (p < pattern.length() && (pattern[p] == '_' || pattern[p] == text[t])) {
+                p++;
+                t++;
+            } else if (star >= 0) {
+                p = star + 1;
+                t = ++from;
+            } else {
+                return false;
+            }
+        }
+        while (p < pattern.length() && pattern[p] == '%') p++;
+        return p == pattern.length();
+    }
+
+    private Value choice(Expr.Case c) {
+        List<(int) -> double> tests = c.tests.map(t -> value(t).numbers()).toList();
+        List<Value> results = [c.results, [c.otherwise]].flatten().map(e -> value(e)).toList();
+        int which(int row) {
+            for (int i, var test : tests) if (isTrue(test(row))) return i;
+            return tests.size();
+        }
+        if (!results.any(v -> v.isText())) {
+            var numbers = results.map(v -> v.numbers()).toList();
+            return new Value.Numbers(r -> numbers[which(r)](r));
+        }
+        var texts = results.map(v -> v.texts()).toList();
+        return new Value.Texts(r -> texts[which(r)](r));
+    }
+
+    private Value call(Expr.Call c) {
+        if (c.isSummary()) throw new QueryException("`" + c.name + "` cannot stand here, only behind `select`, `having` and `order by`.");
+        List<Value> args = c.args.map(a -> value(a)).toList();
+        void needs(int from, int to) {
+            if (args.size() < from || args.size() > to) throw new QueryException("`" + c.name + "` takes " + (from == to ? "" + from : from + " to " + to) + " values.");
+        }
+        switch (c.name) {
+            case "abs", "floor", "ceil", "sqrt" -> {
+                needs(1, 1);
+                var x = args[0].numbers();
+                return new Value.Numbers(switch (c.name) {
+                    case "abs" -> r -> abs(x(r));
+                    case "floor" -> r -> floor(x(r));
+                    case "ceil" -> r -> ceil(x(r));
+                    default -> r -> sqrt(x(r));
+                });
+            }
+            case "round" -> {
+                needs(1, 2);
+                var x = args[0].numbers();
+                (int) -> double digits = args.size() == 2 ? args[1].numbers() : r -> 0;
+                return new Value.Numbers(r -> isMissing(x(r)) ? x(r) : round(x(r), (int) digits(r)));
+            }
+            case "upper", "lower", "trim" -> {
+                needs(1, 1);
+                var s = args[0].texts();
+                (String) -> String change = c.name == "upper" ? t -> t.toUpperCase() : c.name == "lower" ? t -> t.toLowerCase() : t -> t.trim();
+                return new Value.Texts(r -> s(r) == null ? null : change(s(r)));
+            }
+            case "length" -> {
+                needs(1, 1);
+                var s = args[0].texts();
+                return new Value.Numbers(r -> s(r) == null ? double.NaN : s(r).length());
+            }
+            case "substr" -> {
+                needs(2, 3);
+                var s = args[0].texts();
+                var from = args[1].numbers();
+                (int) -> double count = args.size() == 3 ? args[2].numbers() : r -> int.max;
+                return new Value.Texts(r -> {
+                    String t = s(r);
+                    if (t == null) return null;
+                    int start = min((int) from(r) - 1, t.length());
+                    return t.substring(start, (int) min(t.length(), start + count(r)));
+                });
+            }
+            case "replace" -> {
+                needs(3, 3);
+                var s = args[0].texts(), a = args[1].texts(), b = args[2].texts();
+                return new Value.Texts(r -> s(r) == null ? null : s(r).replace(a(r), b(r)));
+            }
+            case "coalesce" -> {
+                // The same as `case when a is not null then a when b ...`
+                needs(1, 100);
+                List<Expr> tests = c.args.map(a -> (Expr) new Expr.Unary("not", new Expr.IsMissing(a))).toList();
+                return value(new Expr.Case(tests, c.args, new Expr.Number(double.NaN)));
+            }
+            default -> throw new QueryException("There is no function " + c.name + ".");
+        }
+    }
+}

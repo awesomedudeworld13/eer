@@ -1,0 +1,25 @@
+.folder examples/query/data
+.tables
+select * from people
+select city, count(*) as n, round(avg(age), 1) as age, max(salary) from people where age >= 18 group by city order by n desc, city
+select p.name, c.country from people p join cities c on p.city = c.city where c.people > 1000000 order by 1
+select c.city, count(p.id) from cities c left join people p on p.city = c.city group by c.city having count(p.id) < 3 order by 2, 1
+select upper(name) as who, case when age < 30 then 'young' when age < 50 then 'middle' else 'old' end as is_, coalesce(salary, 0) * 12 as year from people where name like '%a%' and city is not null order by year desc limit 4
+select distinct country, length(country) from cities where people between 500000 and 2000000 and city not in ('Quito') order by 1
+.csv
+select id, name, salary / age as per_year from people where salary is null or id % 3 = 0
+.csv
+select count(*), count(salary), count(distinct city), min(name), sum(age) from people
+select count(*) as n, sum(age) from people where age > 200
+-- mistakes
+select name form people
+select nam from people
+select name, count(*) from people group by city
+select city from people p join cities c on p.city = c.city
+select * from peoples
+select 'abc from people
+select name from people where age > 'x'
+select name from people order by 3
+.nothing
+.help
+.quit

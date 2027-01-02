@@ -1,0 +1,51 @@
+import Table;
+
+/// What an expression gives for each row of a table: numbers or texts. `NaN` and `null` are missing
+/// values. A condition gives 1 or 0, or a missing value if it cannot be told.
+sealed interface Value {
+    record Numbers((int) -> double at) implements Value {}
+    record Texts((int) -> String at) implements Value {}
+
+    static Value of(Column c) -> c.isText() ? new Texts(r -> c.texts[r]) : new Numbers(r -> c.numbers[r]);
+
+    default boolean isText() -> this instanceof Texts;
+
+    default (int) -> double numbers() {
+        if (this instanceof Numbers n) return n.at;
+        throw new QueryException("A number is needed here, not a text.");
+    }
+    /// Numbers also have a text.
+    default (int) -> String texts() {
+        if (this instanceof Texts t) return t.at;
+        var at = numbers();
+        return r -> {
+            double x = at(r);
+            return double.isNaN(x) ? null : x == floor(x) && abs(x) < 1e15 ? "" + (long) x : "" + x;
+        };
+    }
+
+    default boolean isMissing(int row) -> switch (this) {
+        case Numbers n -> double.isNaN(n.at(row));
+        case Texts t -> t.at(row) == null;
+    };
+
+    /// Smaller than 0, 0 or larger. Missing values come first.
+    default int compareRows(int a, int b) {
+        if (isMissing(a) || isMissing(b)) return compare(!isMissing(a), !isMissing(b));
+        return switch (this) {
+            case Numbers n -> compare(n.at(a), n.at(b));
+            case Texts t -> compare(t.at(a), t.at(b));
+        };
+    }
+
+    /// For looking it up in a map.
+    default Object key(int row) -> switch (this) {
+        case Numbers n -> n.at(row);
+        case Texts t -> t.at(row);
+    };
+
+    default Column toColumn(String name, int rows) -> switch (this) {
+        case Numbers n -> new Column(name, range(rows).map(r -> n.at(r)).toArray());
+        case Texts t -> new Column(name, range(rows).map(r -> t.at(r)).toArray());
+    };
+}

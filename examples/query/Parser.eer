@@ -1,0 +1,193 @@
+import Query;
+
+/// Turns the text of a question into a `Query`.
+class Parser {
+    private final List<Token> tokens;
+    private int at = 0;
+
+    Parser(String text) { tokens = Token.all(text); }
+
+    private Token next() -> tokens[at];
+    private boolean skip(String word) {
+        if (!next().is(word)) return false;
+        at++;
+        return true;
+    }
+    private void expect(String word) {
+        if (!skip(word)) throw wrong("`" + word + "` is missing");
+    }
+    private QueryException wrong(String what) {
+        Token t = next();
+        return new QueryException(what + (t.kind == Kind.END ? " at the end." : " before `" + t.text + "`."), t.at);
+    }
+    private static final Set<String> WORDS = [
+        "select", "from", "where", "group", "having", "order", "limit", "offset", "join", "left", "inner", "on", "as", "by", "and", "or", "not",
+        "in", "is", "like", "between", "case", "when", "then", "else", "end", "desc", "asc", "distinct", "null",
+    ];
+    private String name(String what) {
+        Token t = next();
+        if (t.kind != Kind.NAME || WORDS.contains(t.text.toLowerCase())) throw wrong(what + " is missing");
+        at++;
+        return t.text;
+    }
+
+    Query query() {
+        var q = new Query();
+        expect("select");
+        q.isDistinct = skip("distinct");
+        do {
+            if (skip("*")) {
+                q.outputs.add(null);
+                continue;
+            }
+            int start = next().at;
+            Expr what = expr();
+            String name = skip("as") || next().kind == Kind.NAME && !WORDS.contains(next().text.toLowerCase()) ? name("The name") : null;
+            q.outputs.add([what, name]);
+        } while (skip(","));
+        expect("from");
+        q.from = source();
+        while (next().is("join") || next().is("inner") || next().is("left")) {
+            boolean keepsAll = skip("left");
+            if (!keepsAll) skip("inner");
+            expect("join");
+            Source source = source();
+            expect("on");
+            q.joins.add([source, expr(), keepsAll]);
+        }
+        if (skip("where")) q.where = expr();
+        if (skip("group")) {
+            expect("by");
+            do q.groups.add(expr()); while (skip(","));
+        }
+        if (skip("having")) q.having = expr();
+        if (skip("order")) {
+            expect("by");
+            do {
+                Expr what = expr();
+                boolean isDown = skip("desc");
+                if (!isDown) skip("asc");
+                q.orders.add([what, isDown]);
+            } while (skip(","));
+        }
+        if (skip("limit")) q.limit = wholeNumber();
+        if (skip("offset")) q.offset = wholeNumber();
+        if (next().kind != Kind.END) throw wrong("This question should be over");
+        return q;
+    }
+
+    private int wholeNumber() {
+        int n = next().text.toInt(-1);
+        if (n < 0) throw wrong("A whole number is missing");
+        at++;
+        return n;
+    }
+
+    private Source source() {
+        Token t = next();
+        String path = t.kind == Kind.TEXT ? t.text : name("The name of a table");
+        if (t.kind == Kind.TEXT) at++;
+        String known = Table.nameOf(path);
+        if (skip("as") || next().kind == Kind.NAME && !WORDS.contains(next().text.toLowerCase())) known = name("The known name");
+        return new Source(path, known);
+    }
+
+    // ----- expressions, from the signs that bind least to those that bind most -----
+
+    private static final List<List<String>> LEVELS = [["or"], ["and"], ["=", "<>", "!=", "<", "<=", ">", ">="], ["||"], ["+", "-"], ["*", "/", "%"]];
+
+    private Expr expr(int level = 0) {
+        if (level == LEVELS.size()) return unary();
+        if (level == 2 && skip("not")) return new Expr.Unary("not", expr(2));
+        Expr left = expr(level + 1);
+        while (true) {
+            String sign = LEVELS[level].find(s -> next().is(s));
+            if (sign != null) {
+                at++;
+                left = new Expr.Binary(sign == "!=" ? "<>" : sign, left, expr(level + 1));
+            } else if (level == 2 && (next().is("is") || next().is("not") || next().is("in") || next().is("like") || next().is("between"))) {
+                left = test(left);
+            } else {
+                return left;
+            }
+        }
+    }
+
+    /// `is null`, `in (...)`, `like` and `between`, also with `not`.
+    private Expr test(Expr left) {
+        if (skip("is")) {
+            boolean isNot = skip("not");
+            expect("null");
+            Expr e = new Expr.IsMissing(left);
+            return isNot ? new Expr.Unary("not", e) : e;
+        }
+        boolean isNot = skip("not");
+        Expr e;
+        if (skip("in")) {
+            expect("(");
+            e = new Expr.OneOf(left, list());
+        } else if (skip("like")) {
+            e = new Expr.Binary("like", left, expr(3));
+        } else {
+            expect("between");
+            Expr low = expr(3);
+            expect("and");
+            e = new Expr.Binary("and", new Expr.Binary(">=", left, low), new Expr.Binary("<=", left, expr(3)));
+        }
+        return isNot ? new Expr.Unary("not", e) : e;
+    }
+
+    /// Up to the closing parenthesis.
+    private List<Expr> list() {
+        List<Expr> all = [];
+        if (skip(")")) return all;
+        do all.add(expr()); while (skip(","));
+        expect(")");
+        return all;
+    }
+
+    private Expr unary() {
+        if (skip("-")) return new Expr.Unary("-", unary());
+        if (skip("+")) return unary();
+        if (skip("(")) {
+            Expr e = expr();
+            expect(")");
+            return e;
+        }
+        Token t = next();
+        if (t.kind == Kind.NUMBER) {
+            at++;
+            return new Expr.Number(t.text.toDouble());
+        }
+        if (t.kind == Kind.TEXT) {
+            at++;
+            return new Expr.Text(t.text);
+        }
+        if (skip("null")) return new Expr.Number(double.NaN);
+        if (skip("case")) return choice();
+        String first = name("A value");
+        if (skip("(")) {
+            first .= toLowerCase();
+            if (first == "count" && skip("*")) {
+                expect(")");
+                return new Expr.Call("count", [], false);
+            }
+            boolean isDistinct = skip("distinct");
+            return new Expr.Call(first, list(), isDistinct);
+        }
+        return skip(".") ? new Expr.Column(first, name("The name of a column")) : new Expr.Column(null, first);
+    }
+
+    private Expr choice() {
+        List<Expr> tests = [], results = [];
+        while (skip("when")) {
+            tests.add(expr());
+            expect("then");
+            results.add(expr());
+        }
+        if (tests.isEmpty()) throw wrong("`when` is missing");
+        Expr otherwise = skip("else") ? expr() : new Expr.Number(double.NaN);
+        expect("end");
+        return new Expr.Case(tests, results, otherwise);
+    }
+}

@@ -1,0 +1,37 @@
+/// A part of a question that has a value for each row. Two with the same parts are equal, which is
+/// how `order by count(*)` finds the column `count(*)`.
+sealed interface Expr {
+    record Number(double value) implements Expr {}
+    record Text(String value) implements Expr {}
+    record Column(String table, String name) implements Expr {}
+    record Unary(String sign, Expr of) implements Expr {}
+    record Binary(String sign, Expr left, Expr right) implements Expr {}
+    record Call(String name, List<Expr> args, boolean isDistinct) implements Expr {}
+    record OneOf(Expr what, List<Expr> choices) implements Expr {}
+    record IsMissing(Expr what) implements Expr {}
+    record Case(List<Expr> tests, List<Expr> results, Expr otherwise) implements Expr {}
+
+    static final Set<String> SUMMARIES = ["count", "sum", "avg", "min", "max"];
+
+    /// Everything that is directly inside.
+    default List<Expr> parts() -> switch (this) {
+        case Number n -> [];
+        case Text t -> [];
+        case Column c -> [];
+        case Unary(String s, Expr of) -> [of];
+        case Binary(String s, Expr left, Expr right) -> [left, right];
+        case Call c -> c.args;
+        case OneOf(Expr what, List<Expr> choices) -> [[what], choices].flatten();
+        case IsMissing(Expr what) -> [what];
+        case Case c -> [c.tests, c.results, [c.otherwise]].flatten();
+    };
+
+    /// `count(*)`, or `max(age)`, but not `max(a, b)`.
+    default boolean isSummary() -> this instanceof Call c && SUMMARIES.contains(c.name) && c.args.size() < 2;
+
+    /// All summaries in it, also those deep inside.
+    default List<Expr> summaries() {
+        if (isSummary()) return [this];
+        return parts().map(p -> p.summaries()).flatten().toList();
+    }
+}

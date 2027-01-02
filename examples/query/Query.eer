@@ -1,0 +1,17 @@
+record Output(Expr what, String name) {}
+record Source(String path, String name) {}
+record Join(Source source, Expr on, boolean keepsAll) {}
+record Order(Expr what, boolean isDown) {}
+
+/// A question that has been read, but not answered.
+class Query {
+    /// `*` is `null`.
+    List<Output> outputs = [];
+    boolean isDistinct;
+    Source from;
+    List<Join> joins = [];
+    Expr where, having;
+    List<Expr> groups = [];
+    List<Order> orders = [];
+    int limit = int.max, offset = 0;
+}

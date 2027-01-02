@@ -1,0 +1,66 @@
+// Answers questions in SQL about CSV files:
+//
+//     eer run examples/query/query.eer "select city, count(*) from 'people.csv' group by city"
+//
+// Without a question, it reads one from each line of the input.
+
+/// Where `from people` looks for `people.csv`.
+String folder = ".";
+boolean asCsv = false;
+
+void main(String[] args) {
+    if (args.length > 0) {
+        answer(args.join(" "));
+        return;
+    }
+    print("Type a question such as `select * from people limit 5`, or `.help`.");
+    while (String line = input()) {
+        line .= trim();
+        if (line.isEmpty() || line.startsWith("--")) continue;
+        print("\n> " + line);
+        if (line == ".quit") return;
+        if (line[0] == '.') command(line);
+        else answer(line);
+    }
+}
+
+void command(String line) {
+    String[] words = line.split(" ");
+    switch (words[0]) {
+        case ".folder" -> {
+            if (words.length != 2 || !isFolder(words[1])) print("There is no such folder.");
+            else folder = words[1];
+        }
+        case ".tables" -> {
+            for (String path : listFiles(folder).sorted()) {
+                if (!path.endsWith(".csv")) continue;
+                Table t = Table.read(path);
+                print(t.name + ":", t.rows, "rows,", t.columns.map(c -> c.name).join(", "));
+            }
+        }
+        case ".csv" -> asCsv = !asCsv;
+        case ".help" -> print("""
+            select [distinct] what [as name], ... from table [join table on a = b] ...
+              [where condition] [group by what, ...] [having condition]
+              [order by what [desc], ...] [limit count [offset count]]
+
+            .folder path    where the CSV files are
+            .tables         which files there are
+            .csv            answers as CSV, or as a table again
+            .quit""");
+        default -> print("There is no command", words[0] + ".");
+    }
+}
+
+void answer(String text) {
+    try {
+        Table result = new Runner(folder).run(new Parser(text).query());
+        if (asCsv) print(result.toCsv());
+        else result.show();
+    } catch (QueryException e) {
+        if (e.at >= 0) print("  " + text + "\n  " + " ".repeat(e.at) + "^");
+        print(e.getMessage());
+    } catch (FileException e) {
+        print("This file cannot be read:", e.getMessage());
+    }
+}

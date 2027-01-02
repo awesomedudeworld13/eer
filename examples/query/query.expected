@@ -1,0 +1,134 @@
+Type a question such as `select * from people limit 5`, or `.help`.
+
+> .folder examples/query/data
+
+> .tables
+cities: 5 rows, city, country, people
+people: 10 rows, id, name, city, age, salary
+
+> select * from people
+id  name          city    age  salary
+--  ------------  ------  ---  -------
+ 1  Ann           Lisbon   31   2850.5
+ 2  Bo            Oslo     12
+ 3  Cruz, Dana    Lima     45     4100
+ 4  Eli           Lisbon   27     2100
+ 5  Fay           Oslo     52  5200.25
+ 6  Gil "GG" Ott           38     3300
+ 7  Hanna         Lima     23     1900
+ 8  Ivo           Lisbon   61     4700
+ 9  Jun           Kyoto    34     3650
+10  Kim           Kyoto    29
+(10 rows)
+
+> select city, count(*) as n, round(avg(age), 1) as age, max(salary) from people where age >= 18 group by city order by n desc, city
+city    n  age   max(salary)
+------  -  ----  -----------
+Lisbon  3  39.7         4700
+Kyoto   2  31.5         3650
+Lima    2    34         4100
+        1    38         3300
+Oslo    1    52      5200.25
+(5 rows)
+
+> select p.name, c.country from people p join cities c on p.city = c.city where c.people > 1000000 order by 1
+name        country
+----------  -------
+Cruz, Dana  Peru
+Hanna       Peru
+Jun         Japan
+Kim         Japan
+(4 rows)
+
+> select c.city, count(p.id) from cities c left join people p on p.city = c.city group by c.city having count(p.id) < 3 order by 2, 1
+city   count(id)
+-----  ---------
+Quito          0
+Kyoto          2
+Lima           2
+Oslo           2
+(4 rows)
+
+> select upper(name) as who, case when age < 30 then 'young' when age < 50 then 'middle' else 'old' end as is_, coalesce(salary, 0) * 12 as year from people where name like '%a%' and city is not null order by year desc limit 4
+who         is_     year
+----------  ------  -----
+FAY         old     62403
+CRUZ, DANA  middle  49200
+ANN         middle  34206
+HANNA       young   22800
+(4 rows)
+
+> select distinct country, length(country) from cities where people between 500000 and 2000000 and city not in ('Quito') order by 1
+country   length(country)
+--------  ---------------
+Japan                   5
+Norway                  6
+Portugal                8
+(3 rows)
+
+> .csv
+
+> select id, name, salary / age as per_year from people where salary is null or id % 3 = 0
+id,name,per_year
+2,Bo,
+3,"Cruz, Dana",91.11111111111111
+6,"Gil ""GG"" Ott",86.84210526315789
+9,Jun,107.3529411764706
+10,Kim,
+
+> .csv
+
+> select count(*), count(salary), count(distinct city), min(name), sum(age) from people
+count  count(salary)  count(city)  min(name)  sum(age)
+-----  -------------  -----------  ---------  --------
+   10              8            4  Ann             352
+(1 row)
+
+> select count(*) as n, sum(age) from people where age > 200
+n  sum(age)
+-  --------
+0
+(1 row)
+
+> select name form people
+  select name form people
+                   ^
+`from` is missing before `people`.
+
+> select nam from people
+There is no column nam. There are: id, name, city, age, salary.
+
+> select name, count(*) from people group by city
+`name` has many values here. Put it after `group by`, or into a summary such as max(name).
+
+> select city from people p join cities c on p.city = c.city
+Several tables have a column city.
+
+> select * from peoples
+There is no file examples/query/data/peoples.csv.
+
+> select 'abc from people
+  select 'abc from people
+         ^
+This text has no end.
+
+> select name from people where age > 'x'
+`>` cannot compare a text with a number.
+
+> select name from people order by 3
+There is no column 3 in the result.
+
+> .nothing
+There is no command .nothing.
+
+> .help
+select [distinct] what [as name], ... from table [join table on a = b] ...
+  [where condition] [group by what, ...] [having condition]
+  [order by what [desc], ...] [limit count [offset count]]
+
+.folder path    where the CSV files are
+.tables         which files there are
+.csv            answers as CSV, or as a table again
+.quit
+
+> .quit

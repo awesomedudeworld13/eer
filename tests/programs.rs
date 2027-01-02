@@ -700,6 +700,8 @@ fn code_blocks(text: &str) -> Vec<(String, Option<String>)> {
 #[test]
 fn guides_and_examples() {
     let mut programs = files(&root().join("examples"), "eer");
+    // The other files of a larger program have no `main`.
+    programs.retain(|p| std::fs::read_to_string(p).unwrap().contains(" main("));
     let dir = root().join("target/guides");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
