@@ -34,6 +34,43 @@ public class FarPositions {
             + "漢0123456789012345678901234567890123456789012345678901234567890123456789ß0123456789012345678901234567890123456789012345678901234567890123456789ö"
             + "漢0123456789012345678901234567890123456789012345678901234567890123456789ß0123456789012345678901234567890123456789012345678901234567890123456789ö";
         System.out.println(fixed.length() + " " + fixed.charAt(fixed.length() - 1) + fixed.charAt(142) + fixed.charAt(71) + fixed.charAt(0) + fixed.charAt(285) + fixed.charAt(300));
-        System.out.println("next");
+
+        // The same for builders, which also change.
+        for (int length : new int[]{1, 10, 300, 3000}) {
+            for (int rare : new int[]{1, 3, 200}) {
+                StringBuilder b = new StringBuilder(text(r, length, rare)), copy = new StringBuilder();
+                List<Character> all = new ArrayList<>();
+                for (char c : b.toString().toCharArray()) all.add(c);
+                long hash = 0;
+                for (int k = 0; k < 300; k++) {
+                    int i = r.nextInt(all.size());
+                    char c = r.nextInt(3) == 0 ? WORDS.charAt(r.nextInt(WORDS.length())) : (char) ('a' + r.nextInt(26));
+                    switch (r.nextInt(9)) {
+                        case 0 -> { b.setCharAt(i, c); all.set(i, c); }
+                        case 1 -> { b.insert(i, c); all.add(i, c); }
+                        case 2 -> { if (all.size() > 1) { b.deleteCharAt(i); all.remove(i); } }
+                        case 3 -> { b.append(c); all.add(c); }
+                        case 4 -> { if (k % 5 == 0) { b.reverse(); Collections.reverse(all); } }
+                        case 5 -> { if (k % 20 == 0) { b.setLength(i + 1); all.subList(i + 1, all.size()).clear(); } }
+                        case 6 -> { int j = Math.min(all.size(), i + 5); b.replace(i, j, "é" + c); all.subList(i, j).clear(); all.addAll(i, List.of('é', c)); }
+                        case 7 -> { for (int q = i; q < Math.min(all.size(), i + 9); q++) { b.setCharAt(q, (char) (b.charAt(q) ^ 1)); all.set(q, (char) (all.get(q) ^ 1)); } }
+                        default -> { for (int q = Math.min(all.size(), i + 9) - 1; q >= i; q--) hash = hash * 31 + b.charAt(q); }
+                    }
+                    if (b.length() != all.size()) System.out.println("wrong length " + b.length());
+                    for (int q = 0; q < 4; q++) { int j = r.nextInt(all.size()); if (b.charAt(j) != all.get(j)) System.out.println("wrong at " + j); }
+                    hash = hash * 31 + b.indexOf("a", i) + b.substring(i).length();
+                }
+                for (char c : all) copy.append(c);
+                System.out.println(length + " " + rare + " " + hash + " " + b.toString().equals(copy.toString()) + " " + b.toString().hashCode() + " " + b.chars().sum());
+            }
+        }
+        for (String s : new String[]{"ab", "äb", ""}) {
+            StringBuilder b = new StringBuilder(s);
+            for (int i : new int[]{-1, 0, 1, 2}) {
+                try { System.out.println(b.charAt(i)); } catch (IndexOutOfBoundsException e) { System.out.println("outside " + i); }
+                try { b.setCharAt(i, 'z'); System.out.println(b); } catch (IndexOutOfBoundsException e) { System.out.println("outside " + i); }
+            }
+        }
+        System.out.println("häuser".chars().filter(c -> c > 127).count() + " " + "abc".chars().boxed().toList() + " " + "".chars().count() + " " + "banana".chars().distinct().count() + " " + "xyz".chars().parallel().sum());
     }
 }

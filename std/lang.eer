@@ -259,7 +259,15 @@ final class String implements Comparable<String>, CharSequence {
     }
 
     /// The codes of the characters.
-    IntStream codePoints() { return Arrays.stream(toCharArray()).mapToInt(c -> (int) c); }
+    IntStream codePoints() {
+        return Arrays.stream($chars());
+    }
+    int[] $chars() {
+        int[] codes = new int[length()];
+        int i = 0;
+        for (char c : toCharArray()) codes[i++] = (int) c;
+        return codes;
+    }
     Stream<String> lines() { return Arrays.stream(toLines()); }
 
     /// The lines without the characters that end them.
@@ -465,6 +473,8 @@ final class String implements Comparable<String>, CharSequence {
 interface CharSequence {
     default IntStream chars() { return toString().codePoints(); }
     default IntStream codePoints() { return toString().codePoints(); }
+    /// What `chars()` goes through.
+    default int[] $chars() { return toString().$chars(); }
     int length();
     char charAt(int index);
     CharSequence subSequence(int from, int to);
@@ -517,6 +527,9 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
     private int size;
     /// The number of characters, which is `size` unless some are not ASCII.
     private int count;
+    /// The place found last in a text that is not ASCII: the character in the upper half, its byte in
+    /// the lower half. Most programs look for the next one near there.
+    private long mark;
     /// Whether several `string` values have this text, so that each needs its own before a change.
     boolean isShared;
 
@@ -626,16 +639,21 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
     @Pure @Symbol("eer_float_encode") private static native int encode(ubyte[] to, int at, float value);
     @Pure @Symbol("eer_double_encode") private static native int encode(ubyte[] to, int at, double value);
 
-    @Pure @Symbol("eer_bytes_position") private static native int position(ubyte[] bytes, int size, int count, int index);
+    @Pure @Symbol("eer_bytes_position") private static native int position(ubyte[] bytes, int size, int count, int index, long mark);
     @Pure @Symbol("eer_bytes_decode") private static native char decode(ubyte[] bytes, int at);
     @Pure @Symbol("eer_bytes_reverse") private static native void reverse(ubyte[] bytes, int size, boolean ascii);
     @Pure @Symbol("eer_bytes_find") private static native int find(ubyte[] bytes, int size, int from, String part);
     @Pure @Symbol("eer_bytes_findLast") private static native int findLast(ubyte[] bytes, int size, int from, String part);
 
     /// Where a character starts.
-    private int place(int index) { return count == size ? index : position(bytes, size, count, index); }
+    private int place(int index) {
+        if (count == size) return index;
+        int at = position(bytes, size, count, index, mark);
+        mark = (long) index << 32 | at;
+        return at;
+    }
 
-    int length() { return count; }
+    @Inline int length() { return count; }
     int capacity() { return bytes.length; }
     void ensureCapacity(int capacity) { if (capacity > bytes.length) enlarge(capacity); }
     void trimToSize() {
@@ -644,9 +662,12 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
         bytes = smaller;
     }
 
-    char charAt(int index) {
+    @Inline char charAt(int index) {
+        return (uint) index < (uint) count && count == size ? (char) bytes[index] : findChar(index);
+    }
+    private char findChar(int index) {
         Text.checkIndex(index, count);
-        return count == size ? (char) bytes[index] : decode(bytes, place(index));
+        return decode(bytes, place(index));
     }
     int codePointAt(int index) { return charAt(index); }
     int codePointBefore(int index) { return charAt(index - 1); }
@@ -703,10 +724,15 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
         }
         count = length;
     }
-    void setCharAt(int index, char c) {
+    @Inline void setCharAt(int index, char c) {
+        if ((uint) index < (uint) count && count == size && c < 128) bytes[index] = (ubyte) c;
+        else changeChar(index, c);
+    }
+    private void changeChar(int index, char c) {
         Text.checkIndex(index, count);
-        if (count == size && c < 128) bytes[index] = (ubyte) c;
-        else replace(index, index + 1, String.valueOf(c));
+        int at = place(index);
+        if (c < 128 && bytes[at] < 128) bytes[at] = (ubyte) c;
+        else exchange(index, index + 1, String.valueOf(c));
     }
 
     StringBuilder insert(int at, String text) {
@@ -749,12 +775,14 @@ final class StringBuilder implements CharSequence, Comparable<StringBuilder> {
         if (more != 0) System.arraycopy(bytes, end, bytes, end + more, size - end);
         with.copyBytes(bytes, start);
         size += more;
+        mark = (long) from << 32 | start;
         count += with.length() - (to - from);
         return this;
     }
 
     StringBuilder reverse() {
         reverse(bytes, size, count == size);
+        mark = 0;
         return this;
     }
 }

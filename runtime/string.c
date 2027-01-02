@@ -675,11 +675,14 @@ EerString *eer_String_fromOutside(const void *bytes, i32 from, i32 to) {
     return eer_string_checked((const char *) EER_DATA(bytes) + from, to - from);
 }
 
-/* The bytes of a StringBuilder: where character `index` of `count` starts. */
-i32 eer_bytes_position(const void *bytes, i32 size, i32 count, i32 index) {
-    if (size == count) return index;
-    const u8 *start = part_of(bytes, 0, size), *end = start + size;
-    return (i32) ((index <= count / 2 ? skip_chars(start, end, index) : skip_back(end, start, count - index)) - start);
+/* The bytes of a StringBuilder: where character `index` of `count` starts. `mark` is another place
+ * that is known already, with the character in its upper half and the byte in its lower half. */
+i32 eer_bytes_position(const void *bytes, i32 size, i32 count, i32 index, i64 mark) {
+    const u8 *start = part_of(bytes, 0, size), *end = start + size, *p = start + (u32) mark;
+    i32 known = (i32) (mark >> 32);
+    if (index < known / 2) known = 0, p = start;
+    else if (index > known + (count - known) / 2) known = count, p = end;
+    return (i32) ((index >= known ? skip_chars(p, end, index - known) : skip_back(p, start, known - index)) - start);
 }
 
 u32 eer_bytes_decode(const void *bytes, i32 at) {

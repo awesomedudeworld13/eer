@@ -533,7 +533,7 @@ impl<'a> Checker<'a> {
             return None;
         }
         let (class, name) = func.name.split_once('.')?;
-        let classes = ["Globals", "Collection", "Iterable", "Array", "IntStream", "LongStream", "DoubleStream", "Stream", "Arrays", "Collectors"];
+        let classes = ["Globals", "Collection", "Iterable", "Array", "IntStream", "LongStream", "DoubleStream", "Stream", "Arrays", "Collectors", "String", "CharSequence"];
         let class = classes.into_iter().find(|c| *c == class)?;
         Some((class, Sym::new(name).as_str(), args))
     }
@@ -569,6 +569,9 @@ impl<'a> Checker<'a> {
                 return Some(Start::Collection(items.clone()));
             }
             ("Arrays", "stream", [array]) => return Some(Start::Array(array.clone())),
+            ("String" | "CharSequence", "chars" | "codePoints", [text]) => {
+                return Some(Start::Array(self.call_plain(text.clone(), "$chars")));
+            }
             ("IntStream" | "LongStream" | "DoubleStream" | "Stream", "of", [array])
                 if self.types.elem(array.ty).is_some() =>
             {
@@ -608,7 +611,7 @@ impl<'a> Checker<'a> {
         let Some((class, name, args)) = self.stream_call(e) else { return false };
         match (class, name) {
             ("Collection", "stream") => !self.has_own("stream"),
-            ("Arrays", "stream") => true,
+            ("Arrays", "stream") | ("String" | "CharSequence", "chars" | "codePoints") => true,
             (_, "of" | "range" | "rangeClosed" | "iterate" | "generate" | "empty" | "ofNullable") => true,
             (_, "parallel" | "concat" | "onClose") => false,
             _ => args.first().is_some_and(|a| self.is_one_thread(a)),

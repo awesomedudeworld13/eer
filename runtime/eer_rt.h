@@ -353,7 +353,7 @@ EerString *eer_String_times(const EerString *s, i32 count);
 void eer_String_copyChars(const EerString *s, i32 from, i32 to, void *chars, i32 at);
 EerString *eer_String_ofChars(const void *chars, i32 from, i32 count);
 EerString *eer_String_fromOutside(const void *bytes, i32 from, i32 to);
-i32 eer_bytes_position(const void *bytes, i32 size, i32 count, i32 index);
+i32 eer_bytes_position(const void *bytes, i32 size, i32 count, i32 index, i64 mark);
 u32 eer_bytes_decode(const void *bytes, i32 at);
 void eer_bytes_reverse(void *bytes, i32 size, bool ascii);
 i32 eer_bytes_find(const void *bytes, i32 size, i32 from, const EerString *part);

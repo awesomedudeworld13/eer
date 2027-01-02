@@ -1249,7 +1249,7 @@ impl<'g, 'a> FnGen<'g, 'a> {
             let is_struct = self.g.program.types.is_ptr(f.params[i.min(f.params.len() - 1)]);
             if (i == 0 && f.has_this && !is_struct) || (is_runtime && self.g.program.types.is_ref(f.params[i])) {
                 let name = f.name.rsplit('.').next().unwrap_or(&f.name);
-                let action = format!("cannot call `{name}`");
+                let action = format!("cannot call `{}`", name.trim_start_matches('$'));
                 vals[i] = self.not_null(vals[i].clone(), &args[i], &action);
             }
         }
