@@ -1,4 +1,5 @@
 /* Special cases, one function each. Usage: cases [name...], or without names for all of them. */
+#include "../../../runtime/eer_rt.h"
 #include "../../../runtime/memory.c"
 #include <setjmp.h>
 
@@ -22,18 +23,18 @@ typedef struct Node {
     u64 value;
 } Node;
 static const u32 node_refs[] = {offsetof(Node, next)};
-static const EerType NODE = {"Node", "", sizeof(Node), 0, EER_KIND_OBJECT, 1, node_refs};
-static const EerType EMPTY = {"Empty", "", 8, 0, EER_KIND_OBJECT, 0, NULL};
-static const EerType BYTES = {"byte[]", "", 16, 1, EER_KIND_ARRAY, 0, NULL};
-static const EerType LONGS = {"long[]", "", 16, 8, EER_KIND_ARRAY, 0, NULL};
-static const EerType REFS = {"Node[]", "", 16, 8, EER_KIND_REF_ARRAY, 0, NULL};
+static const EerType NODE = {"Node", "", sizeof(Node), 0, EER_KIND_OBJECT, .ref_count = 1, .refs = node_refs};
+static const EerType EMPTY = {"Empty", "", 8, 0, EER_KIND_OBJECT, .ref_count = 0, .refs = NULL};
+static const EerType BYTES = {"byte[]", "", 16, 1, EER_KIND_ARRAY, .ref_count = 0, .refs = NULL};
+static const EerType LONGS = {"long[]", "", 16, 8, EER_KIND_ARRAY, .ref_count = 0, .refs = NULL};
+static const EerType REFS = {"Node[]", "", 16, 8, EER_KIND_REF_ARRAY, .ref_count = 0, .refs = NULL};
 typedef struct Pair {
     Node *a;
     u32 number;
     Node *b;
 } Pair;
 static const u32 pair_refs[] = {offsetof(Pair, a), offsetof(Pair, b)};
-static const EerType PAIRS = {"Pair[]", "", 16, sizeof(Pair), EER_KIND_STRUCT_ARRAY, 2, pair_refs};
+static const EerType PAIRS = {"Pair[]", "", 16, sizeof(Pair), EER_KIND_STRUCT_ARRAY, .ref_count = 2, .refs = pair_refs};
 
 #define DATA(T, array) ((T *) ((char *) (array) + 16))
 #define COLD __attribute__((noinline))
@@ -679,7 +680,7 @@ static void test_passing_objects(void) {
 /* ----- a mark stack that is too small ----- */
 
 /* Every level puts more references on the stack while the ones before are still waiting. */
-static const EerType ANY = {"any", "", 8, 0, EER_KIND_CONSERVATIVE, 0, NULL};
+static const EerType ANY = {"any", "", 8, 0, EER_KIND_CONSERVATIVE, .ref_count = 0, .refs = NULL};
 
 /* The stack of the marker is too small, so it has to drop references and find them again. */
 static void test_overflow(void) {

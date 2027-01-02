@@ -5,6 +5,7 @@
  * every reference stands the id of the object that it should lead to.
  *
  * Usage: stress [seed] [steps] [threads] [thread lifetimes] */
+#include "../../../runtime/eer_rt.h"
 #include "../../../runtime/memory.c"
 
 #define FAIL(...) (fprintf(stderr, "stress.c:%d: ", __LINE__), fprintf(stderr, __VA_ARGS__), fputc('\n', stderr), abort())
@@ -58,16 +59,16 @@ typedef struct Text {
 static EerType object_type[OBJECT_TYPES];
 static u32 object_refs[OBJECT_TYPES][MAX_REFS];
 static const EerType conservative_type[3] = {
-    {"Conservative 1", "", 32, 0, EER_KIND_CONSERVATIVE, 0, NULL},
-    {"Conservative 3", "", 16 + 3 * 16, 0, EER_KIND_CONSERVATIVE, 0, NULL},
-    {"Conservative 2000", "", 16 + 2000 * 16, 0, EER_KIND_CONSERVATIVE, 0, NULL},
+    {"Conservative 1", "", 32, 0, EER_KIND_CONSERVATIVE, .ref_count = 0, .refs = NULL},
+    {"Conservative 3", "", 16 + 3 * 16, 0, EER_KIND_CONSERVATIVE, .ref_count = 0, .refs = NULL},
+    {"Conservative 2000", "", 16 + 2000 * 16, 0, EER_KIND_CONSERVATIVE, .ref_count = 0, .refs = NULL},
 };
 static const u32 struct_refs[] = {offsetof(struct Element, slot.ref)};
-static const EerType struct_array = {"Element[]", "", 16, sizeof(struct Element), EER_KIND_STRUCT_ARRAY, 1, struct_refs};
-static const EerType ref_array = {"Object[]", "", 16, 8, EER_KIND_REF_ARRAY, 0, NULL};
-static const EerType long_array = {"long[]", "", 16, 8, EER_KIND_ARRAY, 0, NULL};
-static const EerType id_array = {"id[]", "", 16, 8, EER_KIND_ARRAY, 0, NULL};
-static const EerType text = {"String", "", 24, 0, EER_KIND_STRING, 0, NULL};
+static const EerType struct_array = {"Element[]", "", 16, sizeof(struct Element), EER_KIND_STRUCT_ARRAY, .ref_count = 1, .refs = struct_refs};
+static const EerType ref_array = {"Object[]", "", 16, 8, EER_KIND_REF_ARRAY, .ref_count = 0, .refs = NULL};
+static const EerType long_array = {"long[]", "", 16, 8, EER_KIND_ARRAY, .ref_count = 0, .refs = NULL};
+static const EerType id_array = {"id[]", "", 16, 8, EER_KIND_ARRAY, .ref_count = 0, .refs = NULL};
+static const EerType text = {"String", "", 24, 0, EER_KIND_STRING, .ref_count = 0, .refs = NULL};
 
 static void make_types(void) {
     static const u32 sizes[] = {16, 32, 48, 64, 80, 96, 112, 128, 136, 200, 264, 304, 520, 1040, 2072, 4104, 8200, 16384, 16392, 40000, 100000};
@@ -76,7 +77,7 @@ static void make_types(void) {
         u32 most = (size - 16) / sizeof(Slot), n = t % 7 < 3 ? t % 7 : t % (MAX_REFS + 1);
         if (n > most) n = most;
         for (u32 i = 0; i < n; i++) object_refs[t][i] = 16 + i * (u32) sizeof(Slot);
-        object_type[t] = (EerType) {"Object", "", size, 0, EER_KIND_OBJECT, n, object_refs[t]};
+        object_type[t] = (EerType) {"Object", "", size, 0, EER_KIND_OBJECT, .ref_count = n, .refs = object_refs[t]};
     }
 }
 
