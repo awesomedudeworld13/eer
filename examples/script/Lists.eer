@@ -1,0 +1,193 @@
+import Thing;
+
+/// What lists can do.
+class Lists {
+    private static List<Object> list(Object self) {
+        if (self instanceof Items a) return a.list;
+        throw Script.error("TypeError", "This is not an array");
+    }
+    private static void add(String name, (List<Object>, Object[]) -> Object code) {
+        Library.add(Library.ARRAY, name, (self, args) -> code(list(self), args));
+    }
+    /// The methods that take a function, which gets the item, its place and the list.
+    private static void each(String name, (List<Object>, (int) -> Object, Object[]) -> Object code) {
+        Library.add(Library.ARRAY, name, (self, args) -> {
+            var all = list(self);
+            Object f = Library.arg(args, 0), me = Library.arg(args, 1);
+            if (!(f instanceof Func to)) throw Script.error("TypeError", Script.shown(f) + " is not a function");
+            return code(all, i -> to.call(me, [all[i], (double) i, self]), args);
+        });
+    }
+    /// A place that can be counted from the end, such as -1.
+    static int place(Object v, int size, int otherwise) {
+        if (v == Script.UNDEFINED) return otherwise;
+        double d = Script.number(v);
+        if (double.isNaN(d)) return 0;
+        d = d < 0 ? ceil(d) : floor(d);
+        return (int) max(0.0, min((double) size, d < 0 ? d + size : d));
+    }
+    private static void flat(List<Object> from, double depth, List<Object> to) {
+        for (Object o : from) {
+            if (depth >= 1 && o instanceof Items a) flat(a.list, depth - 1, to);
+            else to.add(o);
+        }
+    }
+
+    static void add() {
+        var made = Library.addClass("Array", Library.ARRAY, (self, args) -> {
+            List<Object> all = args.length == 1 && args[0] instanceof Double d ? [] : args.toList();
+            if (args.length == 1 && args[0] instanceof Double d) {
+                if (d < 0 || d != floor(d) || d > 4294967295.0) throw Script.error("RangeError", "Invalid array length");
+                repeat ((int) (double) d) all.add(Script.UNDEFINED);
+            }
+            if (self instanceof Items a) {
+                a.list = all;
+                return a;
+            }
+            return new Items(all);
+        }, p -> {
+            var a = new Items([]);
+            a.proto = p;
+            return a;
+        });
+        Library.add(made, "isArray", (self, args) -> Library.arg(args, 0) instanceof Items);
+        Library.add(made, "of", (self, args) -> new Items(args.toList()));
+        Library.add(made, "from", (self, args) -> {
+            Object from = Library.arg(args, 0), f = Library.arg(args, 1);
+            List<Object> all = [];
+            // `Array.from({length: 3}, (_, i) => i)`
+            if (from instanceof Thing t && !(t instanceof Items || t instanceof Table)) {
+                int count = (int) Script.number(t.get("length"));
+                for (int i < count) all.add(t.get(i.toString()));
+            } else {
+                all.addAll(Script.items(from));
+            }
+            if (f != Script.UNDEFINED) for (int i < all.size()) all[i] = Script.call(f, Script.UNDEFINED, all[i], (double) i);
+            return new Items(all);
+        });
+
+        add("push", (a, args) -> {
+            a.addAll(args.toList());
+            return (double) a.size();
+        });
+        add("pop", (a, args) -> a.isEmpty() ? Script.UNDEFINED : a.removeLast());
+        add("shift", (a, args) -> a.isEmpty() ? Script.UNDEFINED : a.remove(0));
+        add("unshift", (a, args) -> {
+            a.addAll(0, args.toList());
+            return (double) a.size();
+        });
+        add("slice", (a, args) -> {
+            int from = place(Library.arg(args, 0), a.size(), 0), to = place(Library.arg(args, 1), a.size(), a.size());
+            return new Items(from < to ? a.skip(from).take(to - from).toList() : []);
+        });
+        add("splice", (a, args) -> {
+            int from = place(Library.arg(args, 0), a.size(), 0);
+            int count = args.length == 0 ? 0 : args.length == 1 ? a.size() - from : (int) max(0.0, min((double) a.size() - from, Script.number(args[1])));
+            List<Object> gone = a.skip(from).take(count).toList();
+            a.subList(from, from + count).clear();
+            a.addAll(from, args.skip(2).toList());
+            return new Items(gone);
+        });
+        add("concat", (a, args) -> {
+            List<Object> all = a.toList();
+            for (Object o : args) {
+                if (o instanceof Items b) all.addAll(b.list);
+                else all.add(o);
+            }
+            return new Items(all);
+        });
+        add("join", (a, args) -> a.map(x -> Script.isNothing(x) ? "" : Script.text(x)).join(Script.text(Library.opt(args, 0, ","))));
+        add("toString", (a, args) -> a.map(x -> Script.isNothing(x) ? "" : Script.text(x)).join(","));
+        Library.add(Library.ARRAY, "reverse", (self, args) -> {
+            reverse(list(self));
+            return self;
+        });
+        Library.add(Library.ARRAY, "fill", (self, args) -> {
+            var a = list(self);
+            int from = place(Library.arg(args, 1), a.size(), 0), to = place(Library.arg(args, 2), a.size(), a.size());
+            for (from <= int i < to) a[i] = Library.arg(args, 0);
+            return self;
+        });
+        Library.add(Library.ARRAY, "sort", (self, args) -> {
+            var a = list(self);
+            Object by = Library.arg(args, 0);
+            // `undefined` is always last.
+            List<Object> known = a.filter(x -> x != Script.UNDEFINED).toList();
+            if (by == Script.UNDEFINED) known.sort((x, y) -> Script.text(x).compareTo(Script.text(y)));
+            else known.sort((x, y) -> {
+                double order = Script.number(Script.call(by, Script.UNDEFINED, x, y));
+                return order < 0 ? -1 : order > 0 ? 1 : 0;
+            });
+            for (int i < a.size()) a[i] = i < known.size() ? known[i] : Script.UNDEFINED;
+            return self;
+        });
+        add("indexOf", (a, args) -> {
+            for (int i < a.size()) if (Script.same(a[i], Library.arg(args, 0))) return (double) i;
+            return -1.0;
+        });
+        add("lastIndexOf", (a, args) -> {
+            for (a.size() > int i >= 0) if (Script.same(a[i], Library.arg(args, 0))) return (double) i;
+            return -1.0;
+        });
+        add("includes", (a, args) -> {
+            Object x = Library.arg(args, 0);
+            return a.any(y -> Script.same(x, y) || x instanceof Double d && d.isNaN() && y instanceof Double e && e.isNaN());
+        });
+        add("at", (a, args) -> {
+            int i = (int) Script.number(Library.arg(args, 0));
+            if (i < 0) i += a.size();
+            return i >= 0 && i < a.size() ? a[i] : Script.UNDEFINED;
+        });
+        add("flat", (a, args) -> {
+            List<Object> all = [];
+            flat(a, Script.number(Library.opt(args, 0, 1.0)), all);
+            return new Items(all);
+        });
+        add("keys", (a, args) -> new Items(range(a.size()).map(i -> (Object) (double) i).toList()));
+        add("values", (a, args) -> new Items(a.toList()));
+        add("entries", (a, args) -> new Items(range(a.size()).map(i -> (Object) new Items([(double) i, a[i]])).toList()));
+
+        each("map", (a, f, args) -> new Items(range(a.size()).map(i -> f(i)).toList()));
+        each("flatMap", (a, f, args) -> {
+            List<Object> all = [];
+            flat(range(a.size()).map(i -> f(i)).toList(), 1, all);
+            return new Items(all);
+        });
+        each("filter", (a, f, args) -> {
+            List<Object> all = [];
+            for (int i < a.size()) {
+                Object x = a[i];
+                if (Script.isTrue(f(i))) all.add(x);
+            }
+            return new Items(all);
+        });
+        each("forEach", (a, f, args) -> {
+            for (int i < a.size()) f(i);
+            return Script.UNDEFINED;
+        });
+        each("some", (a, f, args) -> range(a.size()).any(i -> Script.isTrue(f(i))));
+        each("every", (a, f, args) -> range(a.size()).all(i -> Script.isTrue(f(i))));
+        each("find", (a, f, args) -> {
+            for (int i < a.size()) if (Script.isTrue(f(i))) return a[i];
+            return Script.UNDEFINED;
+        });
+        each("findIndex", (a, f, args) -> {
+            for (int i < a.size()) if (Script.isTrue(f(i))) return (double) i;
+            return -1.0;
+        });
+        for (boolean isRight : [false, true]) {
+            Library.add(Library.ARRAY, isRight ? "reduceRight" : "reduce", (self, args) -> {
+                var a = list(self);
+                int n = a.size(), i = 0;
+                if (n == 0 && args.length < 2) throw Script.error("TypeError", "Reduce of empty array with no initial value");
+                Object sum = args.length > 1 ? args[1] : a[isRight ? n - 1 : i++];
+                if (isRight && args.length < 2) i++;
+                for (; i < n; i++) {
+                    int at = isRight ? n - 1 - i : i;
+                    sum = Script.call(args[0], Script.UNDEFINED, sum, a[at], (double) at, self);
+                }
+                return sum;
+            });
+        }
+    }
+}

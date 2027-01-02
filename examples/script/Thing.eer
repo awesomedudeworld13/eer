@@ -1,0 +1,190 @@
+/// An object of a script.
+class Thing {
+    Map<String, Object> fields = [];
+    /// Where everything is looked up that the object itself does not have.
+    Thing proto;
+    /// Names that are not listed, such as the methods of a class.
+    private Set<String> unlisted;
+    Thing(Thing proto) { this.proto = proto; }
+
+    Set<String> hidden() -> unlisted ??= [];
+
+    Object get(String name) {
+        for (Thing t = this; t != null; t = t.proto) if (Object value = t.fields[name]) return value == Script.NULL ? null : value;
+        return Script.UNDEFINED;
+    }
+    void set(String name, Object value) { fields[name] = value ?? Script.NULL; }
+    boolean has(String name) {
+        for (Thing t = this; t != null; t = t.proto) if (t.fields.containsKey(name)) return true;
+        return false;
+    }
+    boolean isMadeBy(Object prototype) {
+        for (Thing t = proto; t != null; t = t.proto) if (t == prototype) return true;
+        return false;
+    }
+    /// Names that are whole numbers come first, in their order.
+    List<String> names() {
+        var all = fields.keySet().toList();
+        if (unlisted != null) all.removeIf(n -> unlisted.contains(n));
+        if (!all.any(n -> isPlace(n))) return all;
+        var places = all.filter(n -> isPlace(n)).toList();
+        sort(places, n -> n.toLong());
+        return [places, all.filter(n -> !isPlace(n)).toList()].flatten();
+    }
+    private static boolean isPlace(String n) -> !n.isEmpty() && n.length() <= 10 && n[0].isDigit() && (n == "0" || n[0] != '0') && n.toLong(-1) >= 0 && n.toLong() < 4294967295L;
+}
+
+/// `[1, 2, 3]`
+class Items extends Thing {
+    List<Object> list;
+    Items(List<Object> list) {
+        super(Library.ARRAY);
+        this.list = list;
+    }
+}
+
+class Table extends Thing {
+    Map<Object, Object> map = [];
+    Table(Thing proto) { super(proto); }
+}
+
+// ----- functions -----
+
+abstract class Func extends Thing {
+    String name;
+    /// The class that this class extends.
+    Func parent;
+    Func(String name) {
+        super(Library.FUNCTION);
+        this.name = name ?? "";
+    }
+    abstract Object call(Object self, Object[] args);
+    /// Prepares an object that `new` has made.
+    abstract Object begin(Thing self, Object[] args);
+    Thing create(Thing prototype) -> parent != null ? parent.create(prototype) : new Thing(prototype);
+
+    Object make(Object[] args) {
+        Thing self = create(get("prototype") instanceof Thing t ? t : Library.OBJECT);
+        return begin(self, args) instanceof Thing other ? other : self;
+    }
+}
+
+/// A function of the library.
+class Native extends Func {
+    (Object, Object[]) -> Object code;
+    /// Only for classes.
+    (Thing) -> Thing maker;
+    Native(String name, (Object, Object[]) -> Object code) {
+        super(name);
+        this.code = code;
+    }
+    Object call(Object self, Object[] args) -> code(self, args);
+    Thing create(Thing prototype) {
+        if (maker == null) throw Script.error("TypeError", name + " is not a constructor");
+        return maker(prototype);
+    }
+    Object begin(Thing self, Object[] args) -> code(self, args);
+}
+
+/// A variable that is used by several functions, or by one that outlives its surroundings.
+class Ref {
+    Object value = Script.UNSET;
+}
+
+/// The variables of one call.
+class Frame {
+    final Object[] slots;
+    final Ref[] refs;
+    Object result = Script.UNDEFINED;
+    Frame(int size, Ref[] refs) {
+        slots = new Object[size];
+        this.refs = refs;
+    }
+}
+
+/// What the compiler knows about a function.
+class Plan {
+    String name;
+    int size;
+    boolean isArrow, isMethod;
+    /// Sets the variables at the start of a call.
+    (Frame, Object, Object[]) -> void enter;
+    (Frame) -> int body;
+    /// Instead of the body, if that is only one `return`.
+    (Frame) -> Object value;
+    int params;
+}
+
+/// A function of the script, with the variables that it uses from around.
+class Closure extends Func {
+    private final Plan plan;
+    private final Ref[] refs;
+    boolean isClass = false;
+    /// Sets the fields of an object.
+    Closure fieldCode;
+
+    Closure(Plan plan, Ref[] refs) {
+        super(plan == null ? "" : plan.name);
+        this.plan = plan;
+        this.refs = refs;
+    }
+
+    private static int depth = 0;
+    private static final int DEEPEST = 9000;
+
+    Object call(Object self, Object[] args) {
+        if (isClass) throw Script.error("TypeError", "Class constructor " + name + " cannot be invoked without 'new'");
+        return run(self, args);
+    }
+    private Object run(Object self, Object[] args) {
+        if (plan == null) return Script.UNDEFINED;
+        if (depth >= DEEPEST) throw Script.error("RangeError", "Maximum call stack size exceeded");
+        depth++;
+        try {
+            var frame = new Frame(plan.size, refs);
+            plan.enter(frame, self, args);
+            if (plan.value != null) return plan.value(frame);
+            plan.body(frame);
+            return frame.result;
+        } finally {
+            depth--;
+        }
+    }
+
+    Object begin(Thing self, Object[] args) {
+        if (parent == null) setFields(self);
+        else if (plan == null) beginParent(self, args);
+        return run(self, args);
+    }
+    void beginParent(Thing self, Object[] args) {
+        parent.begin(self, args);
+        setFields(self);
+    }
+    private void setFields(Thing self) {
+        if (fieldCode != null) fieldCode.run(self, []);
+    }
+    /// Most functions are never used with `new`, so the object for it is only made when somebody asks.
+    Object get(String name) {
+        if (name == "prototype" && !fields.containsKey(name) && !plan.isArrow && !plan.isMethod) {
+            var made = new Thing(Library.OBJECT);
+            made.set("constructor", this);
+            made.hidden().add("constructor");
+            set(name, made);
+            hidden().add(name);
+        }
+        return super.get(name);
+    }
+    Thing create(Thing prototype) {
+        if (!isClass && (plan.isArrow || plan.isMethod)) throw Script.error("TypeError", name + " is not a constructor");
+        return super.create(prototype);
+    }
+}
+
+/// What `throw` throws.
+class Failure extends Exception {
+    final Object value;
+    Failure(Object value) {
+        super("");
+        this.value = value;
+    }
+}

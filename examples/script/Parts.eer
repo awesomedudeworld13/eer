@@ -1,0 +1,229 @@
+import Thing;
+
+/// `Object`, `Map`, `Set` and `JSON`.
+class Parts {
+    private static Map<Object, Object> map(Object self) {
+        if (self instanceof Table t) return t.map;
+        throw Script.error("TypeError", "This is no Map or Set");
+    }
+    /// 0 and -0 are the same key, and `null` is one, too.
+    private static Object key(Object k) -> k == null ? Script.NULL : k instanceof Double d && d == 0 ? 0.0 : k;
+    private static Object back(Object k) -> k == Script.NULL ? null : k;
+
+    private static void both(String name, (Map<Object, Object>, Object) -> Object code) {
+        for (Thing to : [Library.MAP, Library.SET]) Library.add(to, name, (self, args) -> code(map(self), key(Library.arg(args, 0))));
+    }
+
+    static void add() {
+        var object = Library.addClass("Object", Library.OBJECT, (self, args) -> self, p -> new Thing(p));
+        Library.addClass("Function", Library.FUNCTION, (self, args) -> throwNoCode());
+        Library.add(object, "keys", (self, args) -> new Items(Script.keys(args[0]).map(k -> (Object) k).toList()));
+        Library.add(object, "values", (self, args) -> new Items(Script.keys(args[0]).map(k -> Script.get(args[0], k)).toList()));
+        Library.add(object, "entries", (self, args) -> new Items(Script.keys(args[0]).map(k -> (Object) new Items([k, Script.get(args[0], k)])).toList()));
+        Library.add(object, "assign", (self, args) -> {
+            for (Object from : args.skip(1)) for (String k : Script.keys(from)) Script.set(args[0], k, Script.get(from, k));
+            return args[0];
+        });
+        Library.add(object, "fromEntries", (self, args) -> {
+            var made = new Thing(Library.OBJECT);
+            for (Object pair : Script.items(args[0])) made.set(Script.text(Script.get(pair, 0.0)), Script.get(pair, 1.0));
+            return made;
+        });
+        Library.add(object, "create", (self, args) -> new Thing((Thing) args[0]));
+        Library.add(object, "getPrototypeOf", (self, args) -> args[0] instanceof Thing t ? t.proto : null);
+
+        Library.add(Library.FUNCTION, "call", (self, args) -> Script.call(self, Library.arg(args, 0), args.skip(1)));
+        Library.add(Library.FUNCTION, "apply", (self, args) -> Script.call(self, Library.arg(args, 0), args.length > 1 ? Script.items(args[1]).toArray() : []));
+        Library.add(Library.FUNCTION, "bind", (self, args) -> {
+            Object me = Library.arg(args, 0);
+            Object[] first = args.skip(1);
+            return new Native("bound " + Script.shown(self), (other, more) -> Script.call(self, me, [first, more].flatten()));
+        });
+
+        // ----- Map and Set -----
+
+        Library.addClass("Map", Library.MAP, (self, args) -> {
+            if (!Script.isNothing(Library.arg(args, 0))) for (Object pair : Script.items(args[0])) map(self)[key(Script.get(pair, 0.0))] = Script.get(pair, 1.0);
+            return self;
+        }, p -> new Table(p));
+        Library.addClass("Set", Library.SET, (self, args) -> {
+            if (!Script.isNothing(Library.arg(args, 0))) for (Object o : Script.items(args[0])) map(self)[key(o)] = o;
+            return self;
+        }, p -> new Table(p));
+        both("has", (m, k) -> m.containsKey(k));
+        both("clear", (m, k) -> {
+            m.clear();
+            return Script.UNDEFINED;
+        });
+        both("delete", (m, k) -> {
+            boolean was = m.containsKey(k);
+            m.remove(k);
+            return was;
+        });
+        Library.add(Library.MAP, "get", (self, args) -> {
+            var m = map(self);
+            Object k = key(Library.arg(args, 0));
+            return m.containsKey(k) ? m[k] : Script.UNDEFINED;
+        });
+        Library.add(Library.MAP, "set", (self, args) -> {
+            map(self)[key(Library.arg(args, 0))] = Library.arg(args, 1);
+            return self;
+        });
+        Library.add(Library.SET, "add", (self, args) -> {
+            map(self).putIfAbsent(key(Library.arg(args, 0)), true);
+            return self;
+        });
+        for (Thing to : [Library.MAP, Library.SET]) {
+            Library.add(to, "forEach", (self, args) -> {
+                boolean isMap = to == Library.MAP;
+                for (Object k : map(self).keySet().toList()) Script.call(args[0], Script.UNDEFINED, isMap ? map(self)[k] : back(k), back(k), self);
+                return Script.UNDEFINED;
+            });
+            Library.add(to, "keys", (self, args) -> new Items(map(self).keySet().map(k -> back(k)).toList()));
+        }
+        Library.add(Library.MAP, "values", (self, args) -> new Items(map(self).values().toList()));
+        Library.add(Library.SET, "values", (self, args) -> new Items(Script.items(self)));
+        Library.add(Library.MAP, "entries", (self, args) -> new Items(Script.items(self)));
+
+        // ----- JSON -----
+
+        var json = new Thing(Library.OBJECT);
+        Library.GLOBALS["JSON"] = json;
+        Library.add(json, "stringify", (self, args) -> {
+            Object space = Library.arg(args, 2);
+            String step = space instanceof Double d ? " ".repeat((int) (double) d) : space instanceof String s ? s : "";
+            return write(Library.arg(args, 0), step, "") ?? Script.UNDEFINED;
+        });
+        Library.add(json, "parse", (self, args) -> new JsonText(Script.text(Library.arg(args, 0))).all());
+    }
+    private static Object throwNoCode() { throw Script.error("TypeError", "Functions cannot be made from texts"); }
+
+    private static String quoted(String s) {
+        string out = "\"";
+        for (char c : s) {
+            switch (c) {
+                case '"' -> out += "\\\"";
+                case '\\' -> out += "\\\\";
+                case '\n' -> out += "\\n";
+                case '\t' -> out += "\\t";
+                case '\r' -> out += "\\r";
+                case '\b' -> out += "\\b";
+                case '\f' -> out += "\\f";
+                default -> {
+                    if (c < ' ') out += "\\u" + ((int) c).toString(16).padLeft(4, '0');
+                    else out += c;
+                }
+            }
+        }
+        return out + "\"";
+    }
+    /// `null` stands for what has no JSON, such as a function.
+    private static String write(Object v, String step, String indent) {
+        if (v instanceof Thing t && t.get("toJSON") instanceof Func f) v = f.call(t, []);
+        if (v == Script.UNDEFINED || v instanceof Func) return null;
+        if (v instanceof String s) return quoted(s);
+        if (v instanceof Double d && (d.isNaN() || d.isInfinite())) return "null";
+        if (!(v instanceof Thing t)) return Script.text(v);
+        if (indent.length() > 2000) throw Script.error("TypeError", "Converting circular structure to JSON");
+        String inner = indent + (step.isEmpty() ? "" : step);
+        List<String> parts = [];
+        if (t instanceof Items a) {
+            for (Object o : a.list) parts.add(write(o, step, inner) ?? "null");
+        } else {
+            for (String name : t.names()) if (String part = write(t.get(name), step, inner)) parts.add(quoted(name) + (step.isEmpty() ? ":" : ": ") + part);
+        }
+        String open = t instanceof Items ? "[" : "{", close = t instanceof Items ? "]" : "}";
+        if (parts.isEmpty() || step.isEmpty()) return open + parts.join(",") + close;
+        return open + "\n" + inner + parts.join(",\n" + inner) + "\n" + indent + close;
+    }
+}
+
+/// Reads JSON.
+class JsonText {
+    private final String s;
+    private int i = 0;
+    JsonText(String s) { this.s = s; }
+
+    Object all() {
+        Object v = value();
+        space();
+        if (i < s.length()) throw wrong();
+        return v;
+    }
+    private Failure wrong() {
+        if (i >= s.length()) return Script.error("SyntaxError", "Unexpected end of JSON input");
+        return Script.error("SyntaxError", "Unexpected token '" + s[i] + "' at position " + i);
+    }
+    private void space() { while (i < s.length() && " \n\t\r".contains(s[i])) i++; }
+    private boolean skip(String what) {
+        space();
+        if (!s.startsWith(what, i)) return false;
+        i += what.length();
+        return true;
+    }
+    private Object value() {
+        if (skip("null")) return null;
+        if (skip("true")) return true;
+        if (skip("false")) return false;
+        if (skip("[")) {
+            List<Object> all = [];
+            if (skip("]")) return new Items(all);
+            do all.add(value()); while (skip(","));
+            if (!skip("]")) throw wrong();
+            return new Items(all);
+        }
+        if (skip("{")) {
+            var made = new Thing(Library.OBJECT);
+            if (skip("}")) return made;
+            do {
+                space();
+                if (i >= s.length() || s[i] != '"') throw wrong();
+                String name = text();
+                if (!skip(":")) throw wrong();
+                made.set(name, value());
+            } while (skip(","));
+            if (!skip("}")) throw wrong();
+            return made;
+        }
+        space();
+        if (i < s.length() && s[i] == '"') return text();
+        int start = i;
+        while (i < s.length() && "+-.eE0123456789".contains(s[i])) i++;
+        double d = i == start ? double.NaN : s.substring(start, i).toDouble(double.NaN);
+        if (!double.isNaN(d)) return d;
+        i = start;
+        throw wrong();
+    }
+    private String text() {
+        string out = "";
+        i++;
+        while (true) {
+            if (i >= s.length() || s[i] < ' ') throw wrong();
+            char c = s[i++];
+            if (c == '"') return out;
+            if (c != '\\') {
+                out += c;
+                continue;
+            }
+            if (i >= s.length()) throw wrong();
+            char after = s[i++];
+            switch (after) {
+                case 'n' -> out += '\n';
+                case 't' -> out += '\t';
+                case 'r' -> out += '\r';
+                case 'b' -> out += '\b';
+                case 'f' -> out += '\f';
+                case '"', '\\', '/' -> out += after;
+                case 'u' -> {
+                    if (i + 4 > s.length()) throw wrong();
+                    out += (char) int.parse(s.substring(i, i + 4), 16);
+                    i += 4;
+                }
+                default -> {
+                    i--;
+                    throw wrong();
+                }
+            }
+        }
+    }
+}

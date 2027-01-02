@@ -1,0 +1,77 @@
+/// A part of a script. Patterns such as `[a, b = 1]` are the same nodes as the lists and objects that look like them.
+sealed interface Node {
+    // ----- values -----
+    record Literal(Object value) implements Node {}
+    record Template(List<String> texts, List<Node> values) implements Node {}
+    /// Also `this`, which is a variable of each function.
+    record Name(String name, int at) implements Node {}
+    record ListOf(List<Node> items) implements Node {}
+    record ObjectOf(List<Part> parts) implements Node {}
+    /// `...a` in an object has no key.
+    record Part(Node key, Node value) {}
+    record Spread(Node of) implements Node {}
+    record Function(String name, List<Node> params, List<Node> body, Scope scope, boolean isArrow) implements Node {}
+    record ClassOf(String name, Node parent, Function start, List<Method> methods, Scope scope, int at) implements Node {}
+    record Method(Node key, Function code, boolean isStatic) {}
+    record Unary(String sign, Node of, int at) implements Node {}
+    record Binary(String sign, Node left, Node right, int at) implements Node {}
+    /// `&&`, `||` and `??`, which may leave out the right side.
+    record Logic(String sign, Node left, Node right) implements Node {}
+    record Choose(Node test, Node yes, Node no) implements Node {}
+    record Assign(String sign, Node target, Node value, int at) implements Node {}
+    record Step(Node target, int by, boolean isBefore, int at) implements Node {}
+    record Member(Node of, Node key, boolean isOptional, int at) implements Node {}
+    record Call(Node what, List<Node> args, boolean isOptional, int at) implements Node {}
+    /// Where a `?.` that finds nothing ends.
+    record Chain(Node of) implements Node {}
+    record New(Node what, List<Node> args, int at) implements Node {}
+    record SuperCall(List<Node> args, int at) implements Node {}
+    record SuperMember(Node key, int at) implements Node {}
+
+    // ----- statements -----
+    record Let(Node target, Node value, int at) implements Node {}
+    record Do(Node what) implements Node {}
+    record Block(List<Node> body, Scope scope) implements Node {}
+    record If(Node test, Node yes, Node no) implements Node {}
+    record While(Node test, Node body, boolean isTestLast) implements Node {}
+    record For(Node start, Node test, Node step, Node body, Scope scope) implements Node {}
+    record ForEach(Node target, boolean isDeclared, Node of, boolean isKeys, Node body, Scope scope, int at) implements Node {}
+    record Jump(boolean isBreak) implements Node {}
+    record Return(Node value) implements Node {}
+    record Throw(Node value, int at) implements Node {}
+    record Try(Node body, Node caught, Node handler, Scope scope, Node last) implements Node {}
+    record Switch(Node value, List<Node> tests, List<int> starts, List<Node> body, Scope scope) implements Node {}
+}
+
+/// The names that are declared between two braces. A captured one is used by a function inside, so it lives on.
+class Scope {
+    /// Each name, and whether it is constant.
+    Map<String, boolean> names = [];
+    Set<String> captured = [];
+    /// Functions that can be called before the place where they are declared.
+    List<Node.Function> functions = [];
+
+    // ----- only while the script is read -----
+    final Scope outer;
+    final boolean isFunction;
+    /// What is used but not declared in here so far, and whether a function inside uses it.
+    private Map<String, boolean> used = [];
+
+    Scope(Scope outer, boolean isFunction) {
+        this.outer = outer;
+        this.isFunction = isFunction;
+    }
+
+    void use(String name) { used.putIfAbsent(name, false); }
+
+    /// Passes everything on that is not declared here.
+    void close() {
+        for (String name, boolean isInner : used) {
+            if (names.containsKey(name)) {
+                if (isInner) captured.add(name);
+            } else if (outer != null) {
+                outer.used[name] = isInner || isFunction || (outer.used[name] ?? false);
+            }
+        }
+    }
+}

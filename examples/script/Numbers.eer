@@ -1,0 +1,113 @@
+import Thing;
+
+/// Numbers, `true` and `false`, and `Math`.
+class Numbers {
+    private static double arg(Object[] args, int i) -> Script.number(Library.arg(args, i));
+    private static double self(Object self) -> Script.number(self);
+
+    private static String inBase(double d, int base) {
+        if (base == 10 || double.isNaN(d) || double.isInfinite(d)) return Script.text(d);
+        if (d < 0) return "-" + inBase(-d, base);
+        if (d == floor(d) && d < 9e18) return ((long) d).toString(base);
+        throw Script.error("RangeError", "Only whole numbers can be written in base " + base);
+    }
+    private static String fixed(double d, int digits) {
+        if (digits < 0 || digits > 100) throw Script.error("RangeError", "toFixed() digits argument must be between 0 and 100");
+        if (double.isNaN(d) || double.isInfinite(d) || abs(d) >= 1e21) return Script.text(d);
+        String text = new decimal(abs(d)).round(digits).toPlainString();
+        return d < 0 ? "-" + text : text;
+    }
+    /// The number at the start of a text.
+    private static double parse(String s) {
+        s = s.trim();
+        int i = s.startsWith("-") || s.startsWith("+") ? 1 : 0;
+        if (s.startsWith("Infinity", i)) return s[0] == '-' ? -double.infinity : double.infinity;
+        boolean hasPoint = false, hasDigit = false;
+        int end = 0;
+        for (; i < s.length(); i++) {
+            if (s[i].isDigit()) {
+                hasDigit = true;
+                end = i + 1;
+            } else if (s[i] == '.' && !hasPoint) {
+                hasPoint = true;
+            } else if (s[i] == 'e' || s[i] == 'E') {
+                int from = i + 1;
+                if (from < s.length() && (s[from] == '-' || s[from] == '+')) from++;
+                int to = from;
+                while (to < s.length() && s[to].isDigit()) to++;
+                if (to > from && hasDigit) end = to;
+                break;
+            } else {
+                break;
+            }
+        }
+        return hasDigit ? s.substring(0, end).toDouble(double.NaN) : double.NaN;
+    }
+    private static double parseWhole(String s, double base) {
+        s = s.trim();
+        boolean isNegative = s.startsWith("-");
+        if (isNegative || s.startsWith("+")) s = s.substring(1);
+        int b = double.isNaN(base) || base == 0 ? 10 : (int) base;
+        if ((b == 16 || base == 0) && s.toLowerCase().startsWith("0x")) {
+            b = 16;
+            s = s.substring(2);
+        }
+        int end = 0;
+        double sum = 0;
+        while (end < s.length() && s[end].digit(b) >= 0) sum = sum * b + s[end++].digit(b);
+        // Many digits are only exact when they are read at once.
+        if (b == 10 && end > 15) sum = s.substring(0, end).toDouble();
+        return end == 0 ? double.NaN : isNegative ? -sum : sum;
+    }
+
+    static void add() {
+        var number = Library.addClass("Number", Library.NUMBER, (self, args) -> args.length == 0 ? 0.0 : Script.number(args[0]));
+        Library.add(Library.NUMBER, "toString", (self, args) -> inBase(self(self), (int) Script.number(Library.opt(args, 0, 10.0))));
+        Library.add(Library.NUMBER, "toFixed", (self, args) -> fixed(self(self), (int) Script.number(Library.opt(args, 0, 0.0))));
+        Library.add(Library.NUMBER, "valueOf", (self, args) -> self);
+        Library.add(number, "isInteger", (self, args) -> Library.arg(args, 0) instanceof Double d && d == floor(d) && !d.isInfinite());
+        Library.add(number, "isFinite", (self, args) -> Library.arg(args, 0) instanceof Double d && !d.isNaN() && !d.isInfinite());
+        Library.add(number, "isNaN", (self, args) -> Library.arg(args, 0) instanceof Double d && d.isNaN());
+        number.set("MAX_SAFE_INTEGER", 9007199254740991.0);
+        number.set("MIN_SAFE_INTEGER", -9007199254740991.0);
+        number.set("EPSILON", 2.220446049250313e-16);
+        number.set("MAX_VALUE", double.max);
+        Library.GLOBALS["isNaN"] = new Native("isNaN", (self, args) -> double.isNaN(arg(args, 0)));
+        Library.GLOBALS["parseFloat"] = new Native("parseFloat", (self, args) -> parse(Script.text(Library.arg(args, 0))));
+        Library.GLOBALS["parseInt"] = new Native("parseInt", (self, args) -> parseWhole(Script.text(Library.arg(args, 0)), Script.number(Library.opt(args, 1, 0.0))));
+        number.set("parseFloat", Library.GLOBALS["parseFloat"]);
+        number.set("parseInt", Library.GLOBALS["parseInt"]);
+
+        Library.addClass("Boolean", Library.BOOLEAN, (self, args) -> Script.isTrue(Library.arg(args, 0)));
+        Library.add(Library.BOOLEAN, "toString", (self, args) -> Script.text(self));
+
+        var math = new Thing(Library.OBJECT);
+        Library.GLOBALS["Math"] = math;
+        math.set("PI", PI);
+        math.set("E", E);
+        math.set("SQRT2", sqrt(2));
+        math.set("LN2", log(2));
+        Map<String, (double) -> double> simple = [
+            "floor": x -> floor(x), "ceil": x -> ceil(x), "round": x -> x - floor(x) >= 0.5 ? ceil(x) : floor(x), "trunc": x -> x < 0 ? ceil(x) : floor(x),
+            "abs": x -> abs(x), "sqrt": x -> sqrt(x), "cbrt": x -> cbrt(x), "sin": x -> sin(x), "cos": x -> cos(x), "tan": x -> tan(x), "atan": x -> atan(x),
+            "asin": x -> asin(x), "acos": x -> acos(x), "exp": x -> exp(x), "log": x -> log(x), "log2": x -> log(x) / log(2), "log10": x -> log10(x),
+            "sign": x -> x > 0 ? 1 : x < 0 ? -1 : x,
+        ];
+        for (String name, var f : simple) Library.add(math, name, (self, args) -> f(arg(args, 0)));
+        Library.add(math, "atan2", (self, args) -> atan2(arg(args, 0), arg(args, 1)));
+        Library.add(math, "pow", (self, args) -> Script.power(arg(args, 0), arg(args, 1)));
+        Library.add(math, "hypot", (self, args) -> sqrt(args.map(a -> Script.number(a) * Script.number(a)).sum()));
+        Library.add(math, "random", (self, args) -> random());
+        Library.add(math, "max", (self, args) -> {
+            double most = -double.infinity;
+            for (Object a : args) most = max(most, Script.number(a));
+            return most;
+        });
+        Library.add(math, "min", (self, args) -> {
+            double least = double.infinity;
+            for (Object a : args) least = min(least, Script.number(a));
+            return least;
+        });
+        Library.add(math, "imul", (self, args) -> (double) (Script.bits(Library.arg(args, 0)) * Script.bits(Library.arg(args, 1))));
+    }
+}

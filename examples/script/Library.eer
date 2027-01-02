@@ -1,0 +1,71 @@
+import Thing;
+
+/// What every script can use.
+class Library {
+    static final Thing OBJECT = new Thing(null), FUNCTION = new Thing(OBJECT), ARRAY = new Thing(OBJECT), STRING = new Thing(OBJECT),
+        NUMBER = new Thing(OBJECT), BOOLEAN = new Thing(OBJECT), MAP = new Thing(OBJECT), SET = new Thing(OBJECT);
+    static final Map<String, Object> GLOBALS = [];
+
+    static void add(Thing to, String name, (Object, Object[]) -> Object code) {
+        to.set(name, new Native(name, code));
+        to.hidden().add(name);
+    }
+    static Object arg(Object[] args, int i) -> i < args.length ? args[i] : Script.UNDEFINED;
+    static Object opt(Object[] args, int i, Object otherwise) -> i < args.length && args[i] != Script.UNDEFINED ? args[i] : otherwise;
+
+    /// Something that is a function and a class.
+    static Native addClass(String name, Thing prototype, (Object, Object[]) -> Object code, (Thing) -> Thing maker = null) {
+        var made = new Native(name, code);
+        made.maker = maker;
+        made.set("prototype", prototype);
+        made.hidden().add("prototype");
+        prototype.set("constructor", made);
+        prototype.hidden().add("constructor");
+        GLOBALS[name] = made;
+        return made;
+    }
+
+    static {
+        GLOBALS["NaN"] = double.NaN;
+        GLOBALS["Infinity"] = double.infinity;
+        GLOBALS["print"] = new Native("print", (self, args) -> {
+            print(args.map(a -> Script.text(a)).join(" "));
+            return Script.UNDEFINED;
+        });
+        add(OBJECT, "toString", (self, args) -> self instanceof Func f ? "function " + f.name : self instanceof Items ? "[object Array]" : "[object Object]");
+        add(OBJECT, "hasOwnProperty", (self, args) -> self instanceof Thing t && t.fields.containsKey(Script.text(arg(args, 0))));
+        add(OBJECT, "valueOf", (self, args) -> self);
+
+        var error = errorClass("Error", null);
+        for (String name : ["TypeError", "RangeError", "ReferenceError", "SyntaxError"]) errorClass(name, error);
+        Lists.add();
+        Texts.add();
+        Numbers.add();
+        Parts.add();
+    }
+
+    private static Native errorClass(String name, Native parent) {
+        var prototype = new Thing(parent == null ? OBJECT : (Thing) parent.get("prototype"));
+        prototype.set("name", name);
+        prototype.set("message", "");
+        prototype.hidden().addAll(["name", "message"]);
+        if (parent == null) {
+            add(prototype, "toString", (self, args) -> {
+                String kind = Script.text(Script.get(self, "name")), message = Script.text(Script.get(self, "message"));
+                return message.isEmpty() ? kind : kind + ": " + message;
+            });
+        }
+        Native made = null;
+        (Object, Object[]) -> Object code = (self, args) -> {
+            Thing to = self instanceof Thing t && t.isMadeBy(prototype) ? t : new Thing(prototype);
+            if (arg(args, 0) != Script.UNDEFINED) {
+                to.set("message", Script.text(args[0]));
+                to.hidden().add("message");
+            }
+            return to;
+        };
+        made = addClass(name, prototype, code, p -> new Thing(p));
+        if (parent != null) made.proto = parent;
+        return made;
+    }
+}

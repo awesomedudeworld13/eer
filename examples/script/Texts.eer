@@ -1,0 +1,109 @@
+import Thing;
+
+/// What texts can do.
+class Texts {
+    private static void add(String name, (String, Object[]) -> Object code) {
+        Library.add(Library.STRING, name, (self, args) -> code(Script.text(self), args));
+    }
+    private static String arg(Object[] args, int i) -> Script.text(Library.arg(args, i));
+
+    private static String fill(String s, Object[] args, boolean isLeft) {
+        int length = (int) Script.number(Library.arg(args, 0)) - s.length();
+        String with = Script.text(Library.opt(args, 1, " "));
+        if (length <= 0 || with.isEmpty()) return s;
+        String more = with.repeat(length / with.length() + 1).substring(0, length);
+        return isLeft ? more + s : s + more;
+    }
+    private static String replace(String s, Object[] args, boolean isAll) {
+        String what = arg(args, 0);
+        Object by = Library.arg(args, 1);
+        string out = "";
+        int from = 0;
+        while (true) {
+            int at = s.indexOf(what, from);
+            if (at < 0) break;
+            out += s.substring(from, at);
+            out += by instanceof Func f ? Script.text(f.call(Script.UNDEFINED, [what, (double) at, s])) : Script.text(by);
+            from = at + what.length();
+            if (!isAll) break;
+            if (what.isEmpty()) {
+                if (from >= s.length()) break;
+                out += s[from++];
+                if (from == s.length()) {
+                    out += by instanceof Func f ? Script.text(f.call(Script.UNDEFINED, [what, (double) from, s])) : Script.text(by);
+                    break;
+                }
+            }
+        }
+        return out + s.substring(from);
+    }
+
+    static void add() {
+        var made = Library.addClass("String", Library.STRING, (self, args) -> args.length == 0 ? "" : Script.text(args[0]));
+        Library.add(made, "fromCharCode", (self, args) -> args.map(a -> ((char) Script.number(a)).toString()).join(""));
+
+        add("toString", (s, args) -> s);
+        add("valueOf", (s, args) -> s);
+        add("charAt", (s, args) -> {
+            int i = (int) Script.number(Library.opt(args, 0, 0.0));
+            return i >= 0 && i < s.length() ? s[i].toString() : "";
+        });
+        add("at", (s, args) -> {
+            int i = (int) Script.number(Library.opt(args, 0, 0.0));
+            if (i < 0) i += s.length();
+            return i >= 0 && i < s.length() ? s[i].toString() : Script.UNDEFINED;
+        });
+        for (String name : ["charCodeAt", "codePointAt"]) {
+            add(name, (s, args) -> {
+                int i = (int) Script.number(Library.opt(args, 0, 0.0));
+                return i >= 0 && i < s.length() ? (double) s[i] : name == "charCodeAt" ? double.NaN : Script.UNDEFINED;
+            });
+        }
+        add("indexOf", (s, args) -> (double) s.indexOf(arg(args, 0), Lists.place(Library.arg(args, 1), s.length(), 0)));
+        add("lastIndexOf", (s, args) -> (double) s.lastIndexOf(arg(args, 0)));
+        add("includes", (s, args) -> s.contains(arg(args, 0)));
+        add("startsWith", (s, args) -> s.startsWith(arg(args, 0), (int) Script.number(Library.opt(args, 1, 0.0))));
+        add("endsWith", (s, args) -> s.endsWith(arg(args, 0)));
+        add("slice", (s, args) -> {
+            int from = Lists.place(Library.arg(args, 0), s.length(), 0), to = Lists.place(Library.arg(args, 1), s.length(), s.length());
+            return from < to ? s.substring(from, to) : "";
+        });
+        add("substring", (s, args) -> {
+            double a = Script.number(Library.opt(args, 0, 0.0)), b = Script.number(Library.opt(args, 1, (double) s.length()));
+            int from = (int) min((double) s.length(), max(0.0, a)), to = (int) min((double) s.length(), max(0.0, b));
+            return s.substring(min(from, to), max(from, to));
+        });
+        add("toUpperCase", (s, args) -> s.toUpperCase());
+        add("toLowerCase", (s, args) -> s.toLowerCase());
+        add("trim", (s, args) -> s.strip());
+        add("trimStart", (s, args) -> s.stripLeading());
+        add("trimEnd", (s, args) -> s.stripTrailing());
+        add("padStart", (s, args) -> fill(s, args, true));
+        add("padEnd", (s, args) -> fill(s, args, false));
+        add("repeat", (s, args) -> {
+            double count = Script.number(Library.arg(args, 0));
+            if (count < 0 || double.isInfinite(count)) throw Script.error("RangeError", "Invalid count value: " + Script.text(Library.arg(args, 0)));
+            return s.repeat((int) count);
+        });
+        add("concat", (s, args) -> s + args.map(a -> Script.text(a)).join(""));
+        add("replace", (s, args) -> replace(s, args, false));
+        add("replaceAll", (s, args) -> replace(s, args, true));
+        add("localeCompare", (s, args) -> (double) compare(s.compareTo(arg(args, 0)), 0));
+        add("split", (s, args) -> {
+            if (Library.arg(args, 0) == Script.UNDEFINED) return new Items([s]);
+            String by = arg(args, 0);
+            if (by.isEmpty()) return new Items(Script.items(s));
+            List<Object> all = [];
+            int from = 0;
+            while (true) {
+                int at = s.indexOf(by, from);
+                if (at < 0) break;
+                all.add(s.substring(from, at));
+                from = at + by.length();
+            }
+            all.add(s.substring(from));
+            if (Library.arg(args, 1) instanceof Double most) all = all.take((int) (double) most).toList();
+            return new Items(all);
+        });
+    }
+}

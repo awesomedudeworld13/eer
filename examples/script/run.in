@@ -1,0 +1,15 @@
+print(1 + 2 * 3, "1" + 2, [1, 2, 3].map(x => x * x), typeof null);
+examples/script/programs/queens.js
+examples/script/programs/words.js
+examples/script/programs/shapes.js
+examples/script/programs/calculator.js
+examples/script/programs/primes.js
+let f = []; for (let i = 0; i < 3; i++) f.push(() => i * 10); print(f.map(g => g()));
+const { a, b: [c, ...d], e = a + c } = { a: 1, b: [2, 3, 4] }; print(a, c, d, e);
+try { null.name } catch (e) { print(e) } finally { print("always") }
+let x = 5; x = 6 +; print(x);
+const y = 1; y = 2;
+print(missing);
+throw { code: 7, toString() { return "my own " + this.code; } };
+(function down(n) { return n; })(3); function deep(n) { return deep(n + 1); } try { deep(0) } catch (e) { print(e) }
+print("no end);

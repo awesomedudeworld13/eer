@@ -1,0 +1,632 @@
+import Node;
+import Token;
+
+/// Turns the text of a script into nodes.
+class Parser {
+    private final List<Token> tokens;
+    private int at = 0;
+    private Scope scope;
+    private int loops = 0, switches = 0;
+
+    Parser(List<Token> tokens, Scope scope) {
+        this.tokens = tokens;
+        this.scope = scope;
+    }
+
+    /// A whole script, as a function without a name.
+    static Node.Function script(String text) {
+        var scope = new Scope(null, true);
+        var parser = new Parser(new Tokens(text).all(), scope);
+        List<Node> body = [];
+        while (parser.next().kind != Kind.END) body.add(parser.statement());
+        scope.close();
+        return [null, [], body, scope, false];
+    }
+
+    // ----- tokens -----
+
+    private Token next() -> tokens[at];
+    private boolean skip(String sign) {
+        if (!next().is(sign)) return false;
+        at++;
+        return true;
+    }
+    private void expect(String sign) {
+        if (!skip(sign)) throw wrong("`" + sign + "` is missing");
+    }
+    private SyntaxException wrong(String what) {
+        Token t = next();
+        String where = t.kind == Kind.END ? " at the end" : t.kind == Kind.TEXT || t.kind == Kind.TEMPLATE ? " before this text" : " before `" + t.text + "`";
+        return new SyntaxException(what + where, t.at);
+    }
+    private String name() {
+        Token t = next();
+        if (t.kind != Kind.NAME) throw wrong("A name is missing");
+        at++;
+        return t.text;
+    }
+    /// A new line can stand for a semicolon.
+    private void end() {
+        if (!skip(";") && !next().is("}") && !next().isNewLine) throw wrong("`;` is missing");
+    }
+
+    // ----- scopes -----
+
+    private <T> T inside(Scope inner, () -> T read) {
+        scope = inner;
+        T result = read();
+        inner.close();
+        scope = inner.outer;
+        return result;
+    }
+    private void declare(String name, boolean isConstant, int at) {
+        if (scope.names.containsKey(name)) throw new SyntaxException("`" + name + "` is already declared", at);
+        scope.names[name] = isConstant;
+    }
+    /// Declares all names in a pattern.
+    private void declare(Node pattern, boolean isConstant) {
+        switch (pattern) {
+            case Node.Name n -> declare(n.name, isConstant, n.at);
+            case Node.ListOf l -> { for (Node item : l.items) if (item != null) declare(item, isConstant); }
+            case Node.ObjectOf o -> { for (var part : o.parts) declare(part.value, isConstant); }
+            case Node.Spread s -> declare(s.of, isConstant);
+            case Node.Assign a -> declare(a.target, isConstant);
+            default -> throw wrong("Only names can be declared");
+        }
+    }
+
+    // ----- statements -----
+
+    private Node statement() {
+        Token t = next();
+        if (t.kind == Kind.SIGN) {
+            if (t.text == "{") return block();
+            if (skip(";")) return new Node.Block([], new Scope(scope, false));
+        }
+        if (t.kind == Kind.WORD) {
+            at++;
+            switch (t.text) {
+                case "let", "const" -> {
+                    Node let = let(t.text == "const");
+                    end();
+                    return let;
+                }
+                case "var" -> throw new SyntaxException("There is only `let` and `const`, not `var`", t.at);
+                case "function" -> {
+                    int place = next().at;
+                    String name = name();
+                    declare(name, false, place);
+                    scope.functions.add(function(name, isArrow = false));
+                    return new Node.Block([], new Scope(scope, false));
+                }
+                case "class" -> {
+                    int place = next().at;
+                    Node.ClassOf made = classOf(t.at);
+                    if (made.name == null) throw new SyntaxException("This class has no name", t.at);
+                    declare(made.name, false, place);
+                    return new Node.Let(new Node.Name(made.name, place), made, t.at);
+                }
+                case "if" -> {
+                    Node test = condition(), yes = statement();
+                    return new Node.If(test, yes, skip("else") ? statement() : null);
+                }
+                case "while" -> {
+                    Node test = condition();
+                    return new Node.While(test, body(), false);
+                }
+                case "do" -> {
+                    Node body = body();
+                    expect("while");
+                    Node test = condition();
+                    skip(";");
+                    return new Node.While(test, body, true);
+                }
+                case "for" -> { return inside(new Scope(scope, false), () -> loop(t.at)); }
+                case "break", "continue" -> {
+                    if (loops == 0 && (t.text == "continue" || switches == 0)) throw new SyntaxException("There is no loop around this `" + t.text + "`", t.at);
+                    end();
+                    return new Node.Jump(t.text == "break");
+                }
+                case "return" -> {
+                    Node value = next().is(";") || next().is("}") || next().isNewLine ? null : expr();
+                    end();
+                    return new Node.Return(value);
+                }
+                case "throw" -> {
+                    Node value = expr();
+                    end();
+                    return new Node.Throw(value, t.at);
+                }
+                case "try" -> {
+                    Node body = block(), caught = null, handler = null, last = null;
+                    var around = new Scope(scope, false);
+                    if (skip("catch")) {
+                        handler = inside(around, () -> {
+                            if (skip("(")) {
+                                caught = target();
+                                declare(caught, false);
+                                expect(")");
+                            }
+                            return block();
+                        });
+                    }
+                    if (skip("finally")) last = block();
+                    if (handler == null && last == null) throw wrong("`catch` is missing");
+                    return new Node.Try(body, caught, handler, around, last);
+                }
+                case "switch" -> {
+                    Node value = condition();
+                    return inside(new Scope(scope, false), () -> cases(value));
+                }
+                default -> at--;
+            }
+        }
+        Node what = expr();
+        end();
+        return new Node.Do(what);
+    }
+
+    private Node block() {
+        return inside(new Scope(scope, false), () -> {
+            List<Node> body = [];
+            expect("{");
+            while (!skip("}")) body.add(statement());
+            return new Node.Block(body, scope);
+        });
+    }
+    private Node condition() {
+        expect("(");
+        Node test = expr();
+        expect(")");
+        return test;
+    }
+    private Node body() {
+        loops++;
+        Node body = statement();
+        loops--;
+        return body;
+    }
+
+    private Node let(boolean isConstant) {
+        List<Node> all = [];
+        do {
+            int place = next().at;
+            Node target = target();
+            declare(target, isConstant);
+            if (!skip("=")) {
+                if (isConstant || !(target instanceof Node.Name)) throw wrong("The value is missing");
+                all.add(new Node.Let(target, null, place));
+            } else {
+                all.add(new Node.Let(target, named(small(), target), place));
+            }
+        } while (skip(","));
+        // Without a scope of its own, the names belong to the one around.
+        return all.size() == 1 ? all[0] : new Node.Block(all, null);
+    }
+
+    private Node loop(int place) {
+        expect("(");
+        Node start = null, test = null, step = null;
+        if (next().is("let") || next().is("const")) {
+            boolean isConstant = next().is("const");
+            int before = ++at;
+            Node target = target();
+            if (next().is("in") || next().kind == Kind.NAME && next().text == "of") {
+                declare(target, isConstant);
+                return loopOver(target, true, place);
+            }
+            at = before;
+            start = let(isConstant);
+        } else if (!next().is(";")) {
+            start = binaryOff(() -> expr());
+            if (next().is("in") || next().kind == Kind.NAME && next().text == "of") return loopOver(start, false, place);
+            start = new Node.Do(start);
+        }
+        expect(";");
+        if (!next().is(";")) test = expr();
+        expect(";");
+        if (!next().is(")")) step = expr();
+        expect(")");
+        return new Node.For(start, test, step, body(), scope);
+    }
+    private Node loopOver(Node target, boolean isDeclared, int place) {
+        boolean isKeys = skip("in");
+        if (!isKeys) at++;
+        Node of = expr();
+        expect(")");
+        return new Node.ForEach(target, isDeclared, of, isKeys, body(), scope, place);
+    }
+
+    private Node cases(Node value) {
+        List<Node> tests = [], body = [];
+        List<int> starts = [];
+        switches++;
+        expect("{");
+        while (!skip("}")) {
+            if (skip("default")) {
+                tests.add(null);
+                starts.add(body.size());
+            } else {
+                expect("case");
+                tests.add(expr());
+                starts.add(body.size());
+            }
+            expect(":");
+            while (!next().is("case") && !next().is("default") && !next().is("}")) body.add(statement());
+        }
+        switches--;
+        return new Node.Switch(value, tests, starts, body, scope);
+    }
+
+    // ----- functions and classes -----
+
+    private Node.Function function(String name, boolean isArrow) {
+        int outerLoops = loops, outerSwitches = switches;
+        loops = switches = 0;
+        var made = inside(new Scope(scope, true), () -> {
+            List<Node> params = [], body = [];
+            if (!isArrow) declare("this", true, next().at);
+            if (isArrow && next().kind == Kind.NAME) {
+                params.add(target());
+            } else {
+                expect("(");
+                while (!skip(")")) {
+                    Node param = skip("...") ? new Node.Spread(target()) : withDefault(target());
+                    params.add(param);
+                    if (!next().is(")")) expect(",");
+                }
+            }
+            for (Node param : params) declare(param, false);
+            if (isArrow) expect("=>");
+            if (isArrow && !next().is("{")) {
+                body.add(new Node.Return(small()));
+            } else {
+                expect("{");
+                while (!skip("}")) body.add(statement());
+            }
+            return new Node.Function(name, params, body, scope, isArrow);
+        });
+        loops = outerLoops;
+        switches = outerSwitches;
+        return made;
+    }
+
+    /// `const f = () => 1` gives the function the name `f`.
+    private Node named(Node value, Node target) {
+        if (value instanceof Node.Function f && f.name == null && target instanceof Node.Name n) return new Node.Function(n.name, f.params, f.body, f.scope, f.isArrow);
+        return value;
+    }
+
+    private Node.ClassOf classOf(int place) {
+        String name = next().kind == Kind.NAME ? name() : null;
+        Node parent = skip("extends") ? chain() : null;
+        return inside(new Scope(scope, false), () -> {
+            declare("super", true, place);
+            Node.Function start = null;
+            List<Node.Method> methods = [];
+            List<Node> fields = [];
+            var around = new Scope(scope, true);            // the values of the fields are set in a function
+            around.names["this"] = true;
+            expect("{");
+            while (!skip("}")) {
+                if (skip(";")) continue;
+                boolean isStatic = next().text == "static" && !tokens[at + 1].is("(");
+                if (isStatic) at++;
+                int from = next().at;
+                Node key = key();
+                if (next().is("(")) {
+                    String called = key instanceof Node.Literal(Object text) ? text.toString() : "";
+                    var code = function(called, isArrow = false);
+                    if (called == "constructor" && !isStatic) start = code;
+                    else methods.add([key, code, isStatic]);
+                    continue;
+                }
+                if (isStatic) throw new SyntaxException("Only methods can be static", from);
+                Node value = new Node.Literal(Script.UNDEFINED);
+                if (skip("=")) {
+                    scope = around;
+                    value = small();
+                    scope = around.outer;
+                }
+                end();
+                fields.add(new Node.Do(new Node.Assign("=", new Node.Member(new Node.Name("this", from), key, false, from), value, from)));
+            }
+            around.close();
+            if (!fields.isEmpty()) methods.add([null, new Node.Function("", [], fields, around, false), false]);
+            return new Node.ClassOf(name, parent, start, methods, scope, place);
+        });
+    }
+
+    /// The name of a part of an object or a class.
+    private Node key() {
+        Token t = next();
+        at++;
+        if (t.is("[")) {
+            Node key = small();
+            expect("]");
+            return key;
+        }
+        if (t.kind == Kind.NUMBER) return new Node.Literal(Script.text(t.text.toDouble()));
+        if (t.kind == Kind.NAME || t.kind == Kind.WORD || t.kind == Kind.TEXT) return new Node.Literal(t.text);
+        at--;
+        throw wrong("A name is missing");
+    }
+
+    // ----- patterns -----
+
+    /// What can be declared: a name, `[a, b]` or `{a, b: c}`.
+    private Node target() {
+        int place = next().at;
+        if (next().is("[") || next().is("{")) return pattern(primary());
+        return new Node.Name(name(), place);
+    }
+    private Node withDefault(Node target) {
+        int place = next().at;
+        return skip("=") ? new Node.Assign("=", target, named(small(), target), place) : target;
+    }
+    /// Makes sure that values can be stored in it.
+    private Node pattern(Node n) {
+        switch (n) {
+            case Node.Name name when name.name != "this" -> { }
+            case Node.Member m when !m.isOptional -> { }
+            case Node.SuperMember m -> { }
+            case Node.ListOf l -> { for (Node item : l.items) if (item != null) pattern(item); }
+            case Node.ObjectOf o -> { for (var part : o.parts) pattern(part.value); }
+            case Node.Spread s -> pattern(s.of);
+            case Node.Assign a when a.sign == "=" -> pattern(a.target);
+            default -> throw wrong("No value can be stored in what stands");
+        }
+        return n;
+    }
+
+    // ----- values -----
+
+    private Node expr() {
+        Node value = small();
+        // `a, b` is rare, and only useful in a `for`.
+        while (skip(",")) value = new Node.Binary(",", value, small(), next().at);
+        return value;
+    }
+
+    private static final Set<String> ASSIGNS = ["=", "+=", "-=", "*=", "/=", "%=", "**=", "&=", "|=", "^=", "<<=", ">>=", ">>>=", "&&=", "||=", "??="];
+
+    private boolean atArrow() {
+        if (next().kind == Kind.NAME) return tokens[at + 1].is("=>");
+        if (!next().is("(")) return false;
+        int depth = 0;
+        for (int i = at; i < tokens.size(); i++) {
+            Token t = tokens[i];
+            if (t.is("(") || t.is("[") || t.is("{")) depth++;
+            if ((t.is(")") || t.is("]") || t.is("}")) && --depth == 0) return tokens[i + 1].is("=>");
+        }
+        return false;
+    }
+
+    private Node small() {
+        if (atArrow()) return function(null, isArrow = true);
+        Node left = binary(0);
+        Token t = next();
+        if (skip("?")) {
+            boolean before = hasIn;
+            hasIn = true;
+            Node yes = small();
+            hasIn = before;
+            expect(":");
+            return new Node.Choose(left, yes, small());
+        }
+        if (t.kind == Kind.SIGN && ASSIGNS.contains(t.text)) {
+            if (t.text != "=" && (left instanceof Node.ListOf || left instanceof Node.ObjectOf)) throw wrong("No value can be stored in what stands");
+            pattern(left);
+            at++;
+            return new Node.Assign(t.text, left, named(small(), left), t.at);
+        }
+        return left;
+    }
+
+    /// Between `for (` and `of` or `in`, an `in` does not belong to the value.
+    private boolean hasIn = true;
+    private Node binaryOff(() -> Node read) {
+        hasIn = false;
+        Node value = read();
+        hasIn = true;
+        return value;
+    }
+    private int level(Token t) {
+        if (t.kind != Kind.SIGN && t.kind != Kind.WORD) return -1;
+        return switch (t.text) {
+            case "??" -> 1;
+            case "||" -> 2;
+            case "&&" -> 3;
+            case "|" -> 4;
+            case "^" -> 5;
+            case "&" -> 6;
+            case "==", "!=", "===", "!==" -> 7;
+            case "<", ">", "<=", ">=", "instanceof" -> 8;
+            case "in" -> hasIn ? 8 : -1;
+            case "<<", ">>", ">>>" -> 9;
+            case "+", "-" -> 10;
+            case "*", "/", "%" -> 11;
+            case "**" -> 12;
+            default -> -1;
+        };
+    }
+    private Node binary(int least) {
+        Node left = unary();
+        while (true) {
+            Token t = next();
+            int level = level(t);
+            if (level < 0 || level < least) return left;
+            at++;
+            if (level == 12 && left instanceof Node.Unary) throw new SyntaxException("Put parentheses around the left side of `**`", t.at);
+            // `2 ** 3 ** 2` starts from the right.
+            Node right = binary(level == 12 ? 12 : level + 1);
+            left = level <= 3 ? new Node.Logic(t.text, left, right) : new Node.Binary(t.text, left, right, t.at);
+        }
+    }
+
+    private Node unary() {
+        Token t = next();
+        if (t.is("-") || t.is("+") || t.is("!") || t.is("~") || t.is("typeof") || t.is("delete")) {
+            at++;
+            Node of = unary();
+            if (t.text == "delete" && !(of instanceof Node.Member)) throw new SyntaxException("Only parts of an object can be deleted", t.at);
+            return new Node.Unary(t.text, of, t.at);
+        }
+        if (t.is("++") || t.is("--")) {
+            at++;
+            return new Node.Step(pattern(unary()), t.text == "++" ? 1 : -1, true, t.at);
+        }
+        Node value = chain();
+        t = next();
+        if ((t.is("++") || t.is("--")) && !t.isNewLine) {
+            pattern(value);
+            at++;
+            return new Node.Step(value, t.text == "++" ? 1 : -1, false, t.at);
+        }
+        return value;
+    }
+
+    private List<Node> args() {
+        List<Node> args = [];
+        expect("(");
+        while (!skip(")")) {
+            args.add(skip("...") ? new Node.Spread(small()) : small());
+            if (!next().is(")")) expect(",");
+        }
+        return args;
+    }
+
+    /// A value with everything that follows: `.name`, `[key]`, `(args)`.
+    private Node chain() {
+        if (next().is("new")) return follow(created());
+        return follow(primary());
+    }
+    private Node created() {
+        int place = next().at;
+        at++;
+        Node what = next().is("new") ? created() : primary();
+        while (next().is(".") || next().is("[")) what = member(what, false);
+        return new Node.New(what, next().is("(") ? args() : [], place);
+    }
+    private Node member(Node of, boolean isOptional) {
+        int place = next().at;
+        if (skip("[")) {
+            Node key = expr();
+            expect("]");
+            return new Node.Member(of, key, isOptional, place);
+        }
+        if (!isOptional) expect(".");
+        Token t = next();
+        if (t.kind != Kind.NAME && t.kind != Kind.WORD) throw wrong("A name is missing");
+        at++;
+        return new Node.Member(of, new Node.Literal(t.text), isOptional, t.at);
+    }
+    private Node follow(Node value) {
+        boolean isChain = false;
+        while (true) {
+            int place = next().at;
+            if (next().is(".") || next().is("[")) {
+                value = member(value, false);
+            } else if (next().is("(")) {
+                value = new Node.Call(value, args(), false, place);
+            } else if (skip("?.")) {
+                isChain = true;
+                value = next().is("(") ? new Node.Call(value, args(), true, place) : member(value, true);
+            } else {
+                return isChain ? new Node.Chain(value) : value;
+            }
+        }
+    }
+
+    private Node primary() {
+        boolean before = hasIn;
+        hasIn = true;
+        Node value = simple();
+        hasIn = before;
+        return value;
+    }
+    private Node simple() {
+        Token t = next();
+        at++;
+        switch (t.kind) {
+            case NUMBER -> { return new Node.Literal(t.text.toDouble()); }
+            case TEXT -> { return new Node.Literal(t.text); }
+            case TEMPLATE -> { return new Node.Template(t.texts, t.values.map(v -> value(v)).toList()); }
+            case NAME -> {
+                scope.use(t.text);
+                return new Node.Name(t.text, t.at);
+            }
+            case WORD -> {
+                switch (t.text) {
+                    case "true" -> { return new Node.Literal(true); }
+                    case "false" -> { return new Node.Literal(false); }
+                    case "null" -> { return new Node.Literal(null); }
+                    case "undefined" -> { return new Node.Literal(Script.UNDEFINED); }
+                    case "this" -> {
+                        scope.use("this");
+                        return new Node.Name("this", t.at);
+                    }
+                    case "function" -> { return function(next().kind == Kind.NAME ? name() : null, isArrow = false); }
+                    case "class" -> { return classOf(t.at); }
+                    case "super" -> {
+                        scope.use("super");
+                        scope.use("this");
+                        if (next().is("(")) return new Node.SuperCall(args(), t.at);
+                        if (member(null, false) instanceof Node.Member m) return new Node.SuperMember(m.key, t.at);
+                    }
+                    default -> { }
+                }
+            }
+            case SIGN -> {
+                if (t.text == "(") {
+                    Node value = expr();
+                    expect(")");
+                    return value;
+                }
+                if (t.text == "[") {
+                    List<Node> items = [];
+                    while (!skip("]")) {
+                        items.add(next().is(",") ? null : skip("...") ? new Node.Spread(small()) : small());
+                        if (!next().is("]")) expect(",");
+                    }
+                    return new Node.ListOf(items);
+                }
+                if (t.text == "{") return object();
+            }
+            default -> { }
+        }
+        at--;
+        throw wrong("A value is missing");
+    }
+    private Node value(List<Token> inner) {
+        var parser = new Parser(inner, scope);
+        Node value = parser.expr();
+        if (parser.next().kind != Kind.END) throw parser.wrong("`}` is missing");
+        return value;
+    }
+
+    private Node object() {
+        List<Node.Part> parts = [];
+        while (!skip("}")) {
+            Token t = next();
+            if (skip("...")) {
+                parts.add([null, small()]);
+            } else {
+                Node key = key();
+                if (skip(":")) {
+                    Node value = small();
+                    parts.add([key, key instanceof Node.Literal(String name) ? named(value, new Node.Name(name, t.at)) : value]);
+                } else if (next().is("(")) {
+                    parts.add([key, function(key instanceof Node.Literal(Object name) ? name.toString() : "", isArrow = false)]);
+                } else {
+                    // `{a}`, and in a pattern `{a = 1}`.
+                    if (t.kind != Kind.NAME) throw wrong("`:` is missing");
+                    scope.use(t.text);
+                    parts.add([key, withDefault(new Node.Name(t.text, t.at))]);
+                }
+            }
+            if (!next().is("}")) expect(",");
+        }
+        return new Node.ObjectOf(parts);
+    }
+}

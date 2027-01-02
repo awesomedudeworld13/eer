@@ -1,0 +1,902 @@
+import Node;
+import Thing;
+
+/// What a part of a script does, as a lambda: with a value, or only with an effect.
+/// An effect ends with `GO`, or with what it leaves.
+class Compiler {
+    static final int GO = 0, BREAK = 1, CONTINUE = 2, RETURN = 3;
+    static final Object UNDEFINED = Script.UNDEFINED, UNSET = Script.UNSET;
+
+    // ----- variables -----
+
+    private static class Variable {
+        int place;
+        boolean isCaptured, isConstant;
+        /// Whether the code that is compiled now comes after its declaration.
+        boolean isReady = false;
+    }
+    /// A variable as a function sees it: in its own frame, or from around.
+    private record Found(Variable v, int place, boolean isOuter) {}
+
+    private final Compiler outer;
+    private List<Map<String, Variable>> open = [];
+    /// Names from around, and where each comes from.
+    private List<String> outerNames = [];
+    private List<Found> outerPlaces = [];
+    private int used = 0, size = 0;
+
+    private Compiler(Compiler outer) { this.outer = outer; }
+
+    static Closure script(String text) {
+        Plan plan = new Compiler(null).plan(Parser.script(text), false);
+        return new Closure(plan, []);
+    }
+
+    private Found find(String name) {
+        for (open.size() > int i >= 0) if (Variable v = open[i][name]) return [v, v.place, false];
+        int known = outerNames.indexOf(name);
+        if (known >= 0) return [outerPlaces[known].v, known, true];
+        if (outer == null) return null;
+        Found around = outer.find(name);
+        if (around == null) return null;
+        outerNames.add(name);
+        outerPlaces.add(around);
+        return [around.v, outerNames.size() - 1, true];
+    }
+
+    /// Declares everything in a scope, and gives the code for its start, or `null` if there is nothing to do.
+    private (Frame) -> void enter(Scope scope) {
+        Map<String, Variable> here = [];
+        for (String name, boolean isConstant : scope.names) {
+            var v = new Variable();
+            v.place = used++;
+            v.isConstant = isConstant;
+            v.isCaptured = scope.captured.contains(name);
+            here[name] = v;
+        }
+        size = max(size, used);
+        open.add(here);
+        int[] captured = here.values().filter(v -> v.isCaptured).map(v -> v.place).toArray();
+        for (var f : scope.functions) here[f.name].isReady = true;
+        var stores = scope.functions.map(f -> store(new Node.Name(f.name, 0), true)).toList();
+        var functions = scope.functions.map(f -> value(f)).toList();
+        if (captured.length == 0 && stores.isEmpty()) return null;
+        return f -> {
+            for (int place : captured) f.slots[place] = new Ref();
+            for (int i < stores.size()) stores[i](f, functions[i](f));
+        };
+    }
+    private void leave() { used -= open.removeLast().size(); }
+
+    private (Frame) -> Object read(Node.Name n) {
+        Found found = find(n.name);
+        if (found == null) {
+            if (Library.GLOBALS.containsKey(n.name)) {
+                Object value = Library.GLOBALS[n.name];
+                return f -> value;
+            }
+            if (n.name == "this") return f -> UNDEFINED;
+            return f -> { throw Script.error("ReferenceError", n.name + " is not defined"); };
+        }
+        int place = found.place;
+        if (!found.isOuter && !found.v.isCaptured) {
+            if (!found.v.isReady) return f -> { throw early(n.name); };
+            return f -> f.slots[place];
+        }
+        if (found.isOuter) {
+            return f -> {
+                Object value = f.refs[place].value;
+                if (value == UNSET) throw early(n.name);
+                return value;
+            };
+        }
+        return f -> {
+            Object value = ((Ref) f.slots[place]).value;
+            if (value == UNSET) throw early(n.name);
+            return value;
+        };
+    }
+    private static Failure early(String name) -> Script.error("ReferenceError", "Cannot access '" + name + "' before initialization");
+
+    /// The code that puts a value into a variable, a part of an object, or all that a pattern names.
+    private (Frame, Object) -> void store(Node target, boolean isNew) {
+        switch (target) {
+            case Node.Name n -> {
+                Found found = find(n.name);
+                if (found == null) return (f, x) -> { throw Script.error("ReferenceError", n.name + " is not defined"); };
+                int place = found.place;
+                if (isNew) {
+                    found.v.isReady = true;
+                    if (found.v.isCaptured) return (f, x) -> { ((Ref) f.slots[place]).value = x; };
+                    return (f, x) -> { f.slots[place] = x; };
+                }
+                if (found.v.isConstant) return (f, x) -> { throw Script.error("TypeError", "Assignment to constant variable."); };
+                if (!found.isOuter && !found.v.isCaptured) {
+                    if (!found.v.isReady) return (f, x) -> { throw early(n.name); };
+                    return (f, x) -> { f.slots[place] = x; };
+                }
+                boolean isOuter = found.isOuter;
+                return (f, x) -> {
+                    Ref ref = isOuter ? f.refs[place] : (Ref) f.slots[place];
+                    if (ref.value == UNSET) throw early(n.name);
+                    ref.value = x;
+                };
+            }
+            case Node.Member m -> {
+                var of = value(m.of), key = value(m.key);
+                return (f, x) -> Script.set(of(f), key(f), x);
+            }
+            case Node.SuperMember m -> {
+                var self = value(new Node.Name("this", m.at)), key = value(m.key);
+                return (f, x) -> Script.set(self(f), key(f), x);
+            }
+            case Node.Assign a -> {
+                // The default is only calculated if it is needed.
+                var otherwise = value(a.value);
+                var inner = store(a.target, isNew);
+                return (f, x) -> inner(f, x == UNDEFINED ? otherwise(f) : x);
+            }
+            case Node.ListOf l -> {
+                var parts = l.items.map(p -> p == null ? null : store(p instanceof Node.Spread s ? s.of : p, isNew)).toList();
+                boolean hasRest = !l.items.isEmpty() && l.items.getLast() instanceof Node.Spread;
+                int count = parts.size();
+                return (f, x) -> {
+                    var items = Script.items(x);
+                    for (int i < count) {
+                        var part = parts[i];
+                        if (part == null) continue;
+                        if (hasRest && i == count - 1) part(f, new Items(items.skip(i).toList()));
+                        else part(f, i < items.size() ? items[i] : UNDEFINED);
+                    }
+                };
+            }
+            case Node.ObjectOf o -> {
+                var keys = o.parts.map(p -> p.key == null ? null : value(p.key)).toList();
+                var parts = o.parts.map(p -> store(p.value, isNew)).toList();
+                return (f, x) -> {
+                    if (Script.isNothing(x)) throw Script.error("TypeError", "Cannot destructure '" + Script.text(x) + "' as it is " + Script.text(x) + ".");
+                    Set<String> taken = [];
+                    for (int i < parts.size()) {
+                        if (var key = keys[i]) {
+                            Object name = key(f);
+                            taken.add(Script.text(name));
+                            parts[i](f, Script.get(x, name));
+                        } else {
+                            var rest = new Thing(Library.OBJECT);
+                            for (String name : Script.keys(x)) if (!taken.contains(name)) rest.set(name, Script.get(x, name));
+                            parts[i](f, rest);
+                        }
+                    }
+                };
+            }
+            default -> throw "no pattern: " + target;
+        }
+    }
+
+    // ----- functions -----
+
+    private Plan plan(Node.Function code, boolean isMethod) {
+        var made = new Plan();
+        made.name = code.name;
+        made.isArrow = code.isArrow;
+        made.isMethod = isMethod;
+        made.params = code.params.takeWhile(p -> !(p instanceof Node.Assign || p instanceof Node.Spread)).size();
+        // The functions inside can use the parameters, so they come last.
+        var functions = code.scope.functions;
+        code.scope.functions = [];
+        var start = enter(code.scope);
+        var self = code.scope.names.containsKey("this") ? store(new Node.Name("this", 0), true) : null;
+        boolean isPlain = code.params.all(p -> p instanceof Node.Name);
+        boolean hasRest = !code.params.isEmpty() && code.params.getLast() instanceof Node.Spread;
+        var params = code.params.map(p -> store(p instanceof Node.Spread s ? s.of : p, true)).toList();
+        int count = params.size();
+        for (var f : functions) store(new Node.Name(f.name, 0), true);
+        var names = functions.map(f -> store(new Node.Name(f.name, 0), true)).toList();
+        var values = functions.map(f -> value(f)).toList();
+
+        made.enter = (f, me, args) -> {
+            if (start != null) start(f);
+            if (self != null) self(f, me);
+            for (int i < count) {
+                if (hasRest && i == count - 1) params[i](f, new Items(args.skip(i).toList()));
+                else params[i](f, i < args.length ? args[i] : UNDEFINED);
+            }
+            for (int i < names.size()) names[i](f, values[i](f));
+        };
+        if (code.body.size() == 1 && code.body[0] instanceof Node.Return(Node only) && only != null) made.value = value(only);
+        else made.body = all(code.body);
+        made.size = size;
+        return made;
+    }
+
+    private (Frame) -> Closure function(Node.Function code, boolean isMethod = false) {
+        var inner = new Compiler(this);
+        Plan plan = inner.plan(code, isMethod);
+        int count = inner.outerNames.size();
+        int[] places = inner.outerPlaces.map(p -> p.place).toArray();
+        boolean[] isOuter = inner.outerPlaces.map(p -> p.isOuter).toArray();
+        return f -> {
+            var refs = new Ref[count];
+            for (int i < count) refs[i] = isOuter[i] ? f.refs[places[i]] : (Ref) f.slots[places[i]];
+            return new Closure(plan, refs);
+        };
+    }
+
+    private (Frame) -> Object classOf(Node.ClassOf c) {
+        var parent = c.parent == null ? null : value(c.parent);
+        var start = enter(c.scope);
+        var me = store(new Node.Name("super", c.at), true);
+        var code = c.start == null ? null : function(c.start, true);
+        var methods = c.methods.map(m -> function(m.code, true)).toList();
+        var keys = c.methods.map(m -> m.key == null ? null : value(m.key)).toList();
+        leave();
+        return f -> {
+            Object above = parent == null ? null : parent(f);
+            if (parent != null && !(above instanceof Func)) throw Script.error("TypeError", "Class extends value " + Script.text(above) + " is not a constructor or null");
+            if (start != null) start(f);
+            Closure made = code == null ? new Closure(null, null) : code(f);
+            made.isClass = true;
+            made.name = c.name ?? "";
+            var prototype = new Thing(Library.OBJECT);
+            if (above instanceof Func p) {
+                made.parent = p;
+                made.proto = p;
+                prototype.proto = (Thing) p.get("prototype");
+            }
+            made.set("prototype", prototype);
+            made.hidden().add("prototype");
+            prototype.set("constructor", made);
+            prototype.hidden().add("constructor");
+            me(f, made);
+            for (int i < methods.size()) {
+                var method = methods[i](f);
+                if (keys[i] == null) {
+                    made.fieldCode = method;
+                    continue;
+                }
+                String name = Script.text(keys[i](f));
+                method.name = name;
+                Thing owner = c.methods[i].isStatic ? made : prototype;
+                owner.set(name, method);
+                owner.hidden().add(name);
+            }
+            return made;
+        };
+    }
+
+    // ----- statements -----
+
+    private (Frame) -> int all(List<Node> body) {
+        var parts = body.filter(n -> !isEmpty(n)).map(n -> code(n)).toArray();
+        if (parts.length == 0) return f -> GO;
+        if (parts.length == 1) return parts[0];
+        if (parts.length == 2) {
+            var a = parts[0], b = parts[1];
+            return f -> {
+                int way = a(f);
+                return way == GO ? b(f) : way;
+            };
+        }
+        return f -> {
+            for (var part : parts) {
+                int way = part(f);
+                if (way != GO) return way;
+            }
+            return GO;
+        };
+    }
+    private static boolean isEmpty(Node n) -> n instanceof Node.Block b && b.body.isEmpty() && b.scope != null && b.scope.functions.isEmpty();
+
+    private (Frame) -> int code(Node n) {
+        switch (n) {
+            case Node.Do(Node what) -> {
+                var run = value(what);
+                return f -> {
+                    run(f);
+                    return GO;
+                };
+            }
+            case Node.Let l -> {
+                var from = l.value == null ? f -> UNDEFINED : value(l.value);
+                var store = store(l.target, true);
+                return f -> {
+                    store(f, from(f));
+                    return GO;
+                };
+            }
+            case Node.Block b -> {
+                if (b.scope == null) return all(b.body);
+                var start = enter(b.scope);
+                var body = all(b.body);
+                leave();
+                if (start == null) return body;
+                return f -> {
+                    start(f);
+                    return body(f);
+                };
+            }
+            case Node.If i -> {
+                var test = test(i.test);
+                var yes = code(i.yes), no = i.no == null ? f -> GO : code(i.no);
+                return f -> test(f) ? yes(f) : no(f);
+            }
+            case Node.While w -> {
+                var test = test(w.test);
+                var body = code(w.body);
+                boolean isTestLast = w.isTestLast;
+                return f -> {
+                    if (!isTestLast && !test(f)) return GO;
+                    do {
+                        int way = body(f);
+                        if (way == BREAK) break;
+                        if (way == RETURN) return way;
+                    } while (test(f));
+                    return GO;
+                };
+            }
+            case Node.For l -> { return loop(l); }
+            case Node.ForEach l -> { return loop(l); }
+            case Node.Jump j -> {
+                int way = j.isBreak ? BREAK : CONTINUE;
+                return f -> way;
+            }
+            case Node.Return r -> {
+                if (r.value == null) return f -> RETURN;
+                var value = value(r.value);
+                return f -> {
+                    f.result = value(f);
+                    return RETURN;
+                };
+            }
+            case Node.Throw t -> {
+                var value = value(t.value);
+                return f -> { throw new Failure(value(f)); };
+            }
+            case Node.Try t -> { return tryCode(t); }
+            case Node.Switch s -> { return switchCode(s); }
+            default -> throw "no statement: " + n;
+        }
+    }
+
+    private (Frame) -> int loop(Node.For l) {
+        var enter = enter(l.scope);
+        var start = l.start == null ? f -> GO : code(l.start);
+        var test = l.test == null ? f -> true : test(l.test);
+        var step = l.step == null ? null : value(l.step);
+        var body = code(l.body);
+        // Each round has variables of its own, which begin with the values of the round before.
+        int[] captured = open.getLast().values().filter(v -> v.isCaptured).map(v -> v.place).toArray();
+        leave();
+        return f -> {
+            if (enter != null) enter(f);
+            start(f);
+            while (test(f)) {
+                int way = body(f);
+                if (way == BREAK) break;
+                if (way == RETURN) return way;
+                for (int place : captured) {
+                    var next = new Ref();
+                    next.value = ((Ref) f.slots[place]).value;
+                    f.slots[place] = next;
+                }
+                if (step != null) step(f);
+            }
+            return GO;
+        };
+    }
+
+    private (Frame) -> int loop(Node.ForEach l) {
+        var of = value(l.of);
+        var enter = enter(l.scope);
+        var store = store(l.target, l.isDeclared);
+        var body = code(l.body);
+        leave();
+        boolean isKeys = l.isKeys;
+        String name = shown(l.of);
+        return f -> {
+            Object from = of(f);
+            List<Object> items = isKeys ? Script.keys(from).map(k -> (Object) k).toList() : Script.items(from, name);
+            // The list can grow while the loop runs.
+            for (int i = 0; i < items.size(); i++) {
+                if (enter != null) enter(f);
+                store(f, items[i]);
+                int way = body(f);
+                if (way == BREAK) break;
+                if (way == RETURN) return way;
+            }
+            return GO;
+        };
+    }
+
+    private (Frame) -> int tryCode(Node.Try t) {
+        var body = code(t.body);
+        var enter = enter(t.scope);
+        var store = t.caught == null ? (f, x) -> { } : store(t.caught, true);
+        var handler = t.handler == null ? null : code(t.handler);
+        leave();
+        var last = t.last == null ? null : code(t.last);
+        (Frame) -> int caught = handler == null ? body : f -> {
+            try {
+                return body(f);
+            } catch (Failure e) {
+                if (enter != null) enter(f);
+                store(f, e.value);
+                return handler(f);
+            }
+        };
+        if (last == null) return caught;
+        return f -> {
+            int way = GO;
+            Failure thrown = null;
+            try { way = caught(f); }
+            catch (Failure e) { thrown = e; }
+            Object result = f.result;
+            int other = last(f);
+            if (other != GO) return other;              // it wins over everything before
+            f.result = result;
+            if (thrown != null) throw thrown;
+            return way;
+        };
+    }
+
+    private (Frame) -> int switchCode(Node.Switch s) {
+        var what = value(s.value);
+        var enter = enter(s.scope);
+        var tests = s.tests.map(t -> t == null ? null : value(t)).toList();
+        var body = s.body.map(n -> code(n)).toList();
+        leave();
+        int[] starts = s.starts.toArray();
+        int otherwise = s.tests.indexOf(null);
+        return f -> {
+            Object x = what(f);
+            if (enter != null) enter(f);
+            int found = -1;
+            for (int i < tests.size()) {
+                if (var wanted = tests[i] && Script.same(x, wanted(f))) {
+                    found = i;
+                    break;
+                }
+            }
+            if (found < 0) found = otherwise;
+            if (found < 0) return GO;
+            for (starts[found] <= int i < body.size()) {
+                int way = body[i](f);
+                if (way == BREAK) return GO;
+                if (way != GO) return way;
+            }
+            return GO;
+        };
+    }
+
+    // ----- values -----
+
+    /// A condition, without an object for the answer.
+    private (Frame) -> boolean test(Node n) {
+        if (n instanceof Node.Binary b && b.sign == any("<", ">", "<=", ">=", "===", "!==", "==", "!=", "instanceof", "in")) {
+            var left = value(b.left), right = value(b.right);
+            // Most of the time, two numbers are compared.
+            return switch (b.sign) {
+                case "<" -> f -> {
+                    Object x = left(f), y = right(f);
+                    return x instanceof Double a && y instanceof Double c ? a < c : Script.compare(x, y, "<");
+                };
+                case ">" -> f -> {
+                    Object x = left(f), y = right(f);
+                    return x instanceof Double a && y instanceof Double c ? a > c : Script.compare(x, y, ">");
+                };
+                case "<=" -> f -> {
+                    Object x = left(f), y = right(f);
+                    return x instanceof Double a && y instanceof Double c ? a <= c : Script.compare(x, y, "<=");
+                };
+                case ">=" -> f -> {
+                    Object x = left(f), y = right(f);
+                    return x instanceof Double a && y instanceof Double c ? a >= c : Script.compare(x, y, ">=");
+                };
+                case "===" -> f -> Script.same(left(f), right(f));
+                case "!==" -> f -> !Script.same(left(f), right(f));
+                case "==" -> f -> Script.like(left(f), right(f));
+                case "!=" -> f -> !Script.like(left(f), right(f));
+                case "in" -> f -> {
+                    Object key = left(f);
+                    return Script.has(right(f), key);
+                };
+                default -> f -> {
+                    Object x = left(f), y = right(f);
+                    if (!(y instanceof Func made)) throw Script.error("TypeError", "Right-hand side of 'instanceof' is not callable");
+                    return x instanceof Thing t && t.isMadeBy(made.get("prototype"));
+                };
+            };
+        }
+        if (n instanceof Node.Unary u && u.sign == "!") {
+            var of = test(u.of);
+            return f -> !of(f);
+        }
+        if (n instanceof Node.Logic l && l.sign != "??") {
+            var left = test(l.left), right = test(l.right);
+            return l.sign == "&&" ? f -> left(f) && right(f) : f -> left(f) || right(f);
+        }
+        var value = value(n);
+        return f -> {
+            Object x = value(f);
+            return x instanceof Boolean b ? b : Script.isTrue(x);
+        };
+    }
+
+    private (Frame) -> Object value(Node n) {
+        switch (n) {
+            case Node.Literal(Object value) -> { return f -> value; }
+            case Node.Name name -> { return read(name); }
+            case Node.Template t -> {
+                var values = t.values.map(v -> value(v)).toList();
+                List<String> texts = t.texts;
+                return f -> {
+                    string out = texts[0];
+                    for (int i < values.size()) {
+                        out += Script.text(values[i](f));
+                        out += texts[i + 1];
+                    }
+                    return out.toString();
+                };
+            }
+            case Node.ListOf l -> {
+                var items = list(l.items);
+                return f -> new Items(items(f).toList());
+            }
+            case Node.ObjectOf o -> { return object(o); }
+            case Node.Function c -> {
+                var made = function(c);
+                return f -> made(f);
+            }
+            case Node.ClassOf c -> { return classOf(c); }
+            case Node.Unary u -> { return unary(u); }
+            case Node.Binary b -> {
+                if (b.sign == ",") {
+                    var left = value(b.left), right = value(b.right);
+                    return f -> {
+                        left(f);
+                        return right(f);
+                    };
+                }
+                if (b.sign == any("<", ">", "<=", ">=", "===", "!==", "==", "!=", "instanceof", "in")) {
+                    var test = test(b);
+                    return f -> test(f);
+                }
+                return binary(b.sign, value(b.left), value(b.right));
+            }
+            case Node.Logic l -> { return logic(l.sign, value(l.left), value(l.right)); }
+            case Node.Choose c -> {
+                var test = test(c.test);
+                var yes = value(c.yes), no = value(c.no);
+                return f -> test(f) ? yes(f) : no(f);
+            }
+            case Node.Assign a -> { return assign(a); }
+            case Node.Step s -> {
+                int by = s.by;
+                boolean isBefore = s.isBefore;
+                return change(s.target, (f, old) -> {
+                    double x = old instanceof Double d ? d : Script.number(old);
+                    return x + by;
+                }, isBefore);
+            }
+            case Node.Member m -> { return member(m); }
+            case Node.Call c -> { return call(c); }
+            case Node.Chain(Node of) -> {
+                var inner = value(of);
+                return f -> {
+                    Object found = inner(f);
+                    return found == UNSET ? UNDEFINED : found;
+                };
+            }
+            case Node.New c -> {
+                var what = value(c.what);
+                var args = list(c.args);
+                String name = shown(c.what);
+                return f -> {
+                    if (what(f) instanceof Func made) return made.make(args(f));
+                    throw Script.error("TypeError", name + " is not a constructor");
+                };
+            }
+            case Node.SuperCall c -> {
+                var me = value(new Node.Name("super", c.at)), self = value(new Node.Name("this", c.at));
+                var args = list(c.args);
+                return f -> {
+                    ((Closure) me(f)).beginParent((Thing) self(f), args(f));
+                    return UNDEFINED;
+                };
+            }
+            case Node.SuperMember m -> {
+                var me = value(new Node.Name("super", m.at)), self = value(new Node.Name("this", m.at)), key = value(m.key);
+                return f -> above(me(f), self(f)).get(Script.text(key(f)));
+            }
+            default -> throw "no value: " + n;
+        }
+    }
+
+    /// Where `super.name` is looked up. In a static method, `this` is the class.
+    private static Thing above(Object me, Object self) {
+        Thing from = self instanceof Func ? (Thing) me : (Thing) ((Thing) me).get("prototype");
+        return from.proto;
+    }
+
+    /// Several values, of which some can be `...list`.
+    private (Frame) -> Object[] list(List<Node> nodes) {
+        boolean isPlain = !nodes.any(n -> n instanceof Node.Spread);
+        var parts = nodes.map(n -> n == null ? f -> UNDEFINED : value(n instanceof Node.Spread s ? s.of : n)).toArray();
+        if (isPlain) {
+            int count = parts.length;
+            if (count == 0) return f -> new Object[0];
+            if (count == 1) {
+                var only = parts[0];
+                return f -> [only(f)];
+            }
+            return f -> {
+                var all = new Object[count];
+                for (int i < count) all[i] = parts[i](f);
+                return all;
+            };
+        }
+        boolean[] isSpread = nodes.map(n -> n instanceof Node.Spread).toArray();
+        return f -> {
+            List<Object> all = [];
+            for (int i < parts.length) {
+                if (isSpread[i]) all.addAll(Script.items(parts[i](f)));
+                else all.add(parts[i](f));
+            }
+            return all.toArray();
+        };
+    }
+
+    private (Frame) -> Object object(Node.ObjectOf o) {
+        var keys = o.parts.map(p -> p.key == null ? null : value(p.key)).toList();
+        var values = o.parts.map(p -> value(p.value)).toList();
+        return f -> {
+            var made = new Thing(Library.OBJECT);
+            for (int i < values.size()) {
+                if (var key = keys[i]) {
+                    String name = Script.text(key(f));
+                    made.set(name, values[i](f));
+                } else {
+                    Object from = values[i](f);
+                    for (String name : Script.keys(from)) made.set(name, Script.get(from, name));
+                }
+            }
+            return made;
+        };
+    }
+
+    private (Frame) -> Object unary(Node.Unary u) {
+        if (u.sign == "!") {
+            var test = test(u);
+            return f -> test(f);
+        }
+        if (u.sign == "delete" && u.of instanceof Node.Member m) {
+            var of = value(m.of), key = value(m.key);
+            return f -> {
+                if (of(f) instanceof Thing t) t.fields.remove(Script.text(key(f)));
+                return true;
+            };
+        }
+        if (u.sign == "typeof" && u.of instanceof Node.Name n && find(n.name) == null && !Library.GLOBALS.containsKey(n.name)) return f -> "undefined";
+        if (u.sign == "-" && u.of instanceof Node.Literal(Double d)) {
+            Object value = -d;
+            return f -> value;
+        }
+        var of = value(u.of);
+        return switch (u.sign) {
+            case "-" -> f -> -Script.number(of(f));
+            case "+" -> f -> Script.number(of(f));
+            case "~" -> f -> (double) ~Script.bits(of(f));
+            default -> f -> Script.typeOf(of(f));
+        };
+    }
+
+    private static (Frame) -> Object binary(String sign, (Frame) -> Object left, (Frame) -> Object right) {
+        return switch (sign) {
+            case "+" -> f -> Script.add(left(f), right(f));
+            case "-" -> f -> {
+                Object x = left(f), y = right(f);
+                return x instanceof Double a && y instanceof Double b ? a - b : Script.number(x) - Script.number(y);
+            };
+            case "*" -> f -> {
+                Object x = left(f), y = right(f);
+                return x instanceof Double a && y instanceof Double b ? a * b : Script.number(x) * Script.number(y);
+            };
+            case "/" -> f -> {
+                Object x = left(f), y = right(f);
+                return x instanceof Double a && y instanceof Double b ? a / b : Script.number(x) / Script.number(y);
+            };
+            case "%" -> f -> {
+                Object x = left(f), y = right(f);
+                return x instanceof Double a && y instanceof Double b ? a % b : Script.number(x) % Script.number(y);
+            };
+            case "**" -> f -> {
+                double x = Script.number(left(f));
+                return Script.power(x, Script.number(right(f)));
+            };
+            case "&" -> f -> {
+                int x = Script.bits(left(f));
+                return (double) (x & Script.bits(right(f)));
+            };
+            case "|" -> f -> {
+                int x = Script.bits(left(f));
+                return (double) (x | Script.bits(right(f)));
+            };
+            case "^" -> f -> {
+                int x = Script.bits(left(f));
+                return (double) (x ^ Script.bits(right(f)));
+            };
+            case "<<" -> f -> {
+                int x = Script.bits(left(f));
+                return (double) (x << Script.bits(right(f)));
+            };
+            case ">>" -> f -> {
+                int x = Script.bits(left(f));
+                return (double) (x >> Script.bits(right(f)));
+            };
+            case ">>>" -> f -> {
+                int x = Script.bits(left(f));
+                return (double) ((x & 0xffffffffL) >>> (Script.bits(right(f)) & 31));
+            };
+            default -> throw "no sign: " + sign;
+        };
+    }
+    private static (Frame) -> Object logic(String sign, (Frame) -> Object left, (Frame) -> Object right) {
+        return switch (sign) {
+            case "&&" -> f -> {
+                Object x = left(f);
+                return Script.isTrue(x) ? right(f) : x;
+            };
+            case "||" -> f -> {
+                Object x = left(f);
+                return Script.isTrue(x) ? x : right(f);
+            };
+            default -> f -> {
+                Object x = left(f);
+                return Script.isNothing(x) ? right(f) : x;
+            };
+        };
+    }
+
+    // ----- storing -----
+
+    private (Frame) -> Object assign(Node.Assign a) {
+        if (a.sign == "=") {
+            if (a.target instanceof Node.Member m) {
+                var of = value(m.of), key = value(m.key), value = value(a.value);
+                return f -> {
+                    Object to = of(f), name = key(f), x = value(f);
+                    Script.set(to, name, x);
+                    return x;
+                };
+            }
+            var value = value(a.value);
+            var store = store(a.target, false);
+            return f -> {
+                Object x = value(f);
+                store(f, x);
+                return x;
+            };
+        }
+        String sign = a.sign.substring(0, a.sign.length() - 1);
+        var value = value(a.value);
+        if (sign == any("&&", "||", "??")) {
+            // Nothing is stored if the old value is enough.
+            (Object) -> boolean isEnough = switch (sign) {
+                case "&&" -> x -> !Script.isTrue(x);
+                case "||" -> x -> Script.isTrue(x);
+                default -> x -> !Script.isNothing(x);
+            };
+            return change(a.target, (f, old) -> isEnough(old) ? UNSET : value(f), true);
+        }
+        return change(a.target, step(sign, value), true);
+    }
+
+    /// `x sign value`, for an `x` that is already known.
+    private static (Frame, Object) -> Object step(String sign, (Frame) -> Object value) {
+        if (sign == "+") return (f, old) -> Script.add(old, value(f));
+        if (sign == "-") return (f, old) -> {
+            Object by = value(f);
+            return old instanceof Double a && by instanceof Double b ? a - b : Script.number(old) - Script.number(by);
+        };
+        var hold = new Ref();
+        var whole = binary(sign, f -> hold.value, value);
+        return (f, old) -> {
+            hold.value = old;
+            return whole(f);
+        };
+    }
+
+    /// Replaces a value by another one that depends on it. `UNSET` leaves it as it is.
+    private (Frame) -> Object change(Node target, (Frame, Object) -> Object next, boolean givesNew) {
+        if (target instanceof Node.Member m) {
+            var of = value(m.of), key = value(m.key);
+            return f -> {
+                Object from = of(f), name = key(f), old = Script.get(from, name), x = next(f, old);
+                if (x == UNSET) return old;
+                Script.set(from, name, x);
+                return givesNew ? x : (Object) Script.number(old);
+            };
+        }
+        var read = value(target);
+        var store = store(target, false);
+        return f -> {
+            Object old = read(f), x = next(f, old);
+            if (x == UNSET) return old;
+            store(f, x);
+            return givesNew ? x : (Object) Script.number(old);
+        };
+    }
+
+    // ----- parts and calls -----
+
+    /// Inside of a chain with `?.`, `UNSET` stands for a value that is missing, and everything behind it is left out.
+    private (Frame) -> Object member(Node.Member m) {
+        var of = value(m.of);
+        boolean isOptional = m.isOptional;
+        if (m.key instanceof Node.Literal(String name) && name != "length") {
+            return f -> {
+                Object from = of(f);
+                if (from == UNSET || isOptional && Script.isNothing(from)) return UNSET;
+                return from instanceof Thing t && !(t instanceof Table) && !(t instanceof Func) ? t.get(name) : Script.get(from, name);
+            };
+        }
+        var key = value(m.key);
+        return f -> {
+            Object from = of(f);
+            if (from == UNSET || isOptional && Script.isNothing(from)) return UNSET;
+            Object name = key(f);
+            if (from instanceof Items a && name instanceof Double d) {
+                int i = (int) (double) d;
+                if (i == d && i >= 0 && i < a.list.size()) return a.list[i];
+            }
+            return Script.get(from, name);
+        };
+    }
+
+    private (Frame) -> Object call(Node.Call c) {
+        var args = list(c.args);
+        boolean isOptional = c.isOptional;
+        String name = shown(c.what);
+        (Frame) -> Object of = null, key = null, what = null;
+        boolean isOptionalPart = false, isSuper = false;
+        if (c.what instanceof Node.Member m) {
+            of = value(m.of);
+            key = value(m.key);
+            isOptionalPart = m.isOptional;
+        } else if (c.what instanceof Node.SuperMember m) {
+            of = value(new Node.Name("this", m.at));
+            what = value(m);
+            isSuper = true;
+        } else {
+            what = value(c.what);
+        }
+        if (key != null) {
+            return f -> {
+                Object self = of(f);
+                if (self == UNSET || isOptionalPart && Script.isNothing(self)) return UNSET;
+                Object code = Script.get(self, key(f));
+                if (isOptional && Script.isNothing(code)) return UNSET;
+                if (code instanceof Func to) return to.call(self, args(f));
+                throw Script.error("TypeError", name + " is not a function");
+            };
+        }
+        return f -> {
+            Object code = what(f);
+            if (code == UNSET || isOptional && Script.isNothing(code)) return UNSET;
+            if (code instanceof Func to) return to.call(isSuper ? of(f) : UNDEFINED, args(f));
+            throw Script.error("TypeError", name + " is not a function");
+        };
+    }
+
+    /// A value as a message names it.
+    private static String shown(Node n) -> switch (n) {
+        case Node.Name v -> v.name;
+        case Node.Literal(Object value) -> Script.text(value);
+        case Node.Member(Node of, Node.Literal(String key), boolean o, int at) -> shown(of) + "." + key;
+        case Node.Member m -> shown(m.of) + "[...]";
+        case Node.Call c -> shown(c.what) + "(...)";
+        case Node.Chain(Node of) -> shown(of);
+        case Node.SuperMember(Node.Literal(String key), int at) -> "(intermediate value)." + key;
+        default -> "(intermediate value)";
+    };
+}

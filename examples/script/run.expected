@@ -1,0 +1,99 @@
+> print(1 + 2 * 3, "1" + 2, [1, 2, 3].map(x => x * x), typeof null);
+7 12 1,4,9 object
+
+> examples/script/programs/queens.js
+1 queens: 1
+2 queens: 0
+3 queens: 0
+4 queens: 2
+5 queens: 10
+6 queens: 4
+7 queens: 40
+8 queens: 92
+
+> examples/script/programs/words.js
+the    ##### 5
+dog    ## 2
+fox    ## 2
+2 at
+3 and, cat, dog, fox, the
+4 lazy, over
+5 barks, brown, jumps, quick, while
+6 sleeps
+{
+  "count": {
+    "the": 5,
+    "quick": 1,
+    "brown": 1,
+    "fox": 2,
+    "jumps": 1,
+    "over": 1,
+    "lazy": 1,
+    "dog": 2,
+    "and": 1,
+    "barks": 1,
+    "at": 1,
+    "while": 1,
+    "cat": 1,
+    "sleeps": 1
+  },
+  "longest": "sleeps",
+  "none": null
+}
+
+> examples/script/programs/shapes.js
+circle with 0 sides and area 7.07
+rectangle with 4 sides and area 6.50
+a square with 4 sides and area 6.25
+largest: circle with 0 sides and area 7.07 true false
+true true NoArea: blob has no area 0
+done
+
+> examples/script/programs/calculator.js
+1 + 2 * 3 = 7
+(1 + 2) * 3 = 9
+2 ^ 3 ^ 2 = 512
+-x ^ 2 + y = 9.5
+10 / 4 % 2 = 0.5
+2 * (3 -> SyntaxError: `)` is missing
+2 * z -> ReferenceError: what is z?
+1 2 -> SyntaxError: nobody expects 2
+ -> SyntaxError: a value is missing
+
+> examples/script/programs/primes.js
+17984 primes up to 200000
+true 20736 2147470080
+from 26623 it takes 307 steps
+
+> let f = []; for (let i = 0; i < 3; i++) f.push(() => i * 10); print(f.map(g => g()));
+0,10,20
+
+> const { a, b: [c, ...d], e = a + c } = { a: 1, b: [2, 3, 4] }; print(a, c, d, e);
+1 2 3,4 3
+
+> try { null.name } catch (e) { print(e) } finally { print("always") }
+TypeError: Cannot read properties of null (reading 'name')
+always
+
+> let x = 5; x = 6 +; print(x);
+Line 1: A value is missing before `;`
+    let x = 5; x = 6 +; print(x);
+                      ^
+
+> const y = 1; y = 2;
+Uncaught TypeError: Assignment to constant variable.
+
+> print(missing);
+Uncaught ReferenceError: missing is not defined
+
+> throw { code: 7, toString() { return "my own " + this.code; } };
+Uncaught my own 7
+
+> (function down(n) { return n; })(3); function deep(n) { return deep(n + 1); } try { deep(0) } catch (e) { print(e) }
+RangeError: Maximum call stack size exceeded
+
+> print("no end);
+Line 1: This text has no end
+    print("no end);
+          ^
+

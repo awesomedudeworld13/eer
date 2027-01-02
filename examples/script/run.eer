@@ -1,0 +1,33 @@
+// Runs programs in a small JavaScript.
+//
+//     eer run examples/script/run.eer examples/script/programs/queens.js
+//     eer run examples/script/run.eer                each line is a program, or the name of a file
+
+void main(String[] args) {
+    if (args.length > 0) {
+        if (!run(readFile(args[0]))) exit(1);
+        return;
+    }
+    while (String line = input()) {
+        print("> " + line);
+        run(line.endsWith(".js") ? readFile(line) : line);
+        print();
+    }
+}
+
+boolean run(String text) {
+    try {
+        Compiler.script(text).call(Script.UNDEFINED, []);
+        return true;
+    } catch (SyntaxException e) {
+        // The line, and where in it.
+        String before = text.substring(0, e.at);
+        int start = before.lastIndexOf('\n') + 1, end = text.indexOf('\n', e.at);
+        print("Line " + (before.count('\n') + 1) + ": " + e.getMessage());
+        print("    " + text.substring(start, end < 0 ? text.length() : end));
+        print("    " + " ".repeat(e.at - start) + "^");
+    } catch (Failure e) {
+        print("Uncaught " + Script.text(e.value));
+    }
+    return false;
+}

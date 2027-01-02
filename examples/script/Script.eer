@@ -1,0 +1,235 @@
+import Thing;
+
+/// What the operators of a script do.
+class Script {
+    static final Object UNDEFINED = new Object(), NULL = new Object(), UNSET = new Object();
+
+    static Failure error(String kind, String message) {
+        var made = new Thing((Thing) ((Thing) Library.GLOBALS[kind]).get("prototype"));
+        made.set("message", message);
+        return new Failure(made);
+    }
+
+    static boolean isNothing(Object v) -> v == null || v == UNDEFINED;
+    static boolean isTrue(Object v) -> switch (v) {
+        case null -> false;
+        case Boolean b -> b;
+        case Double d -> d != 0 && !d.isNaN();
+        case String s -> !s.isEmpty();
+        default -> v != UNDEFINED;
+    };
+    static String typeOf(Object v) -> switch (v) {
+        case null -> "object";
+        case Boolean b -> "boolean";
+        case Double d -> "number";
+        case String s -> "string";
+        case Func f -> "function";
+        default -> v == UNDEFINED ? "undefined" : "object";
+    };
+
+    // ----- texts and numbers -----
+
+    static String text(double d) {
+        if (d == (long) d && abs(d) < 1e15) return ((long) d).toString();
+        if (double.isNaN(d)) return "NaN";
+        if (double.isInfinite(d)) return d > 0 ? "Infinity" : "-Infinity";
+        if (d < 0) return "-" + text(-d);
+        // Java's digits, but the rules of a script for where the point goes.
+        String[] parts = d.toString().split("E");
+        int point = parts[0].indexOf('.') + (parts.length > 1 ? parts[1].toInt() : 0);
+        String digits = parts[0].replace(".", "");
+        int zeros = 0;
+        while (digits[zeros] == '0') zeros++;
+        point -= zeros;
+        digits = digits.substring(zeros);
+        int end = digits.length();
+        while (digits[end - 1] == '0') end--;
+        digits = digits.substring(0, end);
+        if (end <= point && point <= 21) return digits + "0".repeat(point - end);
+        if (0 < point && point <= 21) return digits.substring(0, point) + "." + digits.substring(point);
+        if (-6 < point && point <= 0) return "0." + "0".repeat(-point) + digits;
+        int power = point - 1;
+        return digits.substring(0, 1) + (end > 1 ? "." + digits.substring(1) : "") + "e" + (power < 0 ? "-" : "+") + abs(power);
+    }
+    static String text(Object v) -> switch (v) {
+        case null -> "null";
+        case String s -> s;
+        case Double d -> text((double) d);
+        case Boolean b -> b.toString();
+        case Thing t -> text(simple(t, "toString", "valueOf"));
+        default -> v == UNDEFINED ? "undefined" : v.toString();
+    };
+    /// What stands for an object in a calculation.
+    static Object simple(Object v, String first = "valueOf", String second = "toString") {
+        if (!(v instanceof Thing t)) return v;
+        for (String name : [first, second]) {
+            if (t.get(name) instanceof Func f) {
+                Object result = f.call(t, []);
+                if (!(result instanceof Thing)) return result;
+            }
+        }
+        throw error("TypeError", "Cannot convert object to primitive value");
+    }
+    static double number(Object v) -> switch (v) {
+        case null -> 0;
+        case Double d -> d;
+        case Boolean b -> b ? 1 : 0;
+        case String s -> number(s);
+        case Thing t -> number(simple(t));
+        default -> double.NaN;
+    };
+    static double number(String s) {
+        s = s.trim();
+        if (s.isEmpty()) return 0;
+        if (s.length() > 2 && s[0] == '0' && "xXbBoO".contains(s[1])) {
+            int base = switch (s[1].toLowerCase()) { case 'x' -> 16; case 'b' -> 2; default -> 8; };
+            try { return long.parse(s.substring(2), base); }
+            catch (e) { return double.NaN; }
+        }
+        if (s == "Infinity" || s == "+Infinity") return double.infinity;
+        if (s == "-Infinity") return -double.infinity;
+        char last = s[s.length() - 1];
+        if (!last.isDigit() && last != '.' || s.contains('x') || s.contains('X')) return double.NaN;
+        return s.toDouble(double.NaN);
+    }
+    /// The last 32 bits, as the bit operators see a number.
+    static int bits(Object v) {
+        double d = v instanceof Double n ? n : number(v);
+        if (d >= int.min && d <= int.max) return (int) d;
+        if (double.isNaN(d) || double.isInfinite(d)) return 0;
+        return (int) (long) (d % 4294967296.0);
+    }
+
+    // ----- comparing -----
+
+    static boolean same(Object a, Object b) {
+        if (a instanceof Double x) return b instanceof Double y && (double) x == (double) y;
+        if (a instanceof String s) return b instanceof String t && s == t;
+        if (a instanceof Boolean x) return b instanceof Boolean y && (boolean) x == (boolean) y;
+        return a == b;
+    }
+    /// `==` with two signs, which turns one kind of value into the other.
+    static boolean like(Object a, Object b) {
+        if (isNothing(a) || isNothing(b)) return isNothing(a) && isNothing(b);
+        if (a instanceof Thing && b instanceof Thing) return a == b;
+        if (a instanceof Thing) return like(simple(a), b);
+        if (b instanceof Thing) return like(a, simple(b));
+        if (a instanceof String s && b instanceof String t) return s == t;
+        return number(a) == number(b);
+    }
+    static boolean compare(Object a, Object b, String sign) {
+        a = simple(a);
+        b = simple(b);
+        if (a instanceof String s && b instanceof String t) {
+            int order = s.compareTo(t);
+            return switch (sign) { case "<" -> order < 0; case ">" -> order > 0; case "<=" -> order <= 0; default -> order >= 0; };
+        }
+        double x = number(a), y = number(b);
+        return switch (sign) { case "<" -> x < y; case ">" -> x > y; case "<=" -> x <= y; default -> x >= y; };
+    }
+
+    // ----- calculating -----
+
+    static Object add(Object a, Object b) {
+        if (a instanceof Double x && b instanceof Double y) return x + y;
+        a = simple(a);
+        b = simple(b);
+        if (a instanceof String || b instanceof String) return text(a) + text(b);
+        return number(a) + number(b);
+    }
+    static double power(double x, double y) -> double.isNaN(y) || abs(x) == 1 && double.isInfinite(y) ? double.NaN : pow(x, y);
+
+    // ----- parts of objects -----
+
+    static Object key(Object k) -> k instanceof Double || k instanceof String ? k : text(k);
+
+    /// The place in a list or a text that a key means, or -1.
+    private static int place(Object key) {
+        if (key instanceof Double d) {
+            int i = (int) (double) d;
+            return i == d && i >= 0 ? i : -1;
+        }
+        String s = text(key);
+        int i = s.toInt(-1);
+        return i >= 0 && i.toString() == s ? i : -1;
+    }
+
+    static Object get(Object of, Object key) {
+        switch (of) {
+            case Items a -> {
+                int i = place(key);
+                if (i >= 0) return i < a.list.size() ? a.list[i] : UNDEFINED;
+                if (key instanceof String s && s == "length") return (double) a.list.size();
+                return a.get(text(key));
+            }
+            case Func f -> {
+                String name = text(key);
+                return name == "name" && !f.fields.containsKey("name") ? f.name : f.get(name);
+            }
+            case Table t when key instanceof String s && s == "size" -> { return (double) t.map.size(); }
+            case Thing t -> { return t.get(text(key)); }
+            case String s -> {
+                int i = place(key);
+                if (i >= 0) return i < s.length() ? s[i].toString() : UNDEFINED;
+                if (key instanceof String k && k == "length") return (double) s.length();
+                return Library.STRING.get(text(key));
+            }
+            case Double d -> { return Library.NUMBER.get(text(key)); }
+            case Boolean b -> { return Library.BOOLEAN.get(text(key)); }
+            case null, default -> throw error("TypeError", "Cannot read properties of " + text(of) + " (reading '" + text(key) + "')");
+        }
+    }
+    static void set(Object of, Object key, Object value) {
+        switch (of) {
+            case Items a -> {
+                int i = place(key);
+                if (i >= 0) {
+                    while (a.list.size() < i) a.list.add(UNDEFINED);
+                    if (i == a.list.size()) a.list.add(value);
+                    else a.list[i] = value;
+                } else if (text(key) == "length") {
+                    int length = (int) number(value);
+                    while (a.list.size() > length) a.list.removeLast();
+                    while (a.list.size() < length) a.list.add(UNDEFINED);
+                } else {
+                    a.set(text(key), value);
+                }
+            }
+            case Thing t -> t.set(text(key), value);
+            case null -> throw error("TypeError", "Cannot set properties of null (setting '" + text(key) + "')");
+            default -> { if (of == UNDEFINED) throw error("TypeError", "Cannot set properties of undefined (setting '" + text(key) + "')"); }
+        }
+    }
+    static boolean has(Object of, Object key) -> switch (of) {
+        case Items a when place(key) >= 0 -> place(key) < a.list.size();
+        case Thing t -> t.has(text(key));
+        case null, default -> throw error("TypeError", "Cannot use 'in' operator to search for '" + text(key) + "' in " + text(of));
+    };
+    static List<String> keys(Object of) -> switch (of) {
+        case Items a -> [range(a.list.size()).map(i -> i.toString()).toList(), a.names()].flatten();
+        case Thing t -> t.names();
+        case String s -> range(s.length()).map(i -> i.toString()).toList();
+        case null, default -> [];
+    };
+
+    /// Everything that a `for (x of list)` goes through.
+    static List<Object> items(Object of, String name = null) {
+        switch (of) {
+            case Items a -> { return a.list; }
+            case Table t -> {
+                if (t.isMadeBy(Library.SET)) return t.map.keySet().map(k -> k == NULL ? null : k).toList();
+                return t.map.entrySet().map(e -> (Object) new Items([e.getKey() == NULL ? null : e.getKey(), e.getValue()])).toList();
+            }
+            case String s -> {
+                return range(s.length()).map(i -> (Object) s[i].toString()).toList();
+            }
+            case null, default -> throw error("TypeError", (name ?? shown(of)) + " is not iterable");
+        }
+    }
+    static String shown(Object v) -> v instanceof Func f ? f.name : v instanceof Thing ? "object" : text(v);
+
+    static Object call(Object f, Object self, Object... args) {
+        if (f instanceof Func code) return code.call(self, args);
+        throw error("TypeError", shown(f) + " is not a function");
+    }
+}

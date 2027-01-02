@@ -1,0 +1,165 @@
+enum Kind { NAME, WORD, NUMBER, TEXT, TEMPLATE, SIGN, END }
+
+/// A name, a word of the language, a number, a text or a sign. A template has its texts, and the tokens of the
+/// values between them.
+record Token(Kind kind, String text, int at, boolean isNewLine, List<String> texts = null, List<List<Token>> values = null) {
+    boolean is(String sign) -> (kind == Kind.SIGN || kind == Kind.WORD) && text == sign;
+}
+
+/// Something that is wrong with the text of a script.
+class SyntaxException extends Exception {
+    final int at;
+    SyntaxException(String message, int at) {
+        super(message);
+        this.at = at;
+    }
+}
+
+/// Takes the text of a script apart.
+class Tokens {
+    private static final Set<String> WORDS = [
+        "let", "const", "var", "function", "return", "if", "else", "while", "do", "for", "break", "continue", "true", "false", "null", "undefined",
+        "new", "class", "extends", "super", "this", "throw", "try", "catch", "finally", "switch", "case", "default", "typeof", "instanceof", "in", "delete",
+    ];
+    private static final String[] SIGNS = [
+        ">>>=", "...", "===", "!==", "**=", "<<=", ">>=", ">>>", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=", "&&", "||", "??", "?.", "++", "--",
+        "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "**", "{", "}", "(", ")", "[", "]", ";", ",", "<", ">", "+", "-", "*", "/", "%", "&",
+        "|", "^", "!", "~", "?", ":", "=", ".",
+    ];
+
+    private final String text;
+    private int i = 0;
+    Tokens(String text) { this.text = text; }
+
+    private char here() -> i < text.length() ? text[i] : '\0';
+    private static boolean isNamePart(char c) -> c.isLetterOrDigit() || c == '_' || c == '$';
+
+    /// All tokens up to the end, or up to the `}` that ends a value in a template.
+    List<Token> all(boolean isInside = false) {
+        List<Token> tokens = [];
+        int depth = 0;
+        boolean isNewLine = false;
+        while (true) {
+            int start = i;
+            char c = here();
+            if (i >= text.length()) {
+                if (isInside) throw new SyntaxException("This template has no end", start);
+                break;
+            }
+            if (c.isWhitespace()) {
+                isNewLine |= c == '\n';
+                i++;
+                continue;
+            }
+            if (text.startsWith("//", i)) {
+                while (i < text.length() && text[i] != '\n') i++;
+                continue;
+            }
+            if (text.startsWith("/*", i)) {
+                i = text.indexOf("*/", i + 2) + 2;
+                if (i < 2) throw new SyntaxException("This comment has no end", start);
+                isNewLine |= text.substring(start, i).contains('\n');
+                continue;
+            }
+            if (c == '{') depth++;
+            if (c == '}' && depth-- == 0 && isInside) break;
+            tokens.add(next(isNewLine));
+            isNewLine = false;
+        }
+        tokens.add([Kind.END, "", i, true]);
+        return tokens;
+    }
+
+    private Token next(boolean isNewLine) {
+        int start = i;
+        char c = here();
+        if (c.isDigit() || c == '.' && i + 1 < text.length() && text[i + 1].isDigit()) return [Kind.NUMBER, number(), start, isNewLine];
+        if (isNamePart(c)) {
+            while (isNamePart(here())) i++;
+            String name = text.substring(start, i);
+            return [WORDS.contains(name) ? Kind.WORD : Kind.NAME, name, start, isNewLine];
+        }
+        if (c == '"' || c == '\'') {
+            i++;
+            String inside = quoted(c, start);
+            i++;
+            return [Kind.TEXT, inside, start, isNewLine];
+        }
+        if (c == '`') {
+            List<String> texts = [];
+            List<List<Token>> values = [];
+            i++;
+            while (true) {
+                texts.add(quoted('`', start));
+                if (text[i++] == '`') break;
+                i++;                                // the `{` after the `$`
+                values.add(all(isInside = true));
+                i++;
+            }
+            return [Kind.TEMPLATE, "", start, isNewLine, texts, values];
+        }
+        String sign = SIGNS.find(s -> text.startsWith(s, start));
+        // `a ?.5 : 1` is no `?.`
+        if (sign == "?." && start + 2 < text.length() && text[start + 2].isDigit()) sign = "?";
+        if (sign == null) throw new SyntaxException("`" + c + "` has no meaning here", start);
+        i += sign.length();
+        return [Kind.SIGN, sign, start, isNewLine];
+    }
+
+    /// As decimal digits, whatever it was written in.
+    private String number() {
+        int start = i;
+        if (here() == '0' && i + 1 < text.length() && "xXbBoO".contains(text[i + 1])) {
+            int base = switch (text[i + 1].toLowerCase()) { case 'x' -> 16; case 'b' -> 2; default -> 8; };
+            i += 2;
+            while (isNamePart(here())) i++;
+            try { return long.parse(text.substring(start + 2, i).replace("_", ""), base).toString(); }
+            catch (NumberException e) { throw new SyntaxException("This is not a number", start); }
+        }
+        while (here().isDigit() || here() == '_') i++;
+        if (here() == '.') {
+            i++;
+            while (here().isDigit() || here() == '_') i++;
+        }
+        if (here() == 'e' || here() == 'E') {
+            i++;
+            if (here() == '+' || here() == '-') i++;
+            while (here().isDigit()) i++;
+        }
+        if (isNamePart(here()) || !text[i - 1].isDigit() && text[i - 1] != '.') throw new SyntaxException("This is not a number", start);
+        return text.substring(start, i).replace("_", "");
+    }
+
+    /// Up to the quote, which stays. In a template, also up to a `${`.
+    private String quoted(char end, int start) {
+        string inside = "";
+        while (true) {
+            if (i >= text.length() || end != '`' && text[i] == '\n') throw new SyntaxException("This text has no end", start);
+            char c = text[i];
+            if (c == end || end == '`' && text.startsWith("${", i)) return inside;
+            i++;
+            if (c != '\\') {
+                inside += c;
+                continue;
+            }
+            char after = here();
+            i++;
+            switch (after) {
+                case 'n' -> inside += '\n';
+                case 't' -> inside += '\t';
+                case 'r' -> inside += '\r';
+                case 'b' -> inside += '\b';
+                case '0' -> inside += '\0';
+                case '\n' -> { }
+                case 'x', 'u' -> {
+                    boolean isOpen = after == 'u' && here() == '{';
+                    int from = isOpen ? i + 1 : i, to = isOpen ? text.indexOf('}', i) : i + (after == 'x' ? 2 : 4);
+                    try { inside += (char) int.parse(text.substring(from, to), 16); }
+                    catch (e) { throw new SyntaxException("This is no character", i - 2); }
+                    i = isOpen ? to + 1 : to;
+                }
+                default -> inside += after;
+            }
+        }
+    }
+}

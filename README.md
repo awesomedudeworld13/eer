@@ -267,7 +267,7 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 26. Suggestions, explanations and help with calls while you type
 - [x] 27. [A debugger](docs/debugger.md): breakpoints with conditions, single steps, and all variables, also in lambdas and threads
 - [x] 28. [Contest problems](examples/contests/README.md): 81 from USACO, ICPC and UIL, with two whole seasons of USACO Platinum and two whole ICPC regionals, with times and how each was checked
-- [x] 29. Larger programs: [questions in SQL about CSV files](examples/query/README.md), and [a game in the terminal](examples/dungeon/README.md)
+- [x] 29. Larger programs: [questions in SQL about CSV files](examples/query/README.md), [a game in the terminal](examples/dungeon/README.md), and [an interpreter for a small JavaScript](examples/script/README.md)
 - [x] 30. Finding all uses of a name, and changing it in all files without breaking anything
 - [x] 31. `input.readFile("data.txt")`: then `input()` reads a file, as fast as `cin` in C++
 - [x] 32. [Windows](#install): everything works as on Linux, without WSL
