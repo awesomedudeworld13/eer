@@ -371,7 +371,7 @@ impl<'a> Gen<'a> {
             let length = s.chars().count();
             let mut bytes = s.as_bytes().to_vec();
             if length != s.len() {
-                bytes.resize(s.len() + 16, 0); // EER_MARK_SIZE
+                bytes.resize(s.len() + 24 + s.len() / 16, 0); // EER_MARK_SIZE and a table
             }
             let _ = writeln!(
                 self.data,

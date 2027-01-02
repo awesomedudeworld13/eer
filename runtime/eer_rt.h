@@ -135,7 +135,7 @@ EER_INLINE i32 eer_string_size(const EerString *s) { return (i32) s->lens; }
 EER_INLINE i32 eer_string_length(const EerString *s) { return (i32) (s->lens >> 32); }
 
 /* How many zero bytes follow a text that is not ASCII. */
-#define EER_MARK_SIZE 16
+#define EER_MARK_SIZE 24
 #define EER_LENS(length, size) (((long long) (length) << 32) | (size))
 #define EER_LITERAL(length, size, hash, text) {&eer_string_type, EER_LENS(length, size), hash, text}
 

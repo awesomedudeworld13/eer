@@ -6,8 +6,8 @@
 #endif
 
 EerString *eer_string_alloc(i32 size, i32 length) {
-    /* Text that is not ASCII has room for a mark at the end, see `mark_of`. */
-    size_t extra = size == length ? 1 : EER_MARK_SIZE;
+    /* Text that is not ASCII has room for a mark and a table at the end, see `mark_of`. */
+    size_t extra = size == length ? 1 : EER_MARK_SIZE + (size_t) size / 16;
     EerString *s = eer_new(&eer_string_type, sizeof(EerString) + (size_t) size + extra);
     s->lens = EER_LENS(length, size);
     return s;
@@ -256,9 +256,28 @@ static bool is_ascii(const EerString *s) { return eer_string_size(s) == eer_stri
 
 /* Programs go through a text character by character, and finding one means counting those before
  * it. So a string remembers where the last one was: the index in the upper half, the byte in the
- * lower half. Two threads can write at the same time, but each value fits together in itself. */
+ * lower half. Two threads can write at the same time, but each value fits together in itself.
+ *
+ * Programs that jump around in a longer text need more than that: a table behind the mark says where
+ * every 64th character starts. It is made when it is used first; until then its first number is 0. */
 static u64 *mark_of(const EerString *s) {
     return (u64 *) (((uintptr_t) s->data + (u32) eer_string_size(s) + 8) & ~(uintptr_t) 7);
+}
+
+static i32 look_up(const EerString *s, i32 i) {
+    i32 *table = (i32 *) (mark_of(s) + 1);
+    const u8 *end = s->data + eer_string_size(s);
+    if (!__atomic_load_n(table, __ATOMIC_ACQUIRE)) {
+        /* Two threads would write the same numbers. */
+        const u8 *p = s->data;
+        for (i32 k = 1; k <= eer_string_length(s) / 64; k++) {
+            p = skip_chars(p, end, 64);
+            __atomic_store_n(&table[k], (i32) (p - s->data), __ATOMIC_RELAXED);
+        }
+        __atomic_store_n(table, 1, __ATOMIC_RELEASE);
+    }
+    i32 at = i < 64 ? 0 : __atomic_load_n(&table[i / 64], __ATOMIC_RELAXED);
+    return (i32) (skip_chars(s->data + at, end, i % 64) - s->data);
 }
 
 /* Where character `i` starts. */
@@ -267,7 +286,8 @@ static i32 byte_at(const EerString *s, i32 i) {
     u64 *mark = mark_of(s), last = __atomic_load_n(mark, __ATOMIC_RELAXED);
     i32 index = (i32) (last >> 32), length = eer_string_length(s);
     const u8 *p = s->data + (u32) last, *end = s->data + eer_string_size(s);
-    if (i < index / 2) index = 0, p = s->data;
+    if (i > index + 256 || i < index - 256) index = i, p = s->data + look_up(s, i);
+    else if (i < index / 2) index = 0, p = s->data;
     else if (i > index + (length - index) / 2) index = length, p = end;
     p = i >= index ? skip_chars(p, end, i - index) : skip_back(p, s->data, index - i);
     i32 at = (i32) (p - s->data);
