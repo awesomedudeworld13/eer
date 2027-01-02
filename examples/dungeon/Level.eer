@@ -1,0 +1,63 @@
+/// The map of one level.
+class Level {
+    static final int ROWS = 18, COLUMNS = 60;
+    static final Cell[] STEPS = [new Cell(-1, 0), new Cell(0, -1), new Cell(1, 0), new Cell(0, 1)];
+
+    /// `#` is rock, `.` is floor, `>` leads down.
+    char[][] map = new char[ROWS][COLUMNS]('#');
+    boolean[][] isKnown = new boolean[ROWS][COLUMNS];
+    List<Room> rooms = [];
+    Cell start;
+
+    record Room(int top, int left, int bottom, int right) {
+        Cell middle() -> new Cell((top + bottom) / 2, (left + right) / 2);
+        boolean touches(Room r) -> top <= r.bottom + 1 && r.top <= bottom + 1 && left <= r.right + 1 && r.left <= right + 1;
+        Cell any(Random random) -> new Cell(random.nextInt(top, bottom + 1), random.nextInt(left, right + 1));
+    }
+
+    Level(Random random, boolean isLast) {
+        for (int tries = 0; tries < 60 && rooms.size() < 9; tries++) {
+            int height = random.nextInt(3, 7), width = random.nextInt(5, 14);
+            int top = random.nextInt(1, ROWS - height), left = random.nextInt(1, COLUMNS - width);
+            Room room = new Room(top, left, top + height - 1, left + width - 1);
+            if (rooms.any(r -> r.touches(room))) continue;
+            for (top <= int r <= room.bottom) for (left <= int c <= room.right) map[r][c] = '.';
+            if (!rooms.isEmpty()) dig(rooms.getLast().middle(), room.middle(), random.nextBoolean());
+            rooms.add(room);
+        }
+        start = rooms[0].middle();
+        if (!isLast) map[rooms.getLast().middle()] = '>';
+    }
+
+    /// A tunnel with one corner.
+    private void dig(Cell from, Cell to, boolean isRowFirst) {
+        Cell at = from;
+        map[at] = '.';
+        while (at != to) {
+            boolean moveRow = isRowFirst ? at.row != to.row : at.column == to.column;
+            if (moveRow) at.row += compare(to.row, at.row);
+            else at.column += compare(to.column, at.column);
+            map[at] = '.';
+        }
+    }
+
+    boolean isFree(Cell at) -> inside(map, at) && map[at] != '#';
+    List<Cell> next(Cell at) -> STEPS.map(s -> at + s).filter(c -> isFree(c)).toList();
+
+    /// Whether nothing is between two places: goes along the line from one to the other.
+    boolean canSee(Cell from, Cell to) {
+        int rows = to.row - from.row, columns = to.column - from.column, steps = max(abs(rows), abs(columns));
+        if (rows * rows + columns * columns > 81) return false;
+        for (1 <= int i < steps) {
+            Cell at = new Cell(from.row + (int) round((double) rows * i / steps), from.column + (int) round((double) columns * i / steps));
+            if (map[at] == '#') return false;
+        }
+        return true;
+    }
+
+    void look(Cell from) {
+        for (int r < ROWS) for (int c < COLUMNS) {
+            if (!isKnown[r][c] && canSee(from, new Cell(r, c))) isKnown[r][c] = true;
+        }
+    }
+}

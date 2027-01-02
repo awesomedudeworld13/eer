@@ -1,0 +1,41 @@
+import Things;
+
+/// Plays by itself, and only knows what a player would see.
+class Robot {
+    private final Game game;
+    Robot(Game game) { this.game = game; }
+
+    void turn() {
+        if (!game.isOver) game.turn(choose());
+    }
+
+    private char choose() {
+        Hero hero = game.hero;
+        Level level = game.level;
+        var seen = game.monsters.filter(m -> level.canSee(hero.at, m.at)).toList();
+        int potion = hero.bag.indexOf(Item.POTION), fire = hero.bag.indexOf(Item.FIRE), map = hero.bag.indexOf(Item.MAP);
+        if (hero.health <= 12 && potion >= 0) return (char) ('1' + potion);
+        if (fire >= 0 && seen.any(m -> m.kind.strength >= 5)) return (char) ('1' + fire);
+        if (map >= 0) return (char) ('1' + map);
+
+        var ways = search(hero.at, at -> level.next(at).filter(c -> level.isKnown[c]));
+        // The places come with the nearest first.
+        List<Cell> near = ways.places();
+        if (Cell enemy = near.find(at -> seen.any(m -> m.at == at))) return step(ways.path(enemy));
+        if (hero.health < hero.most * 2 / 3) return '.';
+
+        // Things first, then places with something unknown next to them, then the stairs.
+        boolean hasRoom = hero.bag.size() < Game.BAG;
+        Cell? goal = near.find(at -> game.items.containsKey(at) && (hasRoom || game.items[at].use == null))
+            ?? near.find(at -> around(level.map, at).any(n -> !level.isKnown[n]))
+            ?? near.find(at -> level.map[at] == '>');
+        if (goal == null) return '.';
+        return goal == hero.at ? '>' : step(ways.path(goal));
+    }
+
+    private char step(List<Cell> way) {
+        if (way.size() < 2) return '.';
+        for (char key, Cell by : Game.WAYS) if (way[0] + by == way[1]) return key;
+        return '.';
+    }
+}

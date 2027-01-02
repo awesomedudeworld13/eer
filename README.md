@@ -267,13 +267,14 @@ Hello.eer ──> eer compiler (Rust) ──> C ──> clang/gcc ──> native
 - [x] 26. Suggestions, explanations and help with calls while you type
 - [x] 27. [A debugger](docs/debugger.md): breakpoints with conditions, single steps, and all variables, also in lambdas and threads
 - [x] 28. [Contest problems](examples/contests/README.md): 81 from USACO, ICPC and UIL, with two whole seasons of USACO Platinum and two whole ICPC regionals, with times and how each was checked
-- [x] 29. Finding all uses of a name, and changing it in all files without breaking anything
-- [x] 30. `input.readFile("data.txt")`: then `input()` reads a file, as fast as `cin` in C++
-- [x] 31. [Windows](#install): everything works as on Linux, without WSL
-- [x] 32. Streams and loops over lists that become plain loops
-- [x] 33. [Short functions](docs/collections.md#instead-of-arrays-and-collections) instead of `Arrays` and `Collections`
-- [x] 34. The same for streams: `numbers.filter(...).sum()` without `stream()`, just as fast
-- [x] 35. [108 single operations](bench/README.md#operations) timed against Java
-- [x] 36. Faster where Eer was behind: short-lived objects, sorted numbers, searching in texts, collections shared by threads
-- [x] 37. `int?`, `a ?? b`, `a?.b`, `a ??= b` and `[1, 2, 3]`
-- [x] 38. A [tutorial](docs/tutorial.md), a [cheat sheet](docs/cheat-sheet.md), and messages that help beginners
+- [x] 29. Larger programs: [questions in SQL about CSV files](examples/query/README.md), and [a game in the terminal](examples/dungeon/README.md)
+- [x] 30. Finding all uses of a name, and changing it in all files without breaking anything
+- [x] 31. `input.readFile("data.txt")`: then `input()` reads a file, as fast as `cin` in C++
+- [x] 32. [Windows](#install): everything works as on Linux, without WSL
+- [x] 33. Streams and loops over lists that become plain loops
+- [x] 34. [Short functions](docs/collections.md#instead-of-arrays-and-collections) instead of `Arrays` and `Collections`
+- [x] 35. The same for streams: `numbers.filter(...).sum()` without `stream()`, just as fast
+- [x] 36. [108 single operations](bench/README.md#operations) timed against Java
+- [x] 37. Faster where Eer was behind: short-lived objects, sorted numbers, searching in texts, collections shared by threads
+- [x] 38. `int?`, `a ?? b`, `a?.b`, `a ??= b` and `[1, 2, 3]`
+- [x] 39. A [tutorial](docs/tutorial.md), a [cheat sheet](docs/cheat-sheet.md), and messages that help beginners

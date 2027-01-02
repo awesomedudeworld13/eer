@@ -1,0 +1,66 @@
+/// What the monsters are like.
+enum Kind {
+    RAT('r', "rat", 4, 2, 1, 1), SNAKE('s', "snake", 6, 4, 2, 1), ORC('o', "orc", 12, 5, 4, 2), TROLL('T', "troll", 24, 8, 9, 3), DRAGON('D', "dragon", 45, 12, 30, 5);
+
+    final char sign;
+    final String name;
+    /// `worth` is what the player learns from it, and `from` the first level that has it.
+    final int health, strength, worth, from;
+    Kind(char sign, String name, int health, int strength, int worth, int from) {
+        this.sign = sign;
+        this.name = name;
+        this.health = health;
+        this.strength = strength;
+        this.worth = worth;
+        this.from = from;
+    }
+}
+
+class Monster {
+    Kind kind;
+    Cell at;
+    int health;
+    boolean isAwake = false;
+    Monster(Kind kind, Cell at) {
+        this.kind = kind;
+        this.at = at;
+        health = kind.health;
+    }
+}
+
+class Hero {
+    Cell at;
+    int health = 30, most = 30, strength = 5, armor = 0, level = 1, learned = 0;
+    List<Item> bag = [];
+}
+
+/// Things to find. Those with a use go into the bag, and all others work at once.
+enum Item {
+    POTION('!', "a potion", g -> {
+        int more = min(20, g.hero.most - g.hero.health);
+        g.hero.health += more;
+        g.say("You feel better: " + more + " health.");
+    }),
+    FIRE('?', "a scroll of fire", g -> {
+        var near = g.monsters.filter(m -> g.level.canSee(g.hero.at, m.at)).toList();
+        if (near.isEmpty()) g.say("The fire finds nothing.");
+        for (var m : near) g.hurt(m, 12, "The fire burns");
+    }),
+    MAP('?', "a map", g -> {
+        for (int r < Level.ROWS) for (int c < Level.COLUMNS) {
+            // Rock is only shown where it is next to something.
+            if (g.level.map[r][c] != '#' || around(g.level.map, new Cell(r, c), diagonal = true).any(n -> g.level.map[n] != '#')) g.level.isKnown[r][c] = true;
+        }
+        g.say("Now you know this level.");
+    }),
+    SWORD('/', "a better sword", null), SHIELD(']', "a better shield", null), CROWN('*', "the crown", null);
+
+    final char sign;
+    final String name;
+    final (Game) -> void use;
+    Item(char sign, String name, (Game) -> void use) {
+        this.sign = sign;
+        this.name = name;
+        this.use = use;
+    }
+}

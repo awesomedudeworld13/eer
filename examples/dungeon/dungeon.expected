@@ -1,0 +1,427 @@
+w a s d  go up, left, down, right, or attack what is there
+.        wait
+1 2 3    use what you carry
+>        go down the stairs
+auto     the computer plays 20 turns
+save, load, quit, help
+
+Several keys on one line are several turns: ddds.
+
+You are on level 1.
+                        #######
+                        #.....#
+                        #.....#
+                        #..@.........
+                        #.....#   ..
+                       .........
+                      #########..r
+                                ....
+                                  #
+Level 1  Health 30/30  Strength 5  Armor 0  Bag: nothing
+
+A rat has seen you.
+                        #######
+                        #@....#
+                        #.....#
+                        #............
+                        #.....# ....
+                       .........
+                      #########....
+                                ....
+                                  #
+Level 1  Health 30/30  Strength 5  Armor 0  Bag: nothing
+
+You hit the rat, and it dies.
+                        #######
+                        #.....#
+                        #.....###############
+                        #.................@.........
+                        #.....#....................
+                      ...............#########
+                    . #########......#
+                             ..........
+                            #####.######
+                                ...
+                                ...
+                               ....
+                                 .
+Level 1  Health 30/30  Strength 5  Armor 0  Bag: nothing
+
+A snake has seen you.
+You hit the snake.
+The snake hits you: -2.
+You hit the snake, and it dies.
+You found a scroll of fire.
+You found a better sword.
+A rat has seen you.
+You hit the rat, and it dies.
+You found a potion.
+                        #######
+                        #.....#
+                        #.....#############################
+                        #.................................#
+                        #.....#...........................#
+                      ...............############.........#
+                    . #########......#   ############..####
+                             ..........   ................#
+                            #####.######  #...>.  #.......#
+                                ...        ...    #.......#
+                                ...        #@#    #.......#
+                               ....        #.#    ###.#####
+                                 .         #.#      #.#
+                                        ####.####   #.#
+                                        #.......#####.#
+                                        #.............#
+                                        #.......#######
+                                        #########
+Level 1  Health 30/30  Strength 7  Armor 0  Bag: 1 a scroll of fire, 2 a potion
+
+The fire finds nothing.
+                        #######
+                        #.....#
+                        #.....#############################
+                        #.................................#
+                        #.....#...........................#
+                      ...............############.........#
+                    . #########......#   ############..####
+                             ..........   ................#
+                            #####.######  #...>.  #.......#
+                                ...        ...    #.......#
+                                ...        #@#    #.......#
+                               ....        #.#    ###.#####
+                                 .         #.#      #.#
+                                        ####.####   #.#
+                                        #.......#####.#
+                                        #.............#
+                                        #.......#######
+                                        #########
+Level 1  Health 30/30  Strength 7  Armor 0  Bag: 1 a potion
+
+The key x does nothing. Type help to see all.
+                        #######
+                        #.....#
+                        #.....#############################
+                        #.................................#
+                        #.....#...........................#
+                      ...............############.........#
+                    . #########......#   ############..####
+                             ..........   ................#
+                            #####.######  #...>.  #.......#
+                                ...        ...    #.......#
+                                ...        #@#    #.......#
+                               ....        #.#    ###.#####
+                                 .         #.#      #.#
+                                        ####.####   #.#
+                                        #.......#####.#
+                                        #.............#
+                                        #.......#######
+                                        #########
+Level 1  Health 30/30  Strength 7  Armor 0  Bag: 1 a potion
+
+There are no stairs here.
+                        #######
+                        #.....#
+                        #.....#############################
+                        #.................................#
+                        #.....#...........................#
+                      ...............############.........#
+                    . #########......#   ############..####
+                             ..........   ................#
+                            #####.######  #...>.  #.......#
+                                ...        ...    #.......#
+                                ...        #@#    #.......#
+                               ....        #.#    ###.#####
+                                 .         #.#      #.#
+                                        ####.####   #.#
+                                        #.......#####.#
+                                        #.............#
+                                        #.......#######
+                                        #########
+Level 1  Health 30/30  Strength 7  Armor 0  Bag: 1 a potion
+
+A rat has seen you.
+You hit the rat, and it dies.
+A rat has seen you.
+You hit the rat, and it dies.
+You found a potion.
+                        #######
+                        #.....#
+                        #.....#############################
+                        #.................................#
+                        #.....#...........................#
+                      ...............############.........#
+                    . #########......################..####
+                  .........@..............................#
+                          #######.#########...>...#.......#
+                          #.............# #.......#.......#
+              #############.............# ##.######.......#
+              #.........................#  #.#    ###.#####
+              #.###########.............#  #.#      #.#
+           ####.#####     #.............####.####   #.#
+           #........#######.............#.......#####.#
+           #......................#######.............#
+           #........###############     #.......#######
+           ##########                   #########
+Level 1  Health 30/30  Strength 7  Armor 0  Bag: 1 a potion, 2 a potion
+
+A rat has seen you.
+The rat hits you: -2.
+You hit the rat, and it dies.
+You found a scroll of fire.
+You are on level 2.
+A snake has seen you.
+A rat has seen you.
+You hit the snake, and it dies.
+You are now on experience level 2.
+You hit the rat, and it dies.
+A rat has seen you.
+You found a better sword.
+The rat hits you: -4.
+You hit the rat, and it dies.
+                             ?
+                             .         .
+                             .         .
+                            #.         .
+                            #.         .
+                     .#######.#########.#      ########
+                      ............... ..#      .........
+                       #...........####.#######.........
+                       #..................... ..........
+                       #...........#.......####.........
+                    ...........................@.........
+                       #...........#.......####.........
+                        ####################  #####
+Level 2  Health 32/36  Strength 10  Armor 0  Bag: 1 a potion, 2 a potion, 3 a scroll of fire
+
+You found a better shield.
+A orc has seen you.
+The fire burns the orc, and it dies.
+You found a scroll of fire.
+A snake has seen you.
+The snake hits you: -4.
+You hit the snake, and it dies.
+            #######                       ##############
+            #.....###################     #............#
+            #.......................# #####............#
+            #.....#####.............# #.........>......#
+             ###.##   #.............# #.###............#
+               #.#    #######.###     #.# #............#
+               #.#          #.#       #.# ##############
+            ####.######     #.#       #.#
+           #..........#######.#########.#     #############
+           #............................#     #............#
+           #..........##...........####.#######............#
+           #############...................................#
+         .......########...........#.......####............#
+        .........@.........................................#
+         ...... ########...........#.......####............#
+         ....          #####################  ##############
+Level 2  Health 35/36  Strength 10  Armor 1  Bag: 1 a potion, 2 a potion, 3 a scroll of fire
+
+You are on level 3.
+A orc has seen you.
+A rat has seen you.
+You hit the rat, and it dies.
+The fire burns the orc, and it dies.
+A rat has seen you.
+A orc has seen you.
+The rat hits you: -1.
+You hit the rat, and it dies.
+You hit the orc, and it dies.
+You found a potion.
+A snake has seen you.
+The snake hits you: -3.
+You hit the snake, and it dies.
+Here is a potion, but your bag is full.
+A rat has seen you.
+The rat hits you: -3.
+You hit the rat, and it dies.
+A rat has seen you.
+                                                ##
+                        ####### ########       ....#
+                        #.....# #......###### .....#
+                        #.....# #.!.........# .....#
+             ..... ######.....###......####.#......#
+            .......................................#
+             ....   #######.#######.#######.###
+                         #............#   #@#
+                         #............#   #.#
+                         #............#   ..
+                         #..............  ...
+                       ................. ....
+                       ..#............#  /....
+                       . ############## ######
+                       #
+Level 3  Health 31/36  Strength 10  Armor 1  Bag: 1 a potion, 2 a potion, 3 a potion
+
+The rat hits you: -2.
+You hit the rat, and it dies.
+You found a better sword.
+A snake has seen you.
+The snake hits you: -2.
+You hit the snake, and it dies.
+You are now on experience level 3.
+A rat has seen you.
+You hit the rat, and it dies.
+A rat has seen you.
+A rat has seen you.
+You hit the rat, and it dies.
+The rat hits you: -1.
+You hit the rat, and it dies.
+You are on level 4.
+A orc has seen you.
+                                 ##########
+                                 #........#
+                                 #........##
+                            ...................
+                                 #........#
+                                 #####.####
+                                    ##.####
+                                #.......@o...#
+                              ...............#
+                              ..................
+                              ...................
+                              ...................
+                               #################
+Level 4  Health 42/42  Strength 13  Armor 1  Bag: 1 a potion, 2 a potion, 3 a potion
+
+You hit the orc, and it dies.
+A snake has seen you.
+You hit the snake, and it dies.
+A rat has seen you.
+You found a better shield.
+The rat hits you: -1.
+You hit the rat, and it dies.
+A rat has seen you.
+The rat hits you: -1.
+You hit the rat, and it dies.
+A rat has seen you.
+You hit the rat, and it dies.
+A orc has seen you.
+A snake has seen you.
+The orc hits you: -2.
+You hit the orc, and it dies.
+You hit the snake, and it dies.
+A rat has seen you.
+A snake has seen you.
+A snake has seen you.
+You hit the rat, and it dies.
+The snake hits you: -3.
+You hit the snake, and it dies.
+The snake hits you: -4.
+You hit the snake, and it dies.
+                                                #########
+                         ########################.......#
+                      ####..............................#
+ #############        #.......###################.......#
+ #...........#        #.......#  #........#     ####.#
+ #...........##########.......####........##    ####.#######
+ #........................@................................#
+ #...........#############.#######........#      ##........#
+ #...........#           #.#     #####.####       #........#
+ ######.######           #.#       ###.#######    ####.#####
+    #.......##############.##   #............#       #.#
+    #........................................#########.#####
+    #......................................................#
+    #................................................>.....#
+    #.....!.######.........................................#
+    #########    #............##################...........#
+                 #............#                #############
+                 ##############
+Level 4  Health 36/42  Strength 13  Armor 2  Bag: 1 a potion, 2 a potion, 3 a potion
+
+You are on level 5.
+A troll has seen you.
+The troll hits you: -5.
+You hit the troll.
+The troll hits you: -4.
+You hit the troll, and it dies.
+A snake has seen you.
+The snake hits you: -2.
+You hit the snake, and it dies.
+A rat has seen you.
+A dragon has seen you.
+The rat hits you: -1.
+You hit the rat, and it dies.
+You hit the dragon.
+The dragon hits you: -11.
+You hit the dragon.
+The dragon hits you: -10.
+You hit the dragon.
+The dragon hits you: -11.
+You feel better: 20 health.
+The dragon hits you: -9.
+You hit the dragon, and it dies.
+You are now on experience level 4.
+You found a potion.
+          ##########   ########
+     ######........#####......####
+     #............................
+     #.####.!......#####..........
+     #.#  #........#   #......#
+     #.#  ##########   #......#
+  ####.####            #......#
+  #.......############ ###.####
+  #!...................###.###
+  #.................................
+  ########.##..........###.###
+         #.##########    #.#
+     #####.######        #.#
+     #...@......##########.#
+     #.....................#
+     #..........############
+     ############
+Level 5  Health 48/48  Strength 14  Armor 2  Bag: 1 a potion, 2 a potion, 3 a potion
+
+A troll has seen you.
+You hit the troll.
+The troll hits you: -4.
+You hit the troll, and it dies.
+A dragon has seen you.
+A orc has seen you.
+A troll has seen you.
+The dragon hits you: -12.
+You hit the dragon.
+The dragon hits you: -8.
+You hit the dragon.
+The orc hits you: -2.
+The dragon hits you: -9.
+You hit the dragon.
+The orc hits you: -5.
+The dragon hits you: -8.
+You feel better: 20 health.
+The orc hits you: -1.
+The dragon hits you: -10.
+You feel better: 20 health.
+The orc hits you: -3.
+The dragon hits you: -12.
+You hit the dragon, and it dies.
+You are now on experience level 5.
+The orc hits you: -1.
+The troll hits you: -7.
+You hit the troll.
+The orc hits you: -4.
+The troll hits you: -8.
+You hit the troll, and it dies.
+The orc hits you: -4.
+You hit the orc, and it dies.
+You have the crown, after 1072 turns!
+          ##########   ########              ##########
+     ######........#####......###########    #..........#
+     #..................................######....@.....#
+     #.####.!......#####...............................!#
+     #.#  #........#   #......#####.........##..........#
+     #.#  ##########   #......#   #.........############
+  ####.####            #......#   #.........#
+  #.......################.####   #.........#
+  #!...................###.########.........#
+  #..........................................
+  ########.##..........###.#############.####
+         #.############# #.#           #.#
+     #####.######        #.#            .
+     #..........##########.#
+     #.....................#
+     #..........############
+     ############
+Level 5  Health 36/54  Strength 15  Armor 2  Bag: 1 a potion
+

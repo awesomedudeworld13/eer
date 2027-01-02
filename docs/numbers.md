@@ -142,10 +142,14 @@ void main() {
     while (int x = queue.poll()) {                          // 3, 0, 2
         print(x);
     }
+    queue.addAll([4, 1, 9]);
+    int sum = 0;
+    while (sum < 5 && int x = queue.poll()) sum += x;       // stops before the 9
+    print(sum, queue);                                      // 5 [9]
 }
 ```
 
-The variable only exists inside, where it is never `null`. Instead of the type, `auto` works as well. Only `null` counts as nothing: unlike in C++, 0 is a value like any other, and something that can never be `null` is an error.
+With `&&`, such a variable can stand next to other conditions, and those behind it can use it: `if (User u = find(name) && u.isActive)`. The variable only exists inside, where it is never `null`. Instead of the type, `auto` works as well. Only `null` counts as nothing: unlike in C++, 0 is a value like any other, and something that can never be `null` is an error.
 
 ## Numbers from text
 

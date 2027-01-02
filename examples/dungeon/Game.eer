@@ -1,0 +1,195 @@
+import Things;
+
+/// One game: what there is, and what happens in a turn.
+class Game {
+    static final int LEVELS = 5, BAG = 3;
+    static final Map<char, Cell> WAYS = ['w': new Cell(-1, 0), 'a': new Cell(0, -1), 's': new Cell(1, 0), 'd': new Cell(0, 1)];
+
+    private final long seed;
+    private Random random;
+    Level level;
+    Hero hero = new Hero();
+    List<Monster> monsters = [];
+    Map<Cell, Item> items = [];
+    List<String> messages = [];
+    int depth = 0, turns = 0;
+    boolean isOver = false, hasWon = false;
+    /// All keys so far. A saved game is played again from them, so nothing else has to be stored.
+    private string keys = "";
+
+    record Saved(long seed, String keys) {}
+
+    Game(long seed) {
+        this.seed = seed;
+        random = new Random(seed);
+        goDown();
+    }
+
+    Saved save() -> new Saved(seed, keys);
+    static Game load(Saved saved) {
+        var game = new Game(saved.seed);
+        for (char key : saved.keys) game.turn(key);
+        game.messages = ["Welcome back."];
+        return game;
+    }
+
+    void say(String message) { messages.add(message); }
+
+    private void goDown() {
+        depth++;
+        level = new Level(random, depth == LEVELS);
+        hero.at = level.start;
+        monsters = [];
+        items = [];
+        var kinds = Kind.values().filter(k -> k.from <= depth).toList();
+        for (var room : level.rooms) {
+            if (room == level.rooms[0]) continue;
+            repeat (random.nextInt(0, 2 + depth / 2)) {
+                // The best of the level are rare.
+                Kind kind = kinds[min(random.nextInt(kinds.size()), random.nextInt(kinds.size()))];
+                Cell at = room.any(random);
+                if (monsterAt(at) == null) monsters.add(new Monster(kind, at));
+            }
+            if (random.nextInt(100) < 55) {
+                int luck = random.nextInt(100);
+                Item item = luck < 50 ? Item.POTION : luck < 65 ? Item.FIRE : luck < 72 ? Item.MAP : luck < 86 ? Item.SWORD : Item.SHIELD;
+                Cell at = room.any(random);
+                if (level.map[at] == '.') items[at] = item;
+            }
+        }
+        if (depth == LEVELS) {
+            Cell end = level.rooms.getLast().middle();
+            items[end] = Item.CROWN;
+            if (monsterAt(end) == null) monsters.add(new Monster(Kind.DRAGON, end));
+        }
+        say("You are on level " + depth + ".");
+        level.look(hero.at);
+    }
+
+    Monster monsterAt(Cell at) -> monsters.find(m -> m.at == at);
+
+    // ----- a turn -----
+
+    void turn(char key) {
+        if (isOver) return;
+        keys += key;
+        boolean hasActed = switch (key) {
+            case 'w', 'a', 's', 'd' -> go(hero.at + WAYS[key]);
+            case '1', '2', '3' -> use(key - '1');
+            case '>' -> {
+                if (level.map[hero.at] == '>') goDown();
+                else say("There are no stairs here.");
+                yield false;
+            }
+            case '.' -> true;
+            default -> {
+                say("The key " + key + " does nothing. Type help to see all.");
+                yield false;
+            }
+        };
+        if (!hasActed) return;
+        turns++;
+        level.look(hero.at);
+        if (!isOver) for (Monster m : monsters) move(m);
+        if (turns % 12 == 0 && hero.health < hero.most) hero.health++;
+    }
+
+    private boolean go(Cell to) {
+        if (!level.isFree(to)) return false;
+        if (Monster m = monsterAt(to)) {
+            hurt(m, hit(hero.strength), "You hit");
+            return true;
+        }
+        hero.at = to;
+        if (Item item = items[to]) take(item);
+        return true;
+    }
+
+    private void take(Item item) {
+        switch (item) {
+            case SWORD -> hero.strength += 2;
+            case SHIELD -> hero.armor++;
+            case CROWN -> {
+                isOver = hasWon = true;
+                say("You have the crown, after " + turns + " turns!");
+                return;
+            }
+            default -> {
+                if (hero.bag.size() == BAG) {
+                    say("Here is " + item.name + ", but your bag is full.");
+                    return;
+                }
+                hero.bag.add(item);
+            }
+        }
+        items.remove(hero.at);
+        say("You found " + item.name + ".");
+    }
+
+    private boolean use(int place) {
+        if (place >= hero.bag.size()) return false;
+        hero.bag.remove(place).use(this);
+        return true;
+    }
+
+    private int hit(int strength) -> max(1, strength + random.nextInt(-2, 3));
+
+    void hurt(Monster m, int by, String what) {
+        m.health -= by;
+        m.isAwake = true;
+        say(what + " the " + m.kind.name + (m.health <= 0 ? ", and it dies." : "."));
+        if (m.health > 0) return;
+        monsters = monsters.filter(o -> o != m).toList();
+        hero.learned += m.kind.worth;
+        if (hero.learned >= hero.level * hero.level * 8) {
+            hero.level++;
+            hero.most += 6;
+            hero.health = hero.most;
+            hero.strength++;
+            say("You are now on experience level " + hero.level + ".");
+        }
+    }
+
+    private void move(Monster m) {
+        if (isOver) return;
+        if (!m.isAwake) {
+            if (!level.canSee(m.at, hero.at)) return;
+            m.isAwake = true;
+            say("A " + m.kind.name + " has seen you.");
+        }
+        int rows = hero.at.row - m.at.row, columns = hero.at.column - m.at.column;
+        if (abs(rows) + abs(columns) == 1) {
+            int by = max(1, hit(m.kind.strength) - hero.armor);
+            hero.health -= by;
+            say("The " + m.kind.name + " hits you: -" + by + ".");
+            if (hero.health <= 0) {
+                isOver = true;
+                say("You die on level " + depth + ", after " + turns + " turns.");
+            }
+            return;
+        }
+        // The shortest way, around the others.
+        var way = search(m.at, at -> level.next(at).filter(c -> c == hero.at || monsterAt(c) == null)).path(hero.at);
+        if (way.size() > 1 && way.size() < 25) m.at = way[1];
+    }
+
+    // ----- what the player sees -----
+
+    String picture() {
+        string out = "";
+        for (int r < Level.ROWS) {
+            string line = "";
+            for (int c < Level.COLUMNS) line += sign(new Cell(r, c));
+            if (!line.trim().isEmpty()) out += line.stripTrailing() + "\n";
+        }
+        String bag = hero.bag.isEmpty() ? "nothing" : range(hero.bag.size()).map(i -> (i + 1) + " " + hero.bag[i].name).join(", ");
+        return out + "Level " + depth + "  Health " + hero.health + "/" + hero.most + "  Strength " + hero.strength + "  Armor " + hero.armor + "  Bag: " + bag + "\n";
+    }
+    private char sign(Cell at) {
+        if (at == hero.at) return '@';
+        if (!level.isKnown[at]) return ' ';
+        if (level.canSee(hero.at, at)) if (Monster m = monsterAt(at)) return m.kind.sign;
+        if (Item item = items[at]) return item.sign;
+        return level.map[at];
+    }
+}

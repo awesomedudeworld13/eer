@@ -1,0 +1,70 @@
+// A game in the terminal: go down five levels, find the crown, and come out alive.
+//
+//     eer run examples/dungeon/dungeon.eer
+//     eer run examples/dungeon/dungeon.eer 42        another dungeon
+//     eer run examples/dungeon/dungeon.eer 100 test  the computer plays 100 games
+
+void main(String[] args) {
+    long seed = args.length > 0 ? args[0].toLong() : 2027;
+    if (args.length > 1 && args[1] == "test") {
+        test(seed);
+        return;
+    }
+    var game = new Game(seed);
+    print(HELP);
+    draw(game);
+    while (!game.isOver && String line = input()) {
+        for (String word : line.trim().split(" ")) {
+            switch (word) {
+                case "" -> { }
+                case "help" -> print(HELP);
+                case "quit" -> { return; }
+                case "save" -> {
+                    writeFile("dungeon.json", toJson(game.save()));
+                    print("Saved.");
+                }
+                case "load" -> {
+                    if (fileExists("dungeon.json")) game = Game.load(fromJson(readFile("dungeon.json")));
+                    else print("There is no saved game.");
+                }
+                case "auto" -> { repeat (20) new Robot(game).turn(); }
+                default -> { for (char key : word) game.turn(key); }
+            }
+        }
+        draw(game);
+    }
+}
+
+String HELP = """
+    w a s d  go up, left, down, right, or attack what is there
+    .        wait
+    1 2 3    use what you carry
+    >        go down the stairs
+    auto     the computer plays 20 turns
+    save, load, quit, help
+
+    Several keys on one line are several turns: ddds.
+    """;
+
+void draw(Game game) {
+    for (String message : game.messages) print(message);
+    game.messages.clear();
+    print(game.picture());
+}
+
+/// Lets the computer play many games, to see how hard it is.
+void test(long games) {
+    int won = 0, turns = 0;
+    Map<int, int> deaths = new TreeMap<>();
+    for (long seed < games) {
+        var game = new Game(seed);
+        var robot = new Robot(game);
+        while (!game.isOver && game.turns < 20000) robot.turn();
+        if (game.hasWon) won++;
+        else deaths[game.depth]++;
+        turns += game.turns;
+        Game again = Game.load(fromJson(toJson(game.save())));
+        if (again.picture() != game.picture()) print("game", seed, "is different after loading");
+    }
+    print("won", won, "of", games + ",", turns / games, "turns each, lost on level:", deaths);
+}

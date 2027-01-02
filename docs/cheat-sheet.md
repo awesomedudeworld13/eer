@@ -70,7 +70,7 @@ void main() {
 | `int?` | a number or `null` |
 | `a ?? b`, `a ??= b` | `b` if `a` is `null` |
 | `user?.boss?.name` | `null` if one of them is missing |
-| `if (User u = find(name))`, `while (int x = queue.poll())` | as long as it is not `null` |
+| `if (User u = find(name))`, `while (int x = queue.poll())` | as long as it is not `null`; more conditions follow with `&&` |
 | `best .= max(x);` | short for `best = max(best, x);` |
 | `if (changed(best .= max(x)))` | and whether that changed it |
 | `"42".toInt()`, `"x".toInt(0)`, `n.toString(2)` | between text and numbers |
