@@ -1,0 +1,59 @@
+// Asks the server of the board everything that a browser asks, and restarts it in between.
+import Card;
+
+String file = tempFile(".log");
+String address;
+
+void ask(String method, String path, Object body = null, String type = "application/json") {
+    var answer = fetch(address + path, body = body, method = method, headers = ["Content-Type": type]);
+    print(method, path, "->", answer.status, answer.body());
+}
+WebServer open(long version) {
+    var server = new WebServer(0);
+    Site.add(server, new Store(file, version));
+    server.start();
+    address = "http://localhost:" + server.port();
+    return server;
+}
+
+void main() {
+    deleteFile(file);
+    var server = open(0);
+    print(fetch(address + "/").text().contains("<title>Board</title>"));
+    ask("GET", "/cards");
+    ask("POST", "/cards", ["title": " Buy milk ", "labels": ["Home", "home ", ""]]);
+    ask("POST", "/cards", ["title": "Write \"tests\"\n<b>now</b>", "column": "DOING", "due": "2027-01-31"]);
+    ask("POST", "/cards", ["title": "  "]);
+    ask("POST", "/cards", ["title": "x", "column": "LATER"]);
+    ask("POST", "/cards", ["title": "from another site"], "text/plain");
+    ask("GET", "/cards");
+    ask("GET", "/cards?version=2");
+
+    Card first = new Store(file).cards[1];
+    var done = new Card(1, "Bought milk", "two bottles", Column.DONE, 1, null, [], first.version);
+    ask("PUT", "/cards/1", done);
+    ask("PUT", "/cards/1", done);                   // from a browser that has not seen the change
+    ask("PUT", "/cards/2", done);
+    ask("DELETE", "/cards/2");
+    ask("DELETE", "/cards/2");
+    ask("POST", "/undo");                           // the second card is back
+    ask("POST", "/undo");                           // and the first one is as it was
+    ask("PUT", "/cards/1", new Card(1, "From an old page", version = 2));
+    ask("GET", "/cards");
+    server.stop();
+
+    // The computer stops in the middle of a line.
+    appendFile(file, "{\"before\":null,\"after\":{\"id\":3,\"ti");
+    server = open(100);
+    ask("GET", "/cards");
+    ask("POST", "/undo");                           // only what happened since the start
+    ask("POST", "/cards", ["title": "after the restart"]);
+    ask("DELETE", "/cards/3");
+    server.stop();
+
+    server = open(200);
+    ask("POST", "/cards", ["title": "gets a new number"]);
+    server.stop();
+    print(readLines(file).size(), new Store(file).cards.values().map(c -> c.title));
+    deleteFile(file);
+}

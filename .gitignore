@@ -6,3 +6,8 @@ tests/runtime/*/build
 tests/runtime/*/out
 /bench/ai/data
 /bench/ai/out
+
+# What the examples save
+/board.log
+/board.log.new
+/dungeon.json

@@ -1,0 +1,13 @@
+// A board for tasks in the browser. Everybody who opens it sees the same cards, and they are still there
+// after a restart.
+//
+//     eer run examples/board/board.eer                     http://localhost:8080, saved in board.log
+//     eer run examples/board/board.eer team.log 9000       another file and port
+
+void main(String[] args) {
+    var store = new Store(args.length > 0 ? args[0] : "board.log");
+    var server = new WebServer(args.length > 1 ? args[1].toInt() : 8080);
+    Site.add(server, store);
+    server.start();
+    print("http://localhost:" + server.port(), "with", store.cards.size(), "cards. Ctrl+C ends it.");
+}

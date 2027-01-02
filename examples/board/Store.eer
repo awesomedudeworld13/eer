@@ -1,0 +1,87 @@
+import Card;
+
+/// All cards, and the file that keeps them. Each change adds one line to the file, so nothing that was saved
+/// before can get lost, whenever the computer stops.
+class Store {
+    private final String path;
+    Map<int, Card> cards = [];
+    /// Goes up with each change. Browsers ask for it to see if something is new. It starts with the time, so that
+    /// it is a new one after a restart, too.
+    long version;
+    private int lastId = 0;
+    /// What can still be undone: everything since the start.
+    private List<Change> done = [];
+
+    Store(String path, long version = millis()) {
+        this.path = path;
+        this.version = version;
+        if (!fileExists(path)) return;
+        var lines = readFile(path).split("\n");
+        for (int i, String line : lines) {
+            if (line.isEmpty()) continue;
+            try {
+                apply(fromJson(line));
+            } catch (JsonException e) {
+                // If the computer stopped while the last line was written, that change is not there.
+                if (i < lines.length - 1) throw new WrongCard(path + ", line " + (i + 1) + ": " + e.getMessage());
+            }
+        }
+        done.clear();
+        rewrite();
+    }
+
+    /// Only what is there now: a card each, and no history.
+    private void rewrite() {
+        string all = "";
+        for (Card c : cards.values()) all += toJson(new Change(null, c)) + "\n";
+        // The number of a card that is gone is never used again.
+        if (lastId > 0 && !cards.containsKey(lastId)) all += toJson(new Change(new Card(lastId, "gone"), null)) + "\n";
+        // The old file is there until the new one is complete.
+        writeFile(path + ".new", all);
+        moveFile(path + ".new", path);
+    }
+
+    private void apply(Change c) {
+        if (c.after == null) cards.remove(c.id());
+        else cards[c.id()] = c.after;
+        lastId .= max(c.id());
+        version++;
+        if (c.isUndo) done.removeLast();
+        else done.add(c);
+    }
+    private void save(Change c) {
+        appendFile(path, toJson(c) + "\n");
+        apply(c);
+    }
+
+    Card add(Card c) {
+        double last = cards.values().filter(o -> o.column == c.column).map(o -> o.place).reduce(0.0, (a, b) -> max(a, b));
+        var made = new Card(lastId + 1, c.title, c.text, c.column, last + 1, c.due, c.labels);
+        save([null, made]);
+        return made;
+    }
+    /// Gives `null` if somebody else was faster: then `c` is made from an old version.
+    Card change(Card c) {
+        Card before = cards[c.id];
+        if (before == null || before.version != c.version) return null;
+        var made = new Card(c.id, c.title, c.text, c.column, c.place, c.due, c.labels, c.version + 1);
+        save([before, made]);
+        return made;
+    }
+    boolean delete(int id) {
+        if (!cards.containsKey(id)) return false;
+        save([cards[id], null]);
+        return true;
+    }
+    /// Takes the last change back, and tells which card it was.
+    int? undo() {
+        if (done.isEmpty()) return null;
+        Change last = done.getLast();
+        Card old = last.before;
+        // It is a new version, so whoever still sees another one cannot change it by accident.
+        if (old != null) old = new Card(old.id, old.title, old.text, old.column, old.place, old.due, old.labels, (last.after ?? old).version + 1);
+        save([last.after, old, true]);
+        return last.id();
+    }
+    boolean canUndo() -> !done.isEmpty();
+}

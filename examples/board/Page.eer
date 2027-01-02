@@ -1,0 +1,170 @@
+/// The page in the browser. It is a part of the program, so there is only one file to copy.
+class Page {
+    static final String HTML = """
+        <!doctype html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Board</title>
+        <style>
+        :root { --back: #f3f4f6; --card: #fff; --ink: #1f2937; --soft: #5b6472; --line: #d5d9e0; --main: #2456c5; --late: #b42318; color-scheme: light; }
+        @media (prefers-color-scheme: dark) { :root { --back: #16181d; --card: #23262e; --ink: #e6e8ec; --soft: #a0a8b5; --line: #3a3f4a; --main: #8fb0ff; --late: #ff9c8f; color-scheme: dark; } }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--back); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
+        header { display: flex; gap: 12px; align-items: center; padding: 16px 20px; }
+        h1 { font-size: 22px; margin: 0 auto 0 0; }
+        input, textarea, select, button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; }
+        button { cursor: pointer; }
+        button:disabled { opacity: .45; cursor: default; }
+        button.main { background: var(--main); border-color: var(--main); color: var(--card); }
+        :focus-visible { outline: 2px solid var(--main); outline-offset: 2px; }
+        #search { flex: 0 1 270px; min-width: 100px; width: 100px; }
+        main { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; padding: 0 20px 24px; align-items: start; }
+        @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
+        h2 { font-size: 16px; margin: 0 0 10px; color: var(--soft); font-weight: 600; }
+        ul { display: flow-root; list-style: none; margin: 0; padding: 0; min-height: 50px; border-radius: 10px; }
+        ul.over { outline: 2px dashed var(--main); outline-offset: 4px; }
+        li { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; padding: 11px 13px; cursor: pointer; overflow-wrap: anywhere; }
+        li.moving { opacity: .4; }
+        li p { margin: 4px 0 0; color: var(--soft); white-space: pre-line; }
+        .small { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 7px; font-size: 14px; color: var(--soft); }
+        .small:empty { display: none; }
+        .label { border: 1px solid var(--line); border-radius: 6px; padding: 0 7px; }
+        .late { color: var(--late); font-weight: 600; }
+        section form input { width: 100%; }
+        dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--back); color: inherit; width: min(480px, calc(100vw - 32px)); padding: 20px; }
+        dialog::backdrop { background: rgb(0 0 0 / .45); }
+        dialog label { display: block; margin-bottom: 12px; color: var(--soft); }
+        dialog label > * { display: block; width: 100%; margin-top: 3px; color: var(--ink); }
+        .buttons { display: flex; gap: 10px; }
+        .buttons :first-child { margin-right: auto; }
+        #message { padding: 0 20px 12px; color: var(--late); }
+        #message:empty { display: none; }
+        </style>
+        </head>
+        <body>
+        <header>
+          <h1>Board</h1>
+          <input id="search" type="search" placeholder="Search" aria-label="Search">
+          <button id="undo" disabled>Undo</button>
+        </header>
+        <div id="message" role="status"></div>
+        <main></main>
+        <dialog aria-label="Card"><form method="dialog">
+          <label>Title <input name="title" required maxlength="200"></label>
+          <label>Text <textarea name="text" rows="5"></textarea></label>
+          <label>Column <select name="column"></select></label>
+          <label>Due <input name="due" type="date"></label>
+          <label>Labels, with commas between <input name="labels"></label>
+          <div class="buttons">
+            <button type="button" id="remove">Delete</button>
+            <button type="button" id="cancel">Cancel</button>
+            <button class="main" id="save">Save</button>
+          </div>
+        </form></dialog>
+        <script>
+        const NAMES = { TODO: "To do", DOING: "Doing", DONE: "Done" };
+        const $ = s => document.querySelector(s);
+        const make = (tag, text = "", name = "") => Object.assign(document.createElement(tag), { textContent: text, className: name });
+        const dialog = $("dialog"), form = $("dialog form");
+        let cards = [], version = -1, open = null, moving = null;
+
+        async function send(method, path, body) {
+          let answer;
+          try {
+            answer = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+          } catch {
+            $("#message").textContent = "The server does not answer. Nothing was saved.";
+            return false;
+          }
+          $("#message").textContent = answer.ok ? "" : (await answer.json().catch(() => ({}))).problem ?? "That did not work.";
+          await load();
+          return answer.ok;
+        }
+        async function load() {
+          try {
+            const answer = await (await fetch("/cards?version=" + version)).json();
+            if (!answer.cards) return;
+            ({ cards, version } = answer);
+            $("#undo").disabled = !answer.canUndo;
+            if (!moving) show();
+          } catch { }
+        }
+
+        function show() {
+          const words = $("#search").value.toLowerCase().split(" ").filter(w => w);
+          const today = new Date().toLocaleDateString("sv");
+          for (const column of Object.keys(NAMES)) {
+            const here = cards.filter(c => c.column === column).sort((a, b) => a.place - b.place);
+            const found = here.filter(c => words.every(w => [c.title, c.text, ...c.labels].join(" ").toLowerCase().includes(w)));
+            $("#" + column + " h2").textContent = NAMES[column] + " (" + (words.length ? found.length + " of " : "") + here.length + ")";
+            $("#" + column + " ul").replaceChildren(...found.map(c => {
+              const li = make("li");
+              li.id = "card" + c.id;
+              li.draggable = true;
+              li.tabIndex = 0;
+              li.append(make("strong", c.title));
+              if (c.text) li.append(make("p", c.text));
+              const small = make("div", "", "small");
+              if (c.due) small.append(make("span", "due " + c.due, column !== "DONE" && c.due < today ? "late" : ""));
+              small.append(...c.labels.map(l => make("span", l, "label")));
+              li.append(small);
+              li.onclick = () => edit(c);
+              li.onkeydown = e => { if (e.key === "Enter") edit(c); };
+              li.ondragstart = e => { moving = c; e.dataTransfer.setData("text/plain", c.title); li.classList.add("moving"); };
+              li.ondragend = () => { moving = null; show(); };
+              return li;
+            }));
+          }
+        }
+
+        function edit(card) {
+          open = card;
+          for (const name of ["title", "text", "column", "due"]) form.elements[name].value = card[name] ?? "";
+          form.elements.labels.value = card.labels.join(", ");
+          dialog.showModal();
+        }
+        form.onsubmit = () => {
+          const value = name => form.elements[name].value;
+          send("PUT", "/cards/" + open.id, { ...open, title: value("title"), text: value("text"), column: value("column"), due: value("due") || null, labels: value("labels").split(",") });
+        };
+        $("#cancel").onclick = () => dialog.close();
+        $("#remove").onclick = () => { dialog.close(); send("DELETE", "/cards/" + open.id); };
+        $("#undo").onclick = () => send("POST", "/undo");
+        $("#search").oninput = show;
+
+        for (const [column, name] of Object.entries(NAMES)) {
+          const section = make("section"), list = make("ul"), add = make("form"), input = make("input");
+          section.id = column;
+          input.placeholder = "New card";
+          input.setAttribute("aria-label", "New card in " + name);
+          input.maxLength = 200;
+          add.append(input);
+          add.onsubmit = async e => {
+            e.preventDefault();
+            if (input.value.trim() && await send("POST", "/cards", { title: input.value, column })) input.value = "";
+          };
+          section.append(make("h2", name), list, add);
+          section.ondragover = e => { if (moving) { e.preventDefault(); list.classList.add("over"); } };
+          section.ondragleave = () => list.classList.remove("over");
+          section.ondrop = e => {
+            e.preventDefault();
+            list.classList.remove("over");
+            const card = moving, here = cards.filter(c => c.column === column && c !== card).sort((a, b) => a.place - b.place);
+            // Between the two cards where the mouse is.
+            const next = [...list.children].find(li => li.id !== "card" + card.id && e.clientY < li.getBoundingClientRect().top + li.offsetHeight / 2);
+            const i = next ? here.findIndex(c => "card" + c.id === next.id) : here.length;
+            const before = here[i - 1]?.place ?? (here[i]?.place ?? 1) - 1, after = here[i]?.place ?? before + 1;
+            send("PUT", "/cards/" + card.id, { ...card, column, place: (before + after) / 2 });
+          };
+          $("main").append(section);
+          form.elements.column.append(new Option(name, column));
+        }
+        load();
+        setInterval(load, 2000);
+        </script>
+        </body>
+        </html>
+        """;
+}

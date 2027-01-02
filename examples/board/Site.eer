@@ -1,0 +1,36 @@
+import Card;
+
+/// What the server answers.
+class Site {
+    record Answer(long version, boolean canUndo, Collection<Card> cards = null) {}
+    record Problem(String problem) {}
+
+    static void add(WebServer server, Store store) {
+        server.get("/", r -> Response.html(Page.HTML));
+        server.get("/cards", r -> {
+            int known = (r["version"] ?? "").toInt(-1);
+            return new Answer(store.version, store.canUndo(), known == store.version ? null : store.cards.values());
+        });
+        server.post("/cards", safe(r -> {
+            Card card = fromJson(r);
+            return new Response(201, store.add(card));
+        }));
+        server.put("/cards/{id}", safe(r -> {
+            Card card = fromJson(r);
+            if (card.id.toString() != r["id"]) return problem(400, "This is another card.");
+            if (!store.cards.containsKey(card.id)) return problem(404, "This card is gone.");
+            return store.change(card) ?? problem(409, "Somebody else has changed this card.");
+        }));
+        server.delete("/cards/{id}", safe(r -> store.delete(r["id"].toInt(0)) ? new Response(204) : problem(404, "This card is gone.")));
+        server.post("/undo", safe(r -> store.undo() == null ? problem(409, "There is nothing to undo.") : new Response(204)));
+    }
+
+    private static Response problem(int status, String text) -> new Response(status, new Problem(text));
+
+    /// Another website could send a form to this server, but it may not send JSON.
+    private static (Request) -> Object safe((Request) -> Object f) -> r -> {
+        if (!(r.header("Content-Type") ?? "").startsWith("application/json")) return problem(415, "Only JSON changes something here.");
+        try { return f(r); }
+        catch (WrongCard e) { return problem(400, e.getMessage()); }
+    };
+}

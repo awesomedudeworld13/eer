@@ -1,0 +1,19 @@
+enum Column { TODO, DOING, DONE }
+
+/// A task. It never changes: a new version takes its place.
+record Card(int id = 0, String title = "", String text = "", Column column = Column.TODO, double place = 0, LocalDate due = null, List<String> labels = [], int version = 1) {
+    Card {
+        title .= trim();
+        if (title.isEmpty()) throw new WrongCard("A card needs a title.");
+        if (title.length() > 200) throw new WrongCard("This title is too long.");
+        if (text.length() > 10000) throw new WrongCard("This text is too long.");
+        labels = labels.map(l -> l.trim().toLowerCase()).filter(l -> !l.isEmpty()).distinct().take(10).toList();
+    }
+}
+
+class WrongCard extends Exception {}
+
+/// What happened to a card. Without `before` it is new, and without `after` it is gone.
+record Change(Card before, Card after, boolean isUndo = false) {
+    int id() -> (after ?? before).id;
+}

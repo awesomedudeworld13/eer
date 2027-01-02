@@ -52,6 +52,8 @@ There are also `put`, `delete`, `on(method, path, ...)`, and `otherwise(...)` fo
 
 If the lambda throws an exception, the client only learns that there was an error (status 500). What it was is printed where the server runs. JSON that does not fit your class is the mistake of the client, who gets status 400 and the reason.
 
+[A board for tasks](../examples/board/README.md) is a whole program with a page, saved data and undo.
+
 ## What was asked
 
 | | |

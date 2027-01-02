@@ -1,0 +1,25 @@
+true
+GET /cards -> 200 {"version":0,"canUndo":false,"cards":[]}
+POST /cards -> 201 {"id":1,"title":"Buy milk","text":"","column":"TODO","place":1.0,"due":null,"labels":["home"],"version":1}
+POST /cards -> 201 {"id":2,"title":"Write \"tests\"\n<b>now</b>","text":"","column":"DOING","place":1.0,"due":"2027-01-31","labels":[],"version":1}
+POST /cards -> 400 {"problem":"A card needs a title."}
+POST /cards -> 400 column should be one of TODO, DOING, DONE, but is "LATER"
+POST /cards -> 415 {"problem":"Only JSON changes something here."}
+GET /cards -> 200 {"version":2,"canUndo":true,"cards":[{"id":1,"title":"Buy milk","text":"","column":"TODO","place":1.0,"due":null,"labels":["home"],"version":1},{"id":2,"title":"Write \"tests\"\n<b>now</b>","text":"","column":"DOING","place":1.0,"due":"2027-01-31","labels":[],"version":1}]}
+GET /cards?version=2 -> 200 {"version":2,"canUndo":true,"cards":null}
+PUT /cards/1 -> 200 {"id":1,"title":"Bought milk","text":"two bottles","column":"DONE","place":1.0,"due":null,"labels":[],"version":2}
+PUT /cards/1 -> 409 {"problem":"Somebody else has changed this card."}
+PUT /cards/2 -> 400 {"problem":"This is another card."}
+DELETE /cards/2 -> 204 
+DELETE /cards/2 -> 404 {"problem":"This card is gone."}
+POST /undo -> 204 
+POST /undo -> 204 
+PUT /cards/1 -> 409 {"problem":"Somebody else has changed this card."}
+GET /cards -> 200 {"version":6,"canUndo":true,"cards":[{"id":1,"title":"Buy milk","text":"","column":"TODO","place":1.0,"due":null,"labels":["home"],"version":3},{"id":2,"title":"Write \"tests\"\n<b>now</b>","text":"","column":"DOING","place":1.0,"due":"2027-01-31","labels":[],"version":2}]}
+GET /cards -> 200 {"version":106,"canUndo":false,"cards":[{"id":1,"title":"Buy milk","text":"","column":"TODO","place":1.0,"due":null,"labels":["home"],"version":3},{"id":2,"title":"Write \"tests\"\n<b>now</b>","text":"","column":"DOING","place":1.0,"due":"2027-01-31","labels":[],"version":2}]}
+POST /undo -> 409 {"problem":"There is nothing to undo."}
+POST /cards -> 201 {"id":3,"title":"after the restart","text":"","column":"TODO","place":2.0,"due":null,"labels":[],"version":1}
+DELETE /cards/3 -> 204 
+POST /cards -> 201 {"id":4,"title":"gets a new number","text":"","column":"TODO","place":2.0,"due":null,"labels":[],"version":1}
+4 [Buy milk, Write "tests"
+<b>now</b>, gets a new number]
