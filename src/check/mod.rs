@@ -932,7 +932,8 @@ impl<'a> Checker<'a> {
                 span: ast.name_span,
                 is_std,
                 inline: ast.mods.attr("Inline").is_some(),
-                class: class.map(|c| c.0),
+                // An object of a class that implements an interface does not set its fields.
+                class: class.filter(|_| starts || !in_interface).map(|c| c.0),
                 class_init,
                 has_effects: ast.mods.is_native && ast.mods.attr("Pure").is_none(),
             },
