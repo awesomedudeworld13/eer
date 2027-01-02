@@ -222,6 +222,8 @@
 
     // ----- finding nodes -----
 
+    @Symbol("__builtin_prefetch") private static native void load(Object node);
+
     TreeMap<K, V> whole() { return this; }
     TreeNode<K, V> first() {
         TreeNode<K, V> node = root;
@@ -236,7 +238,12 @@
     TreeNode<K, V> after(TreeNode<K, V> node) {
         if (node.right != null) {
             node = node.right;
-            while (node.left != null) node = node.left;
+            // The nodes to the right come later. Loading them already now saves time in a large map.
+            while (node.left != null) {
+                if (node.right != null) load(node.right);
+                node = node.left;
+            }
+            if (node.right != null) load(node.right);
             return node;
         }
         TreeNode<K, V> above = node.above;

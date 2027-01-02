@@ -19,8 +19,16 @@ pub(crate) enum Dispatch {
 }
 
 /// The classes that most variables of a more general type, such as `List`, hold in practice.
-const USUAL: [&str; 6] =
-    ["ArrayList", "HashMap", "HashSet", "HashMap.EntryWalk", "HashMap.KeyWalk", "HashMap.ValueWalk"];
+const USUAL: [&str; 8] = [
+    "ArrayList",
+    "ArrayDeque",
+    "HashMap",
+    "HashSet",
+    "HashMap.EntryWalk",
+    "HashMap.KeyWalk",
+    "HashMap.ValueWalk",
+    "String",
+];
 
 #[derive(Default)]
 pub(crate) struct Live {
@@ -295,7 +303,7 @@ impl Live {
     /// Asking for it first is faster than the method table, and its version can be inlined.
     /// `ty` is the type of the variable: a `Set` is no `ArrayList`, though both are collections.
     pub fn usual(&self, program: &Program, f: FuncId, ty: Ty) -> Option<(ClassId, FuncId)> {
-        let wanted = program.types.class_of(ty)?;
+        let wanted = program.types.class_of(ty).filter(|_| ty != Ty::OBJECT)?;
         self.usual.get(&f)?.iter().copied().find(|(c, _)| belongs_to(program, *c, wanted))
     }
 

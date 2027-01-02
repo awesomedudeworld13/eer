@@ -3,21 +3,64 @@
 /// A list that is also a queue with two ends. The items stand in a ring, so all positions can be
 /// reached at once, and adding or removing at the ends is fast.
 @Package("java.util") class LinkedList<T> extends AbstractList<T> implements Deque<T> {
-    /// The length is a power of 2, or 0 at first.
+    /// The length is a power of 2, or 0 at first. The items go around its end, and there can be a gap
+    /// between them, where the last one was added or removed. So more changes near there take no time,
+    /// as with the iterator of a list of nodes.
     private T[] items = new T[0];
     private int first, size;
+    /// The gap is in front of the item at `gapAt`, and never at one of the ends.
+    private int gapAt, gap;
 
     LinkedList() {}
     LinkedList(Collection<? extends T> items) { addAll(items); }
 
-    @Inline private int place(int index) { return (first + index) & (items.length - 1); }
+    /// The same place as if there were no gap.
+    @Inline private int plain(int index) { return (first + index) & (items.length - 1); }
+    @Inline private int place(int index) { return plain(index < gapAt ? index : index + gap); }
     private void grow() {
         int count = items.length;
+        if (gap > 0) {
+            T[] others = new T[size > count / 2 ? count * 2 : count];
+            for (int i = 0; i < size; i++) others[i] = items[place(i)];
+            items = others;
+            first = 0;
+            gap = 0;
+            return;
+        }
         T[] larger = new T[count == 0 ? 8 : count * 2];
         System.arraycopy(items, first, larger, 0, count - first);
         System.arraycopy(items, 0, larger, count - first, first);
         items = larger;
         first = 0;
+    }
+    private void move(int from, int to) {
+        items[to] = items[from];
+        items[from] = default(T);
+    }
+    private void moveGap(int to) {
+        if (gap == 0) gapAt = to;
+        while (gapAt > to) {
+            gapAt--;
+            move(plain(gapAt), plain(gapAt + gap));
+        }
+        while (gapAt < to) {
+            move(plain(gapAt + gap), plain(gapAt));
+            gapAt++;
+        }
+    }
+    /// Uses half of the free space, so that the ends can also grow.
+    private void openGap(int index) {
+        if (items.length - size < 2) grow();
+        int by = (items.length - size) / 2;
+        // The shorter side moves.
+        if (index < size / 2) {
+            for (int i = 0; i < index; i++) move(plain(i), plain(i - by));
+            first = plain(-by);
+        } else {
+            for (int i = size - 1; i >= index; i--) move(plain(i), plain(i + by));
+        }
+        gapAt = index;
+        gap = by;
     }
 
     int size() { return size; }
@@ -43,15 +86,19 @@
     }
     void add(int index, T item) {
         checkGap(index, size);
-        if (size == items.length) grow();
-        // The shorter side moves.
-        if (index < size / 2) {
-            first = place(-1);
-            for (int i = 0; i < index; i++) items[place(i)] = items[place(i + 1)];
-        } else {
-            for (int i = size; i > index; i--) items[place(i)] = items[place(i - 1)];
+        if (index == size) {
+            addLast(item);
+            return;
         }
-        items[place(index)] = item;
+        if (index == 0) {
+            addFirst(item);
+            return;
+        }
+        if (gap == 0) openGap(index);
+        else moveGap(index);
+        items[plain(index)] = item;
+        gapAt++;
+        gap--;
         size++;
         modCount++;
     }
@@ -63,16 +110,23 @@
     }
     T remove(int index) {
         checkIndex(index);
-        T old = items[place(index)];
-        if (index < size / 2) {
-            for (int i = index; i > 0; i--) items[place(i)] = items[place(i - 1)];
-            items[first] = default(T);
-            first = place(1);
-        } else {
-            for (int i = index; i < size - 1; i++) items[place(i)] = items[place(i + 1)];
-            items[place(size - 1)] = default(T);
+        int at = place(index);
+        if (index == 0) {
+            first = plain(1);
+            gapAt--;
+        } else if (index < size - 1) {
+            moveGap(index);
+            at = place(index);
+            gap++;
         }
+        T old = items[at];
+        items[at] = default(T);
         size--;
+        if (gap > 0) {
+            // A gap at one end is none.
+            if (gapAt <= 0) first = plain(gap);
+            if (gapAt <= 0 || gapAt >= size) gap = 0;
+        }
         modCount++;
         return old;
     }
@@ -86,19 +140,21 @@
         items = new T[0];
         first = 0;
         size = 0;
+        gap = 0;
         modCount++;
     }
 
     void addLast(T item) {
-        if (size == items.length) grow();
+        if (size + gap == items.length) grow();
         items[place(size)] = item;
         size++;
         modCount++;
     }
     void addFirst(T item) {
-        if (size == items.length) grow();
-        first = place(-1);
+        if (size + gap == items.length) grow();
+        first = plain(-1);
         items[first] = item;
+        gapAt++;
         size++;
         modCount++;
     }
@@ -123,6 +179,7 @@
     Nullable<T> peekLast() { return size == 0 ? null : (Nullable<T>) getLast(); }
     Nullable<T> pollFirst() { return size == 0 ? null : (Nullable<T>) remove(0); }
     Nullable<T> pollLast() { return size == 0 ? null : (Nullable<T>) remove(size - 1); }
+    Iterator<T> iterator() { return new Walk<T>(this); }
     Iterator<T> descendingIterator() { return new BackWalk<T>(this); }
     LinkedList<T> reversed() {
         LinkedList<T> turned = new LinkedList<>();
@@ -130,6 +187,32 @@
         return turned;
     }
     LinkedList<T> clone() { return new LinkedList<T>(this); }
+
+    private static final class Walk<T> implements Iterator<T> {
+        private final LinkedList<T> list;
+        private int at, last = -1, changes;
+
+        Walk(LinkedList<T> list) {
+            this.list = list;
+            changes = list.modCount;
+        }
+
+        @Inline boolean hasNext() { return at < list.size; }
+        @Inline T next() {
+            if (list.modCount != changes) throw new ConcurrentModificationException();
+            if (at >= list.size) throw new NoSuchElementException();
+            last = at++;
+            return list.items[list.place(last)];
+        }
+        void remove() {
+            if (last < 0) throw new IllegalStateException();
+            if (list.modCount != changes) throw new ConcurrentModificationException();
+            list.remove(last);
+            at = last;
+            last = -1;
+            changes = list.modCount;
+        }
+    }
 }
 
 /// Goes through a list from its end.

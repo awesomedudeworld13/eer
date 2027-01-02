@@ -1141,11 +1141,15 @@
             if (place == 0) return -1;
             if ((int) (place >> 32) == hash) {
                 int at = (int) place - 1;
-                if (Objects.equals(keys[at], key)) return at;
+                if (isInHash(key) || Objects.equals(keys[at], key)) return at;
             }
             i = (i + 1) & (places.length - 1);
         }
     }
+    /// Whether no other key has the same hash code, so that reading the key again is not necessary.
+    @Inline private static boolean isInHash(int key) { return true; }
+    @Inline private static boolean isInHash(Integer key) { return key != null && (int) key != 0; }
+    @Inline private static <T> boolean isInHash(T key) { return false; }
     private int position(K key) { return position(key, Objects.hashCode(key)); }
 
     /// The place that leads to a position.
