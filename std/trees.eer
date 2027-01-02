@@ -214,6 +214,31 @@
         order = null;
         putAll(others);
     }
+    /// Keeps the order of the other map.
+    TreeMap(SortedMap<K, ? extends V> others) {
+        order = others.comparator();
+        putAll(others);
+    }
+
+    void putAll(Map<? extends K, ? extends V> others) {
+        // Sorted keys do not have to be compared.
+        boolean isSorted = size == 0 && others != this && others instanceof SortedMap<K, V> sorted && sorted.comparator() == order;
+        TreeNode<K, V> end = null;
+        for (var e : others.entrySet()) {
+            if (isSorted) end = addAfter(end, e.getKey(), e.getValue());
+            else put(e.getKey(), e.getValue());
+        }
+    }
+    /// Adds a key that is larger than all others. `end` is the node of the largest one until now.
+    private TreeNode<K, V> addAfter(TreeNode<K, V> end, K key, V value) {
+        TreeNode<K, V> node = new TreeNode<K, V>(key, value, end);
+        if (end == null) root = node;
+        else end.right = node;
+        size++;
+        changes++;
+        balanceAfterAdding(node);
+        return node;
+    }
 
     @Inline int compare(K a, K b) { return order == null ? Order.natural(a, b) : order.compare(a, b); }
     Comparator<? super K> comparator() { return order; }
@@ -756,6 +781,11 @@
         super(new TreeMap<T, boolean>());
         addAll(items);
     }
+    /// Keeps the order of the other set.
+    TreeSet(SortedSet<T> items) {
+        super(new TreeMap<T, boolean>(items.comparator()));
+        addAll(items);
+    }
     /// For a part of another set, or one with a map of its own kind.
     protected TreeSet(AnyTree<T, boolean> tree, boolean isPart) { super(tree); }
 
@@ -763,6 +793,11 @@
         int before = tree.whole().size();
         tree.put(item, true);
         return tree.whole().size() != before;
+    }
+    boolean addAll(Collection<? extends T> items) {
+        if (!isEmpty() || !(items instanceof TreeSet<T> others)) return super.addAll(items);
+        tree.putAll(others.tree);
+        return !isEmpty();
     }
     TreeSet<T> clone() {
         TreeSet<T> copy = new TreeSet<>(comparator());

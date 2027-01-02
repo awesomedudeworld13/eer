@@ -105,8 +105,10 @@
     boolean addAll(Collection<? extends T> items) { return addAll(size, items); }
     boolean addAll(int index, Collection<? extends T> items) {
         checkGap(index, size);
-        for (T item : new ArrayList<T>(items)) add(index++, item);
-        return !items.isEmpty();
+        // The items may be those of this list.
+        ArrayList<T> more = new ArrayList<T>(items);
+        for (int i = 0; i < more.size(); i++) add(index + i, more.get(i));
+        return !more.isEmpty();
     }
     T remove(int index) {
         checkIndex(index);

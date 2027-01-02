@@ -790,6 +790,15 @@ EerString *eer_Text_ofChar(u32 c) {
 EerString *eer_Text_inBase(u64 v, i32 base) {
     char text[64];
     i32 at = 64;
+    if ((base & (base - 1)) == 0) {
+        /* A power of 2: every digit is a few bits. */
+        i32 bits = __builtin_ctz((u32) base);
+        do {
+            text[--at] = "0123456789abcdefghijklmnopqrstuvwxyz"[v & (u64) (base - 1)];
+            v >>= bits;
+        } while (v);
+        return eer_string_of(text + at, 64 - at);
+    }
     do {
         text[--at] = "0123456789abcdefghijklmnopqrstuvwxyz"[v % (u64) base];
         v /= (u64) base;

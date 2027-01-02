@@ -275,8 +275,9 @@
     }
     List<T> reversed() { return new ReversedList<T>(this); }
 
-    void clear() {
-        for (int i = size() - 1; i >= 0; i--) remove(i);
+    void clear() { removeRange(0, size()); }
+    protected void removeRange(int from, int to) {
+        for (int i = to - 1; i >= from; i--) remove(i);
     }
 
     boolean equals(Object other) {
@@ -410,6 +411,46 @@
         size--;
         return old;
     }
+    protected void removeRange(int from, int to) {
+        check();
+        list.removeRange(this.from + from, this.from + to);
+        modCount = list.modCount;
+        size -= to - from;
+    }
+    Iterator<T> iterator() {
+        check();
+        return new Walk<T>(this);
+    }
+
+    private static final class Walk<T> implements Iterator<T> {
+        private final SubList<T> part;
+        private final AbstractList<T> list;
+        private int at, last = -1, end;
+
+        Walk(SubList<T> part) {
+            this.part = part;
+            list = part.list;
+            at = part.from;
+            end = at + part.size;
+        }
+
+        @Inline boolean hasNext() { return at != end; }
+        @Inline T next() {
+            if (list.modCount != part.modCount || end != part.from + part.size) throw new ConcurrentModificationException();
+            if (at >= end) throw new NoSuchElementException();
+            last = at;
+            at = last + 1;
+            return list.get(last);
+        }
+        void remove() {
+            if (last < 0) throw new IllegalStateException();
+            if (list.modCount != part.modCount || end != part.from + part.size) throw new ConcurrentModificationException();
+            part.remove(last - part.from);
+            at = last;
+            last = -1;
+            end--;
+        }
+    }
 }
 
 @Package("java.util") final class ReversedList<T> extends AbstractList<T> implements RandomAccess {
@@ -451,8 +492,20 @@
         items = new T[capacity];
     }
     ArrayList(Collection<? extends T> items) {
-        this.items = new T[items.size()];
-        for (T item : items) add(item);
+        this.items = copied(items);
+        size = this.items.length;
+    }
+    /// The items of a collection in a new array.
+    private static <T> T[] copied(Collection<? extends T> items) {
+        if (items instanceof ArrayList<T> list) return Arrays.copyOf(list.items, list.size);
+        T[] copy = new T[items.size()];
+        int i = 0;
+        for (T item : items) {
+            // Another thread may have added some.
+            if (i == copy.length) copy = Arrays.copyOf(copy, Arrays.larger(i, i + 1));
+            copy[i++] = item;
+        }
+        return i == copy.length ? copy : Arrays.copyOf(copy, i);
     }
 
     /// Makes a list out of an array, which it uses from then on.
@@ -503,12 +556,10 @@
     boolean addAll(Collection<? extends T> items) { return addAll(size, items); }
     boolean addAll(int index, Collection<? extends T> items) {
         checkGap(index, size);
-        int count = items.size();
-        if (count == 0) return false;
         // The items may be those of this list.
-        T[] more = new T[count];
-        int i = 0;
-        for (T item : items) more[i++] = item;
+        T[] more = copied(items);
+        int count = more.length;
+        if (count == 0) return false;
         open(index, count);
         System.arraycopy(more, 0, this.items, index, count);
         return true;
@@ -517,9 +568,16 @@
     T remove(int index) {
         checkItem(index, size);
         T old = items[index];
-        close(index, index + 1);
+        if (index == size - 1 && limits == 0) {
+            size = index;
+            items[index] = default(T);
+            modCount++;
+        } else {
+            close(index, index + 1);
+        }
         return old;
     }
+    protected void removeRange(int from, int to) { close(from, to); }
     boolean removeIf(Predicate<? super T> test) {
         // First find out, then change, in case the test uses the list.
         int count = 0;
@@ -578,6 +636,25 @@
             if (Objects.equals(items[i], item)) return i;
         }
         return -1;
+    }
+    boolean equals(Object other) {
+        if (!(other instanceof ArrayList<T> list)) return super.equals(other);
+        if (list.size != size) return false;
+        int before = modCount, others = list.modCount;
+        for (int i = 0; i < size; i++) {
+            if (!Objects.equals(items[i], list.items[i])) return false;
+            // The items may change the lists while they are compared.
+            if (modCount != before || list.modCount != others) throw new ConcurrentModificationException();
+        }
+        return true;
+    }
+    int hashCode() {
+        int hash = 1, before = modCount;
+        for (int i = 0; i < size; i++) {
+            hash = 31 * hash + Objects.hashCode(items[i]);
+            if (modCount != before) throw new ConcurrentModificationException();
+        }
+        return hash;
     }
     void forEach(Consumer<? super T> action) {
         int before = modCount;
@@ -1841,9 +1918,15 @@
         order = other.order;
     }
     PriorityQueue(Collection<? extends T> items) {
-        this(items.size() + 1, null);
+        this(items.size() + 1, orderOf(items));
         for (T item : items) this.items[size++] = Objects.requireNonNull(item);
         for (int i = size / 2 - 1; i >= 0; i--) sink(i, this.items[i]);
+    }
+
+    /// The order that a collection has of its own, which a queue with its items keeps.
+    private static <T> Comparator<? super T> orderOf(Collection<? extends T> items) {
+        if (items instanceof SortedSet<T> set) return set.comparator();
+        return items instanceof PriorityQueue<T> queue ? queue.order : null;
     }
 
     private boolean isLess(T a, T b) { return (order == null ? Order.natural(a, b) : order.compare(a, b)) < 0; }
