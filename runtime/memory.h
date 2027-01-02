@@ -73,6 +73,13 @@ EER_INLINE void *eer_new_array(const EerType *type, i64 length) {
     return a;
 }
 
+/* The same for `new int[length]`, where the length comes from the program. */
+EER_NORETURN void eer_fail_size(i32 length);
+EER_INLINE void *eer_make_array(const EerType *type, i32 length) {
+    if (EER_UNLIKELY(length < 0)) eer_fail_size(length);
+    return eer_new_array(type, length);
+}
+
 /* Keeps an object alive up to this point, even if the C compiler only has a pointer to somewhere
  * outside it left, as can happen in loops over `a[i - k]`. */
 #define EER_KEEP_ALIVE(p) __asm__ volatile("" : : "g"(p))

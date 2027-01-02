@@ -1117,15 +1117,25 @@ static bool prepare_cells(bool leaf, u32 class) {
     size_t size = cell_size[class];
     Cursor *cursor = &self.cursor[leaf][class];
     uintptr_t from = cursor->next, end = cursor->end;
-    while (from != end && *state_of(from)) from += size;
+    /* `s[p / GRAIN]` is the state of p. This loop runs for every object, so it must be short. */
+    u8 *s = (u8 *) ((uintptr_t) heap.state - heap.base / GRAIN);
+    while (from != end && s[from / GRAIN]) from += size;
     cursor->next = from;
     if (from == end) return false;
-    uintptr_t p = from;
+    uintptr_t p = from, stop = from + (stress ? 1 : (CHUNK + size - 1) / size) * size;
+    if (stop > end) stop = end;
     u8 state = OBJECT | (leaf ? LEAF : 0);
-    do {
-        *state_of(p) = state | (p & HALF);
-        p += size;
-    } while (p != end && p - from < CHUNK && !*state_of(p) && !stress);
+    if (size % GRAIN == 0) {
+        do {
+            s[p / GRAIN] = state;
+            p += size;
+        } while (p != stop && !s[p / GRAIN]);
+    } else {
+        do {
+            s[p / GRAIN] = state | (p & HALF);
+            p += size;
+        } while (p != stop && !s[p / GRAIN]);
+    }
     memory_taken(from, p - from);
     if (cursor->dirty) {
         memset((void *) from, 0, p - from);
@@ -1213,7 +1223,18 @@ static void *new_big(const EerType *type, size_t size) {
     return (void *) p;
 }
 
-NOINLINE void *eer_new_slow(const EerType *type, size_t size) {
+static inline void *take_cell(EerBump *bump, const EerType *type, size_t size) {
+    uintptr_t p = bump->next;
+    __asm__ volatile("" : "+r"(p) : : "memory"); /* see `eer_new` */
+    bump->next = p + size;
+    atomic_signal_fence(memory_order_release);
+    *(const EerType **) p = type;
+    EER_PUBLISH();
+    return (void *) p;
+}
+
+/* When no cell is ready, or the object is too big for one. */
+static NOINLINE void *new_cell(const EerType *type, size_t size) {
     eer_stack_probe();
     if (EER_UNLIKELY(stress) && atomic_fetch_add(&stress_count, 1) % stress == 0) eer_gc_collect();
     if (size > CELL_MAX) return new_big(type, size);
@@ -1226,12 +1247,17 @@ NOINLINE void *eer_new_slow(const EerType *type, size_t size) {
         end_busy();
         if (!found) take_block(leaf, class);
     }
-    uintptr_t p = bump->next;
-    bump->next = p + cell_size[class];
-    atomic_signal_fence(memory_order_release);
-    *(const EerType **) p = type;
-    EER_PUBLISH();
-    return (void *) p;
+    return take_cell(bump, type, cell_size[class]);
+}
+
+NOINLINE void *eer_new_slow(const EerType *type, size_t size) {
+    /* All objects above EER_INLINE_MAX come here. For most of them, a cell is ready. */
+    if (EER_LIKELY(size <= CELL_MAX)) {
+        u32 class = class_of[(size + 7) / 8];
+        EerBump *bump = &eer_bump[eer_is_leaf(type)][class];
+        if (EER_LIKELY(bump->next != bump->limit)) return take_cell(bump, type, cell_size[class]);
+    }
+    return new_cell(type, size);
 }
 
 /* ----- start ----- */

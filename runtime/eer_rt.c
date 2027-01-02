@@ -50,11 +50,6 @@ void *eer_Object_copy(const void *o) {
     return copy;
 }
 
-void *eer_make_array(const EerType *type, i32 length) {
-    if (EER_UNLIKELY(length < 0)) eer_fail_size(length);
-    return eer_new_array(type, length);
-}
-
 void *eer_make_arrays(const EerType *const *types, const i32 *lengths, i32 n) {
     void *array = eer_make_array(types[0], lengths[0]);
     if (n > 1) {

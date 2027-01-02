@@ -113,8 +113,6 @@ EER_ELEM(void *, ref)
 
 #include "memory.h" /* eer_new and eer_new_array */
 
-/* Makes an array for `new int[length]`, where the length comes from the program. */
-void *eer_make_array(const EerType *type, i32 length);
 /* `new int[a][b]` */
 void *eer_make_arrays(const EerType *const *types, const i32 *lengths, i32 n);
 
@@ -248,7 +246,6 @@ EER_NORETURN void eer_fail_position(i32 index, i32 length);
 EER_NORETURN void eer_fail_range(i32 from, i32 to, i32 length);
 EER_NORETURN void eer_fail_cast(EerString *from, EerString *to);
 EER_NORETURN void eer_fail_store(void *value);
-EER_NORETURN void eer_fail_size(i32 length);
 EER_NORETURN void eer_fail_assertion(EerString *message);
 EER_NORETURN void eer_fail_copy(void *from, i32 at, i32 length, void *to, i32 to_at, i32 to_length, i32 count);
 EER_NORETURN void eer_fail_copy_type(void *from, void *to);
