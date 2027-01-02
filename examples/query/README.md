@@ -14,15 +14,15 @@ Lima    2    34
 Run it on your own files:
 
 ```
-eer run examples/query/query.eer "select * from 'people.csv' limit 5"
-eer run examples/query/query.eer
+eer run examples/query/ask.eer "select * from 'people.csv' limit 5"
+eer run examples/query/ask.eer
 ```
 
 Without a question it reads one from each line, and `.help` shows what there is: joins, `where`, `group by`, `having`, `order by`, `limit`, `distinct`, `case`, and functions such as `round`, `upper` and `coalesce`.
 
 | File | What is in it |
 |---|---|
-| `query.eer` | `main` and the commands |
+| `ask.eer` | `main` and the commands |
 | `Token.eer` | takes a question apart into words and signs |
 | `Expr.eer`, `Query.eer` | what a question consists of: a sealed interface with records |
 | `Parser.eer` | makes a `Query` out of the words |

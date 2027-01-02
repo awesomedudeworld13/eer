@@ -50,41 +50,54 @@ error: there is no type `Dog`
 12 |     while (Dog d = name()) print(d);
    |            ^^^
 
-error: cannot use `String` as `boolean`
-  --> tests/errors/found.eer:13:18
+error: `>` does not work on `String` and `int`
+  --> tests/errors/found.eer:13:28
    |
-13 |     if (auto n = name() && count() > 2) print(n);
+13 |     if (auto n = name() && n > 2) print(n);
+   |                            ^^^^^
+
+error: `int` is never `null`, so this would always be true
+  --> tests/errors/found.eer:14:33
+   |
+14 |     if (count() > 2 && auto n = count() && n > 2) print(n);
+   |                                 ^^^^^^^
+   = help: a variable as a condition asks if there is a value, not if it is `true` or 0
+
+error: cannot use `String` as `boolean`
+  --> tests/errors/found.eer:15:18
+   |
+15 |     if (auto n = name() || count() > 2) print(n);
    |                  ^^^^^^ expected `boolean`, found `String`
 
 error: `boolean` is never `null`, so this would always be true
-  --> tests/errors/found.eer:13:18
+  --> tests/errors/found.eer:15:18
    |
-13 |     if (auto n = name() && count() > 2) print(n);
+15 |     if (auto n = name() || count() > 2) print(n);
    |                  ^^^^^^^^^^^^^^^^^^^^^
    = help: a variable as a condition asks if there is a value, not if it is `true` or 0
 
 error: there is no function called `missing`
-  --> tests/errors/found.eer:14:18
+  --> tests/errors/found.eer:16:18
    |
-14 |     if (auto n = missing()) print(n);
+16 |     if (auto n = missing()) print(n);
    |                  ^^^^^^^
 
 error: this assigns a value where a condition is expected
-  --> tests/errors/found.eer:16:9
+  --> tests/errors/found.eer:18:9
    |
-16 |     if (a = 2) print(a);
+18 |     if (a = 2) print(a);
    |         ^^^^^
    = help: use `==` to compare: `a == ...`
 
 error: `a` is already declared
-  --> tests/errors/found.eer:17:16
+  --> tests/errors/found.eer:19:16
    |
-17 |     if (String a = name()) print(a);
+19 |     if (String a = name()) print(a);
    |                ^
 note: the first declaration is here
-  --> tests/errors/found.eer:15:9
+  --> tests/errors/found.eer:17:9
    |
-15 |     int a = 1;
+17 |     int a = 1;
    |         ^
 
-13 errors
+15 errors

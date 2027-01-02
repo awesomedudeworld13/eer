@@ -1,6 +1,6 @@
 // Answers questions in SQL about CSV files:
 //
-//     eer run examples/query/query.eer "select city, count(*) from 'people.csv' group by city"
+//     eer run examples/query/ask.eer "select city, count(*) from 'people.csv' group by city"
 //
 // Without a question, it reads one from each line of the input.
 

@@ -10,7 +10,9 @@ void main() {
     print(n);
     if (auto n = name()) { } else print(n);
     while (Dog d = name()) print(d);
-    if (auto n = name() && count() > 2) print(n);
+    if (auto n = name() && n > 2) print(n);
+    if (count() > 2 && auto n = count() && n > 2) print(n);
+    if (auto n = name() || count() > 2) print(n);
     if (auto n = missing()) print(n);
     int a = 1;
     if (a = 2) print(a);
