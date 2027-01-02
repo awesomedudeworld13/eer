@@ -1409,11 +1409,72 @@ impl Parser {
         Ok(cond)
     }
 
-    /// The condition of `if` and `while`, which can also be `(auto user = find(name))`.
+    /// The condition of `if` and `while`, which can also be `(auto user = find(name))`, or several
+    /// with `&&` between them, of which some are like that.
     fn condition_or_found(&mut self, word: &str) -> PResult<Expr> {
-        let is_found = self.at(P::LParen)
+        let has_found = self.at(P::LParen)
+            && self.may_be_found()
             && self.looks_like(|p| {
                 p.bump();
+                while !p.at_found() {
+                    p.part_of_condition()?;
+                    if !p.eat(P::AndAnd) {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            });
+        if !has_found {
+            return self.condition(word);
+        }
+        self.bump();
+        let mut all: Option<Expr> = None;
+        loop {
+            let next = if self.at_found() { self.found()? } else { self.part_of_condition()? };
+            all = Some(match all {
+                Some(first) => {
+                    let span = first.span.to(next.span);
+                    self.make(ExprKind::And(Box::new(first), Box::new(next)), span)
+                }
+                None => next,
+            });
+            if !self.eat(P::AndAnd) {
+                break;
+            }
+        }
+        self.expect(P::RParen)?;
+        Ok(all.unwrap())
+    }
+
+    /// Whether there is a `=` between these parentheses, and not only inside of others.
+    fn may_be_found(&self) -> bool {
+        let mut depth = 0;
+        for tok in (0..).map(|i| self.tok_at(i)) {
+            match tok {
+                Tok::P(P::LParen | P::LBrace | P::LBracket) => depth += 1,
+                Tok::P(P::RParen | P::RBrace | P::RBracket) => depth -= 1,
+                Tok::P(P::Eq) if depth == 1 => return true,
+                Tok::Eof => return false,
+                _ => {}
+            }
+            if depth == 0 {
+                return false;
+            }
+        }
+        false
+    }
+
+    /// Up to the next `&&` or the end.
+    fn part_of_condition(&mut self) -> PResult<Expr> {
+        let is_short = self.looks_like(|p| {
+            p.binary(AND_BINDS + 1)?;
+            Ok(p.at(P::AndAnd) || p.at(P::RParen))
+        });
+        if is_short { self.binary(AND_BINDS + 1) } else { self.expr() }
+    }
+
+    fn at_found(&mut self) -> bool {
+        self.looks_like(|p| {
                 p.eat_kw(Kw::Final);
                 if p.at_auto() {
                     p.bump();
@@ -1421,11 +1482,9 @@ impl Parser {
                     p.ty()?;
                 }
                 Ok(matches!(p.tok(), Tok::Ident(_)) && *p.tok_at(1) == Tok::P(P::Eq))
-            });
-        if !is_found {
-            return self.condition(word);
-        }
-        self.bump();
+            })
+    }
+    fn found(&mut self) -> PResult<Expr> {
         let start = self.span();
         let is_final = self.eat_kw(Kw::Final);
         let ty = if self.at_auto() {
@@ -1436,10 +1495,8 @@ impl Parser {
         };
         let (name, name_span) = self.expect_name("a variable name")?;
         self.expect(P::Eq)?;
-        let value = Box::new(self.expr()?);
-        let found = self.make(ExprKind::Found { ty, name, name_span, is_final, value }, start);
-        self.expect(P::RParen)?;
-        Ok(found)
+        let value = Box::new(self.part_of_condition()?);
+        Ok(self.make(ExprKind::Found { ty, name, name_span, is_final, value }, start))
     }
 
     fn stmt_kind(&mut self) -> PResult<StmtKind> {
@@ -2528,7 +2585,7 @@ impl Parser {
         };
         Some(match p {
             P::OrOr => (Or, 1, 1),
-            P::AndAnd => (And, 2, 1),
+            P::AndAnd => (And, AND_BINDS, 1),
             P::Pipe => (Bin(BinOp::BitOr), 3, 1),
             P::Caret => (Bin(BinOp::BitXor), 4, 1),
             P::Amp => (Bin(BinOp::BitAnd), 5, 1),
@@ -3256,6 +3313,9 @@ impl Parser {
         Ok(self.make(ExprKind::Lambda(Rc::new(Lambda { params, body })), span))
     }
 }
+
+/// How much `&&` binds. Everything between two of them binds more.
+const AND_BINDS: u8 = 2;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Infix {

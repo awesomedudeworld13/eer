@@ -1,0 +1,38 @@
+// Variables that are declared in the middle of a condition: they are there if all of it is true.
+record User(String name, User boss) {}
+
+User find(String name) -> switch (name) {
+    case "Ann" -> new User("Ann", null);
+    case "Bo" -> new User("Bo", find("Ann"));
+    default -> null;
+};
+String shout(String text) { print("shout", text); return text.isEmpty() ? null : text.toUpperCase(); }
+
+void main() {
+    for (String name : ["Ann", "Bo", "Cy"]) {
+        if (User u = find(name) && User b = u.boss && b.name == "Ann") print(u.name, "works for", b.name);
+        else if (User u = find(name) && u.boss == null) print(u.name, "has no boss");
+        else print("nobody called", name);
+    }
+
+    Queue<int> queue = [1, 2, 3, 4, 5];
+    int sum = 0;
+    while (sum < 6 && int next = queue.poll()) sum += next;
+    print(sum, queue);
+    while (int next = queue.poll() && next < 5) sum += next;
+    print(sum, queue);
+
+    // What comes first can be enough.
+    boolean loud = false;
+    if (loud && String s = shout("no")) print(s);
+    if (!loud && String s = shout("yes") && s.length() == 3 && (loud || s[0] == 'Y')) print(s);
+    if (String s = shout("") && s.isEmpty()) print("never"); else print("no text");
+    if (!(loud || sum == 0) && auto s = sum > 3 ? shout("a") : null) print(s + "!");
+    boolean x;
+    if (x = loud) print("never");
+    if ((x = true) && x) print("x");
+    int[] a = [1];
+    if (a.any(v -> { int w = v; return w == 1; }) && a[0] == 1) print("still fine");
+    Object o = "text";
+    if (o instanceof String t && String s = shout(t) && !s.isEmpty()) print(s, t);
+}
